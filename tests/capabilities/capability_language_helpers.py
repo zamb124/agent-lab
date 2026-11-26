@@ -1158,6 +1158,7 @@ async def assert_language_runs_static_platform_capabilities(
     tables_static = {name for name in static_names if name.startswith("tables.")}
     db_static = {name for name in static_names if name.startswith("db.")}
     sandbox_static = {name for name in static_names if name.startswith("sandbox.")}
+    images_static = {name for name in static_names if name.startswith("images.")}
     assert core_static <= static_names
     assert static_names == (
         core_static
@@ -1171,6 +1172,7 @@ async def assert_language_runs_static_platform_capabilities(
         | tables_static
         | db_static
         | sandbox_static
+        | images_static
     )
     assert files_static  # files.* SDK namespace registered for eval/code_node
     assert wiki_static  # wiki.* SDK namespace registered for eval/code_node
@@ -1181,6 +1183,7 @@ async def assert_language_runs_static_platform_capabilities(
     assert worktracker_static  # worktracker.* SDK namespace registered for eval/code_node
     assert tables_static  # tables.* SDK namespace registered for eval/code_node
     assert db_static  # db.* SDK namespace registered for eval/code_node
+    assert images_static  # images.* SDK namespace registered for eval/code_node
 
     response = await flows_client_http.post(
         "/flows/api/v1/code/execute",
