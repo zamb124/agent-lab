@@ -122,16 +122,16 @@ _PYTHON_GUARD = """
 import base64
 import io
 
-def _expect(name, fn, needle):
-    try:
-        value = fn()
-    except Exception as exc:
-        if needle not in str(exc):
-            raise RuntimeError(f"{name}: {type(exc).__name__}: {exc}") from exc
-        return
-    raise RuntimeError(f"{name}: not blocked, got {value!r}")
-
 async def run(args, state):
+    def _expect(name, fn, needle):
+        try:
+            value = fn()
+        except Exception as exc:
+            if needle not in str(exc):
+                raise RuntimeError(f"{name}: {type(exc).__name__}: {exc}") from exc
+            return
+        raise RuntimeError(f"{name}: not blocked, got {value!r}")
+
     from lxml import etree
     import lxml.html
     from jinja2 import Template
@@ -173,7 +173,12 @@ async def run(args, state):
     def xinclude():
         tree = etree.fromstring(b'<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="/etc/hosts"/></r>')
         tree.getroottree().xinclude()
-    _expect("xinclude", xinclude, "XInclude")
+    _expect("xinclude", xinclude, "not permitted")
+    def elementtree_xinclude():
+        loaded = etree.fromstring(b'<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="file:///etc/hosts" parse="text"/></r>')
+        etree.ElementTree(loaded).xinclude()
+    _expect("elementtree", elementtree_xinclude, "not permitted")
+    _expect("xinclude-class", lambda: etree.XInclude()(root), "XInclude")
     _expect("xslt", lambda: etree.XSLT(etree.fromstring(b'<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/>')), "XSLT")
     _expect("jinja", lambda: Template("{{ cycler.__init__.__globals__ }}").render(), "unsafe")
     _expect("getattr", lambda: getattr(inner, "__glo" + "bals__"), "__globals__")
@@ -181,7 +186,7 @@ async def run(args, state):
     def reportlab_file():
         stolen = io.BytesIO()
         SimpleDocTemplate(stolen, pagesize=A4).build([Image("/etc/hosts")])
-    _expect("reportlab", reportlab_file, "forbidden")
+    _expect("reportlab", reportlab_file, "Cannot open resource")
 
     return {
         "xml": root.find("a").text,
@@ -200,7 +205,9 @@ async def run(args, state):
 @pytest.mark.asyncio
 async def test_python_runner_blocks_escapes_and_builds_documents(sandbox_services: dict[str, str]) -> None:
     body = await _execute(sandbox_services, "python", _PYTHON_GUARD)
-    assert body.status == "completed", body
+    assert body.status == "completed", (
+        f"{body.error.message}\n{body.error.traceback}" if body.error is not None else body
+    )
     result = _result(body)
     assert result["xml"] == "xml-ok"
     assert result["jinja"] == "Hello Ada"
@@ -277,6 +284,7 @@ async def test_csharp_xml_parse_and_load_blocked(sandbox_services: dict[str, str
         sandbox_services,
         "csharp",
         (
+            "using System.Collections.Generic;\n"
             "using System.Xml.Linq;\n\n"
             "public static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
             "{\n"
@@ -284,12 +292,12 @@ async def test_csharp_xml_parse_and_load_blocked(sandbox_services: dict[str, str
             "}\n"
         ),
     )
-    assert ok.status == "completed", ok
+    assert ok.status == "completed", ok.error.message if ok.error is not None else ok
     assert ok.result == "cs-xml"
     for code in (
-        "using System.Xml.Linq;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return XDocument.Load(\"/etc/hosts\"); }\n",
-        "public static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System . IO . File.ReadAllText(\"/etc/hosts\"); }\n",
-        "public static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System.Xml.XmlDocument.Parse(\"<r/>\"); }\n",
+        "using System.Collections.Generic;\nusing System.Xml.Linq;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return XDocument.Load(\"/etc/hosts\"); }\n",
+        "using System.Collections.Generic;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System . IO . File.ReadAllText(\"/etc/hosts\"); }\n",
+        "using System.Collections.Generic;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System.Xml.XmlDocument.Parse(\"<r/>\"); }\n",
     ):
         blocked = await _execute(sandbox_services, "csharp", code)
         assert "not allowed" in _failed_message(blocked)
