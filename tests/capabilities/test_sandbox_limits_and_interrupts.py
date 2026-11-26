@@ -284,3 +284,149 @@ async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict
     assert go_body.status == "completed", go_body.error
     go_result = require_json_object(go_body.result, "go")
     assert go_result["base64"] == binary_b64, "binary bytes diverged after go read"
+
+_DOCUMENT_LIBS_CODE = r"""
+async def run(args, state):
+    import io
+    import jsonschema
+    import markdown
+    import rapidfuzz
+    from croniter import croniter
+    from jinja2.sandbox import SandboxedEnvironment
+    import segno
+
+    out = {}
+
+    jsonschema.validate({"sku": "a", "qty": 2}, {"type": "object", "required": ["sku"]})
+    out["jsonschema"] = True
+
+    html = markdown.markdown("# Title\n\n**bold**")
+    out["markdown"] = "<h1>" in html and "<strong>" in html
+
+    out["rapidfuzz"] = rapidfuzz.fuzz.ratio("kitten", "sitting") > 40
+
+    cron = croniter("0 9 * * 1-5", None)
+    out["croniter"] = cron.get_next() is not None
+
+    env = SandboxedEnvironment()
+    out["jinja2"] = env.from_string("Hello {{ name }}!").render(name="Lara") == "Hello Lara!"
+
+    buffer = io.BytesIO()
+    segno.make("https://platform.example").save(buffer, kind="png")
+    png = buffer.getvalue()
+    out["segno"] = len(png) > 100 and png[:4] == b"\x89PNG"
+
+    from PIL import Image
+    image = Image.new("RGB", (8, 8), (255, 0, 0))
+    img_buffer = io.BytesIO()
+    image.save(img_buffer, format="PNG")
+    reopened = Image.open(io.BytesIO(img_buffer.getvalue()))
+    out["pil"] = reopened.size == (8, 8) and reopened.getpixel((0, 0))[:3] == (255, 0, 0)
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas as pdf_canvas
+    pdf_buffer = io.BytesIO()
+    pdf = pdf_canvas.Canvas(pdf_buffer, pagesize=A4)
+    pdf.drawString(72, 800, "Platform PDF")
+    pdf.save()
+    pdf_bytes = pdf_buffer.getvalue()
+    out["reportlab"] = pdf_bytes[:5] == b"%PDF-" and len(pdf_bytes) > 500
+
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    out["pypdf"] = len(reader.pages) == 1 and "Platform PDF" in (reader.pages[0].extract_text() or "")
+
+    from lxml import etree
+    root = etree.fromstring(b"<order><sku>a</sku></order>")
+    out["lxml"] = root.findtext("sku") == "a"
+
+    from pptx import Presentation
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "Q4"
+    pptx_buffer = io.BytesIO()
+    presentation.save(pptx_buffer)
+    out["pptx"] = len(pptx_buffer.getvalue()) > 1000
+
+    return out
+"""
+
+
+@pytest.mark.asyncio
+async def test_python_document_and_media_libraries_execute(sandbox_services: dict[str, str]) -> None:
+    body = await _execute(
+        sandbox_services,
+        "python",
+        _payload("python", _DOCUMENT_LIBS_CODE, wall=90, cpu=30),
+    )
+    assert body.status == "completed", body.error
+    result = require_json_object(body.result, "libraries")
+    expected = [
+        "jsonschema", "markdown", "rapidfuzz", "croniter", "jinja2",
+        "segno", "pil", "reportlab", "pypdf", "lxml", "pptx",
+    ]
+    missing = [name for name in expected if result.get(name) is not True]
+    assert not missing, f"libraries failed: {missing}; result={result}"
+
+
+_ATTR_RELAXED_CODE = r"""
+async def run(args, state):
+    import io
+    import re
+    import zipfile
+
+    rx = re.compile("ord(er)-(\\d+)")
+    match = rx.search("order-42")
+    if match is None or match.group(2) != "42":
+        raise RuntimeError("re.compile broken")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("hello.txt", "hi")
+    buffer.seek(0)
+    with zipfile.ZipFile(buffer) as archive:
+        with archive.open("hello.txt") as entry:
+            if entry.read() != b"hi":
+                raise RuntimeError("zipfile open broken")
+
+    from PIL import Image
+    image = Image.new("RGB", (4, 4), (0, 255, 0))
+    img_buffer = io.BytesIO()
+    image.save(img_buffer, format="PNG")
+    img_buffer.seek(0)
+    reopened = Image.open(img_buffer)
+    if reopened.size != (4, 4):
+        raise RuntimeError("Image.open broken")
+
+    return {"re": True, "zipfile": True, "pil_open": True}
+"""
+
+
+@pytest.mark.asyncio
+async def test_python_library_open_compile_attributes_execute(sandbox_services: dict[str, str]) -> None:
+    body = await _execute(sandbox_services, "python", _payload("python", _ATTR_RELAXED_CODE))
+    assert body.status == "completed", body.error
+    result = require_json_object(body.result, "attrs")
+    assert result == {"re": True, "zipfile": True, "pil_open": True}
+
+
+@pytest.mark.asyncio
+async def test_python_builtin_open_stays_blocked(sandbox_services: dict[str, str]) -> None:
+    code = "async def run(args, state):\n    handle = open('/etc/passwd')\n    return handle.read()\n"
+    body = await _execute(sandbox_services, "python", _payload("python", code))
+    assert body.status == "failed", body
+    assert body.error is not None
+    assert "open" in body.error.message
+
+
+@pytest.mark.asyncio
+async def test_python_io_open_outside_workspace_stays_blocked(sandbox_services: dict[str, str]) -> None:
+    code = (
+        "import io\n\n"
+        "async def run(args, state):\n"
+        "    handle = io.open('/etc/passwd')\n"
+        "    return handle.read()\n"
+    )
+    body = await _execute(sandbox_services, "python", _payload("python", code))
+    assert body.status == "failed", f"io.open escape must fail: {body.status}"
+    assert body.error is not None

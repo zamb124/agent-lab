@@ -35,6 +35,7 @@ from core.capabilities.runner_pool import (
 )
 from core.capabilities.sandbox_libraries import (
     PYTHON_ALLOWED_IMPORT_ROOTS,
+    PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES,
     PYTHON_FORBIDDEN_BUILTIN_NAMES,
     PYTHON_FORBIDDEN_DUNDER_NAMES,
     PYTHON_FORBIDDEN_FRAME_ATTRIBUTES,
@@ -167,7 +168,7 @@ def validate_python_sandbox_ast(tree: ast.AST, *, extra_roots: frozenset[str]) -
                     f"dunder name is not allowed in code runner: {node.id}"
                 )
         elif isinstance(node, ast.Attribute):
-            if node.attr in PYTHON_FORBIDDEN_BUILTIN_NAMES:
+            if node.attr in PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES:
                 raise SandboxPolicyViolation(
                     f"attribute is not allowed in code runner: {node.attr}"
                 )
@@ -809,6 +810,7 @@ class PythonSandboxExecutor:
             base_allowed_import_roots = set({json.dumps(sorted(PYTHON_ALLOWED_IMPORT_ROOTS))})
             forbidden_import_roots = set({json.dumps(sorted(PYTHON_FORBIDDEN_IMPORT_ROOTS))})
             forbidden_builtin_names = set({json.dumps(sorted(PYTHON_FORBIDDEN_BUILTIN_NAMES))})
+            forbidden_attr_builtin_names = set({json.dumps(sorted(PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES))})
             forbidden_dunder_names = set({json.dumps(sorted(PYTHON_FORBIDDEN_DUNDER_NAMES))})
             forbidden_frame_attrs = set({json.dumps(sorted(PYTHON_FORBIDDEN_FRAME_ATTRIBUTES))})
             sandbox_builtin_names = {json.dumps([name for name in PYTHON_SANDBOX_BUILTINS if name != "FlowInterrupt"])}
@@ -1428,7 +1430,7 @@ class PythonSandboxExecutor:
                     if (
                         part in forbidden_dunder_names
                         or part in forbidden_frame_attrs
-                        or part in forbidden_builtin_names
+                        or part in forbidden_attr_builtin_names
                     ):
                         raise SandboxPolicyViolation(
                             f"attribute is not allowed in code runner: {{part}}"
@@ -1774,7 +1776,7 @@ class PythonSandboxExecutor:
                                 f"dunder name is not allowed in code runner: {{node.id}}"
                             )
                     elif isinstance(node, ast.Attribute):
-                        if node.attr in forbidden_builtin_names:
+                        if node.attr in forbidden_attr_builtin_names:
                             raise SandboxPolicyViolation(
                                 f"attribute is not allowed in code runner: {{node.attr}}"
                             )

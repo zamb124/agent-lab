@@ -238,6 +238,11 @@ PYTHON_FORBIDDEN_BUILTIN_NAMES: frozenset[str] = frozenset(
     }
 )
 
+PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES: frozenset[str] = PYTHON_FORBIDDEN_BUILTIN_NAMES - {
+    "compile",
+    "open",
+}
+
 PYTHON_FORBIDDEN_DUNDER_NAMES: frozenset[str] = frozenset(
     {
         "__builtins__",
