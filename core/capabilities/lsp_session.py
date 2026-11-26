@@ -93,6 +93,7 @@ class LspSessionManager:
                 session_id,
                 str(root),
                 json.dumps(command),
+                str(workspace.language),
                 cwd=str(_REPO_ROOT),
                 env=env,
                 stdout=asyncio.subprocess.DEVNULL,

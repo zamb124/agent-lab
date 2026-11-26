@@ -274,13 +274,37 @@ def _escape_py_doc(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
 
 
+_ENTRYPOINT_DEF_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:async\s+)?def\s+\w+\s*\((?P<params>[^()]*)\)\s*:\s*$"
+)
+
+
+def _annotate_python_entrypoints(source: str) -> str:
+    """`# type: (Args, State) -> object` в конец def-строки entrypoint: позиции не сдвигаются,
+    а `state.`/`args["` внутри `run(args, state)` получают completion. Пропускаем функции
+    с любой аннотацией (type comment с ней несовместим), многострочные сигнатуры и строки
+    с trailing comment."""
+    lines: list[str] = []
+    for line in source.split("\n"):
+        match = _ENTRYPOINT_DEF_RE.match(line)
+        if match is None or "#" in line:
+            lines.append(line)
+            continue
+        params = [part.strip() for part in match.group("params").split(",")]
+        if params != ["args", "state"]:
+            lines.append(line)
+            continue
+        lines.append(f"{line}  # type: (Args, State) -> object")
+    return "\n".join(lines)
+
+
 def _python_files(
     documentation: CapabilityDocumentation,
     request: CodeLspSessionCreateRequest,
     document_path: str,
 ) -> list[LspWorkspaceFile]:
     files: list[LspWorkspaceFile] = [
-        LspWorkspaceFile(path=document_path, content=request.source),
+        LspWorkspaceFile(path=document_path, content=_annotate_python_entrypoints(request.source)),
         LspWorkspaceFile(path="pyrightconfig.json", content=_pyrightconfig()),
         LspWorkspaceFile(
             path="typings/runtime.pyi",
@@ -321,24 +345,32 @@ def _pyrightconfig() -> str:
 
 
 def _python_runtime_stub(request: CodeLspSessionCreateRequest) -> str:
-    lines = [
-        "from typing import Any, TypedDict",
-        "",
-        "class Args(TypedDict, total=False):",
-    ]
     properties = _schema_properties(request.parameters_schema)
     required = _schema_required(request.parameters_schema)
-    if not properties:
+    required_props = {
+        name: prop
+        for name, prop in properties.items()
+        if name in required and _is_ident(name)
+    }
+    optional_props = {
+        name: prop
+        for name, prop in properties.items()
+        if name not in required and _is_ident(name)
+    }
+    lines = ["from typing import Any, TypedDict", ""]
+    if required_props:
+        lines.append("class _ArgsRequired(TypedDict):")
+        for name, prop in required_props.items():
+            lines.append(f"    {name}: {_python_type(_schema_declared_type(prop))}")
+        lines.append("")
+        lines.append("class Args(_ArgsRequired, total=False):")
+    else:
+        lines.append("class Args(TypedDict, total=False):")
+    if not optional_props:
         lines.append("    pass")
     else:
-        for name, prop in properties.items():
-            if not _is_ident(name):
-                continue
-            py_type = _python_type(_schema_declared_type(prop))
-            if name in required:
-                lines.append(f"    {name}: {py_type}")
-            else:
-                lines.append(f"    {name}: {py_type}")
+        for name, prop in optional_props.items():
+            lines.append(f"    {name}: {_python_type(_schema_declared_type(prop))}")
     lines.extend(["", "class Variables(TypedDict, total=False):"])
     variable_keys = [key for key in request.variable_keys if _is_ident(key)]
     if not variable_keys:
@@ -372,7 +404,7 @@ def _python_runtime_stub(request: CodeLspSessionCreateRequest) -> str:
 def _python_builtins_stub(documentation: CapabilityDocumentation) -> str:
     lines = [
         "from typing import Any",
-        "from runtime import Args, State, Variables",
+        "from runtime import Args as Args, State as State, Variables as Variables",
         "",
         "args: Args",
         "state: State",
@@ -394,13 +426,19 @@ def _namespace_class_name(namespace: str) -> str:
     return "".join(part[:1].upper() + part[1:] for part in namespace.split("_") if part) + "Namespace"
 
 
+def _stub_builtin_types(signature: str) -> str:
+    """`list[`/`dict[` -> `List[`/`Dict[`: модульные функции вроде `async def list` затеняют
+    встроенные типы во всём модуле стаба; capitalized typing-алиасы затенить нельзя."""
+    return signature.replace("list[", "List[").replace("dict[", "Dict[")
+
+
 def _python_namespace_module(
     namespace: str,
     methods: list[CapabilitySdkMethodDocumentation],
 ) -> str:
     class_name = _namespace_class_name(namespace)
     lines = [
-        "from typing import Any",
+        "from typing import Any, Dict, List",
         "",
         f"class {class_name}:",
     ]
@@ -410,14 +448,49 @@ def _python_namespace_module(
         fields = _top_level_fields(method.input_fields)
         signature = _python_kwonly(fields)
         doc = _escape_py_doc(method.description)
-        lines.append(f"    async def {method.method}(self, {signature}) -> dict[str, Any]:")
+        lines.append(f"    async def {method.method}(self, {_stub_builtin_types(signature)}) -> Dict[str, Any]:")
         lines.append(f'        """{doc}"""')
         lines.append("        ...")
         lines.append("")
-        lines.append(f"async def {method.method}({signature}) -> dict[str, Any]:")
+    for method in methods:
+        fields = _top_level_fields(method.input_fields)
+        signature = _python_kwonly(fields)
+        doc = _escape_py_doc(method.description)
+        lines.append(f"async def {method.method}({_stub_builtin_types(signature)}) -> Dict[str, Any]:")
         lines.append(f'    """{doc}"""')
         lines.append("    ...")
         lines.append("")
+    return "\n".join(lines)
+
+
+def annotate_lsp_entrypoints(language: str, source: str) -> str:
+    """Типизация entrypoint `run(args, state)` для language server: python — type comment
+    в конец def-строки (позиции не сдвигаются), typescript — аннотация параметров (сдвиг
+    колонок только в def-строке). Применяется и к vfs-копии, и к тексту didOpen/didChange
+    в bridge: редактор всегда шлёт исходник без аннотаций."""
+    if language == "python":
+        return _annotate_python_entrypoints(source)
+    if language in ("typescript", "javascript"):
+        return _annotate_ts_entrypoints(source)
+    return source
+
+
+_TS_ENTRYPOINT_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?P<head>\s*(?:export\s+)?(?:async\s+)?function\s+\w+\s*\()\s*args\s*,\s*state\s*(?P<tail>\)\s*\{?\s*)$"
+)
+
+
+def _annotate_ts_entrypoints(source: str) -> str:
+    """`function run(args, state)` → `(args: Args, state: State)` в vfs-копии: тело функции
+    получает completion `state.`/`args.`. Сдвиг колонок — только внутри строки объявления,
+    позиции остальных строк не меняются. Уже аннотированные сигнатуры не трогаем."""
+    lines: list[str] = []
+    for line in source.split("\n"):
+        match = _TS_ENTRYPOINT_RE.match(line)
+        if match is None:
+            lines.append(line)
+            continue
+        lines.append(f"{match.group('head')}args: Args, state: State{match.group('tail')}")
     return "\n".join(lines)
 
 
@@ -427,7 +500,7 @@ def _javascript_files(
     document_path: str,
 ) -> list[LspWorkspaceFile]:
     return [
-        LspWorkspaceFile(path=document_path, content=request.source),
+        LspWorkspaceFile(path=document_path, content=_annotate_ts_entrypoints(request.source)),
         LspWorkspaceFile(path="tsconfig.json", content=_tsconfig(document_path)),
         LspWorkspaceFile(path="types/sdk.d.ts", content=_typescript_sdk(documentation, request)),
     ]
@@ -459,7 +532,7 @@ def _typescript_sdk(
     request: CodeLspSessionCreateRequest,
 ) -> str:
     lines = [
-        "export {};",
+        "// Platform sandbox types: script (не module), чтобы declare const были глобальными.",
         "",
         "type JsonObject = Record<string, unknown>;",
         "",
@@ -479,17 +552,16 @@ def _typescript_sdk(
     lines.append("")
     lines.append("interface Variables {")
     variable_keys = [key for key in request.variable_keys if _is_ident(key)]
-    if not variable_keys:
-        lines.append("  [key: string]: unknown;")
-    else:
-        for key in variable_keys:
-            lines.append(f"  {key}?: unknown;")
+    for key in variable_keys:
+        lines.append(f"  {key}?: unknown;")
+    lines.append("  [key: string]: unknown;")
     lines.append("}")
     lines.append("")
     lines.append("interface State {")
     for name, py_type in RUNTIME_STATE_FIELDS:
         ts_type = "Variables" if name == "variables" else _python_type_to_ts_runtime(py_type)
         lines.append(f"  {name}?: {ts_type};")
+    lines.append("  [key: string]: unknown;")
     lines.append("}")
     lines.append("")
     for namespace in documentation.namespaces:

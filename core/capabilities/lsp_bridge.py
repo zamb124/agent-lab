@@ -1,8 +1,13 @@
-"""Отдельный процесс: language server stdio ↔ WebSocket на 127.0.0.1. Не привязан к granian worker."""
+"""Отдельный процесс: language server stdio ↔ WebSocket на 127.0.0.1. Не привязан к granian worker.
+
+Переписывает didOpen/didChange полным текстом с annotate_lsp_entrypoints: клиент (редактор)
+всегда шлёт исходник без аннотаций, а типизация `run(args, state)` нужна серверу для completion.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -16,6 +21,7 @@ from core.capabilities.lsp_stdio import (
     encode_lsp_rpc_frame,
     read_lsp_rpc_frame,
 )
+from core.capabilities.lsp_workspace import annotate_lsp_entrypoints
 from core.logging import get_logger
 from core.types import parse_json_value, require_json_array
 from core.utils.background import run_with_log_context
@@ -27,10 +33,10 @@ logger = get_logger(__name__)
 _IDLE_TIMEOUT_SECONDS = 300.0
 
 
-def bridge_invocation(argv: list[str]) -> tuple[str, Path, list[str]]:
-    """Аргументы процесса: session_id, корень vfs, JSON-список команды language server."""
-    if len(argv) != 4:
-        raise RuntimeError("lsp bridge expects session_id, root and command json")
+def bridge_invocation(argv: list[str]) -> tuple[str, Path, list[str], str]:
+    """Аргументы процесса: session_id, корень vfs, JSON-список команды language server, язык."""
+    if len(argv) != 5:
+        raise RuntimeError("lsp bridge expects session_id, root, command json and language")
     session_id = argv[1].strip()
     root_raw = argv[2].strip()
     if session_id == "" or root_raw == "":
@@ -46,10 +52,11 @@ def bridge_invocation(argv: list[str]) -> tuple[str, Path, list[str]]:
         command.append(item)
     if command == []:
         raise RuntimeError("lsp bridge command must not be empty")
-    return session_id, Path(root_raw), command
+    language = argv[4].strip()
+    return session_id, Path(root_raw), command, language
 
 
-async def _run_bridge(session_id: str, root: Path, command: list[str]) -> None:
+async def _run_bridge(session_id: str, root: Path, command: list[str], language: str) -> None:
     _ = (root / BRIDGE_PID_FILENAME).write_text(str(os.getpid()), encoding="utf-8")
     env = child_process_env()
     _ = env.pop("PYTHONPATH", None)
@@ -95,7 +102,7 @@ async def _run_bridge(session_id: str, root: Path, command: list[str]) -> None:
                 _arm_idle()
                 if not isinstance(payload, str):
                     raise RuntimeError("language server websocket expects text frames")
-                stdin.write(encode_lsp_rpc_frame(payload))
+                stdin.write(encode_lsp_rpc_frame(_rewrite_client_frame(payload, language)))
                 await stdin.drain()
 
         async def server_to_client() -> None:
@@ -132,9 +139,48 @@ async def _run_bridge(session_id: str, root: Path, command: list[str]) -> None:
                 _ = await process.wait()
 
 
+def _rewrite_client_frame(payload: str, language: str) -> str:
+    """didOpen/didChange full-text проходит через annotate_lsp_entrypoints: сервер анализирует
+    типизированную копию, а позиции python не сдвигаются (type comment в конец def-строки).
+    Инкрементальные change (с range) не трогаем — их координаты относятся к пользовательскому тексту."""
+    if language not in ("python", "typescript", "javascript"):
+        return payload
+    try:
+        frame = parse_json_value(payload, "lsp client frame")
+    except Exception:
+        return payload
+    if not isinstance(frame, dict):
+        return payload
+    params = frame.get("params")
+    if not isinstance(params, dict):
+        return payload
+    method = frame.get("method")
+    changed = False
+    if method == "textDocument/didOpen":
+        document = params.get("textDocument")
+        if isinstance(document, dict):
+            document_text = document.get("text")
+            if isinstance(document_text, str):
+                document["text"] = annotate_lsp_entrypoints(language, document_text)
+                changed = True
+    elif method == "textDocument/didChange":
+        changes = params.get("contentChanges")
+        if isinstance(changes, list):
+            for change in changes:
+                if not isinstance(change, dict) or "range" in change:
+                    continue
+                change_text = change.get("text")
+                if isinstance(change_text, str):
+                    change["text"] = annotate_lsp_entrypoints(language, change_text)
+                    changed = True
+    if not changed:
+        return payload
+    return json.dumps(frame, ensure_ascii=False)
+
+
 def main() -> None:
-    session_id, root, command = bridge_invocation(sys.argv)
-    asyncio.run(_run_bridge(session_id, root, command))
+    session_id, root, command, language = bridge_invocation(sys.argv)
+    asyncio.run(_run_bridge(session_id, root, command, language))
 
 
 if __name__ == "__main__":
