@@ -474,9 +474,13 @@ async def test_python_native_classes_and_extended_libraries(sandbox_services) ->
         "    name: str\n"
         "    count: int\n"
         "\n"
+        "    def base_label(self) -> str:\n"
+        "        return self.name\n"
+        "\n"
         "class Child(Row):\n"
+        "    @property\n"
         "    def label(self) -> str:\n"
-        "        return super().name\n"
+        "        return super().base_label()\n"
         "\n"
         "async def run(args, state):\n"
         "    row = Child(name='alpha', count=2)\n"
@@ -490,7 +494,7 @@ async def test_python_native_classes_and_extended_libraries(sandbox_services) ->
     assert isinstance(result, dict)
     assert result["rendered"] == "alpha-2"
     assert result["via_getattr"] == 2
-    assert isinstance(result["score"], int)
+    assert isinstance(result["score"], float)
     assert result["score"] > 0
 
 
