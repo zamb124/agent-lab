@@ -767,6 +767,7 @@ class PythonSandboxExecutor:
             import asyncio
             import builtins
             import contextlib
+            import ctypes
             import hashlib
             import inspect
             import io
@@ -896,8 +897,177 @@ class PythonSandboxExecutor:
                 return False
 
 
+            def _path_aliases(path):
+                absolute = os.path.abspath(path)
+                aliases = [absolute]
+                if absolute.startswith("/private/tmp/"):
+                    aliases.append("/tmp/" + absolute[len("/private/tmp/"):])
+                elif absolute.startswith("/tmp/"):
+                    aliases.append("/private/tmp/" + absolute[len("/tmp/"):])
+                return aliases
+
+
+            def _workspace_roots(call_tmp_dir):
+                roots = []
+                for candidate in (os.path.realpath(call_tmp_dir), os.path.abspath(call_tmp_dir)):
+                    for alias in _path_aliases(candidate):
+                        if alias not in roots:
+                            roots.append(alias)
+                return tuple(roots)
+
+
+            def _in_workspace(path, roots):
+                resolved = os.path.realpath(path)
+                if _is_under_any(resolved, roots):
+                    return True
+                if resolved not in ("/tmp", "/private/tmp") and not resolved.startswith(("/tmp/", "/private/tmp/")):
+                    return False
+                for alias in _path_aliases(resolved):
+                    if _is_under_any(alias, roots):
+                        return True
+                for alias in _path_aliases(os.path.abspath(path)):
+                    if _is_under_any(alias, roots):
+                        return True
+                return False
+
+
+            def install_filesystem_jail(call_tmp_dir):
+                workspace = _workspace_roots(call_tmp_dir)
+                read_roots = list(workspace)
+                for root in readonly_roots:
+                    if root not in read_roots:
+                        read_roots.append(root)
+                for system_root in ("/usr", "/System", "/Library", "/opt/homebrew", "/lib", "/lib64"):
+                    if not os.path.isdir(system_root):
+                        continue
+                    resolved_root = os.path.realpath(system_root)
+                    if resolved_root not in read_roots:
+                        read_roots.append(resolved_root)
+                if sys.platform == "darwin":
+                    _install_darwin_seatbelt(workspace, read_roots)
+                    return
+                if sys.platform == "linux":
+                    _install_linux_landlock(workspace, read_roots)
+                    return
+                raise SandboxPolicyViolation("filesystem jail is not implemented for " + sys.platform)
+
+
+            def _seatbelt_path(path):
+                if '"' in path or "\\\\" in path or "\\n" in path:
+                    raise SandboxPolicyViolation("filesystem jail path cannot be quoted: " + path)
+                return path
+
+
+            def _install_darwin_seatbelt(workspace, read_roots):
+                lines = [
+                    "(version 1)",
+                    "(allow default)",
+                    "(deny file-read*)",
+                    "(deny file-write*)",
+                ]
+                for root in workspace:
+                    lines.append('(allow file-read* (subpath "' + _seatbelt_path(root) + '"))')
+                    lines.append('(allow file-write* (subpath "' + _seatbelt_path(root) + '"))')
+                    parent = os.path.dirname(root)
+                    if parent not in ("/", "/tmp", "/private", "/private/tmp"):
+                        lines.append('(allow file-read-metadata (subpath "' + _seatbelt_path(parent) + '"))')
+                for root in read_roots:
+                    lines.append('(allow file-read* (subpath "' + _seatbelt_path(root) + '"))')
+                for meta in ("/tmp", "/private/tmp"):
+                    if os.path.exists(meta):
+                        lines.append('(allow file-read-metadata (literal "' + meta + '"))')
+                        lines.append('(allow file-read* (literal "' + meta + '"))')
+                for exact in (
+                    "/dev/null",
+                    "/dev/urandom",
+                    "/dev/random",
+                    "/dev/dtracehelper",
+                    "/etc/localtime",
+                    "/private/etc/localtime",
+                ):
+                    lines.append('(allow file-read* (literal "' + exact + '"))')
+                profile = "\\n".join(lines).encode("utf-8")
+                libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+                sandbox_init = libsystem.sandbox_init
+                sandbox_init.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p)]
+                sandbox_init.restype = ctypes.c_int
+                error_buf = ctypes.c_char_p()
+                status = sandbox_init(profile, 0, ctypes.byref(error_buf))
+                if status != 0:
+                    detail = error_buf.value.decode("utf-8", errors="replace") if error_buf.value else os.strerror(ctypes.get_errno())
+                    raise SandboxPolicyViolation("darwin filesystem jail failed: " + detail)
+
+
+            def _install_linux_landlock(workspace, read_roots):
+                libc = ctypes.CDLL(None, use_errno=True)
+                libc.syscall.restype = ctypes.c_long
+                libc.prctl.restype = ctypes.c_int
+                execute_bit = 1 << 0
+                write_file_bit = 1 << 1
+                read_file_bit = 1 << 2
+                read_dir_bit = 1 << 3
+                remove_dir_bit = 1 << 4
+                remove_file_bit = 1 << 5
+                make_dir_bit = 1 << 7
+                make_reg_bit = 1 << 8
+                refer_bit = 1 << 13
+                truncate_bit = 1 << 14
+                read_access = execute_bit | read_file_bit | read_dir_bit
+                write_access = (
+                    read_access
+                    | write_file_bit
+                    | remove_dir_bit
+                    | remove_file_bit
+                    | make_dir_bit
+                    | make_reg_bit
+                    | refer_bit
+                    | truncate_bit
+                )
+                handled = write_access | (1 << 6) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 15)
+
+                class RulesetAttr(ctypes.Structure):
+                    _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+
+                class PathBeneath(ctypes.Structure):
+                    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+                attr = RulesetAttr(handled)
+                ruleset_fd = libc.syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+                if ruleset_fd < 0:
+                    raise SandboxPolicyViolation(
+                        "linux landlock_create_ruleset failed: " + os.strerror(ctypes.get_errno())
+                    )
+
+                def allow(path, access):
+                    open_flags = getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0)
+                    parent_fd = os.open(path, open_flags)
+                    rule = PathBeneath(access, parent_fd)
+                    added = libc.syscall(445, ruleset_fd, 1, ctypes.byref(rule), 0)
+                    os.close(parent_fd)
+                    if added != 0:
+                        raise SandboxPolicyViolation(
+                            "linux landlock_add_rule failed for " + path + ": " + os.strerror(ctypes.get_errno())
+                        )
+
+                for root in read_roots:
+                    if os.path.isdir(root):
+                        allow(root, read_access)
+                for root in workspace:
+                    if os.path.isdir(root):
+                        allow(root, write_access)
+                if libc.prctl(38, 1, 0, 0, 0) != 0:
+                    raise SandboxPolicyViolation(
+                        "linux PR_SET_NO_NEW_PRIVS failed: " + os.strerror(ctypes.get_errno())
+                    )
+                if libc.syscall(446, ruleset_fd, 0) != 0:
+                    raise SandboxPolicyViolation(
+                        "linux landlock_restrict_self failed: " + os.strerror(ctypes.get_errno())
+                    )
+                os.close(ruleset_fd)
+
+
             def install_audit_guard(call_tmp_dir):
-                real_tmp = os.path.realpath(call_tmp_dir)
+                workspace = _workspace_roots(call_tmp_dir)
                 write_flags = (
                     os.O_WRONLY
                     | os.O_RDWR
@@ -945,7 +1115,7 @@ class PythonSandboxExecutor:
                         )
                         if resolved == "/dev/null":
                             return
-                        if _is_under_any(resolved, (real_tmp,)):
+                        if _in_workspace(target, workspace):
                             return
                         if is_write:
                             raise SandboxPolicyViolation(
@@ -984,8 +1154,7 @@ class PythonSandboxExecutor:
                         target = args[0] if len(args) > 0 else ""
                         if isinstance(target, bytes):
                             target = target.decode("utf-8", errors="surrogateescape")
-                        resolved = os.path.realpath(str(target))
-                        if not _is_under_any(resolved, (real_tmp,)):
+                        if not _in_workspace(str(target), workspace):
                             raise SandboxPolicyViolation(
                                 f"Filesystem mutation outside ephemeral workspace is forbidden: {{event}}"
                             )
@@ -1339,25 +1508,28 @@ class PythonSandboxExecutor:
                                 "lxml huge_tree is not allowed in code runner"
                             )
 
-                    def _harden_parser(parser):
-                        parser.resolvers.add(_BlockedResolver())
-                        return parser
-
                     orig_xml_parser = etree.XMLParser
                     orig_html_parser = etree.HTMLParser
 
-                    def safe_xml_parser(*args, **kwargs):
-                        _reject_parser_options(kwargs)
-                        kwargs["resolve_entities"] = False
-                        kwargs["no_network"] = True
-                        kwargs["load_dtd"] = False
-                        kwargs["dtd_validation"] = False
-                        return _harden_parser(orig_xml_parser(*args, **kwargs))
+                    class SafeXMLParser(orig_xml_parser):
+                        def __init__(self, *args, **kwargs):
+                            _reject_parser_options(kwargs)
+                            kwargs["resolve_entities"] = False
+                            kwargs["no_network"] = True
+                            kwargs["load_dtd"] = False
+                            kwargs["dtd_validation"] = False
+                            super().__init__(*args, **kwargs)
+                            self.resolvers.add(_BlockedResolver())
 
-                    def safe_html_parser(*args, **kwargs):
-                        _reject_parser_options(kwargs)
-                        kwargs["no_network"] = True
-                        return _harden_parser(orig_html_parser(*args, **kwargs))
+                    class SafeHTMLParser(orig_html_parser):
+                        def __init__(self, *args, **kwargs):
+                            _reject_parser_options(kwargs)
+                            kwargs["no_network"] = True
+                            super().__init__(*args, **kwargs)
+                            self.resolvers.add(_BlockedResolver())
+
+                    safe_xml_parser = SafeXMLParser
+                    safe_html_parser = SafeHTMLParser
 
                     def _open_source(source):
                         if hasattr(source, "read"):
@@ -1379,18 +1551,18 @@ class PythonSandboxExecutor:
                     def safe_iterparse(source, *args, **kwargs):
                         return orig_iterparse(_open_source(source), *args, **kwargs)
 
-                    def blocked_xinclude(self, *args, **kwargs):
-                        raise SandboxPolicyViolation("lxml XInclude is not allowed in code runner")
-
                     def blocked_xslt(*args, **kwargs):
                         raise SandboxPolicyViolation("lxml XSLT is not allowed in code runner")
+
+                    def blocked_xinclude(*args, **kwargs):
+                        raise SandboxPolicyViolation("lxml XInclude is not allowed in code runner")
 
                     etree.XMLParser = safe_xml_parser
                     etree.HTMLParser = safe_html_parser
                     etree.parse = safe_parse
                     etree.iterparse = safe_iterparse
+                    etree.XInclude = blocked_xinclude
                     etree.XSLT = blocked_xslt
-                    etree._ElementTree.xinclude = blocked_xinclude
                     lxml_etree_locked = True
 
                 html_mod = sys.modules.get("lxml.html")
@@ -1457,9 +1629,11 @@ class PythonSandboxExecutor:
                     module = types.ModuleType(name)
                     for attr, value in vars(obj).items():
                         setattr(module, attr, value)
+                    modules[name] = module
+                    if name in sys.stdlib_module_names:
+                        continue
                     sys.modules[name] = module
                     installed_sdk_modules.add(name)
-                    modules[name] = module
                 return modules
 
 
@@ -1702,6 +1876,7 @@ class PythonSandboxExecutor:
                     namespace["variables"] = state.get("variables", {{}})
                     lock_traceback(traceback)
                     install_audit_guard(effective_tmp)
+                    install_filesystem_jail(effective_tmp)
                     tracemalloc.start(1)
                     audit_active[0] = True
                     sys.stdout = stdout_buffer
