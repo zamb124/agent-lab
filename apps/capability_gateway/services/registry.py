@@ -870,7 +870,7 @@ class CapabilityRegistry:
             lines.extend(
                 [
                     "`import wiki` / `import crm` / `import rag` / `import worktracker` / `from files import read` resolve to the same SDK objects as the injected globals.",
-                    "HTTP is only `await http.get(url=...)` / `http.request` — `requests`, `httpx`, `httpx2`, and `urllib.request` are rejected.",
+                    "HTTP goes through the `http` namespace (`await http.get/post/put/patch/delete/head(url=...)` or `http.request`) with SSRF filtering — `requests`, `httpx`, `httpx2`, and `urllib.request` are rejected.",
                     "`pathlib.Path` supports path math (`.suffix`, `/`); `Path.read_text()` / `open()` are forbidden — platform files go through `files.*`.",
                     '`raise FlowInterrupt(question="...")` is a sandbox builtin; `from apps.flows...` is rejected.',
                     "Playground POST `/flows/api/v1/code/execute` accepts `args`; without it the entrypoint receives `{}`. Graph runs fill `args` from node inputs.",
@@ -882,7 +882,7 @@ class CapabilityRegistry:
                 [
                     "`JSON`, `Date`, `Map`, `Object`, `Array`, `ArrayBuffer`/`Uint8Array`, `Intl` and the other listed builtins are injected into the vm.",
                     "Allowlisted packages: `import lodash from 'lodash'` and `import { parse } from 'csv-parse/sync'`.",
-                    "Dynamic `import()`, `require()`, `fetch`, and `process` are forbidden. HTTP is `await http.get({url})`.",
+                    "Dynamic `import()`, `require()`, `fetch`, and `process` are forbidden. HTTP goes through the `http` namespace: `await http.get({ url })` and the other methods.",
                 ]
             )
             return lines
