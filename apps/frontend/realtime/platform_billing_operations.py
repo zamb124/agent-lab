@@ -11,7 +11,6 @@ from apps.frontend.di import Di
 from apps.frontend.models import (
     PlatformBillingBalanceGrantRequest,
     PlatformBillingBalanceGrantResponse,
-    PlatformBillingCompaniesOverviewResponse,
     PlatformBillingCompanyOverviewItem,
     PlatformBillingCompanyPricesResponse,
     PlatformBillingCompanyResolveResponse,
@@ -181,14 +180,15 @@ async def resolve_company_for_billing_admin(raw: str) -> Company:
 
 async def op_platform_billing_companies_overview(
     payload: PlatformBillingOverviewPayload, *, user: User, di: Di
-) -> PlatformBillingCompaniesOverviewResponse:
+) -> OffsetPage[PlatformBillingCompanyOverviewItem]:
     _ = user
     _ = await require_system_admin(di.authz_service)
-    companies, has_more = await Company.page_named_after_system_by_name_and_company_id_asc(
+    companies, _ = await Company.page_named_after_system_by_name_and_company_id_asc(
         limit=payload.limit,
         offset=payload.offset,
     )
-    return PlatformBillingCompaniesOverviewResponse(
+    total = await Company.count_all()
+    return OffsetPage[PlatformBillingCompanyOverviewItem](
         items=[
             PlatformBillingCompanyOverviewItem(
                 company_id=company.company_id,
@@ -202,7 +202,9 @@ async def op_platform_billing_companies_overview(
             )
             for company in companies
         ],
-        has_more=has_more,
+        total=total,
+        limit=payload.limit,
+        offset=payload.offset,
     )
 
 

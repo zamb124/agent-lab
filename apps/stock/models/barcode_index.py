@@ -18,12 +18,13 @@ from oxyde import Field as DbField
 from oxyde import Index
 from oxyde.exceptions import UniqueViolationError
 
-from apps.stock.models.common import STOCK_DB, new_id
+from apps.stock.models.common import STOCK_DB
 from apps.stock.models.enums import (
     StockBarcodeEntityType,
 )
 from core.errors.boundary import PlatformConflictError
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -90,7 +91,7 @@ class StockBarcodeIndex(PlatformModel):
         try:
             return await cls.create(
                 cls(
-                    barcode_id=new_id("bcd"),
+                    barcode_id=generate_id("bcd"),
                     company_id=company_id,
                     barcode=code,
                     entity_type=entity_type,

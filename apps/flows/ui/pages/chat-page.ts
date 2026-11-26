@@ -28,14 +28,14 @@ export class ChatPage extends PlatformPage {
         branchId: { type: String, attribute: 'branch-id' },
         sessionId: { type: String, attribute: 'session-id' },
         _contextId: { state: true },
-        _openingNewContext: { state: true },
+        _resettingContext: { state: true },
         _isMobile: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
     declare sessionId: string;
     declare _contextId: string;
-    declare _openingNewContext: boolean;
+    declare _resettingContext: boolean;
     declare _isMobile: boolean;
 ;
 
@@ -75,7 +75,7 @@ export class ChatPage extends PlatformPage {
         this.branchId = 'base';
         this.sessionId = '';
         this._contextId = '';
-        this._openingNewContext = false;
+        this._resettingContext = false;
         this._isMobile = false;
         this._flows = this.useResource('flows/flows');
     }
@@ -104,13 +104,13 @@ export class ChatPage extends PlatformPage {
     }
 
     override updated(changed: PropertyValues<this>): void {
-        if (changed.has('flowId') || this._openingNewContext) {
+        if (changed.has('flowId') || this._resettingContext) {
             return;
         }
         // A session belongs to the branch it was created with, so switching branch
         // cannot continue it — open a fresh screen on the selected branch.
         if (changed.has('branchId') && typeof changed.get('branchId') === 'string') {
-            void this._newContext();
+            void this._resetContext();
             return;
         }
         // Sidebar "open chat" navigates to flow_chat (no session). Same flow keeps the
@@ -124,7 +124,7 @@ export class ChatPage extends PlatformPage {
         if (!hadSession || !sessionCleared) {
             return;
         }
-        void this._newContext();
+        void this._resetContext();
     }
 
     _renderer(): PlatformFlowUI | null {
@@ -228,15 +228,15 @@ export class ChatPage extends PlatformPage {
         if (this.branchId && this.branchId !== 'base') this.navigate('flow_editor_branch', { flowId: this.flowId, branchId: this.branchId });
         else this.navigate('flow_editor', { flowId: this.flowId });
     }
-    async _newContext() {
-        if (this._openingNewContext) {
+    async _resetContext() {
+        if (this._resettingContext) {
             return;
         }
         const renderer = this._renderer();
         if (renderer === null) {
             throw new Error('chat-page: platform-flow-ui is required for New screen');
         }
-        this._openingNewContext = true;
+        this._resettingContext = true;
         try {
             await renderer.startNewContext();
             const contextId = renderer.contextId;
@@ -245,7 +245,7 @@ export class ChatPage extends PlatformPage {
             }
             this._navigateToSession(`${this.flowId}:${contextId}`);
         } finally {
-            this._openingNewContext = false;
+            this._resettingContext = false;
         }
     }
 
@@ -297,7 +297,7 @@ export class ChatPage extends PlatformPage {
                     </platform-button>
                     <platform-button variant="ghost" density="compact" ?icon-only=${this._isMobile}
                         aria-label=${this.t('chat_page.new_screen')} title=${this.t('chat_page.new_screen')}
-                        @click=${() => this._newContext()}>
+                        @click=${() => this._resetContext()}>
                         <platform-icon name="plus" size="15"></platform-icon>${this._isMobile ? nothing : ` ${this.t('chat_page.new_screen')}`}
                     </platform-button>
                     <platform-button variant="secondary" density="compact" ?icon-only=${this._isMobile}

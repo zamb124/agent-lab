@@ -430,7 +430,7 @@ async def op_pages_move(
             namespace=scope.namespace,
             user_id=scope.user_id,
             wiki_page_id=payload.wiki_page_id,
-            new_parent_page_id=payload.parent_page_id,
+            parent_page_id=payload.parent_page_id,
             position=payload.position,
         )
     except PlatformNotFoundError as exc:
@@ -460,7 +460,7 @@ async def op_pages_move_namespace(
             target_namespace=target.name,
             user_id=scope.user_id,
             wiki_page_id=payload.wiki_page_id,
-            new_parent_page_id=payload.parent_page_id,
+            parent_page_id=payload.parent_page_id,
         )
     except PlatformNotFoundError as exc:
         raise_not_found(exc)

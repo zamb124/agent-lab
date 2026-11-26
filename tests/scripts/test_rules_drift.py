@@ -5,13 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from scripts.gates.repo.rules_drift import (
+    apps_dir_errors,
     command_errors,
     dead_path_errors,
     expand_service_names,
     js_mask_errors,
+    md_link_errors,
     numbering_errors,
     pair_errors,
+    path_patterns,
     rule_frontmatter_errors,
+    script_name_errors,
     section_errors,
     stop_word_errors,
     symbol_errors,
@@ -37,6 +41,43 @@ def test_dead_path() -> None:
     text = "сервис собирает `apps/voice/container.py` и `apps/shop/main.py`"
     errors = dead_path_errors(REPO, "ghost_rule", text)
     assert len(errors) == 1 and "apps/voice/container.py" in errors[0]
+
+
+def test_placeholder_path_must_match_a_file() -> None:
+    """Шаблон пути — не пропуск: `<x>`, `{a,b}` и `NNNN` должны совпасть хотя бы с одним файлом."""
+    text = (
+        "`apps/<svc>/realtime/command_router.py`, `migrations/<db>/NNNN_<name>.py`, "
+        "`apps/{shop,stock}/worker.py` и `core/frontend/static/lib/wire/<domain>.gen.ts`"
+    )
+    errors = dead_path_errors(REPO, "ghost_rule", text)
+    assert errors == ["ghost_rule: мёртвый путь `core/frontend/static/lib/wire/<domain>.gen.ts`"]
+
+
+def test_path_patterns_expand_alternatives() -> None:
+    assert path_patterns("apps/{shop,stock}/<x>.py") == ["apps/shop/*.py", "apps/stock/*.py"]
+    assert path_patterns("migrations/<db>/NNNN_<name>.py") == ["migrations/*/[0-9][0-9][0-9][0-9]_*.py"]
+
+
+def test_dead_path_inside_code_fence() -> None:
+    text = "```bash\nuv run python scripts/gates/repo/rules_drift.py\nbash scripts/gates/ghost_gate.sh\n```\n"
+    errors = dead_path_errors(REPO, "ghost_skill", text)
+    assert errors == ["ghost_skill: мёртвый путь `scripts/gates/ghost_gate.sh`"]
+
+
+def test_md_links_resolve_from_document_dir(tmp_path: Path) -> None:
+    doc = tmp_path / "skill" / "SKILL.md"
+    doc.parent.mkdir()
+    _ = (tmp_path / "real.md").write_text("x", encoding="utf-8")
+    text = "[a](../real.md) [b](../ghost.md) [c](mdc:real.md) [d](https://example.com) `[e](ghost.md)` [@Имя](entity:UUID)"
+    errors = md_link_errors(tmp_path, doc, "ghost_skill", text)
+    assert errors == ["ghost_skill: мёртвая ссылка (../ghost.md)"]
+
+
+def test_script_names_exist_in_repo() -> None:
+    basenames = frozenset({"ratchet_counts.py", "test_shop_commands.py"})
+    text = "`check_ratchet_counts.py --update`, `ratchet_counts.py`, `test_<svc>_commands.py`, `dependencies.py`"
+    errors = script_name_errors("ghost_skill", text, basenames)
+    assert errors == ["ghost_skill: файл `check_ratchet_counts.py` не найден в репозитории"]
 
 
 def test_stop_words_outside_backticks() -> None:
@@ -86,6 +127,16 @@ def test_commands(tmp_path: Path) -> None:
 def test_expand_service_names() -> None:
     assert expand_service_names("code_runner_python, _node, _go") == [
         "code_runner_python", "code_runner_node", "code_runner_go",
+    ]
+
+
+def test_apps_dirs_match_service_table() -> None:
+    """Каталог apps/ вне таблицы и процесс таблицы без каталога — дрейф; idle и test_a2a_sample — нет."""
+    main_text = "## Сервисы и стек\n\n| Сервис | Порт | Роль |\n|---|---|---|\n| shop | 8027 | витрина |\n| geo | 8028 | гео |\n"
+    errors = apps_dir_errors(main_text, ["shop", "idle", "test_a2a_sample", "drafts"])
+    assert errors == [
+        "main.mdc: каталог `apps/drafts` не процесс из «Сервисы и стек»",
+        "main.mdc: процесс `geo` без каталога `apps/geo`",
     ]
 
 

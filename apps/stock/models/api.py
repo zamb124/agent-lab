@@ -422,7 +422,7 @@ class StockProductValueResponse(StrictBaseModel):
 class StockValuationRevaluePayload(StrictBaseModel):
     product_id: str
     value_delta: Decimal | None = None
-    new_price: Decimal | None = Field(default=None, ge=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
     description: str = Field(default="", max_length=512)
     idempotency_key: str | None = Field(default=None, max_length=128)
 

@@ -25,19 +25,21 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from apps.stock.models.common import STOCK_DB, new_id, stock_command_lane
+from apps.stock.models.common import STOCK_DB, stock_command_lane
 from apps.stock.models.enums import StockMoveLineState, StockWaveState
 from apps.stock.models.events import (
     STOCK_WAVE_RELEASED,
     StockWaveReleasedPayload,
     company_event,
 )
+from apps.stock.models.move_line import StockMoveLine
 from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -134,8 +136,6 @@ class StockWave(PlatformModel):
         Строка, уже в другой волне, отклоняет создание: задание не
         должно ехать в двух сменных нарядах сразу.
         """
-        from apps.stock.models.move_line import StockMoveLine
-
         async def body(_scope: LaneScope) -> LaneOutcome[StockWave]:
             line_ids = list(move_line_ids)
             if move_ids:
@@ -181,7 +181,7 @@ class StockWave(PlatformModel):
                     stops.append(line.transfer_id)
             stop_of = {tid: index for index, tid in enumerate(stops)}
             wave = cls(
-                wave_id=new_id("wav"),
+                wave_id=generate_id("wav"),
                 company_id=company_id,
                 warehouse_id=warehouse_id,
                 name=name or f"WAVE-{utcnow():%Y%m%d-%H%M%S}",
@@ -296,8 +296,6 @@ class StockWave(PlatformModel):
     @classmethod
     async def mark_done_when_no_open_lines(cls, company_id: str, wave_id: str) -> None:
         """Открытые строки не меняют волну. Если открытых нет, волна в RELEASED становится DONE. Своей транзакции нет: читает уже закоммиченные строки."""
-        from apps.stock.models.move_line import StockMoveLine
-
         open_count = await StockMoveLine.objects.filter(
             company_id=company_id,
             wave_id=wave_id,

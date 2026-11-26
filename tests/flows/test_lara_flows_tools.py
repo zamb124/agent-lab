@@ -185,14 +185,14 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
-    new_prompt = f"Updated prompt {unique_id}"
+    updated_prompt = f"Updated prompt {unique_id}"
     patch_node = _bound(flows_patch_node, di)
     propose_raw = await patch_node._run_impl(
         {
             "flow_id": flow_id,
             "branch_id": "base",
             "node_id": "main",
-            "patch_json": json.dumps({"prompt": new_prompt}),
+            "patch_json": json.dumps({"prompt": updated_prompt}),
             "mode": "propose",
         },
         state,
@@ -202,7 +202,7 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
     assert proposed["success"] is True
     preview = conversation_block(state, f"flows-node-preview-{pending_action_id}")
     assert isinstance(preview, FlowUIActionPreview)
-    assert preview.parameters["changes"]["prompt"] == new_prompt
+    assert preview.parameters["changes"]["prompt"] == updated_prompt
     apply_button = conversation_block(state, f"flows-node-preview-{pending_action_id}-apply")
     assert isinstance(apply_button, FlowUIButton)
     assert apply_button.action is not None
@@ -213,7 +213,7 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
     )
     data = json.loads(apply_raw)
     assert data["success"] is True
-    assert data["node_after"]["prompt"] == new_prompt
+    assert data["node_after"]["prompt"] == updated_prompt
     applied = conversation_blocks(state)[-1]
     assert isinstance(applied, FlowUIActionResult)
     assert applied.block_id == f"flows-node-apply-{pending_action_id}"
@@ -222,7 +222,7 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
         f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system
     )
     assert flow_resp.status_code == 200, flow_resp.text
-    assert flow_resp.json()["nodes"]["main"]["prompt"] == new_prompt
+    assert flow_resp.json()["nodes"]["main"]["prompt"] == updated_prompt
 
 
 @pytest.mark.asyncio

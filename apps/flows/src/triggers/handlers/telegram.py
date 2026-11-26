@@ -271,8 +271,7 @@ class TelegramTriggerHandler(BaseTriggerHandler):
         await self._validate_update(trigger, update)
 
         exec_trigger = trigger.model_copy(deep=True)
-        combined = {**dict(exec_trigger.input_mapping), **dict(exec_trigger.output_mapping)}
-        if not combined:
+        if not exec_trigger.output_mapping:
             exec_trigger.output_mapping = self._default_mapping_for_update(update)
 
         result = await self._executor.execute(

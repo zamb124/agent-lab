@@ -28,7 +28,7 @@ import { buildSyncMessageFileCreateSpecJson } from '@platform/lib/utils/file-cre
 import '@platform/lib/components/platform-icon.js';
 import { SYNC_MESSAGE_TEXT_MAX_CHARS } from './_helpers/sync-limits.js';
 import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
-import { getUserMediaCompat, hasGetUserMediaApi, pickVoiceMimeType } from '@platform/lib/utils/voice-recording.js';
+import { hasGetUserMediaApi, pickVoiceMimeType } from '@platform/lib/utils/voice-recording.js';
 import { formatDurationMs } from '@platform/lib/utils/format-duration.js';
 
 const TYPING_DEBOUNCE_MS = 1500;
@@ -684,7 +684,7 @@ export class SyncMessageComposer extends PlatformElement {
         }
         let stream: MediaStream;
         try {
-            stream = await getUserMediaCompat({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         } catch (err) {
             const code = isPlainRecord(err) && typeof err.name === 'string' ? err.name : '';
             const i18nKey = code === 'NotAllowedError' || code === 'SecurityError'

@@ -11,7 +11,7 @@ alwaysApply: false
 
 ## Модель
 
-- `Namespace` — таблица `namespaces`, алиас `shared`; первичный ключ `namespace_id` = `{company_id}:{name}`, уникальность `(company_id, name)`; адрес внутри компании — `name`. `partial_company_rows_by_namespace_id_asc(*, limit) -> list[Namespace]` — строки с `company_id IS NOT NULL`, только `name`, `company_id`, `kind`, `owner_user_id`, `ORDER BY namespace_id ASC`. `limit is None` не ограничивает. `Namespace.list_for_kinds_by_name_asc(kinds, *, limit, offset) -> list[Namespace]` — окно пространств этих `kind`, `ORDER BY name ASC`. Сырой SQL обходит scope менеджера.
+- `Namespace` (`core/models/identity_models/namespace.py`) — таблица `namespaces`, алиас `shared`; первичный ключ `namespace_id` = `{company_id}:{name}`, уникальность `(company_id, name)`; адрес внутри компании — `name`. `partial_company_rows_by_namespace_id_asc(*, limit) -> list[Namespace]` — строки с `company_id IS NOT NULL`, только `name`, `company_id`, `kind`, `owner_user_id`, `ORDER BY namespace_id ASC`. `limit is None` не ограничивает. `Namespace.list_for_kinds_by_name_asc(kinds, *, limit, offset) -> list[Namespace]` — окно пространств этих `kind`, `ORDER BY name ASC`. Сырой SQL обходит scope менеджера.
 - Поля домена: `kind`, `owner_user_id` (обязателен при `kind=personal`, иначе `null`), `is_default`, `sync_settings`, `crm_settings`.
 - `kind`:
 
@@ -24,7 +24,7 @@ alwaysApply: false
 ## Инварианты
 
 1. Член компании всегда имеет ровно один personal namespace: `name = user-{user_id}`, `description = User.name`; создаёт `NamespaceService.ensure_personal_namespace(user_id, display_name=...)` после записи членства. `[без гейта]`
-2. Единственная точка создания, изменения и удаления строки — `NamespaceService`; каждое изменение сопровождается dual-write OpenFGA в том же call path (fail-closed); `ensure_default`, `ensure_exists`, `get_or_create` дописывают tuples, если строка есть, а tuples нет.
+2. Единственная точка создания, изменения и удаления строки — `NamespaceService`; каждое изменение сопровождается dual-write OpenFGA в том же call path (fail-closed); `ensure_default`, `ensure_exists`, `get_or_create` дописывают tuples, если строка есть, а tuples нет; `kind` существующей строки не меняют — явный другой `kind` в `get_or_create` — `PlatformConflictError`.
 3. OpenFGA type — `platform_namespace:{company_id}/{name}`; Check до existence (`AuthzService.require_can_view`): нет права — 403, 404 — только после успешного Check → `authorization.mdc`.
 4. Почта и личная семантика пишут только в personal namespace владельца; несколько `MailboxBinding` пользователя — один personal namespace с `mailbox_binding_id` в metadata. `[без гейта]`
 5. RAG `namespace_id` для `company_workspace` и `personal` — `Namespace.name` плюс фильтр `company_id` в поиске; `technical` — свой slug в том же реестре; запись и поиск RAG требуют строки реестра (`require_registered_rag_namespace`) → `rag.mdc`.

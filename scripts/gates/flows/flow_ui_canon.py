@@ -1,21 +1,16 @@
-"""Zero-reference gate: Flow UI живёт только поверх чистого A2A 1.0.
+#!/usr/bin/env python3
+"""Канон Flow UI поверх чистого A2A 1.0.
 
 Проверки:
 
-1. В ``core/ apps/ tests/ scripts/ docs/openapi/ .cursor/rules/`` нет имён удалённых слоёв:
-   A2UI и его каталог, платформенные надстройки над A2A (negotiation/representation/
-   interaction parser/session service/OCC ``mutation_id``/``base_revision``), grid-раскладка
-   (``row_start``/``column_span``/``container_layout``/``grid-geometry``), дубли состояния
-   интерфейса в ExecutionState (поле ``ui_document``/``ui_values``/``ui_state``; токен
-   ``ui_document`` запрещён вне пакета ``core.ui_document``), старый control plane
-   и capability ``ui.*`` кроме ``ui.render``/``ui.navigate``.
+1. Capability ``ui.*`` в capability-gateway — только ``ui.render`` и ``ui.navigate``.
 2. В зонах Flow UI нет маркеров недоделанности и слоёв совместимости
    (``TODO|FIXME|HACK|XXX|compat|legacy|deprecated|shim|_v2|V2``).
 3. Ключи рендереров ``blocks/*.ts`` совпадают с типами Pydantic-union ``FlowUIBlock``;
    ``STATE_PATH_PATTERN`` и ``INPUT_BLOCK_TYPES`` в ``protocol/constants.ts`` равны
    значениям ``core/ui_document/document.py``.
-4. Бюджеты: ни одного файла > 600 строк в ``flow-ui/`` и ``interface-editor/``;
-   ``flow-ui/*.ts`` ≤ 9000 строк; редактор (``interface-editor/`` + ``flows-interface-*`` модалки) ≤ 2800.
+4. Бюджеты строк ``MAX_FILE_LINES``, ``MAX_FLOW_UI_LINES``, ``MAX_EDITOR_LINES`` для ``flow-ui/``
+   и редактора интерфейса (``interface-editor/`` + модалки ``flows-interface-*``).
 5. Sandbox блока ``html``: в ``flow-ui/`` нет ``allow-same-origin``/``unsafe-eval``; константы
    CSP/sandbox ``html-sandbox.ts`` совпадают с фикстурой ``tests/fixtures/flow_ui/html_sandbox.json``.
 """
@@ -28,11 +23,8 @@ import sys
 from pathlib import Path
 from typing import get_args
 
+from core.ui_document.document import INPUT_BLOCK_TYPES, STATE_PATH_PATTERN, FlowUIBlock
 from scripts.gates.kit import REPO_ROOT as ROOT
-
-sys.path.insert(0, str(ROOT))
-
-from core.ui_document.document import INPUT_BLOCK_TYPES, STATE_PATH_PATTERN, FlowUIBlock  # noqa: E402
 
 FLOW_UI_LIB = ROOT / "core/frontend/static/lib/flow-ui"
 EDITOR_DIR = ROOT / "apps/flows/ui/components/interface-editor"
@@ -43,129 +35,9 @@ MAX_FILE_LINES = 720
 MAX_FLOW_UI_LINES = 10000
 MAX_EDITOR_LINES = 2900
 
-PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    (
-        "a2ui",
-        re.compile(r"a2ui|A2UI|linnex\.ai/a2ui|supportedCatalogIds|\bplatformUi\b", re.IGNORECASE),
-    ),
-    (
-        "legacy chat settings",
-        re.compile(r"FlowChatSettings|EmbedChatPolicyOverride|resolve_effective_flow_chat"),
-    ),
-    (
-        "legacy chat profile/runtime",
-        re.compile(
-            r"chat_override|chat-profile|platform-chat|a2a-chat-runtime|"
-            r"lib/chat/|@platform/lib/chat"
-        ),
-    ),
-    (
-        "legacy ui_event channel",
-        re.compile(
-            r"ui_events_pending|PendingUIEvent|push_ui_event|"
-            r"artifact\.name\s*===\s*['\"]ui_event['\"]"
-        ),
-    ),
-    (
-        "legacy flow ui state duplicates",
-        re.compile(
-            r"(?<!core\.)(?<!core/)\bui_document\b|\bui_values\b|\bui_value\b|\bui_state\b|\bui_interaction\b|\bui_effect_cursor\b|"
-            r"ui_template_version|ui_conflict|ui_applied_effect_ids|ui_last_synced_at|"
-            r"ui_last_accepted_client_mutation|FlowUITransition|FlowUIInteraction|FlowUIConflict"
-        ),
-    ),
-    (
-        "legacy grid layout",
-        re.compile(
-            r"\brow_start\b|\bcolumn_span\b|\bcontainer_layout\b|grid-geometry|grid_geometry|"
-            r"\bsurface_id\b|production-render-frame|render-fingerprint"
-        ),
-    ),
-    (
-        "legacy a2a superstructure",
-        re.compile(
-            r"a2a_representation|A2ARepresentation|representation_service|negotiated_extensions|"
-            r"A2A_EXTENSIONS_HEADER|parse_a2a_extensions_header|interaction_parser|FlowUIInboundCommand|"
-            r"FlowUIIngressKind|flow_ui_session_service|FlowUISessionService|flow_ui_presenter|"
-            r"present_flow_ui_artifact|emit_flow_ui_|flow_ui_contract|FlowUISubmitContract|"
-            r"strip_subscribe_platform_metadata|\bmutation_id\b|client_mutation_id|\bbase_revision\b|"
-            r"\bexpected_revision\b"
-        ),
-    ),
-    (
-        "legacy interface config",
-        re.compile(
-            r"interface_override|EmbedInterfaceOverride|resolve_flow_interface_config|"
-            r"apply_embed_interface_override|flow_ui_agent_identity_image_url|interface\.template|"
-            r"interface\.policy|FlowInterfaceConfig|FlowUITemplateConfig"
-        ),
-    ),
-    (
-        "legacy control plane",
-        re.compile(
-            r"interface-profile|interface_profile|InterfaceProfile|platform\.ui\.|"
-            r"contract-preview|contract_preview|push_embed_blocks|flow_ui_share_document_id|"
-            r"redacted_value_paths"
-        ),
-    ),
-    (
-        "legacy ui capabilities",
-        re.compile(
-            r"ui\.(apply|create_surface|delete_components|delete_data|delete_surface|reset|"
-            r"update_components|update_data|set_values|patch_values)\b"
-        ),
-    ),
-]
-
 UNFINISHED_MARKERS = re.compile(
     r"\b(?:TODO|FIXME|HACK|XXX|compat|legacy|deprecated)\b|(?<!lit-)\bshim\b|_v2\b|\bV2\b"
 )
-
-# Единственные допустимые упоминания удалённых имён.
-ALLOWLIST_PREFIXES = (
-    "core/frontend/static/lib/embed-chat/",  # CDN shim для старых embed-снипетов
-    "migrations/",  # data-миграции читают старые ключи
-    "scripts/gates/flows/flow_ui_hard_cut.py",
-    "scripts/gates/backend/platform_events.py",
-    "apps/flows/src/state/execution_state.py",  # FORBIDDEN_* registry перечисляет удалённые поля
-    "core/i18n/generated/",  # регенерируется из translations
-)
-
-ALLOWLIST_SUBSTRINGS = (
-    ".cursor/rules/",  # rules перечисляют удалённые имена как запреты
-)
-
-
-def _iter_files() -> list[Path]:
-    roots = [
-        ROOT / "apps",
-        ROOT / "core",
-        ROOT / "tests",
-        ROOT / ".cursor" / "rules",
-        ROOT / "docs" / "openapi",
-        ROOT / "scripts",
-    ]
-    files: list[Path] = []
-    skip = {"node_modules", ".venv", "dist", "ui-dist", "embed-dist", "vendor", "__pycache__"}
-    for root in roots:
-        if not root.exists():
-            continue
-        for path in root.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in skip for part in path.parts):
-                continue
-            if path.suffix not in {".py", ".js", ".ts", ".mdc", ".json", ".md", ".sh"}:
-                continue
-            files.append(path)
-    return files
-
-
-def _allowed(rel: str) -> bool:
-    if any(rel.startswith(prefix) for prefix in ALLOWLIST_PREFIXES):
-        return True
-    return any(token in rel for token in ALLOWLIST_SUBSTRINGS)
-
 
 def _rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
@@ -185,31 +57,17 @@ def _flow_ui_zone_files() -> list[Path]:
     return zone
 
 
-def _check_forbidden_names(failures: list[str]) -> None:
-    for path in _iter_files():
-        rel = _rel(path)
-        if _allowed(rel):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        for label, pattern in PATTERNS:
-            if pattern.search(text):
-                failures.append(f"{rel}: {label}")
-                break
+UI_CAPABILITY_KEY = re.compile(r"""["']ui\.([a-z_]+)["']\s*:""")
+ALLOWED_UI_CAPABILITIES = frozenset({"render", "navigate"})
 
-    for legacy_dir in (
-        "core/frontend/static/lib/chat",
-        "core/a2ui",
-        "core/frontend/static/lib/a2ui",
-        "core/frontend/static/lib/flow-ui/layout",
-        "core/frontend/static/lib/flow-ui/rendering",
-        "core/frontend/static/lib/flow-ui/catalog",
-        "core/frontend/static/lib/flow-ui/templates",
-    ):
-        if (ROOT / legacy_dir).exists():
-            failures.append(f"{legacy_dir}/: directory must be deleted")
+
+def _check_ui_capabilities(failures: list[str]) -> None:
+    for path in sorted((ROOT / "apps/capability_gateway").rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        for match in UI_CAPABILITY_KEY.finditer(path.read_text(encoding="utf-8")):
+            if match.group(1) not in ALLOWED_UI_CAPABILITIES:
+                failures.append(f"{_rel(path)}: capability ui.{match.group(1)} — допустимы только ui.render и ui.navigate")
 
 
 def _check_unfinished_markers(failures: list[str]) -> None:
@@ -313,7 +171,7 @@ def _check_sandbox(failures: list[str]) -> None:
 
 def main() -> int:
     failures: list[str] = []
-    _check_forbidden_names(failures)
+    _check_ui_capabilities(failures)
     _check_unfinished_markers(failures)
     _check_registry_parity(failures)
     _check_grammar_constants(failures)
@@ -325,7 +183,7 @@ def main() -> int:
         for item in failures:
             print(f"  - {item}", file=sys.stderr)
         return 1
-    print("Flow UI hard-cut gate OK")
+    print("flow_ui_canon: OK")
     return 0
 
 

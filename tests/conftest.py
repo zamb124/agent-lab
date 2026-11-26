@@ -149,8 +149,8 @@ from apps.flows.main import (  # noqa: E402 — импорт задаёт settin
 from apps.flows.src.models import FlowConfig, NodeConfig  # noqa: E402
 from apps.flows.src.tasks.flow_tasks import process_flow_task  # noqa: E402
 from core.clients.llm import MockLLM, get_global_mock_llm, setup_mock_responses  # noqa: E402
-from core.context import Context, User  # noqa: E402
-from core.models.identity_models import Company  # noqa: E402
+from core.models.context_models import Context  # noqa: E402
+from core.models.identity_models import Company, User  # noqa: E402
 from core.tracing.provider import shutdown_tracing  # noqa: E402
 from tests.fixtures.ai_provider_defaults import make_test_company  # noqa: E402
 from tests.fixtures.service_processes import ServiceProcesses  # noqa: E402
@@ -197,7 +197,7 @@ async def _applied_migration_names(db_url: str) -> set[str] | None:
     from core.db.postgres_service_databases import open_postgres_connection
 
     try:
-        connection = await open_postgres_connection(db_url)
+        connection = await open_postgres_connection(db_url, command_timeout=120.0)
     except Exception:
         return None
     try:

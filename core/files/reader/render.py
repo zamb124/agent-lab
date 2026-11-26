@@ -209,6 +209,7 @@ async def render_file_result(
     next_actions = _build_next_actions(
         tool_name=tool_name,
         file_name=extract.file_name,
+        file_id=file_id,
         has_more=has_more,
         next_page_start=next_page_start,
         page_summarizations=args.page_summarizations,
@@ -240,6 +241,7 @@ def _build_next_actions(
     *,
     tool_name: str,
     file_name: str,
+    file_id: str | None,
     has_more: bool,
     next_page_start: int,
     page_summarizations: bool,
@@ -248,7 +250,12 @@ def _build_next_actions(
 ) -> list[str]:
     if not has_more:
         return []
-    quoted = f'names=["{file_name}"]'
+    if tool_name == "files.read":
+        if file_id is None or file_id == "":
+            raise ValueError("files.read continuation requires file_id")
+        quoted = f'file_ids=["{file_id}"]'
+    else:
+        quoted = f'names=["{file_name}"]'
     actions: list[str] = []
     if budget_stalled:
         bigger = min(budget * 2, MAX_READ_BUDGET)

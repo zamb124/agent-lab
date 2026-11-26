@@ -26,8 +26,8 @@ from core.clients.geocoding.nominatim import NominatimGeocoder
 from core.clients.service_client import ServiceClient
 from core.config.models import GeocodingConfig
 from core.customers.address_service import CustomerAddressService
-from core.customers.contracts import new_id
 from core.customers.models import CustomerAddress
+from core.utils.ids import generate_id
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
 
 _SHOPS = f"{API_PREFIX}/shops"
@@ -83,7 +83,7 @@ async def _save_address(
     customer_id: str, lat: float, lng: float, address: str
 ) -> CustomerAddress:
     row = CustomerAddress(
-        customer_address_id=new_id("caddr"),
+        customer_address_id=generate_id("caddr"),
         customer_id=customer_id,
         label="Дом",
         address=address,

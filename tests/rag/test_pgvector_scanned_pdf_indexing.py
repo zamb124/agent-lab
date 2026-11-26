@@ -33,14 +33,14 @@ async def test_pgvector_indexes_scanned_pdf_with_hybrid_ocr(
     document_id = f"doc_{uuid.uuid4().hex[:12]}"
     raw = pdf_path.read_bytes()
 
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-        _ = tmp.write(raw)
-        tmp_path = tmp.name
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as pdf_file:
+        _ = pdf_file.write(raw)
+        scanned_pdf_path = pdf_file.name
 
     try:
         doc = await rag_provider_pgvector.upload_document_from_file(
             ns_name,
-            tmp_path,
+            scanned_pdf_path,
             document_name="single_table.pdf",
             metadata=_upload_metadata(
                 rag_company_id,
@@ -48,7 +48,7 @@ async def test_pgvector_indexes_scanned_pdf_with_hybrid_ocr(
             ),
         )
     finally:
-        os.unlink(tmp_path)
+        os.unlink(scanned_pdf_path)
 
     assert doc.document_id == document_id
     chunk_count = await _vector_chunk_count(ns_name, rag_company_id)

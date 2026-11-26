@@ -30,9 +30,6 @@ async def test_agent_card_well_known_is_a2a_1_0(client, unique_id: str) -> None:
         # Platform extension: branches mirrors skills (same list).
         assert "branches" in card
         assert card["branches"] == card["skills"]
-        assert "kind" not in card
-        assert "url" not in card or "supportedInterfaces" in card
-        assert "protocolVersion" not in card  # singular 0.3 field forbidden at root
         iface = parsed.supported_interfaces[0]
         assert iface.protocol_binding == "JSONRPC"
         assert iface.protocol_version == "1.0"

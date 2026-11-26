@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from copy import deepcopy
 from typing import override
@@ -28,6 +30,8 @@ from apps.flows.src.state.mutation_policy import (
     should_skip_field_on_user_returned_state_copy,
 )
 from core.capabilities import (
+    CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS,
+    CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
     CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
     CODE_SANDBOX_MEMORY_LIMIT_MB,
     CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
@@ -63,8 +67,53 @@ from core.types import JsonObject, JsonValue
 
 CAPABILITY_MANIFEST_PATH = "/capability-gateway/api/v1/capabilities/manifest"
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
+_GATEWAY_MANIFEST_TTL_SECONDS = 60.0
+_TOOLS_MANIFEST_TTL_SECONDS = 5.0
 
 logger = get_logger(__name__)
+
+
+class _CachedManifest:
+    manifest: CapabilityManifest
+    stored_at: float
+
+    def __init__(self, manifest: CapabilityManifest, stored_at: float) -> None:
+        self.manifest = manifest
+        self.stored_at = stored_at
+
+
+_gateway_manifest: _CachedManifest | None = None
+_gateway_manifest_lock = asyncio.Lock()
+_tools_manifests: dict[tuple[str, str], _CachedManifest] = {}
+_tools_manifest_locks: dict[tuple[str, str], asyncio.Lock] = {}
+_tools_manifest_locks_guard = asyncio.Lock()
+
+
+def _sandbox_wall_time_limit_seconds() -> int:
+    return min(
+        CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
+        get_node_execution_wall_time_cap_seconds(),
+    )
+
+
+def _sandbox_cpu_time_limit_seconds(wall_time_limit_seconds: int) -> int:
+    return min(CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS, wall_time_limit_seconds)
+
+
+def _tools_manifest_cache_key() -> tuple[str, str] | None:
+    context = get_context()
+    if context is None or context.active_company is None:
+        return None
+    namespace = (context.active_namespace or "").strip()
+    return (context.active_company.company_id, namespace)
+
+
+def _fresh_manifest(cached: _CachedManifest | None, ttl_seconds: float) -> CapabilityManifest | None:
+    if cached is None:
+        return None
+    if time.monotonic() - cached.stored_at >= ttl_seconds:
+        return None
+    return cached.manifest.model_copy(deep=True)
 
 
 def _frozen_fields_differ(
@@ -111,6 +160,61 @@ def _merge_returned_state_fields(
         state[field_name] = field_value
 
 
+async def _load_gateway_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
+    global _gateway_manifest
+    cached = _fresh_manifest(_gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
+    if cached is not None:
+        return cached
+    async with _gateway_manifest_lock:
+        cached = _fresh_manifest(_gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
+        if cached is not None:
+            return cached
+        raw_gateway = await client.get(
+            "capability_gateway",
+            CAPABILITY_MANIFEST_PATH,
+            timeout=timeout,
+        )
+        manifest = CapabilityManifest.model_validate(raw_gateway)
+        _gateway_manifest = _CachedManifest(manifest, time.monotonic())
+        return manifest.model_copy(deep=True)
+
+
+async def _tools_manifest_lock(cache_key: tuple[str, str]) -> asyncio.Lock:
+    async with _tools_manifest_locks_guard:
+        lock = _tools_manifest_locks.get(cache_key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _tools_manifest_locks[cache_key] = lock
+        return lock
+
+
+async def _load_tools_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
+    cache_key = _tools_manifest_cache_key()
+    if cache_key is not None:
+        cached = _fresh_manifest(_tools_manifests.get(cache_key), _TOOLS_MANIFEST_TTL_SECONDS)
+        if cached is not None:
+            return cached
+        lock = await _tools_manifest_lock(cache_key)
+        async with lock:
+            cached = _fresh_manifest(_tools_manifests.get(cache_key), _TOOLS_MANIFEST_TTL_SECONDS)
+            if cached is not None:
+                return cached
+            raw_tools = await client.get(
+                "flows",
+                TOOL_RUNTIME_MANIFEST_PATH,
+                timeout=timeout,
+            )
+            manifest = CapabilityManifest.model_validate(raw_tools)
+            _tools_manifests[cache_key] = _CachedManifest(manifest, time.monotonic())
+            return manifest.model_copy(deep=True)
+    raw_tools = await client.get(
+        "flows",
+        TOOL_RUNTIME_MANIFEST_PATH,
+        timeout=timeout,
+    )
+    return CapabilityManifest.model_validate(raw_tools)
+
+
 async def load_sandbox_capability_manifest(
     *,
     allowed_capabilities: list[str] | None = None,
@@ -120,21 +224,9 @@ async def load_sandbox_capability_manifest(
     # Gateway без AuthMiddleware: только platform caps + builtins.
     # Company tools — с текущего flows context (signed headers), иначе
     # sandbox не видит только что созданный tool_repository row.
-    # Таймаут = wall_time ноды: gateway/flows может быть занят длинным capability
-    # (read_file, images.edit) — короткий таймаут убивал ноду до старта кода.
-    manifest_timeout = float(get_node_execution_wall_time_cap_seconds())
-    raw_gateway = await client.get(
-        "capability_gateway",
-        CAPABILITY_MANIFEST_PATH,
-        timeout=manifest_timeout,
-    )
-    raw_tools = await client.get(
-        "flows",
-        TOOL_RUNTIME_MANIFEST_PATH,
-        timeout=manifest_timeout,
-    )
-    gateway = CapabilityManifest.model_validate(raw_gateway)
-    tools = CapabilityManifest.model_validate(raw_tools)
+    manifest_timeout = float(_sandbox_wall_time_limit_seconds()) + 15.0
+    gateway = await _load_gateway_manifest(client, manifest_timeout)
+    tools = await _load_tools_manifest(client, manifest_timeout)
     by_name = {capability.name: capability for capability in gateway.capabilities}
     by_name.update({capability.name: capability for capability in tools.capabilities})
     manifest = CapabilityManifest(
@@ -262,7 +354,7 @@ class RemoteCodeRunner(BaseCodeRunner):
             language=self._language,
             code=reject_forbidden_platform_imports(code),
             entrypoint=entrypoint,
-            wall_time_limit_seconds=get_flows_settings().node_execution_wall_time_cap_seconds,
+            wall_time_limit_seconds=_sandbox_wall_time_limit_seconds(),
             sandbox=self._sandbox_policy(),
             context=context,
             capability_manifest=manifest,
@@ -316,7 +408,7 @@ class RemoteCodeRunner(BaseCodeRunner):
             language=self._language,
             code=reject_forbidden_platform_imports(code),
             entrypoint=entrypoint,
-            wall_time_limit_seconds=get_flows_settings().node_execution_wall_time_cap_seconds,
+            wall_time_limit_seconds=_sandbox_wall_time_limit_seconds(),
             sandbox=self._sandbox_policy(),
             args=args,
             state=build_tool_context_view(state),
@@ -370,10 +462,10 @@ class RemoteCodeRunner(BaseCodeRunner):
         return response
 
     def _sandbox_policy(self) -> CodeSandboxPolicy:
-        wall_time_limit_seconds = get_flows_settings().node_execution_wall_time_cap_seconds
+        wall_time_limit_seconds = _sandbox_wall_time_limit_seconds()
         return locked_down_code_sandbox_policy(
             wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=wall_time_limit_seconds,
+            cpu_time_limit_seconds=_sandbox_cpu_time_limit_seconds(wall_time_limit_seconds),
             memory_limit_mb=CODE_SANDBOX_MEMORY_LIMIT_MB,
             filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
             stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,

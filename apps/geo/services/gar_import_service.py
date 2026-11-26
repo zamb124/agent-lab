@@ -50,7 +50,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from remotezip import RemoteZip
 
 from apps.geo.config import GeoSettings
-from apps.geo.db.import_lock import geo_import_lock
 from apps.geo.models.geo_address import GeoAddress, GeoAddressMatchRow
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
 from apps.geo.models.geo_enrich_item import GeoEnrichItem
@@ -61,11 +60,14 @@ from apps.geo.models.geo_source import GeoSource
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services import address_match
+from apps.geo.services.osm_import_service import OSM_IMPORT_LOCK_KEY
+from core.db.advisory_lock import try_session_advisory_lock
 from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.imports import module_sdk
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.background import run_with_log_context
 
 _SOURCE = "gar"
 UNRESOLVED_KIND = "gar_unresolved"
@@ -407,7 +409,7 @@ class GarImportService:
             return GarSyncResult(skipped="source_disabled")
         if not self._settings.gar_region_codes:
             return GarSyncResult(skipped="no_regions")
-        async with geo_import_lock(self._settings.database.geo_url) as acquired:
+        async with try_session_advisory_lock(self._settings.database.geo_url, OSM_IMPORT_LOCK_KEY) as acquired:
             if not acquired:
                 return GarSyncResult(skipped="locked")
             await asyncio.to_thread(self._gc_work_dir)
@@ -602,7 +604,7 @@ class GarImportService:
             )
         out: queue.Queue[_Batch] = queue.Queue(maxsize=_QUEUE_BATCHES)
         stop = threading.Event()
-        producer = asyncio.create_task(
+        producer = run_with_log_context(
             asyncio.to_thread(
                 _stream_archive,
                 url,
@@ -610,7 +612,8 @@ class GarImportService:
                 timeout=self._settings.gar_http_timeout_seconds,
                 out=out,
                 stop=stop,
-            )
+            ),
+            name="geo.gar_import.stream_archive",
         )
         houses = 0
         try:

@@ -26,13 +26,13 @@ export class ShopTablesEditor extends PlatformElement {
         shopId: { type: String, attribute: 'shop-id' },
         shopSlug: { type: String, attribute: 'shop-slug' },
         _tables: { state: true },
-        _newLabel: { state: true },
+        _draftLabel: { state: true },
     };
 
     declare shopId: string;
     declare shopSlug: string;
     declare _tables: ShopTableRow[];
-    declare _newLabel: string;
+    declare _draftLabel: string;
 
     private _listOp: OpController;
     private _createOp: OpController;
@@ -82,7 +82,7 @@ export class ShopTablesEditor extends PlatformElement {
         this.shopId = '';
         this.shopSlug = '';
         this._tables = [];
-        this._newLabel = '';
+        this._draftLabel = '';
         this._listOp = this.useOp('shop/tables_list');
         this._createOp = this.useOp('shop/table_create');
         this._removeOp = this.useOp('shop/table_remove');
@@ -107,11 +107,11 @@ export class ShopTablesEditor extends PlatformElement {
     }
 
     private async _add() {
-        const label = this._newLabel.trim();
+        const label = this._draftLabel.trim();
         if (label === '') return;
         const result = await this._createOp.run({ shop_id: this.shopId, label });
         if (result !== null) {
-            this._newLabel = '';
+            this._draftLabel = '';
             await this._load();
         }
     }
@@ -148,11 +148,11 @@ export class ShopTablesEditor extends PlatformElement {
                     </div>`
                 : html`<div class="hint">${this.t('settings.tables_empty')}</div>`}
             <div class="add-row">
-                <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('settings.field_table')} .value=${this._newLabel}
-                    @change=${(e: CustomEvent<{ value?: unknown }>) => { this._newLabel = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
+                <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('settings.field_table')} .value=${this._draftLabel}
+                    @change=${(e: CustomEvent<{ value?: unknown }>) => { this._draftLabel = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
                 ></platform-field>
                 <platform-button density="compact" variant="secondary" ?loading=${this._createOp.busy}
-                    ?disabled=${this._newLabel.trim() === ''} @click=${() => this._add()}>
+                    ?disabled=${this._draftLabel.trim() === ''} @click=${() => this._add()}>
                     ${this.t('settings.table_add')}
                 </platform-button>
             </div>

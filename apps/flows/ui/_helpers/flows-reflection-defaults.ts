@@ -329,7 +329,7 @@ export function reflectionOutPortYFraction(port: unknown, exits: unknown = null)
     return 0.18 + (index / (list.length - 1)) * 0.64;
 }
 
-export function newBlankCriterion() {
+export function blankCriterion() {
     return {
         criterion_id: `criterion_${Date.now().toString(36)}`,
         description: '',
@@ -337,7 +337,7 @@ export function newBlankCriterion() {
     };
 }
 
-export function newBlankExit() {
+export function blankExit() {
     return {
         exit_id: `exit_${Date.now().toString(36)}`,
         label: '',

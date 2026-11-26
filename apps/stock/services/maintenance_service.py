@@ -26,13 +26,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from apps.stock.models.common import (
-    STOCK_DB,
-    STOCK_ZERO,
-    StockMoveSpec,
-    new_id,
-    stock_command_lane,
-)
+from apps.stock.models.common import STOCK_DB, STOCK_ZERO, StockMoveSpec, stock_command_lane
 from apps.stock.models.enums import (
     StockMoveLineKind,
     StockMoveLineState,
@@ -47,11 +41,14 @@ from apps.stock.models.reorder_rule import StockReorderRule
 from apps.stock.models.transfer import StockTransfer
 from apps.stock.models.warehouse import StockWarehouse
 from apps.stock.services.move_engine import StockMoveEngine
+from core.catalog.models import CatalogProduct
 from core.errors.boundary import PlatformNotFoundError
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
+from core.lanes.publish import expire_cutoff, expire_lane_commits, relay_cutoff, relay_lane_commits
 from core.models import StrictBaseModel
 from core.request_scope import command_idempotency_key
 from core.tracing.operation_span import traced_operation
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 DEFAULT_CLAIM_TTL = timedelta(hours=8)
@@ -265,7 +262,7 @@ class MaintenanceService:
             [stock_command_lane(company_id, warehouse_id)],
             company_id=company_id,
             using=STOCK_DB,
-            idempotency_key=f"claims_gc:{company_id}:{warehouse_id}:{new_id('gc')}",
+            idempotency_key=f"claims_gc:{company_id}:{warehouse_id}:{generate_id('gc')}",
             command_type="stock/maintenance/claims_gc",
             actor_user_id="system",
             result_type=ClaimsGcReport,
@@ -348,8 +345,6 @@ class MaintenanceService:
         return created
 
     async def _product_uom(self, company_id: str, product_id: str) -> str:
-        from core.catalog.models import CatalogProduct
-
         product = await CatalogProduct.by_id(company_id, product_id)
         if product is None:
             raise PlatformNotFoundError(
@@ -400,7 +395,7 @@ class MaintenanceService:
                 for product_id in products:
                     move = await StockMove.create(
                         StockMove(
-                            move_id=new_id("mov"),
+                            move_id=generate_id("mov"),
                             company_id=company_id,
                             warehouse_id=warehouse_id,
                             transfer_id=None,
@@ -422,7 +417,7 @@ class MaintenanceService:
                     )
                     _ = await StockMoveLine.create(
                         StockMoveLine(
-                            move_line_id=new_id("mli"),
+                            move_line_id=generate_id("mli"),
                             company_id=company_id,
                             move_id=move.move_id,
                             transfer_id=None,
@@ -443,7 +438,7 @@ class MaintenanceService:
             [stock_command_lane(company_id, warehouse_id)],
             company_id=company_id,
             using=STOCK_DB,
-            idempotency_key=f"cycle_count:{company_id}:{warehouse_id}:{new_id('cc')}",
+            idempotency_key=f"cycle_count:{company_id}:{warehouse_id}:{generate_id('cc')}",
             command_type="stock/maintenance/cycle_count",
             actor_user_id="system",
             result_type=CycleCountReport,
@@ -530,8 +525,6 @@ class MaintenanceService:
             "stock.maintenance.lane_relay",
             operation_category="maintenance",
         ):
-            from core.lanes.publish import relay_cutoff, relay_lane_commits
-
             published = await relay_lane_commits(
                 using=STOCK_DB, created_before=relay_cutoff(), limit=200
             )
@@ -543,8 +536,6 @@ class MaintenanceService:
             "stock.maintenance.lane_gc",
             operation_category="maintenance",
         ):
-            from core.lanes.publish import expire_cutoff, expire_lane_commits
-
             expired = await expire_lane_commits(
                 using=STOCK_DB, published_before=expire_cutoff()
             )

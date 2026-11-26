@@ -75,10 +75,10 @@ async def test_promo_create(
     await expect(
         page.locator("shop-promos-page .wrap").first
     ).to_be_visible(timeout=30_000)
-    new_btn = page.locator(
+    create_button = page.locator(
         "shop-promos-page platform-button[variant='primary']"
     ).first
-    await expect(new_btn).to_be_visible(timeout=15_000)
+    await expect(create_button).to_be_visible(timeout=15_000)
     await scenario.step(
         "Раздел «Акции» магазина",
         page,
@@ -96,7 +96,7 @@ async def test_promo_create(
         ),
     )
 
-    await new_btn.click()
+    await create_button.click()
     editor = page.locator("shop-promos-page .card").first
     await expect(editor).to_be_visible(timeout=15_000)
     await ui_set_platform_field(

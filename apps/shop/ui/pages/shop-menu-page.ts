@@ -191,8 +191,8 @@ export class ShopMenuPage extends PlatformPage {
 
     declare _badgeIcons: Record<string, string>;
     declare _badgeEditorOpen: boolean;
-    declare _newBadgeLabel: string;
-    declare _newBadgeIcon: string;
+    declare _draftBadgeLabel: string;
+    declare _draftBadgeIcon: string;
     declare _activeCategory: string | null;
     declare _expandedIds: string[];
     declare _importOpen: boolean;
@@ -201,8 +201,8 @@ export class ShopMenuPage extends PlatformPage {
         shopId: { type: String, attribute: 'shop-id' },
         _badgeIcons: { state: true },
         _badgeEditorOpen: { state: true },
-        _newBadgeLabel: { state: true },
-        _newBadgeIcon: { state: true },
+        _draftBadgeLabel: { state: true },
+        _draftBadgeIcon: { state: true },
         _activeCategory: { state: true },
         _expandedIds: { state: true },
         _importOpen: { state: true },
@@ -388,8 +388,8 @@ export class ShopMenuPage extends PlatformPage {
         super();
         this._badgeIcons = {};
         this._badgeEditorOpen = false;
-        this._newBadgeLabel = '';
-        this._newBadgeIcon = '';
+        this._draftBadgeLabel = '';
+        this._draftBadgeIcon = '';
         this._activeCategory = null;
         this._expandedIds = [];
         this._importOpen = false;
@@ -501,12 +501,12 @@ export class ShopMenuPage extends PlatformPage {
     }
 
     private async _addBadgeDef() {
-        const label = this._newBadgeLabel.trim();
-        if (label === '' || this._newBadgeIcon === '') return;
+        const label = this._draftBadgeLabel.trim();
+        if (label === '' || this._draftBadgeIcon === '') return;
         const current = this._shopBadges().map((b) => ({ key: b.key, label: b.label, icon: b.icon }));
-        await this._saveBadgeDefs([...current, { label, icon: this._newBadgeIcon }]);
-        this._newBadgeLabel = '';
-        this._newBadgeIcon = '';
+        await this._saveBadgeDefs([...current, { label, icon: this._draftBadgeIcon }]);
+        this._draftBadgeLabel = '';
+        this._draftBadgeIcon = '';
     }
 
     private async _removeBadgeDef(key: string) {
@@ -1141,19 +1141,19 @@ export class ShopMenuPage extends PlatformPage {
                                 type="string"
                                 mode="edit" pill-density="compact"
                                 label=${this.t('menu.badge_label')}
-                                .value=${this._newBadgeLabel}
+                                .value=${this._draftBadgeLabel}
                                 @change=${(event: CustomEvent<{ value?: unknown }>) => {
-                                    this._newBadgeLabel = typeof event.detail.value === 'string' ? event.detail.value : '';
+                                    this._draftBadgeLabel = typeof event.detail.value === 'string' ? event.detail.value : '';
                                 }}
                             ></platform-field>
                             <span class="icon-grid">
                                 ${Object.entries(this._badgeIcons).map(([name, path]) => html`
-                                    <button type="button" class="icon-pick ${this._newBadgeIcon === name ? 'on' : ''}"
-                                        title=${name} @click=${() => { this._newBadgeIcon = name; }}
+                                    <button type="button" class="icon-pick ${this._draftBadgeIcon === name ? 'on' : ''}"
+                                        title=${name} @click=${() => { this._draftBadgeIcon = name; }}
                                     >${this._iconSvg(path)}</button>`)}
                             </span>
                             <platform-button density="compact" variant="primary" ?loading=${this._shopUpdateOp.busy}
-                                ?disabled=${this._newBadgeLabel.trim() === '' || this._newBadgeIcon === ''}
+                                ?disabled=${this._draftBadgeLabel.trim() === '' || this._draftBadgeIcon === ''}
                                 @click=${() => this._addBadgeDef()}
                             >${this.t('menu.badge_add')}</platform-button>
                         </div>

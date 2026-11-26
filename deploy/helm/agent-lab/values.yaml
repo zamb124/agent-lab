@@ -1256,6 +1256,8 @@ platformSecrets:
   postgresPassword: ""
   openfgaApiToken: ""
   authJwtSecret: ""
+  executionTokenPrivateKey: ""
+  executionTokenPublicKey: ""
   secretsEncryptionKey: ""
   hfToken: ""
   authYandexClientId: ""

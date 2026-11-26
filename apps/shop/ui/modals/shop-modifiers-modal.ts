@@ -82,9 +82,9 @@ export class ShopModifiersModal extends PlatformModal {
 
     declare _groups: GroupRow[];
     declare _openGroupId: string;
-    declare _newGroupName: string;
-    declare _newOptionName: string;
-    declare _newOptionPrice: string;
+    declare _draftGroupName: string;
+    declare _draftOptionName: string;
+    declare _draftOptionPrice: string;
     declare _suggestBusyFor: string;
 
     static override properties: PropertyDeclarations = {
@@ -95,9 +95,9 @@ export class ShopModifiersModal extends PlatformModal {
         nutritionEnabled: { type: Boolean, attribute: 'nutrition-enabled' },
         _groups: { state: true },
         _openGroupId: { state: true },
-        _newGroupName: { state: true },
-        _newOptionName: { state: true },
-        _newOptionPrice: { state: true },
+        _draftGroupName: { state: true },
+        _draftOptionName: { state: true },
+        _draftOptionPrice: { state: true },
         _suggestBusyFor: { state: true },
     };
 
@@ -165,9 +165,9 @@ export class ShopModifiersModal extends PlatformModal {
         this.size = 'lg';
         this._groups = [];
         this._openGroupId = '';
-        this._newGroupName = '';
-        this._newOptionName = '';
-        this._newOptionPrice = '';
+        this._draftGroupName = '';
+        this._draftOptionName = '';
+        this._draftOptionPrice = '';
         this._suggestBusyFor = '';
         this._groupsOp = this.useOp('shop/modifier_groups_list');
         this._groupCreateOp = this.useOp('shop/modifier_group_create');
@@ -211,11 +211,11 @@ export class ShopModifiersModal extends PlatformModal {
     }
 
     private async _createGroup() {
-        const name = this._newGroupName.trim();
+        const name = this._draftGroupName.trim();
         if (name === '') return;
         const result = await this._groupCreateOp.run({ shop_id: this.shopId, name });
         if (result !== null) {
-            this._newGroupName = '';
+            this._draftGroupName = '';
             const created = result as Record<string, unknown>;
             if (typeof created.shop_modifier_group_id === 'string') this._openGroupId = created.shop_modifier_group_id;
             await this._reload();
@@ -258,8 +258,8 @@ export class ShopModifiersModal extends PlatformModal {
     }
 
     private async _addOption(g: GroupRow) {
-        const name = this._newOptionName.trim();
-        const price = Math.round(parseFloat(this._newOptionPrice.replace(',', '.') || '0') * 100);
+        const name = this._draftOptionName.trim();
+        const price = Math.round(parseFloat(this._draftOptionPrice.replace(',', '.') || '0') * 100);
         if (name === '' || !Number.isFinite(price) || price < 0) return;
         const result = await this._optionCreateOp.run({
             shop_id: this.shopId,
@@ -268,8 +268,8 @@ export class ShopModifiersModal extends PlatformModal {
             price_minor: price,
         });
         if (result !== null) {
-            this._newOptionName = '';
-            this._newOptionPrice = '';
+            this._draftOptionName = '';
+            this._draftOptionPrice = '';
             await this._reload();
         }
     }
@@ -516,16 +516,16 @@ export class ShopModifiersModal extends PlatformModal {
                         mode="edit"
                         pill-density="compact"
                         label=${this.t('modifiers.option_name')}
-                        .value=${this._newOptionName}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._newOptionName = _str(e); }}
+                        .value=${this._draftOptionName}
+                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._draftOptionName = _str(e); }}
                     ></platform-field>
                     <platform-field
                         type="number"
                         mode="edit"
                         pill-density="compact"
                         label=${this.t('modifiers.option_price')}
-                        .value=${this._newOptionPrice}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._newOptionPrice = _str(e); }}
+                        .value=${this._draftOptionPrice}
+                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._draftOptionPrice = _str(e); }}
                     ></platform-field>
                     <platform-button density="compact" variant="secondary" ?loading=${this._optionCreateOp.busy} @click=${() => void this._addOption(g)}>
                         ${this.t('modifiers.option_add')}
@@ -560,8 +560,8 @@ export class ShopModifiersModal extends PlatformModal {
                         mode="edit"
                         pill-density="compact"
                         label=${this.t('modifiers.new_group')}
-                        .value=${this._newGroupName}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._newGroupName = _str(e); }}
+                        .value=${this._draftGroupName}
+                        @change=${(e: CustomEvent<{ value?: unknown }>) => { this._draftGroupName = _str(e); }}
                     ></platform-field>
                     <platform-button density="compact" variant="secondary" ?loading=${this._groupCreateOp.busy} @click=${() => void this._createGroup()}>
                         ${this.t('modifiers.group_create')}

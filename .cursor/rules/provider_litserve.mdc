@@ -44,3 +44,7 @@ alwaysApply: false
 - Сервис не читает `settings.rag.*`, `settings.voice.*`, `settings.llm.*` — dimension/context_length и типизированные параметры приходят из записей каталога (`params`).
 - Клиенты STT/TTS/VAD (`core/clients/*_client.py`) принимают `api_key`; фабрики derive URL из canonical service URL при `base_url=None`.
 - Мёртвые OpenAI chat-контракты запрещены: `/v1` сервиса — только models/embeddings/rerank/audio.
+
+## Исключения
+
+- Исключение из `main.mdc` § Принципы 8: `_apply_qwen_tts_encoder_compat` (`apps/provider_litserve/tts/engines.py`) подменяет `Qwen3TTSTokenizerV2Encoder.__init__` перед загрузкой Qwen3-TTS. Вендорный `__init__` пакета `qwen-tts-compat==0.1.1.post1` присваивает `upsample` и `decoder_transformer`, а у `MimiModel` в transformers 5 это свойства без сеттера; группе `litserve` нужен `transformers>=5.21.0`, официальный `qwen-tts` требует `transformers==4.57.3`. `[без гейта]`

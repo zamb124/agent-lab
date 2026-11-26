@@ -64,50 +64,50 @@ class DiffItem(BaseModel):
     """Элемент diff между state-снимками."""
 
     path: str
-    old_value: JsonValue
-    new_value: JsonValue
+    value_before: JsonValue
+    value_after: JsonValue
     change_type: str
 
 
 def compute_state_diff(
-    old: JsonObject,
-    new: JsonObject,
+    before: JsonObject,
+    after: JsonObject,
     path: str = "",
 ) -> list[DiffItem]:
     """Вычисляет diff между двумя state JSON-объектами."""
     diff_items: list[DiffItem] = []
-    all_keys = set(old.keys()) | set(new.keys())
+    all_keys = set(before.keys()) | set(after.keys())
 
     for key in all_keys:
         current_path = f"{path}.{key}" if path else key
         if key in STATE_DIFF_SKIP_KEYS:
             continue
 
-        old_val = old.get(key)
-        new_val = new.get(key)
+        value_before = before.get(key)
+        value_after = after.get(key)
 
-        if key not in old:
+        if key not in before:
             diff_items.append(
-                DiffItem(path=current_path, old_value=None, new_value=new_val, change_type="added")
+                DiffItem(path=current_path, value_before=None, value_after=value_after, change_type="added")
             )
-        elif key not in new:
+        elif key not in after:
             diff_items.append(
                 DiffItem(
-                    path=current_path, old_value=old_val, new_value=None, change_type="removed"
+                    path=current_path, value_before=value_before, value_after=None, change_type="removed"
                 )
             )
-        elif isinstance(old_val, dict) and isinstance(new_val, dict):
+        elif isinstance(value_before, dict) and isinstance(value_after, dict):
             diff_items.extend(
                 compute_state_diff(
-                    require_json_object(old_val, f"diff.old.{current_path}"),
-                    require_json_object(new_val, f"diff.new.{current_path}"),
+                    require_json_object(value_before, f"diff.before.{current_path}"),
+                    require_json_object(value_after, f"diff.after.{current_path}"),
                     current_path,
                 )
             )
-        elif old_val != new_val:
+        elif value_before != value_after:
             diff_items.append(
                 DiffItem(
-                    path=current_path, old_value=old_val, new_value=new_val, change_type="changed"
+                    path=current_path, value_before=value_before, value_after=value_after, change_type="changed"
                 )
             )
 
@@ -188,7 +188,7 @@ def summarize_canvas_value(value: JsonValue, *, max_len: int = CANVAS_PREVIEW_MA
 def _find_diff_value(diff_items: list[DiffItem], path_prefix: str) -> JsonValue | None:
     for item in diff_items:
         if item.path == path_prefix or item.path.startswith(f"{path_prefix}."):
-            return item.new_value
+            return item.value_after
     return None
 
 
@@ -264,7 +264,7 @@ def build_canvas_result_preview(
     if diff_items:
         first = diff_items[0]
         label = first.path.removeprefix("variables.")
-        return f"{label}: {summarize_canvas_value(first.new_value, max_len=80)}"
+        return f"{label}: {summarize_canvas_value(first.value_after, max_len=80)}"
 
     return ""
 

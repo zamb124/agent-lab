@@ -328,42 +328,6 @@ export function replaceCrmSidebarGroupChildrenFromCanonical(nodes: unknown, cano
 }
 
 /**
- * Узлы из сохранённого `sidebar_navigation`, которые больше не часть актуального меню
- * и должны быть вычищены при сборке: одиночный «Граф» лист и старая мини-карта были
- * заменены группой `grp-graph` с подпунктами 3D / Mind map.
- */
-const CRM_SIDEBAR_LEGACY_TOPLEVEL_IDS = new Set([
-    'nav-graph',
-    'nav-mindmap',
-    'nav-graph-mindmap',
-    'nav-graph-3d',
-]);
-
-/**
- * Удаляет верхнеуровневые узлы из сохранённого snapshot, помеченные как легаси.
- * Контракт: snapshot мог содержать одиночные `nav-graph`/`nav-mindmap` рядом с уже актуальной
- * `grp-graph`. Без вычистки они показываются как дублирующие пункты.
- *
- * @param {Array<Record<string, unknown>>} nodes
- * @returns {Array<Record<string, unknown>>}
- */
-export function dropCrmSidebarLegacyTopLevelNodes(nodes: unknown): NavNode[] {
-    if (!Array.isArray(nodes)) {
-        throw new Error('dropCrmSidebarLegacyTopLevelNodes: nodes must be an array');
-    }
-    return nodes.filter((n: NavNode) => {
-        if (!n || typeof n !== 'object') {
-            return true;
-        }
-        const id = n.id;
-        if (typeof id !== 'string' || id.length === 0) {
-            return true;
-        }
-        return !CRM_SIDEBAR_LEGACY_TOPLEVEL_IDS.has(id);
-    });
-}
-
-/**
  * Дополняет дерево из API недостающими верхнеуровневыми узлами из canonical (порядок как у canonical).
  * Сохранённый snapshot мог содержать только часть секций (например только grp-entities).
  *

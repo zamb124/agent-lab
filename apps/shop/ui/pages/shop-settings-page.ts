@@ -100,7 +100,7 @@ export class ShopSettingsPage extends PlatformPage {
     declare _deliveryZone: Record<string, unknown>;
     declare _shopPoint: LngLat | null;
     declare _zoneLocating: boolean;
-    declare _newDomain: string;
+    declare _draftDomain: string;
     declare _botToken: string;
     declare _hours: ShopDayHours[];
     declare _loadAttempted: boolean;
@@ -127,7 +127,7 @@ export class ShopSettingsPage extends PlatformPage {
         _deliveryZone: { state: true },
         _shopPoint: { state: true },
         _zoneLocating: { state: true },
-        _newDomain: { state: true },
+        _draftDomain: { state: true },
         _botToken: { state: true },
         _hours: { state: true },
     };
@@ -507,7 +507,7 @@ export class ShopSettingsPage extends PlatformPage {
         this._deliveryZone = {};
         this._shopPoint = null;
         this._zoneLocating = false;
-        this._newDomain = '';
+        this._draftDomain = '';
         this._botToken = '';
         this._hours = [];
         this._shops = this.useResource('shop/shops', { autoload: true });
@@ -734,11 +734,11 @@ export class ShopSettingsPage extends PlatformPage {
     }
 
     private async _addDomain() {
-        const domain = this._newDomain.trim().toLowerCase();
+        const domain = this._draftDomain.trim().toLowerCase();
         if (domain === '') return;
         const result = await this._domainAddOp.run({ shop_id: this.shopId, domain });
         if (result !== null) {
-            this._newDomain = '';
+            this._draftDomain = '';
             await this._shops.load();
         }
     }
@@ -981,10 +981,10 @@ export class ShopSettingsPage extends PlatformPage {
                             <div class="domain-row"><span>${d.domain}</span><span class="hint">${d.status}</span></div>
                         `)}
                         <div class="row">
-                            <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('settings.field_domain')} .value=${this._newDomain}
-                                @change=${(e: CustomEvent<{ value?: unknown }>) => { this._newDomain = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
+                            <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('settings.field_domain')} .value=${this._draftDomain}
+                                @change=${(e: CustomEvent<{ value?: unknown }>) => { this._draftDomain = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
                             ></platform-field>
-                            <platform-button density="compact" variant="secondary" ?loading=${this._domainAddOp.busy} ?disabled=${this._newDomain.trim() === ''} @click=${() => this._addDomain()}>
+                            <platform-button density="compact" variant="secondary" ?loading=${this._domainAddOp.busy} ?disabled=${this._draftDomain.trim() === ''} @click=${() => this._addDomain()}>
                                 ${this.t('settings.domain_add')}
                             </platform-button>
                         </div>

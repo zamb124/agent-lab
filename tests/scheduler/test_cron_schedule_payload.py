@@ -155,16 +155,13 @@ def _task(
 
 
 @pytest.mark.asyncio
-async def test_ensure_calendar_schedule_reconciles_legacy_scheduler_task_id_payload() -> None:
+async def test_ensure_calendar_schedule_reconciles_drifted_payload() -> None:
     service = _InMemorySchedulerService(
         [
             _task(
                 "calendar-sync-old",
                 status=ScheduledTaskStatus.PENDING,
-                payload={
-                    "scheduler_task_id": "calendar-sync-old",
-                    "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
-                },
+                payload={"company_id": SYSTEM_SCHEDULER_COMPANY_ID},
             )
         ]
     )

@@ -14,8 +14,7 @@
  * Ссылка пропуска очищает условие (`null`).
  *
  * Сохранение идёт в editor-resource: `updateBranchData` с новым
- * `edges[edgeIndex].condition` + `setDirty: true`. UI читает legacy `type=python`,
- * но сохраняет новый `type=code`.
+ * `edges[edgeIndex].condition` + `setDirty: true`.
  */
 
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -79,7 +78,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         _variable: { state: true },
         _operator: { state: true },
         _value: { state: true },
-        _pythonCode: { state: true },
+        _conditionCode: { state: true },
         _codeLanguage: { state: true },
         _hydrated: { state: true },
         _codeValidationStatus: { state: true },
@@ -90,7 +89,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     declare _variable: string;
     declare _operator: string;
     declare _value: string;
-    declare _pythonCode: string;
+    declare _conditionCode: string;
     declare _codeLanguage: string;
     declare _hydrated: boolean;
     declare _codeValidationStatus: string;
@@ -138,7 +137,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 gap: var(--space-1);
             }
 
-            .python-mode { margin-top: var(--space-2); }
+            .code-mode { margin-top: var(--space-2); }
             .code-mode-head {
                 display: flex;
                 align-items: center;
@@ -176,7 +175,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 text-overflow: ellipsis;
             }
             flows-code-editor { display: block; min-height: 200px; }
-            .python-hint {
+            .code-hint {
                 margin-top: var(--space-2);
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -240,7 +239,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         this._operator = '==';
         this._value = '';
         this._codeLanguage = 'python';
-        this._pythonCode = edgeConditionStarterCodeForLanguage(this._codeLanguage);
+        this._conditionCode = edgeConditionStarterCodeForLanguage(this._codeLanguage);
         this._hydrated = false;
         this._codeValidationStatus = 'idle';
         this._codeValidationMessage = '';
@@ -252,7 +251,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated?.(changed);
-        if (changed.has('_pythonCode') || changed.has('_codeLanguage') || changed.has('_mode')) {
+        if (changed.has('_conditionCode') || changed.has('_codeLanguage') || changed.has('_mode')) {
             this._scheduleCodeValidation();
         }
         if (this._hydrated || this.edgeIndex < 0) return;
@@ -290,15 +289,15 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             this._operator = '==';
             this._value = '';
             this._codeLanguage = 'python';
-            this._pythonCode = edgeConditionStarterCodeForLanguage(this._codeLanguage);
+            this._conditionCode = edgeConditionStarterCodeForLanguage(this._codeLanguage);
             return;
         }
         if (isPlainObject(condition)) {
             const type = condition.type;
             if (type === 'code') {
-                this._mode = 'python';
+                this._mode = 'code';
                 this._codeLanguage = normalizeFlowCodeLanguage(condition.language);
-                this._pythonCode = typeof condition.code === 'string' && condition.code.length > 0
+                this._conditionCode = typeof condition.code === 'string' && condition.code.length > 0
                     ? condition.code
                     : edgeConditionStarterCodeForLanguage(this._codeLanguage);
                 return;
@@ -354,11 +353,11 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     }
 
     _buildConditionValue() {
-        if (this._mode === 'python') {
+        if (this._mode === 'code') {
             return {
                 type: 'code',
                 language: normalizeFlowCodeLanguage(this._codeLanguage),
-                code: this._pythonCode,
+                code: this._conditionCode,
             };
         }
         if (this._variable.length === 0 || this._value.length === 0) {
@@ -373,7 +372,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     }
 
     _previewText() {
-        if (this._mode === 'python') return this.t('edge_condition_modal.preview_python');
+        if (this._mode === 'code') return this.t('edge_condition_modal.preview_code');
         if (this._variable.length === 0 || this._value.length === 0) return '';
         return `${this._variable} ${this._operator} ${quoteValue(this._value)}`;
     }
@@ -387,8 +386,8 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             if (this._variable.length > 0 && this._value.length === 0) {
                 errors.value = this.t('edge_condition_modal.err_value');
             }
-        } else if (this._mode === 'python') {
-            if (this._pythonCode.trim().length === 0) {
+        } else if (this._mode === 'code') {
+            if (this._conditionCode.trim().length === 0) {
                 errors.code = this.t('edge_condition_modal.err_code');
             } else if (this._codeValidationStatus === 'pending') {
                 errors.code = this.t('code_workbench.validation_checking');
@@ -483,10 +482,10 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         this.isDirty = true;
     }
 
-    _onPythonChange(e: CustomEvent) {
+    _onConditionCodeChange(e: CustomEvent) {
         const next = e.detail?.value;
         if (typeof next !== 'string') return;
-        this._pythonCode = next;
+        this._conditionCode = next;
         this.isDirty = true;
     }
 
@@ -495,17 +494,17 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         if (this._codeLanguage === normalized) {
             return;
         }
-        const currentCode = this._pythonCode;
+        const currentCode = this._conditionCode;
         this._codeLanguage = normalized;
         if (currentCode.trim().length === 0 || isKnownEdgeConditionStarterCode(currentCode)) {
-            this._pythonCode = edgeConditionStarterCodeForLanguage(normalized);
+            this._conditionCode = edgeConditionStarterCodeForLanguage(normalized);
         }
         this.isDirty = true;
     }
 
     _validationPayload() {
         return {
-            code: this._pythonCode,
+            code: this._conditionCode,
             language: normalizeFlowCodeLanguage(this._codeLanguage),
             kind: 'node',
             node_type: 'code',
@@ -518,7 +517,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             window.clearTimeout(this._codeValidationTimer);
             this._codeValidationTimer = 0;
         }
-        if (this._mode !== 'python' || this._pythonCode.trim().length === 0) {
+        if (this._mode !== 'code' || this._conditionCode.trim().length === 0) {
             this._codeValidationSeq += 1;
             this._codeValidationStatus = 'idle';
             this._codeValidationMessage = '';
@@ -638,14 +637,14 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 .value=${this._mode}
                 .items=${[
                     { value: 'simple', label: this.t('edge_condition_modal.mode_simple') },
-                    { value: 'python', label: this.t('edge_condition_modal.mode_python') },
+                    { value: 'code', label: this.t('edge_condition_modal.mode_code') },
                 ]}
                 aria-label=${this.t('edge_condition_modal.mode_aria')}
                 @change=${(e: CustomEvent) => this._onModeChange(e.detail.value)}
             ></platform-segmented-control>
 
             <form @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
-                ${this._mode === 'simple' ? this._renderSimple() : this._renderPython()}
+                ${this._mode === 'simple' ? this._renderSimple() : this._renderCode()}
 
                 <div class="condition-preview">
                     <div class="preview-label">${this.t('edge_condition_modal.preview_label')}</div>
@@ -714,21 +713,21 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         `;
     }
 
-    _renderPython() {
+    _renderCode() {
         return html`
-            <div class="python-mode">
+            <div class="code-mode">
                 <div class="code-mode-head">
                     ${this._renderValidationStatus()}
                     ${this._renderCodeLanguageSegment()}
                 </div>
                 <flows-code-editor
-                    .value=${this._pythonCode}
+                    .value=${this._conditionCode}
                     .language=${normalizeFlowCodeLanguage(this._codeLanguage)}
-                    @change=${this._onPythonChange}
+                    @change=${this._onConditionCodeChange}
                 ></flows-code-editor>
-                <div class="python-hint">
-                    ${this.t('edge_condition_modal.python_hint_1')}
-                    <br>${this.t('edge_condition_modal.python_hint_2')}
+                <div class="code-hint">
+                    ${this.t('edge_condition_modal.code_hint_1')}
+                    <br>${this.t('edge_condition_modal.code_hint_2')}
                 </div>
                 ${this.renderFieldError('code')}
             </div>

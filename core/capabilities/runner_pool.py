@@ -38,4 +38,32 @@ def _default_code_runner_pool_size() -> int:
     return max(2, min(8, cpu))
 
 
-__all__ = ["CodeRunnerKind", "code_runner_pool_size"]
+def code_runner_max_concurrent(kind: CodeRunnerKind) -> int:
+    """Лимит одновременных исполнений одного процесса code-runner."""
+    cfg = get_settings().code_runner
+    match kind:
+        case "python":
+            return max(1, cfg.python_max_concurrent)
+        case "node":
+            return max(1, cfg.node_max_concurrent)
+        case "go":
+            return max(1, cfg.go_max_concurrent)
+        case "csharp":
+            return max(1, cfg.csharp_max_concurrent)
+
+
+def code_runner_queue_wait_timeout_seconds() -> float:
+    return float(get_settings().code_runner.queue_wait_timeout_seconds)
+
+
+def code_runner_build_timeout_seconds() -> float:
+    return float(get_settings().code_runner.build_timeout_seconds)
+
+
+__all__ = [
+    "CodeRunnerKind",
+    "code_runner_build_timeout_seconds",
+    "code_runner_max_concurrent",
+    "code_runner_pool_size",
+    "code_runner_queue_wait_timeout_seconds",
+]

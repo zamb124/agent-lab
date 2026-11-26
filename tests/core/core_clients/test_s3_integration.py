@@ -151,15 +151,15 @@ class TestS3Integration:
         # Создаем временный файл
         with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
             f.write("Test file content from disk")
-            temp_path = Path(f.name)
+            upload_path = Path(f.name)
 
         test_key = f"pytest-disk-{uuid.uuid4().hex[:8]}.txt"
-        download_path = temp_path.with_suffix('.downloaded.txt')
+        download_path = upload_path.with_suffix('.downloaded.txt')
 
         try:
             # Загружаем файл
             upload_success = await client.upload_file(
-                file_path=temp_path,
+                file_path=upload_path,
                 key=test_key,
                 content_type="text/plain"
             )
@@ -184,7 +184,7 @@ class TestS3Integration:
         finally:
             # Очистка
             await client.delete_file(test_key)
-            temp_path.unlink(missing_ok=True)
+            upload_path.unlink(missing_ok=True)
             download_path.unlink(missing_ok=True)
 
     @pytest.mark.asyncio

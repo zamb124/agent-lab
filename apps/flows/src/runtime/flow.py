@@ -859,12 +859,12 @@ class Flow:
         for result in results:
             merged.queue_ui_events(result.drain_ui_events())
             # messages — добавляем новые
-            new_messages = result.messages[original_msg_count:]
-            merged.messages.extend(new_messages)
+            appended_messages = result.messages[original_msg_count:]
+            merged.messages.extend(appended_messages)
 
             if result.execution_exceptions:
-                new_excs = result.execution_exceptions[original_exc_count:]
-                merged.execution_exceptions.extend(new_excs)
+                appended_exceptions = result.execution_exceptions[original_exc_count:]
+                merged.execution_exceptions.extend(appended_exceptions)
 
             # nested_states — мержим напрямую (без сериализации)
             if result.nested_states:

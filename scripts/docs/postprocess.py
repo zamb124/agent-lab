@@ -100,8 +100,8 @@ def _postprocess_html(path: Path) -> bool:
     text = path.read_text(encoding="utf-8")
     updated = text
     replacements = REPLACEMENTS_EN if "en" in path.parts else REPLACEMENTS_RU
-    for old, new in replacements.items():
-        updated = updated.replace(old, new)
+    for source_text, target_text in replacements.items():
+        updated = updated.replace(source_text, target_text)
     site_root = _site_root_for(path)
     if site_root is not None and path.suffix == ".html":
         updated = _inject_service_nav_icons(updated, path, site_root)

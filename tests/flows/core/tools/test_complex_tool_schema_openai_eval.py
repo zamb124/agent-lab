@@ -211,14 +211,13 @@ def test_crm_search_entities_schema_openai_compatible() -> None:
     assert lim.get("maximum") == 1000
 
 
-def test_tool_reference_rejects_legacy_flat_schema() -> None:
-    legacy_key = "args" + "_schema"
+def test_tool_reference_rejects_unknown_field() -> None:
     with pytest.raises(ValueError):
         ToolReference.model_validate(
             {
-                "tool_id": "legacy_schema",
+                "tool_id": "unknown_field_tool",
                 "code": "async def run(args, state): return args",
-                legacy_key: {"x": {"type": "string"}},
+                "unexpected_field": {"x": {"type": "string"}},
             }
         )
 

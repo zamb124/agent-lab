@@ -15,7 +15,7 @@ app = create_service_app(
     "code_runner_python",
     CodeRunnerPythonSettings,
     CodeRunnerPythonDi,
-    database="shared_url",
+    database=None,
     routers=[execute_router, validate_router, analyze_router, lsp_router],
     cors_origins=["*"],
     title="Platform Python Code Runner",

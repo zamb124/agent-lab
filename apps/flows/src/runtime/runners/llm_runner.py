@@ -39,16 +39,10 @@ from apps.flows.src.files.state_file_refs import upsert_state_file
 from apps.flows.src.models import NodeConfig, ReactLoopMode
 from apps.flows.src.models.enums import NodeType, ReactToolRole
 from apps.flows.src.runtime.a2a_messages import (
-    build_assistant_message as new_assistant_message,
-)
-from apps.flows.src.runtime.a2a_messages import (
-    build_system_message as new_system_message,
-)
-from apps.flows.src.runtime.a2a_messages import (
-    build_tool_result_message as new_tool_result_message,
-)
-from apps.flows.src.runtime.a2a_messages import (
-    build_user_message as new_user_message,
+    build_assistant_message,
+    build_system_message,
+    build_tool_result_message,
+    build_user_message,
 )
 from apps.flows.src.runtime.agent_skill_runtime import (
     AgentSkillRuntimeHost,
@@ -672,7 +666,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         elif user_content:
             if not _user_message_already_in_task(state.messages, user_content, task_id):
                 state.messages.append(
-                    new_user_message(
+                    build_user_message(
                         user_content, sid, context_id=context_id, task_id=task_id
                     )
                 )
@@ -740,7 +734,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             upsert_state_file(state, stored_file_ref(record))
         response = json.dumps({"file_ids": file_ids}, ensure_ascii=False)
         state.messages.append(
-            new_assistant_message(
+            build_assistant_message(
                 response, sid, None, context_id=context_id, task_id=task_id
             )
         )
@@ -816,7 +810,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         return
                 break
         state.messages.append(
-            new_assistant_message(
+            build_assistant_message(
                 "", sid, [tool_call], context_id=context_id, task_id=task_id
             )
         )
@@ -867,7 +861,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 )
                 for tr in tool_results:
                     state.messages.append(
-                        new_tool_result_message(
+                        build_tool_result_message(
                             tr["tool_call_id"],
                             tr["content"],
                             sid,
@@ -888,7 +882,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 state, tool_call_id, tool_call, context_id, task_id
             )
             state.messages.append(
-                new_tool_result_message(
+                build_tool_result_message(
                     tool_call_id,
                     user_answer,
                     sid,
@@ -913,7 +907,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if text == "":
             return
         state.messages.append(
-            new_assistant_message(
+            build_assistant_message(
                 text,
                 sid,
                 None,
@@ -982,7 +976,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         exit_tool_obj = self._find_tool_by_react_role(ReactToolRole.EXIT)
         exit_tool_name = (exit_tool_obj.name if exit_tool_obj else None) or exit_tool
 
-        system_msg = new_system_message(
+        system_msg = build_system_message(
             system_prompt, context_id=context_id, task_id=task_id
         )
 
@@ -1129,7 +1123,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 )
 
                                 state.messages.append(
-                                    new_assistant_message(
+                                    build_assistant_message(
                                         content,
                                         sid,
                                         tool_calls,
@@ -1142,7 +1136,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 await emitter.emit_tool_call(exit_tool_name, exit_args, exit_call_id)
 
                                 state.messages.append(
-                                    new_tool_result_message(
+                                    build_tool_result_message(
                                         exit_call_id,
                                         final_response,
                                         sid,
@@ -1157,7 +1151,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 break
 
                             state.messages.append(
-                                new_assistant_message(
+                                build_assistant_message(
                                     content,
                                     sid,
                                     tool_calls,
@@ -1189,7 +1183,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
                                 for tr in tool_results:
                                     state.messages.append(
-                                        new_tool_result_message(
+                                        build_tool_result_message(
                                             tr["tool_call_id"],
                                             tr["content"],
                                             sid,
@@ -1281,7 +1275,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     final_response = content
 
                                 state.messages.append(
-                                    new_assistant_message(
+                                    build_assistant_message(
                                         final_response, sid, None, context_id=context_id, task_id=task_id
                                     )
                                 )
@@ -1300,7 +1294,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     state.messages, final_response, task_id
                                 ):
                                     state.messages.append(
-                                        new_assistant_message(
+                                        build_assistant_message(
                                             final_response,
                                             sid,
                                             None,
@@ -1322,7 +1316,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         state.messages, final_response, task_id
                                     ):
                                         state.messages.append(
-                                            new_assistant_message(
+                                            build_assistant_message(
                                                 final_response,
                                                 sid,
                                                 None,
@@ -1340,7 +1334,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name=exit_tool_name,
                                 )
                                 state.messages.append(
-                                    new_assistant_message(content, sid, None, context_id=context_id, task_id=task_id)
+                                    build_assistant_message(content, sid, None, context_id=context_id, task_id=task_id)
                                 )
 
                                 if reason_tool_name:
@@ -1357,7 +1351,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         f"чтобы завершить работу."
                                     )
                                 state.messages.append(
-                                    new_system_message(
+                                    build_system_message(
                                         reminder_message or default_reminder,
                                         context_id=context_id,
                                         task_id=task_id,
@@ -1636,8 +1630,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return
         pending = list(host.pending_tool_refs)
         host.pending_tool_refs.clear()
-        new_tools = await self.tool_registry.create_tools(pending)
-        self.tools = merge_tools_by_name(self.tools, new_tools)
+        created_tools = await self.tool_registry.create_tools(pending)
+        self.tools = merge_tools_by_name(self.tools, created_tools)
 
     async def _execute_tools_parallel(
         self,
@@ -1712,16 +1706,16 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 continue
 
             # Мержим state: messages extend, остальное перезаписываем
-            new_messages = state_copy.messages[original_msg_count:]
-            state.messages.extend(new_messages)
+            appended_messages = state_copy.messages[original_msg_count:]
+            state.messages.extend(appended_messages)
 
             # tool_results — мержим (не перезаписываем!)
             state.tool_results.update(state_copy.tool_results)
 
-            new_reasoning_entries = state_copy.reasoning_history[original_reasoning_count:]
-            if new_reasoning_entries:
-                state.reasoning_history.extend(new_reasoning_entries)
-                state.pending_reasoning = new_reasoning_entries[-1]
+            appended_reasoning_entries = state_copy.reasoning_history[original_reasoning_count:]
+            if appended_reasoning_entries:
+                state.reasoning_history.extend(appended_reasoning_entries)
+                state.pending_reasoning = appended_reasoning_entries[-1]
 
             for field in USER_TOOL_PARALLEL_STATE_MERGE_FIELDS:
                 if field == "variables":

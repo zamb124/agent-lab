@@ -40,7 +40,7 @@ from apps.shop.models.api import (
     ShopUpdateRequest,
 )
 from apps.shop.models.badge_icons import BADGE_ICONS, DEFAULT_SHOP_BADGES
-from apps.shop.models.common import DOMAIN_PATTERN, SLUG_PATTERN, new_id
+from apps.shop.models.common import DOMAIN_PATTERN, SLUG_PATTERN
 from apps.shop.models.enums import SHOP_ALLERGENS, PromoStacking
 from core.catalog.contracts import CatalogOverlay, CatalogScope, ResolvedProduct
 from core.catalog.models import CatalogProductOverride, CatalogUom
@@ -51,6 +51,7 @@ from core.errors.boundary import (
     PlatformNotFoundError,
 )
 from core.types import JsonValue
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -152,7 +153,7 @@ class ShopService:
             )
         now = utcnow()
         shop = Shop(
-            shop_id=new_id("shop"),
+            shop_id=generate_id("shop"),
             company_id=company_id,
             slug=slug,
             kind=payload.kind,
@@ -274,7 +275,7 @@ class ShopService:
         _ = await self.get_shop(company_id, shop_id)
         now = utcnow()
         table = ShopTable(
-            shop_table_id=new_id("shoptable"),
+            shop_table_id=generate_id("shoptable"),
             shop_id=shop_id,
             label=payload.label,
             created_at=now,
@@ -325,7 +326,7 @@ class ShopService:
                 )
         now = utcnow()
         category = ShopCategory(
-            shop_category_id=new_id("shopcat"),
+            shop_category_id=generate_id("shopcat"),
             shop_id=shop_id,
             parent_id=payload.parent_id,
             name=payload.name,
@@ -531,7 +532,7 @@ class ShopService:
             )
         now = utcnow()
         row = ShopProduct(
-            shop_product_id=new_id("shopprod"),
+            shop_product_id=generate_id("shopprod"),
             shop_id=shop_id,
             product_id=product_id,
             category_id=payload.category_id,
@@ -592,7 +593,7 @@ class ShopService:
                 continue
             _ = await ShopProduct.create(
                 ShopProduct(
-                    shop_product_id=new_id("shopprod"),
+                    shop_product_id=generate_id("shopprod"),
                     shop_id=shop_id,
                     product_id=product_id,
                     category_id=payload.category_id,
@@ -792,7 +793,7 @@ class ShopService:
         _ = await self.get_shop(company_id, shop_id)
         now = utcnow()
         group = ShopModifierGroup(
-            shop_modifier_group_id=new_id("shopmodgrp"),
+            shop_modifier_group_id=generate_id("shopmodgrp"),
             shop_id=shop_id,
             name=payload.name,
             description=payload.description,
@@ -855,7 +856,7 @@ class ShopService:
         existing = await ShopModifierOption.list_by_group_by_sort_asc(group_id)
         now = utcnow()
         option = ShopModifierOption(
-            shop_modifier_option_id=new_id("shopmodopt"),
+            shop_modifier_option_id=generate_id("shopmodopt"),
             group_id=group_id,
             name=payload.name,
             price_minor=payload.price_minor,
@@ -973,7 +974,7 @@ class ShopService:
         if sort is None:
             sort = await ShopPromo.next_sort(shop_id)
         promo = ShopPromo(
-            shop_promo_id=new_id("shoppromo"),
+            shop_promo_id=generate_id("shoppromo"),
             shop_id=shop_id,
             name=payload.name,
             is_active=payload.is_active,
@@ -1036,7 +1037,7 @@ class ShopService:
             )
         now = utcnow()
         record = ShopDomain(
-            shop_domain_id=new_id("shopdom"),
+            shop_domain_id=generate_id("shopdom"),
             shop_id=shop.shop_id,
             company_id=company_id,
             domain=normalized,

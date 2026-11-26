@@ -18,7 +18,7 @@ _MOCK_VISION = "MOCK_VISION"
 _TEXT_MARKER = "VISION_PAGE_RASTER_MARKER"
 
 
-def _temp_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
+def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
     path = Path(tempfile.mkdtemp()) / name
     _ = path.write_bytes(raw)
     return FileRef(
@@ -34,7 +34,7 @@ def _temp_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
 async def test_forced_lane_vision_pdf_page_raster_bytes(
     mock_llm_with_queue: Callable[[list[str]], None],
 ) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "vision_page.pdf",
         "application/pdf",

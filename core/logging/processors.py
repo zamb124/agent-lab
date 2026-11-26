@@ -81,7 +81,7 @@ def add_platform_context(
     event_dict: LogEvent,
 ) -> LogEvent:
     """
-    Добавляет поля из core.context.Context, когда они ещё не были забинжены
+    Добавляет поля из ``Context`` (``core.context.get_context()``), когда они ещё не были забинжены
     request-scope middleware.
     """
     if "trace_id" in event_dict and "user_id" in event_dict and "company_id" in event_dict:

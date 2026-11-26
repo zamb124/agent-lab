@@ -7,8 +7,8 @@
 ## Источники
 
 - Ритм и семантика — базовые макеты Figma `Networkle / Макеты / node 30:556`.
-- CSS-слепок макета — [`apps/crm/design/design.css`](apps/crm/design/design.css): только справка, в компонент не копируется.
-- Runtime — [`core/frontend/static/assets/css/tokens.css`](core/frontend/static/assets/css/tokens.css), shared styles [`core/frontend/static/lib/styles/shared/`](core/frontend/static/lib/styles/shared/), core-компоненты [`core/frontend/static/lib/components/`](core/frontend/static/lib/components/) и их UIKDS-доки `docs/scenarios/platform/ui-kit/<tag>/`.
+- CSS-слепок макета — [`apps/crm/design/design.css`](../../../../apps/crm/design/design.css): только справка, в компонент не копируется.
+- Runtime — [`core/frontend/static/assets/css/tokens.css`](../../../../core/frontend/static/assets/css/tokens.css), shared styles [`core/frontend/static/lib/styles/shared/`](../../../../core/frontend/static/lib/styles/shared/), core-компоненты [`core/frontend/static/lib/components/`](../../../../core/frontend/static/lib/components/) и их UIKDS-доки `docs/scenarios/platform/ui-kit/<tag>/`.
 - Figma задаёт ритм, код — только токены и core-компоненты. Повторяемый цвет, размер или поведение из макета, которого нет в runtime, — сначала семантический токен или core-компонент, потом использование.
 
 ## Продуктовый тон

@@ -212,10 +212,10 @@ class TtsTextPipeline:
                 if rule.language is not None and language is not None:
                     if not language.startswith(rule.language):
                         continue
-                new_text = rule.pattern.sub(rule.replacement, text)
-                if new_text != text:
+                replaced_text = rule.pattern.sub(rule.replacement, text)
+                if replaced_text != text:
                     rules_applied += 1
-                    text = new_text
+                    text = replaced_text
 
         # Стадии 4+5: Alias + stress (сначала case-sensitive, затем регистронезависимые)
         if caps.alias and pronunciation.alias_rules:

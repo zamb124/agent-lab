@@ -134,7 +134,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         return this._entries.filter((entry) => entry.status === 'pending');
     }
 
-    private _newLocalId() {
+    private _generateLocalId() {
         return `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
@@ -144,7 +144,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         for (const file of Array.from(rawFiles)) {
             if (!(file instanceof File)) continue;
             next.push({
-                localId: this._newLocalId(),
+                localId: this._generateLocalId(),
                 file,
                 status: 'pending',
             });

@@ -51,7 +51,6 @@ from apps.stock.models.common import (
     QTY_DB,
     STOCK_DB,
     STOCK_ZERO,
-    new_id,
     require_stock,
     stock_command_lane,
     stock_company_lane,
@@ -94,6 +93,7 @@ from apps.stock.models.storage_rules import (
 )
 from apps.stock.models.storage_type import StockStorageType
 from apps.stock.models.value_layer import StockValueLayer
+from apps.stock.models.wave import StockWave
 from core.catalog.models import CatalogProduct
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events.contract import PlatformEvent
@@ -106,6 +106,7 @@ from core.types import (
     parse_json_object,
     require_json_object,
 )
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 _REMOVABLE_STATES = {StockMoveState.DRAFT, StockMoveState.CONFIRMED, StockMoveState.WAITING}
@@ -562,7 +563,7 @@ class StockMove(PlatformModel):
             return move
         if src.usage in STOCK_EXTERNAL_USAGES:
             line = StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=company_id,
                 move_id=move.move_id,
                 transfer_id=move.transfer_id,
@@ -621,7 +622,7 @@ class StockMove(PlatformModel):
                 break
             take = min(quant.available_quantity, remaining)
             line = StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=company_id,
                 move_id=move.move_id,
                 transfer_id=move.transfer_id,
@@ -704,7 +705,7 @@ class StockMove(PlatformModel):
                     quant.updated_at = utcnow()
                     _ = await quant.save()
             line = StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=company_id,
                 move_id=move.move_id,
                 transfer_id=move.transfer_id,
@@ -1032,8 +1033,8 @@ class StockMove(PlatformModel):
             src_partner_role=src.partner_role,
             owner_entity_id=owner_entity_id,
             warehouse_id=warehouse_id,
-            layer_id_factory=lambda: new_id("svl"),
-            consumption_id_factory=lambda: new_id("svc"),
+            layer_id_factory=lambda: generate_id("svl"),
+            consumption_id_factory=lambda: generate_id("svc"),
         )
         now = utcnow()
         await StockMoveLine.mark_done(
@@ -1050,8 +1051,6 @@ class StockMove(PlatformModel):
             }
         )
         if wave_ids:
-            from apps.stock.models.wave import StockWave
-
             for wave_id in wave_ids:
                 await StockWave.mark_done_when_no_open_lines(company_id, wave_id)
         _ = await cls.objects.filter(
@@ -1207,7 +1206,7 @@ class StockMove(PlatformModel):
                 return loc.pick_sequence if loc is not None else 0
 
             now = utcnow()
-            new_lines: list[StockMoveLine] = []
+            created_lines: list[StockMoveLine] = []
             consumed_line_ids: list[str] = []
 
             async def add_line(
@@ -1225,7 +1224,7 @@ class StockMove(PlatformModel):
                 stop_order: int = 0,
             ) -> StockMoveLine:
                 line = StockMoveLine(
-                    move_line_id=new_id("mli"),
+                    move_line_id=generate_id("mli"),
                     company_id=company_id,
                     move_id=move.move_id,
                     transfer_id=move.transfer_id,
@@ -1246,7 +1245,7 @@ class StockMove(PlatformModel):
                     created_at=now,
                 )
                 _ = await StockMoveLine.objects.create(instance=line)
-                new_lines.append(line)
+                created_lines.append(line)
                 return line
 
             for draft in drafts:
@@ -1314,18 +1313,18 @@ class StockMove(PlatformModel):
                     # report_exception: строка не может исполниться
                     # больше, чем осталось забрать, иначе ship_all
                     # провёл бы уже отсканированные единицы второй раз.
-                    new_quantity = cand.quantity - take
-                    new_done = min(cand.done_quantity, new_quantity)
+                    reduced_quantity = cand.quantity - take
+                    reduced_done = min(cand.done_quantity, reduced_quantity)
                     _ = await StockMoveLine.objects.filter(
                         company_id=company_id,
                         move_line_id=cand.move_line_id,
                     ).update(
                         using=STOCK_DB,
-                        quantity=new_quantity,
-                        done_quantity=new_done,
+                        quantity=reduced_quantity,
+                        done_quantity=reduced_done,
                     )
-                    cand.quantity = new_quantity
-                    cand.done_quantity = new_done
+                    cand.quantity = reduced_quantity
+                    cand.done_quantity = reduced_done
                     if cand.quantity <= STOCK_ZERO:
                         # Резерв строки отобран целиком в исполненную —
                         # пустая оболочка закрывается, иначе move не
@@ -1390,7 +1389,7 @@ class StockMove(PlatformModel):
                         location_dest_id=dest_id,
                     )
                     task.location_dest_id = dest_id
-                    new_lines.append(task)
+                    created_lines.append(task)
                 else:
                     # Перевезли тару без задания — факт отдельной строкой.
                     _ = await add_line(
@@ -1403,7 +1402,7 @@ class StockMove(PlatformModel):
                         sequence=_seq_of(container_id),
                     )
 
-            if not new_lines:
+            if not created_lines:
                 raise PlatformConflictError(
                     "Scan commit has nothing to post",
                     error_code="scan_nothing_to_commit",
@@ -1423,7 +1422,7 @@ class StockMove(PlatformModel):
             done_total = STOCK_ZERO
             touched: dict[str, StockQuant] = {}
             posted_ids: list[str] = []
-            for line in new_lines:
+            for line in created_lines:
                 line_src = locations.get(line.location_id)
                 line_dst = locations.get(line.location_dest_id)
                 if line_src is None or line_dst is None:
@@ -1477,8 +1476,8 @@ class StockMove(PlatformModel):
                 src_partner_role=src.partner_role,
                 owner_entity_id=owner_entity_id,
                 warehouse_id=warehouse_id,
-                layer_id_factory=lambda: new_id("svl"),
-                consumption_id_factory=lambda: new_id("svc"),
+                layer_id_factory=lambda: generate_id("svl"),
+                consumption_id_factory=lambda: generate_id("svc"),
             )
             await StockMoveLine.mark_done(
                 company_id,
@@ -1489,13 +1488,11 @@ class StockMove(PlatformModel):
             wave_ids = sorted(
                 {
                     line.wave_id
-                    for line in new_lines
+                    for line in created_lines
                     if line.wave_id is not None
                 }
             )
             if wave_ids:
-                from apps.stock.models.wave import StockWave
-
                 for wave_id in wave_ids:
                     await StockWave.mark_done_when_no_open_lines(company_id, wave_id)
             still_open = [
@@ -1526,7 +1523,7 @@ class StockMove(PlatformModel):
                     move=move,
                     done_now=True,
                     done_qty=done_total,
-                    lines=new_lines,
+                    lines=created_lines,
                     layers=layers,
                     quants=list(touched.values()),
                     src_usage=src.usage,
@@ -1647,22 +1644,22 @@ class StockMove(PlatformModel):
                 lot_id=line.lot_id,
                 owner_entity_id=line.owner_entity_id,
                 warehouse_id=line_src.warehouse_id,
-                quant_id=new_id("qnt"),
+                quant_id=generate_id("qnt"),
             )
-            new_quantity = src_quant.quantity - qty
-            new_reserved = src_quant.reserved_quantity - line.quantity
-            if new_quantity < STOCK_ZERO and not line_src.allow_negative:
+            remaining_quantity = src_quant.quantity - qty
+            remaining_reserved = src_quant.reserved_quantity - line.quantity
+            if remaining_quantity < STOCK_ZERO and not line_src.allow_negative:
                 raise PlatformConflictError(
                     "Insufficient stock on source location",
                     error_code="insufficient_stock",
                 )
-            if new_reserved < STOCK_ZERO:
+            if remaining_reserved < STOCK_ZERO:
                 raise PlatformConflictError(
                     "Reservation underflow on done",
                     error_code="reservation_underflow",
                 )
-            src_quant.quantity = new_quantity
-            src_quant.reserved_quantity = new_reserved
+            src_quant.quantity = remaining_quantity
+            src_quant.reserved_quantity = remaining_reserved
             src_quant.updated_at = utcnow()
             _ = await src_quant.save()
             touched[src_quant.quant_id] = src_quant
@@ -1683,7 +1680,7 @@ class StockMove(PlatformModel):
                 owner_entity_id=line.owner_entity_id,
                 warehouse_id=line_dst.warehouse_id,
                 removal_at=removal_at,
-                quant_id=new_id("qnt"),
+                quant_id=generate_id("qnt"),
             )
             dst_quant.quantity += qty
             if removal_at is not None and (
@@ -1834,8 +1831,8 @@ class StockMove(PlatformModel):
         _ = await StockLocation.rebind_subtree(
             company_id=company_id,
             root=container,
-            new_parent=line_dst,
-            new_warehouse_id=line_dst.warehouse_id,
+            target_parent=line_dst,
+            target_warehouse_id=line_dst.warehouse_id,
         )
         await StockQuant.rebind_warehouse(
             company_id, subtree_ids, line_dst.warehouse_id
@@ -2125,8 +2122,8 @@ class StockMove(PlatformModel):
             _ = await StockLocation.rebind_subtree(
                 company_id=company_id,
                 root=container,
-                new_parent=dest,
-                new_warehouse_id=dest.warehouse_id,
+                target_parent=dest,
+                target_warehouse_id=dest.warehouse_id,
             )
             await StockQuant.rebind_warehouse(
                 company_id, subtree_ids, dest.warehouse_id
@@ -2562,7 +2559,7 @@ class StockMove(PlatformModel):
             )
             move = await cls.create(
                 cls(
-                    move_id=new_id("mov"),
+                    move_id=generate_id("mov"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     transfer_id=None,
@@ -2580,7 +2577,7 @@ class StockMove(PlatformModel):
                 )
             )
             line = StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=company_id,
                 move_id=move.move_id,
                 warehouse_id=warehouse_id,

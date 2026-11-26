@@ -35,11 +35,11 @@ from apps.stock.models import (
 from apps.stock.models.common import STOCK_DB
 from apps.stock.models.resource import StockResourceLogoutResult
 from apps.stock.services.barcode_service import BarcodeService
-from apps.stock.services.ids import new_id
 from apps.stock.services.maintenance_service import DEFAULT_CYCLE_COUNT_INTERVAL
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import publish_lane_run
 from core.request_scope import command_idempotency_key
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -318,7 +318,7 @@ class TopologyService:
         try:
             return await StockStorageType.create(
                 StockStorageType(
-                    storage_type_id=new_id("sst"),
+                    storage_type_id=generate_id("sst"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     name=name,
@@ -375,7 +375,7 @@ class TopologyService:
         try:
             return await StockContainerType.create(
                 StockContainerType(
-                    container_type_id=new_id("sct"),
+                    container_type_id=generate_id("sct"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     name=name,
@@ -427,7 +427,7 @@ class TopologyService:
         try:
             return await StockResourceType.create(
                 StockResourceType(
-                    resource_type_id=new_id("srt"),
+                    resource_type_id=generate_id("srt"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     name=name,
@@ -472,7 +472,7 @@ class TopologyService:
         try:
             resource = await StockResource.create(
                 StockResource(
-                    resource_id=new_id("src"),
+                    resource_id=generate_id("src"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     resource_type_id=resource_type_id,

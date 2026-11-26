@@ -48,7 +48,7 @@ ROUTES: list[tuple[str, str, str]] = [
     ("sync", f"{CO}:9005/sync/", "sync-app"),
     ("sync", f"{CO}:9005/sync/calls/scheduled", "sync-app"),
     ("office", f"{CO}:9008/documents/recent", "office-app"),
-    ("office", f"{CO}:9008/documents/catalogs", "office-app"),
+    ("office", f"{CO}:9008/documents/", "office-app"),
     ("worktracker", f"{CO}:9021/worktracker/my", "worktracker-app"),
     ("worktracker", f"{CO}:9021/worktracker/board", "worktracker-app"),
     ("worktracker", f"{CO}:9021/worktracker/queues", "worktracker-app"),

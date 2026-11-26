@@ -816,10 +816,10 @@ def schema_summary_text(connection: sqlite3.Connection) -> str:
 
 
 def summarize_sqlite_bytes(raw: bytes) -> str:
-    tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
-    path = Path(tmp.name)
-    _ = tmp.write(raw)
-    tmp.close()
+    sqlite_file = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
+    path = Path(sqlite_file.name)
+    _ = sqlite_file.write(raw)
+    sqlite_file.close()
     connection = open_sqlite(path)
     try:
         initialize_platform_schema(

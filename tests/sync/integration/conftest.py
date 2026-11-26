@@ -131,8 +131,8 @@ async def _temporary_settings(updated: dict[str, Any]) -> AsyncIterator[None]:
     for dotted, value in updated.items():
         _apply(patched, dotted, value)
 
-    new_settings = type(original).model_validate(patched)
-    set_settings(new_settings)
+    patched_settings = type(original).model_validate(patched)
+    set_settings(patched_settings)
     try:
         yield
     finally:

@@ -1022,9 +1022,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
     _changeDetailFromMarkdown(markdown: unknown): { value: string; htmlValue: string; textValue: string } {
         const value = typeof markdown === 'string' ? markdown : '';
         const htmlValue = markdownToHtml(value);
-        const tmp = document.createElement('div');
-        tmp.innerHTML = sanitizeMarkdownEditorHtml(htmlValue);
-        const textValue = tmp.innerText;
+        const textHost = document.createElement('div');
+        textHost.innerHTML = sanitizeMarkdownEditorHtml(htmlValue);
+        const textValue = textHost.innerText;
         return { value, htmlValue, textValue };
     }
 

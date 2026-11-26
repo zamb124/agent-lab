@@ -250,7 +250,7 @@ export class PlatformButton extends PlatformElement {
         return [...super.observedAttributes, 'size', 'busy'];
     }
 
-    override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
+    override attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
         if (value !== null && name === 'size') {
             throw new Error(
                 'platform-button: "size" attribute is not supported — use density="compact" or density="dense"',
@@ -261,7 +261,7 @@ export class PlatformButton extends PlatformElement {
                 'platform-button: "busy" attribute is not supported — use the "loading" property',
             );
         }
-        super.attributeChangedCallback(name, old, value);
+        super.attributeChangedCallback(name, previous, value);
     }
 
     override willUpdate(changedProps: PropertyValues<this>): void {

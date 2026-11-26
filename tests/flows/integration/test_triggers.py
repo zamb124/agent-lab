@@ -38,7 +38,7 @@ class TestTriggerModels:
         assert trigger.post_flow_output_enabled is True
         assert trigger.status == TriggerStatus.INACTIVE
         assert trigger.webhook_url is None
-        assert trigger.input_mapping == {}
+        assert trigger.output_mapping == {}
 
     def test_trigger_cron_forces_post_flow_output_off(self, unique_id):
         trigger = TriggerConfig(
@@ -169,7 +169,7 @@ class TestTriggerRegistry:
         """sync_triggers регистрирует новые триггеры."""
         registry = di.trigger_registry
         flow_id = f"trigger_test_{unique_id}"
-        old_config = None
+        previous_config = None
         trigger = TriggerConfig(
             trigger_id="webhook_1",
             name="Test Webhook",
@@ -177,14 +177,14 @@ class TestTriggerRegistry:
             enabled=True,
             config={},
         )
-        new_config = FlowConfig(
+        current_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
             triggers={"webhook_1": trigger},
         )
-        result = await registry.sync_triggers(flow_id, old_config, new_config)
+        result = await registry.sync_triggers(flow_id, previous_config, current_config)
         assert "webhook_1" in result.triggers
         assert result.triggers["webhook_1"].status == TriggerStatus.ACTIVE
         assert result.triggers["webhook_1"].webhook_url is not None
@@ -203,14 +203,14 @@ class TestTriggerRegistry:
             config={"cron": "0 9 * * *", "timezone": "UTC"},
             post_flow_output_enabled=False,
         )
-        new_config = FlowConfig(
+        current_config = FlowConfig(
             flow_id=flow_id,
             name="Cron Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
             triggers={"daily": trigger},
         )
-        result = await registry.sync_triggers(flow_id, None, new_config)
+        result = await registry.sync_triggers(flow_id, None, current_config)
         assert result.triggers["daily"].status == TriggerStatus.ERROR
         assert result.triggers["daily"].last_error is not None
 
@@ -226,21 +226,21 @@ class TestTriggerRegistry:
             enabled=True,
             config={},
         )
-        old_config = FlowConfig(
+        previous_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
             triggers={"to_remove": trigger},
         )
-        new_config = FlowConfig(
+        current_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
             triggers={},
         )
-        result = await registry.sync_triggers(flow_id, old_config, new_config)
+        result = await registry.sync_triggers(flow_id, previous_config, current_config)
         assert "to_remove" not in result.triggers
 
     @pytest.mark.asyncio
@@ -248,35 +248,35 @@ class TestTriggerRegistry:
         """sync_triggers перерегистрирует измененные триггеры."""
         registry = di.trigger_registry
         flow_id = f"trigger_test_{unique_id}"
-        old_trigger = TriggerConfig(
+        previous_trigger = TriggerConfig(
             trigger_id="changing",
             name="Old Config",
             type=TriggerType.WEBHOOK,
             enabled=True,
             config={"old": "value"},
         )
-        old_config = FlowConfig(
+        previous_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
-            triggers={"changing": old_trigger},
+            triggers={"changing": previous_trigger},
         )
-        new_trigger = TriggerConfig(
+        current_trigger = TriggerConfig(
             trigger_id="changing",
             name="New Config",
             type=TriggerType.WEBHOOK,
             enabled=True,
             config={"new": "value"},
         )
-        new_config = FlowConfig(
+        current_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
             nodes={"main": {"type": "llm_node", "prompt": "Test"}},
-            triggers={"changing": new_trigger},
+            triggers={"changing": current_trigger},
         )
-        result = await registry.sync_triggers(flow_id, old_config, new_config)
+        result = await registry.sync_triggers(flow_id, previous_config, current_config)
         assert "changing" in result.triggers
         assert result.triggers["changing"].config.get("new") == "value"
 
@@ -627,7 +627,7 @@ class TestTriggerExecutor:
             name="Executor Trigger",
             type=TriggerType.WEBHOOK,
             config={},
-            input_mapping={"content": "@trigger:body.text", "context.source": "@const:webhook"},
+            output_mapping={"content": "@trigger:body.text", "context.source": "@const:webhook"},
         )
         executor = TriggerExecutor()
         payload = {"body": {"text": "Hello from webhook"}}
@@ -931,7 +931,7 @@ class TestTelegramTriggerE2E:
         """
         Полный цикл:
         1. Создаем агента с llm_node
-        2. Настраиваем Telegram триггер с input_mapping
+        2. Настраиваем Telegram триггер с output_mapping
         3. Отправляем webhook как от Telegram
         4. Агент выполняется с данными из webhook
         5. Проверяем state и результат
@@ -955,7 +955,7 @@ class TestTelegramTriggerE2E:
                     type=TriggerType.TELEGRAM,
                     enabled=True,
                     config={"bot_token": "test_t", "_secret_token": f"tg_e2e_sec_{unique_id}"},
-                    input_mapping={
+                    output_mapping={
                         "content": "@trigger:message.text",
                         "context.chat_id": "@trigger:message.chat.id",
                         "context.user_id": "@trigger:message.from.id",
@@ -1033,7 +1033,7 @@ class TestTelegramTriggerE2E:
                     type=TriggerType.TELEGRAM,
                     enabled=True,
                     config={"bot_token": "test_t", "_secret_token": f"tg_calc_sec_{unique_id}"},
-                    input_mapping={
+                    output_mapping={
                         "content": "@trigger:message.text",
                         "context.chat_id": "@trigger:message.chat.id",
                     },
@@ -1085,7 +1085,7 @@ class TestTelegramTriggerE2E:
                         "allowed_users": [111, 222],
                         "_secret_token": f"tg_filt_sec_{unique_id}",
                     },
-                    input_mapping={"content": "@trigger:message.text"},
+                    output_mapping={"content": "@trigger:message.text"},
                 )
             },
         )
@@ -1149,7 +1149,7 @@ class TestTelegramTriggerE2E:
                         "commands": ["/start", "/help"],
                         "_secret_token": f"tg_cmd_sec_{unique_id}",
                     },
-                    input_mapping={"content": "@trigger:message.text"},
+                    output_mapping={"content": "@trigger:message.text"},
                 )
             },
         )
@@ -1565,7 +1565,7 @@ class TestTriggerWithOutputActionsE2E:
             name="Telegram with Output",
             type=TriggerType.TELEGRAM,
             config={"bot_token": "test_token"},
-            input_mapping={
+            output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
             },
@@ -1963,7 +1963,7 @@ class TestTriggerOutputActionsE2E:
             name="Webhook Trigger",
             type=TriggerType.WEBHOOK,
             config={"secret": "test_secret_123"},
-            input_mapping={"content": "@trigger:message"},
+            output_mapping={"content": "@trigger:message"},
             output_actions=[output_action],
         )
         flow_config = FlowConfig(
@@ -2023,7 +2023,7 @@ class TestTriggerOutputActionsE2E:
             name="Multi Output Trigger",
             type=TriggerType.WEBHOOK,
             config={},
-            input_mapping={"content": "@trigger:message", "context.chat_id": "@trigger:chat_id"},
+            output_mapping={"content": "@trigger:message", "context.chat_id": "@trigger:chat_id"},
             output_actions=actions,
         )
         flow_config = FlowConfig(
@@ -2063,7 +2063,7 @@ class TestTriggerOutputActionsE2E:
             name="Conditional Trigger",
             type=TriggerType.WEBHOOK,
             config={},
-            input_mapping={
+            output_mapping={
                 "content": "@trigger:message",
                 "context.should_notify": "@trigger:notify",
             },
@@ -2259,7 +2259,7 @@ class TestFullTriggerFlowE2E:
                 "_secret_token": "full_flow_secret",
                 "api_base": f"{base_url}/telegram",
             },
-            input_mapping={
+            output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
                 "context.user_id": "@trigger:message.from.id",
@@ -2567,7 +2567,7 @@ class TestFullWebhookToChannelE2E:
             name="Telegram Trigger",
             type=TriggerType.TELEGRAM,
             config={"bot_token": "webhook_e2e_bot", "_secret_token": "webhook_e2e_secret"},
-            input_mapping={
+            output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
                 "context.user_id": "@trigger:message.from.id",
@@ -2671,7 +2671,7 @@ class TestFullWebhookToChannelE2E:
             name="Telegram Reply Trigger",
             type=TriggerType.TELEGRAM,
             config={"bot_token": "reply_bot_token_123", "_secret_token": "reply_secret_123"},
-            input_mapping={
+            output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
                 "context.message_id": "@trigger:message.message_id",

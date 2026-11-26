@@ -187,7 +187,7 @@ export class CRMTemplatesPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         _selectedTemplateId: { state: true },
         _showCreateForm: { state: true },
-        _newDraft: { state: true },
+        _createDraft: { state: true },
         _typeDraft: { state: true },
         _editingTypeId: { state: true },
         _typeFormOpen: { state: true },
@@ -196,7 +196,7 @@ export class CRMTemplatesPage extends PlatformPage {
     };
     declare _selectedTemplateId: string;
     declare _showCreateForm: boolean;
-    declare _newDraft: { template_id: string; name: string; description: string; icon: string };
+    declare _createDraft: { template_id: string; name: string; description: string; icon: string };
     declare _typeDraft: CrmTemplateTypeDraft;
     declare _editingTypeId: string;
     declare _typeFormOpen: boolean;
@@ -609,7 +609,7 @@ export class CRMTemplatesPage extends PlatformPage {
         super();
         this._selectedTemplateId = '';
         this._showCreateForm = false;
-        this._newDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
+        this._createDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
         this._typeDraft = makeTypeDraft();
         this._editingTypeId = '';
         this._typeFormOpen = false;
@@ -664,7 +664,7 @@ export class CRMTemplatesPage extends PlatformPage {
             }
             this._creatingTemplate = false;
             this._showCreateForm = false;
-            this._newDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
+            this._createDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
             this._selectTemplate(item.template_id);
         });
         this.useEvent(this._templates.resource.events.CREATE_FAILED, () => {
@@ -797,18 +797,18 @@ export class CRMTemplatesPage extends PlatformPage {
     _toggleCreateForm() {
         this._showCreateForm = !this._showCreateForm;
         if (!this._showCreateForm) {
-            this._newDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
+            this._createDraft = { ...DEFAULT_NEW_TEMPLATE_DRAFT };
         }
     }
 
     _updateNewDraft(field: string, value: unknown): void {
-        this._newDraft = { ...this._newDraft, [field]: value };
+        this._createDraft = { ...this._createDraft, [field]: value };
     }
 
     _onCreateSubmit(event: Event) {
         event.preventDefault();
-        const templateId = this._newDraft.template_id.trim();
-        const name = this._newDraft.name.trim();
+        const templateId = this._createDraft.template_id.trim();
+        const name = this._createDraft.name.trim();
         if (templateId.length === 0 || name.length === 0) {
             this.toast('templates_page.err_id_name_required', { type: 'error' });
             return;
@@ -817,8 +817,8 @@ export class CRMTemplatesPage extends PlatformPage {
         this._templates.create({
             template_id: templateId,
             name,
-            description: blankToNull(this._newDraft.description),
-            icon: blankToNull(this._newDraft.icon),
+            description: blankToNull(this._createDraft.description),
+            icon: blankToNull(this._createDraft.icon),
         });
     }
 
@@ -1192,7 +1192,7 @@ export class CRMTemplatesPage extends PlatformPage {
                     .label=${this.t('templates_page.label_template_id')}
                     .hint=${this.t('templates_page.label_template_id_hint')}
                     .placeholder=${this.t('templates_page.ph_template_id')}
-                    .value=${this._newDraft.template_id}
+                    .value=${this._createDraft.template_id}
                     ?disabled=${this._creatingTemplate}
                     @change=${(e: CustomEvent) => this._updateNewDraft(
                         'template_id',
@@ -1205,7 +1205,7 @@ export class CRMTemplatesPage extends PlatformPage {
                     .label=${this.t('templates_page.label_name')}
                     .hint=${this.t('templates_page.label_name_hint')}
                     .placeholder=${this.t('templates_page.ph_template_name')}
-                    .value=${this._newDraft.name}
+                    .value=${this._createDraft.name}
                     ?disabled=${this._creatingTemplate}
                     @change=${(e: CustomEvent) => this._updateNewDraft(
                         'name',
@@ -1218,7 +1218,7 @@ export class CRMTemplatesPage extends PlatformPage {
                     .label=${this.t('templates_page.label_description')}
                     .hint=${this.t('templates_page.label_description_hint')}
                     .placeholder=${this.t('templates_page.ph_template_description')}
-                    .value=${this._newDraft.description}
+                    .value=${this._createDraft.description}
                     ?disabled=${this._creatingTemplate}
                     @change=${(e: CustomEvent) => this._updateNewDraft(
                         'description',
@@ -1231,8 +1231,8 @@ export class CRMTemplatesPage extends PlatformPage {
                             'templates_page.label_icon_hint',
                         )}
                         <platform-icon-picker
-                            .value=${this._newDraft.icon}
-                            .icons=${this._metaIconPickerIcons(this._newDraft.icon)}
+                            .value=${this._createDraft.icon}
+                            .icons=${this._metaIconPickerIcons(this._createDraft.icon)}
                             placeholder=${this.t('templates_page.icon_picker_placeholder')}
                             ?disabled=${this._creatingTemplate}
                             @change=${this._onNewTemplateIconChange}
@@ -1243,8 +1243,8 @@ export class CRMTemplatesPage extends PlatformPage {
                         type="submit"
                         class="btn btn-primary"
                         ?disabled=${this._creatingTemplate
-                            || this._newDraft.template_id.trim().length === 0
-                            || this._newDraft.name.trim().length === 0}
+                            || this._createDraft.template_id.trim().length === 0
+                            || this._createDraft.name.trim().length === 0}
                     >
                         ${this._creatingTemplate
                             ? this.t('templates_page.btn_creating')

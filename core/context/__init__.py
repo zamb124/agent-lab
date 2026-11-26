@@ -4,8 +4,6 @@ Context - глобальный асинхронный контекст для з
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from core.context.command import (
     current_command_event_id,
     reset_command_event_id,
@@ -37,21 +35,3 @@ __all__ = [
     "set_command_event_id",
     "reset_command_event_id",
 ]
-
-
-if TYPE_CHECKING:
-    from core.models.context_models import Context
-    from core.models.identity_models import Company, User
-
-
-def __getattr__(name: str) -> type[Context] | type[User] | type[Company]:
-    """Ленивый re-export моделей: eager-импорт даёт цикл через platform_model."""
-    if name == "Context":
-        from core.models.context_models import Context
-
-        return Context
-    if name in {"User", "Company"}:
-        from core.models.identity_models import Company, User
-
-        return {"User": User, "Company": Company}[name]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

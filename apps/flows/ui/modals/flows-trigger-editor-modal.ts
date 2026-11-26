@@ -677,13 +677,9 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             if (typeName === 'webhook') {
                 this._config = this._normalizeWebhookConfig(this._config);
             }
-            const outputMapping = isPlainObject(t.output_mapping) ? t.output_mapping : null;
-            const inputMapping = isPlainObject(t.input_mapping) ? t.input_mapping : null;
-            const mapping = outputMapping !== null && Object.keys(outputMapping).length > 0
-                ? outputMapping
-                : inputMapping;
+            const mapping = isPlainObject(t.output_mapping) ? t.output_mapping : null;
             if (mapping === null) {
-                throw new Error('flows-trigger-editor-modal: trigger mapping required');
+                throw new Error('flows-trigger-editor-modal: trigger output_mapping required');
             }
             this._outputMapping = Object.entries(mapping).map(([state, payload]) => ({
                 state,
@@ -2311,16 +2307,8 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
 
     _renderOutputAction(action: TriggerOutputAction, idx: number) {
         const channelOptions = outputChannelTypesForTrigger(this._type);
-        const allowedIds = new Set(channelOptions.map((c) => c.id));
-        const showLegacyChannel = !allowedIds.has(action.channel);
         const mappingEntries = Object.entries(action.mapping);
         const channelEnumValues = [];
-        if (showLegacyChannel) {
-            channelEnumValues.push({
-                value: action.channel,
-                label: `${action.channel} (${this.t('trigger_editor_modal.output_channel_legacy')})`,
-            });
-        }
         for (const ch of channelOptions) {
             channelEnumValues.push({
                 value: ch.id,
@@ -2648,9 +2636,9 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         this._updateOutputAction(idx, 'mapping', { ...action.mapping, [key]: value });
     }
 
-    _renameOutputMappingKey(idx: number, oldKey: string, newKey: string) {
-        const trimmed = newKey.trim();
-        if (trimmed === oldKey) return;
+    _renameOutputMappingKey(idx: number, currentKey: string, requestedKey: string) {
+        const trimmed = requestedKey.trim();
+        if (trimmed === currentKey) return;
         if (trimmed.length === 0) return;
         const action = this._outputActions[idx];
         if (action === undefined) {
@@ -2658,7 +2646,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         }
         const next: Record<string, string> = {};
         for (const [k, v] of Object.entries(action.mapping)) {
-            next[k === oldKey ? trimmed : k] = v;
+            next[k === currentKey ? trimmed : k] = v;
         }
         this._updateOutputAction(idx, 'mapping', next);
     }

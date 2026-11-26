@@ -32,8 +32,8 @@ class RAGListedDocumentTaskItem(TypedDict):
 class RAGReindexDocumentTaskResult(TypedDict):
     """Результат фоновой переиндексации документа."""
 
-    old_document_id: str
-    new_document_id: str
+    previous_document_id: str
+    document_id: str
     document_name: str
     namespace: str
     status: Literal["reindexed"]

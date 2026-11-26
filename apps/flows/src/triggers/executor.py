@@ -1,7 +1,7 @@
 """
 TriggerExecutor - запуск агента при срабатывании триггера.
 
-Получает данные из триггера, применяет input_mapping,
+Получает данные из триггера, применяет output_mapping,
 и запускает агента через process_flow_task.
 
 """
@@ -27,7 +27,7 @@ class TriggerExecutor:
 
     Workflow:
     1. Загружает конфиг триггера
-    2. Применяет input_mapping к payload
+    2. Применяет output_mapping к payload
     3. Формирует context и initial state
     4. Запускает process_flow_task
     """
@@ -70,8 +70,7 @@ class TriggerExecutor:
             type_value=trigger_type,
         )
 
-        mapping = {**dict(trigger.input_mapping), **dict(trigger.output_mapping)}
-        mapped_data = self._input_mapper.map(trigger_id, payload, mapping)
+        mapped_data = self._input_mapper.map(trigger_id, payload, dict(trigger.output_mapping))
 
         content_raw = mapped_data["content"]
         if not isinstance(content_raw, str):

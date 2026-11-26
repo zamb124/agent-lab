@@ -34,7 +34,7 @@
 | `(event.payload as Record<string, any>).item` | payload из карты событий по литералу типа | `ts_type_assertion` |
 | `value as unknown as Foo` | тип чинится в источнике потери (фабрика, контроллер, транспорт) | `ts_double_cast` |
 | `this._authSel.value!`, `doc.file_id!`, `queue.shift()!` | тип без `null` в контракте или явный `throw` на отсутствии | `ts_non_null_assertion` |
-| `interface TemplateRow { … }` в странице при той же форме у backend | `import type { … } from '../events/wire.gen.js'` (`references/playbooks.md` § Wire-типы из Pydantic) | нет |
+| `interface TemplateRow { … }` в странице при той же форме у backend | `import type { … } from '@platform/lib/events/wire/<svc>.gen.js'` (`references/playbooks.md` § Wire-типы из Pydantic) | нет |
 | `interface ResourceItem { [key: string]: unknown }` как тип элемента | generic `TItem` | нет |
 | `(event.target as HTMLInputElement).value` | `if (!(event.target instanceof HTMLInputElement)) throw new Error('…')`; событие kit — `CustomEvent<{ value: T }>` из `HTMLElementEventMap` | `ts_type_assertion` |
 | `(this.constructor as PlatformAppCtor).factories` | типизированное статическое поле базы и `static override` наследника | `ts_type_assertion` |
@@ -281,7 +281,7 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 | `this.dispatch('foo/bar', …)`, `'Foo/Bar/Baz'`, `'foo-bar/baz/qux'` | `'crm/note/created'` — не меньше трёх сегментов snake_case | п.12, `assertEventType` |
 | `name: 'crm.notes.create'`, `'notes/create'` | `name: 'crm/note_create'` | `scripts/gates/frontend/ui_factories.py`, `assertResourceName` |
 | `successToastKey: 'foo.bar'` | `'frontend:foo.bar'` | `scripts/gates/frontend/ui_factories.py`, `requireI18nKey` |
-| `this.t('foo.' + status)` | `status === 'forbidden' ? this.t('foo.forbidden') : …` + `throw` на неизвестном | нет (`check_i18n_keys.py` пропускает динамику) |
+| `this.t('foo.' + status)` | `status === 'forbidden' ? this.t('foo.forbidden') : …` + `throw` на неизвестном | нет (`scripts/gates/frontend/i18n_keys.py` пропускает динамику) |
 | `` html`<button>Сохранить</button>` `` | `this.t('action_save', null, 'common')` + ключи ru/en | `scripts/tools/report_ui_i18n_gaps.py` (отчёт) |
 | ключ только в `ru/<ns>.json` | тот же ключ в `en/<ns>.json` | toast — `scripts/gates/frontend/ui_factories.py`, прочие — нет |
 

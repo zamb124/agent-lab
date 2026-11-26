@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from core.files.file_attachments import (
     file_ref_ids,
     merge_file_refs,
-    minimal_file_refs_from_file_ids,
     parse_file_refs,
 )
 from core.files.file_ref import FileRef
@@ -17,15 +16,6 @@ from core.worktracker.models import SystemActor, WorkItem, WorkItemComment, Work
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def test_minimal_file_refs_from_file_ids() -> None:
-    refs = minimal_file_refs_from_file_ids(["file_a", "file_b"])
-    assert len(refs) == 2
-    assert refs[0].file_id == "file_a"
-    assert refs[0].original_name == "file_a"
-    assert refs[0].content_type == "application/octet-stream"
-    assert refs[0].file_size == 0
 
 
 def test_merge_file_refs_dedupes_by_file_id() -> None:

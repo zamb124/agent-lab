@@ -1001,7 +1001,7 @@ class TestMessagesFilter:
 
     def test_own_filter_full_log_not_truncated(self, di: FlowsDi):
         """messages_filter=own сужает только срез для LLM; полный лог в state накапливается."""
-        from apps.flows.src.runtime.runners.llm_runner import new_assistant_message
+        from apps.flows.src.runtime.a2a_messages import build_assistant_message
 
         node = llm_node(
             di,
@@ -1036,26 +1036,26 @@ class TestMessagesFilter:
         filtered = node._get_filtered_messages(state)
         assert len(filtered) < full_before
         state.messages.append(
-            new_assistant_message("reply", "test_node", None, context_id="c", task_id="t")
+            build_assistant_message("reply", "test_node", None, context_id="c", task_id="t")
         )
         assert len(state.messages) == full_before + 1
 
-    def test_llm_runner_message_factories_tag_node_id(self):
-        from apps.flows.src.runtime.runners.llm_runner import (
-            new_assistant_message,
-            new_tool_result_message,
-            new_user_message,
+    def test_a2a_message_builders_tag_node_id(self):
+        from apps.flows.src.runtime.a2a_messages import (
+            build_assistant_message,
+            build_tool_result_message,
+            build_user_message,
         )
 
-        u = new_user_message("hi", "n1", "ctx", "tid")
+        u = build_user_message("hi", "n1", "ctx", "tid")
         assert u.metadata["node_id"] == "n1"
-        a = new_assistant_message("a", "n1", [{"name": "t", "id": "1"}], "ctx", "tid")
+        a = build_assistant_message("a", "n1", [{"name": "t", "id": "1"}], "ctx", "tid")
         assert a.metadata["node_id"] == "n1"
         # metadata сообщения A2A — protobuf Struct: доступ по ключу и `in`,
         # без dict-метода get.
         assert "tool_calls" in a.metadata
         assert len(a.metadata["tool_calls"]) == 1
-        tr = new_tool_result_message("1", "ok", "n1", "ctx", "tid")
+        tr = build_tool_result_message("1", "ok", "n1", "ctx", "tid")
         assert tr.metadata["node_id"] == "n1"
 
 

@@ -11,7 +11,7 @@ from apps.frontend.di import Di
 from apps.frontend.models import (
     PlatformBillingBalanceGrantRequest,
     PlatformBillingBalanceGrantResponse,
-    PlatformBillingCompaniesOverviewResponse,
+    PlatformBillingCompanyOverviewItem,
     PlatformBillingCompanyPricesResponse,
     PlatformBillingCompanyResolveResponse,
     PlatformBillingPricesResponse,
@@ -54,12 +54,12 @@ from core.websocket import EmptyPayload
 router = APIRouter(prefix="/api/platform-billing", tags=["platform-billing"])
 
 
-@router.get("/companies-billing-overview", response_model=PlatformBillingCompaniesOverviewResponse)
+@router.get("/companies-billing-overview", response_model=OffsetPage[PlatformBillingCompanyOverviewItem])
 async def companies_billing_overview(
     di: Di,
     limit: Annotated[int, Query(ge=1, le=COMPANIES_OVERVIEW_MAX_LIMIT)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> PlatformBillingCompaniesOverviewResponse:
+) -> OffsetPage[PlatformBillingCompanyOverviewItem]:
     return await op_platform_billing_companies_overview(
         PlatformBillingOverviewPayload(limit=limit, offset=offset), user=require_context().user, di=di
     )

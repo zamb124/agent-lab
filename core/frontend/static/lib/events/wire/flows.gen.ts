@@ -1427,8 +1427,8 @@ export interface DatasourceTestResult {
  */
 export interface DiffItem {
     "path": string;
-    "old_value": JsonValue;
-    "new_value": JsonValue;
+    "value_before": JsonValue;
+    "value_after": JsonValue;
     "change_type": string;
     [key: string]: unknown;
 }
@@ -3458,6 +3458,23 @@ export interface FileRef {
 export type FileStatus = "uploading" | "uploaded" | "ready" | "failed" | "deleted";
 
 /**
+ * JSON Schema контракта, который CLI и IDE читают с сервера.
+ */
+export interface FlowContractSchema {
+    "flow_create": Record<string, JsonValue>;
+    "graph_node": Record<string, JsonValue>;
+    "edge": Record<string, JsonValue>;
+    "branch": Record<string, JsonValue>;
+    "trigger": Record<string, JsonValue>;
+    "resource_reference": Record<string, JsonValue>;
+    "evaluation_case": Record<string, JsonValue>;
+    "evaluation_check": Record<string, JsonValue>;
+    "evaluation_suite": Record<string, JsonValue>;
+    "evaluation_rubric": Record<string, JsonValue>;
+    [key: string]: unknown;
+}
+
+/**
  * FlowCreateRequest
  */
 export interface FlowCreateRequest {
@@ -3476,6 +3493,7 @@ export interface FlowCreateRequest {
     "speech"?: FlowSpeechSettings | null | undefined;
     "interface"?: FlowUIDocument | null | undefined;
     "employee"?: FlowEmployeeConfig | undefined;
+    "base_version"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -7840,10 +7858,6 @@ export interface TriggerConfig {
      */
     "output_mapping"?: Record<string, string> | undefined;
     /**
-     * DEPRECATED: используйте output_mapping
-     */
-    "input_mapping"?: Record<string, string> | undefined;
-    /**
      * Действия отправки ответа в канал после выполнения агента
      */
     "output_actions"?: OutputAction[] | undefined;
@@ -7903,10 +7917,6 @@ export interface TriggerCreatePayload {
      */
     "output_mapping"?: Record<string, string> | undefined;
     /**
-     * DEPRECATED: используйте output_mapping
-     */
-    "input_mapping"?: Record<string, string> | undefined;
-    /**
      * Действия отправки ответа в канал после агента
      */
     "output_actions"?: OutputAction[] | undefined;
@@ -7950,7 +7960,6 @@ export interface TriggerResponse {
     "enabled": boolean;
     "config": Record<string, JsonValue>;
     "output_mapping": Record<string, string>;
-    "input_mapping": Record<string, string>;
     "output_actions": OutputAction[];
     "post_flow_output_enabled": boolean;
     "branch_id": string;
@@ -8023,7 +8032,6 @@ export interface TriggerUpdatePayload {
     "enabled"?: boolean | null | undefined;
     "config"?: Record<string, JsonValue> | null | undefined;
     "output_mapping"?: Record<string, string> | null | undefined;
-    "input_mapping"?: Record<string, string> | null | undefined;
     "output_actions"?: OutputAction[] | null | undefined;
     "post_flow_output_enabled"?: boolean | null | undefined;
     "branch_id"?: string | null | undefined;
@@ -8484,6 +8492,7 @@ export interface FlowsCommandMap {
     "flows/resources/list_requested": { payload: ResourceListPayload; result: OffsetPage_ResourceDefinition_ },
     "flows/resources/remove_requested": { payload: ResourceIdPayload; result: ResourceDeletedResponse },
     "flows/resources/update_requested": { payload: ResourceUpdatePayload; result: ResourceDefinition },
+    "flows/schema/item_requested": { payload: EmptyPayload; result: FlowContractSchema },
     "flows/sessions/list_requested": { payload: SessionListPayload; result: OffsetPage_SessionConfig_ },
     "flows/sessions/remove_requested": { payload: SessionIdPayload; result: SessionDeletedResponse },
     "flows/sessions/state_requested": { payload: DurableSessionStatePayload; result: ExecutionState },
@@ -9074,6 +9083,9 @@ export interface FlowsEventMap {
     "flows/resources/update_failed": PlatformCommandEventPayload,
     "flows/resources/update_requested": PlatformCommandEventPayload,
     "flows/resources/update_succeeded": PlatformCommandEventPayload,
+    "flows/schema/item_failed": PlatformCommandEventPayload,
+    "flows/schema/item_requested": PlatformCommandEventPayload,
+    "flows/schema/item_succeeded": PlatformCommandEventPayload,
     "flows/sessions/list_failed": PlatformCommandEventPayload,
     "flows/sessions/list_requested": PlatformCommandEventPayload,
     "flows/sessions/list_succeeded": PlatformCommandEventPayload,

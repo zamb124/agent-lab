@@ -239,17 +239,17 @@ async def _normalize_message_create_mentions(
         d = c.data
         if not isinstance(d, TextPlainContent):
             raise ValueError("text/plain: expected TextPlainContent.")
-        new_tp = TextPlainContent(body=d.body, mentions=None, origin=d.origin)
-        new_contents: list[MessageContentModel] = []
+        normalized_text = TextPlainContent(body=d.body, mentions=None, origin=d.origin)
+        normalized_contents: list[MessageContentModel] = []
         for i, x in enumerate(body.contents):
             if i == first_text_idx:
-                new_contents.append(MessageContentModel(type=x.type, data=new_tp, order=x.order))
+                normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
             else:
-                new_contents.append(x)
+                normalized_contents.append(x)
         return MessageCreate(
             thread_id=body.thread_id,
             parent_message_id=body.parent_message_id,
-            contents=new_contents,
+            contents=normalized_contents,
             mentioned_user_ids=None,
             call_id=body.call_id,
         )
@@ -264,17 +264,17 @@ async def _normalize_message_create_mentions(
         if d.mentions is None or len(d.mentions) == 0:
             return body
         mids = validate_mention_ids(list(d.mentions))
-        new_tp = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
-        new_contents = []
+        normalized_text = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
+        normalized_contents = []
         for i, x in enumerate(body.contents):
             if i == first_text_idx:
-                new_contents.append(MessageContentModel(type=x.type, data=new_tp, order=x.order))
+                normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
             else:
-                new_contents.append(x)
+                normalized_contents.append(x)
         return MessageCreate(
             thread_id=body.thread_id,
             parent_message_id=body.parent_message_id,
-            contents=new_contents,
+            contents=normalized_contents,
             mentioned_user_ids=None,
             call_id=body.call_id,
         )
@@ -286,17 +286,17 @@ async def _normalize_message_create_mentions(
     d = c.data
     if not isinstance(d, TextPlainContent):
         raise ValueError("text/plain: expected TextPlainContent.")
-    new_tp = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
-    new_contents = []
+    normalized_text = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
+    normalized_contents = []
     for i, x in enumerate(body.contents):
         if i == first_text_idx:
-            new_contents.append(MessageContentModel(type=x.type, data=new_tp, order=x.order))
+            normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
         else:
-            new_contents.append(x)
+            normalized_contents.append(x)
     return MessageCreate(
         thread_id=body.thread_id,
         parent_message_id=body.parent_message_id,
-        contents=new_contents,
+        contents=normalized_contents,
         mentioned_user_ids=None,
         call_id=body.call_id,
     )
@@ -825,10 +825,10 @@ class SyncMessageService:
         if ch is not None:
             pids = list(ch.pinned_message_ids)
             if message_id in pids:
-                new_pids = [x for x in pids if x != message_id]
+                remaining_pids = [x for x in pids if x != message_id]
                 await SyncChannel.update_pinned_message_ids(
                     channel_id,
-                    new_pids,
+                    remaining_pids,
                     company_id=company_id,
                 )
                 ch2 = await SyncChannel.get(channel_id)
@@ -881,7 +881,7 @@ class SyncMessageService:
         fwd_label = (
             raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() != "" else None
         )
-        new_read = await send_message(
+        forwarded_message = await send_message(
             to_channel_id,
             body,
             actor_user_id=user_id,
@@ -899,14 +899,14 @@ class SyncMessageService:
         await publish_events(
             [
                 event_message_created(
-                    new_read,
+                    forwarded_message,
                     company_id=company_id,
                     recipient_user_ids=recipients,
                     channel_type=dst_ch.type,
                 ),
             ]
         )
-        return new_read
+        return forwarded_message
 
     async def react(
             self,
@@ -929,8 +929,8 @@ class SyncMessageService:
         if m.deleted_at is not None:
             raise WsCommandError("forbidden", "Message is deleted.", error_code='forbidden')
         now = datetime.now(tz=UTC)
-        new_reactions = _apply_reaction_json(m.reactions, user_id, emoji, now)
-        await SyncMessage.update_reactions(message_id, new_reactions)
+        updated_reactions = _apply_reaction_json(m.reactions, user_id, emoji, now)
+        await SyncMessage.update_reactions(message_id, updated_reactions)
         m2 = await SyncMessage.by_message_id(company_id, message_id)
         if m2 is None:
             raise WsCommandError("internal", "Message disappeared after reaction.", error_code='internal')
@@ -945,7 +945,7 @@ class SyncMessageService:
                 event_message_reaction_changed(
                     channel_id,
                     message_id,
-                    new_reactions,
+                    updated_reactions,
                     company_id=company_id,
                     recipient_user_ids=recipients,
                 ),

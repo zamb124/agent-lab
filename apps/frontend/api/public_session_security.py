@@ -57,7 +57,7 @@ return n
 """
 
 
-def new_embed_session_id() -> str:
+def generate_embed_session_id() -> str:
     return f"embsess_{uuid.uuid4().hex}"
 
 

@@ -260,7 +260,7 @@ class ControlNavigateBody(BaseModel):
     snapshot: bool = False
     capture_pdf: bool = False
     navigation_timeout_ms: int = Field(default=5_000, ge=1000)
-    new_tab: bool = True # костыль, откатить потом.
+    fresh_page: bool = False
 
 
 class ControlObserveBody(BaseModel):
@@ -418,14 +418,13 @@ async def control_navigate(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        if body.new_tab:
+        if body.fresh_page:
             try:
                 page = await runtime.lease_manager.swap_active_page_for_session(session_id)
             except KeyError as exc:
                 raise_not_found(exc)
             except RuntimeError as exc:
                 raise_conflict(exc)
-            runtime.observe_store.clear_refs(session_id)
         else:
             try:
                 page = await runtime.lease_manager.get_page_for_session(session_id)
@@ -433,6 +432,7 @@ async def control_navigate(
                 raise_not_found(exc)
             except RuntimeError as exc:
                 raise_conflict(exc)
+        runtime.observe_store.clear_refs(session_id)
         req = BrowserFetchRequest(
             url=body.url,
             wait_policy=body.wait_policy,

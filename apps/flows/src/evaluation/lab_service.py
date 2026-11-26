@@ -295,7 +295,7 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _new_id() -> str:
+def _generate_uuid() -> str:
     return str(uuid.uuid4())
 
 
@@ -354,7 +354,7 @@ class EvaluationLabService:
             raise PlatformNotFoundError(f"Flow not found: {request.flow_id}")
         now = _utc_now()
         suite = EvaluationSuite(
-            suite_id=_new_id(),
+            suite_id=_generate_uuid(),
             flow_id=request.flow_id,
             name=request.name,
             description=request.description,
@@ -595,7 +595,7 @@ class EvaluationLabService:
         suite = await self._require_suite(suite_id)
         now = _utc_now()
         case = EvaluationCase(
-            case_id=_new_id(),
+            case_id=_generate_uuid(),
             suite_id=suite.suite_id,
             flow_id=suite.flow_id,
             name=request.name,
@@ -798,7 +798,7 @@ class EvaluationLabService:
             raise PlatformNotFoundError(f"Flow not found: {request.flow_id}")
         now = _utc_now()
         rubric = EvaluationRubric(
-            rubric_id=_new_id(),
+            rubric_id=_generate_uuid(),
             flow_id=request.flow_id,
             name=request.name,
             description=request.description,
@@ -807,7 +807,7 @@ class EvaluationLabService:
             updated_at=now,
         )
         version = EvaluationRubricVersion(
-            rubric_version_id=_new_id(),
+            rubric_version_id=_generate_uuid(),
             rubric_id=rubric.rubric_id,
             flow_id=rubric.flow_id,
             version=1,
@@ -859,7 +859,7 @@ class EvaluationLabService:
         rubric = await self._require_rubric(rubric_id)
         version_number = await EvaluationRubricVersion.next_after_latest_version_desc(rubric_id)
         version = EvaluationRubricVersion(
-            rubric_version_id=_new_id(),
+            rubric_version_id=_generate_uuid(),
             rubric_id=rubric.rubric_id,
             flow_id=rubric.flow_id,
             version=version_number,
@@ -910,7 +910,7 @@ class EvaluationLabService:
         version_number = await EvaluationSuiteVersion.next_after_latest_version_desc(suite.suite_id)
         now = _utc_now()
         suite_version = EvaluationSuiteVersion(
-            suite_version_id=_new_id(),
+            suite_version_id=_generate_uuid(),
             suite_id=suite.suite_id,
             flow_id=suite.flow_id,
             flow_config_version=flow_config_version,
@@ -922,7 +922,7 @@ class EvaluationLabService:
         _ = await EvaluationSuiteVersion.set(suite_version)
 
         run = EvaluationRun(
-            run_id=_new_id(),
+            run_id=_generate_uuid(),
             suite_id=suite.suite_id,
             suite_version_id=suite_version.suite_version_id,
             flow_id=suite.flow_id,
@@ -975,7 +975,7 @@ class EvaluationLabService:
             taskiq_task_id = f"evaluation-run:{uuid.uuid4().hex}"
             _ = await self.set_run_taskiq_task_id(run.run_id, taskiq_task_id)
         job = EvaluationRunJob(
-            run_job_id=_new_id(),
+            run_job_id=_generate_uuid(),
             run_id=run.run_id,
             taskiq_task_id=taskiq_task_id,
             state=EvaluationRunJobState.PENDING,
@@ -1261,7 +1261,7 @@ class EvaluationLabService:
             case_id = case_run.case_id
         now = _utc_now()
         annotation = EvaluationAnnotation(
-            annotation_id=_new_id(),
+            annotation_id=_generate_uuid(),
             run_id=run_id,
             case_run_id=request.case_run_id,
             case_id=case_id,
@@ -1317,7 +1317,7 @@ class EvaluationLabService:
             raise EvaluationLabValidationError("Baseline run must be terminal")
         now = _utc_now()
         baseline = EvaluationBaseline(
-            baseline_id=_new_id(),
+            baseline_id=_generate_uuid(),
             suite_id=suite_id,
             flow_id=suite.flow_id,
             branch_id=branch_id,
@@ -1347,7 +1347,7 @@ class EvaluationLabService:
         suite = await self._require_suite(suite_id)
         now = _utc_now()
         policy = EvaluationGatePolicy(
-            gate_policy_id=_new_id(),
+            gate_policy_id=_generate_uuid(),
             suite_id=suite_id,
             flow_id=suite.flow_id,
             branch_id=request.branch_id,
@@ -1579,7 +1579,7 @@ class EvaluationLabService:
                 )
         now = _utc_now()
         monitor = EvaluationMonitor(
-            monitor_id=_new_id(),
+            monitor_id=_generate_uuid(),
             suite_id=suite.suite_id,
             flow_id=suite.flow_id,
             branch_id=request.branch_id,
@@ -1766,7 +1766,7 @@ class EvaluationLabService:
             raise EvaluationLabValidationError(f"Unsupported pairwise mode: {request.mode}")
         now = _utc_now()
         judgment = EvaluationPairwiseJudgment(
-            pairwise_judgment_id=_new_id(),
+            pairwise_judgment_id=_generate_uuid(),
             suite_id=left.suite_id,
             flow_id=left.flow_id,
             branch_id=left.branch_id,
@@ -1800,7 +1800,7 @@ class EvaluationLabService:
     ) -> EvaluationCaseRun:
         now = _utc_now()
         case_run = EvaluationCaseRun(
-            case_run_id=_new_id(),
+            case_run_id=_generate_uuid(),
             run_id=run.run_id,
             case_id=case.case_id,
             trial_index=trial_index,
@@ -1821,8 +1821,8 @@ class EvaluationLabService:
         )
 
         started_at = _utc_now()
-        task_id = _new_id()
-        context_id = _new_id()
+        task_id = _generate_uuid()
+        context_id = _generate_uuid()
         case_run = case_run.model_copy(
             update={
                 "state": EvaluationCaseRunState.RUNNING,
@@ -2252,7 +2252,7 @@ class EvaluationLabService:
         metrics, violations = await self._gate_metrics_and_violations(run, policy)
         gate_state = EvaluationGateState.FAILED if violations else EvaluationGateState.PASSED
         result = EvaluationGateResult(
-            gate_result_id=_new_id(),
+            gate_result_id=_generate_uuid(),
             run_id=run.run_id,
             gate_policy_id=policy.gate_policy_id,
             state=gate_state,
@@ -2593,7 +2593,7 @@ class EvaluationLabService:
             messages=[{"role": "user", "content": message}],
             tools=[self._builtin_metric_tool()],
             tool_name=EVALUATION_BUILTIN_METRIC_TOOL_NAME,
-            task_id=_new_id(),
+            task_id=_generate_uuid(),
             context_id=state.context_id,
             node_config=judge_node,
             state=state,
@@ -2644,7 +2644,7 @@ class EvaluationLabService:
             messages=[{"role": "user", "content": message}],
             tools=[self._llm_judge_tool()],
             tool_name=EVALUATION_JUDGE_TOOL_NAME,
-            task_id=_new_id(),
+            task_id=_generate_uuid(),
             context_id=state.context_id,
             node_config=judge_node,
             state=state,
@@ -2696,7 +2696,7 @@ class EvaluationLabService:
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": f"Dialog so far:\n{dialog_text}"},
             ],
-            task_id=_new_id(),
+            task_id=_generate_uuid(),
             context_id=state.context_id,
             node_config=node_config,
             state=state,
@@ -3297,7 +3297,7 @@ class EvaluationLabService:
             self._event_locks[run_id] = lock
         async with lock:
             event = EvaluationRunEvent(
-                event_id=_new_id(),
+                event_id=_generate_uuid(),
                 run_id=run_id,
                 case_run_id=case_run_id,
                 sequence=0,
@@ -3721,7 +3721,7 @@ class EvaluationLabService:
             "EvaluationMonitorObservation.payload",
         )
         return EvaluationMonitorObservation(
-            observation_id=_new_id(),
+            observation_id=_generate_uuid(),
             monitor_id=monitor.monitor_id,
             suite_id=monitor.suite_id,
             flow_id=monitor.flow_id,
@@ -3957,7 +3957,7 @@ class EvaluationLabService:
             messages=[{"role": "user", "content": message}],
             tools=[self._pairwise_judge_tool()],
             tool_name=EVALUATION_PAIRWISE_TOOL_NAME,
-            task_id=_new_id(),
+            task_id=_generate_uuid(),
             context_id=left.context_id,
             node_config=judge_node,
             state=resolution_state,

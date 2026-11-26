@@ -1,4 +1,4 @@
-"""Один PlatformModel на файл в core/ и apps/; рядом с пакетом models/ нет models.py."""
+"""Один PlatformModel на файл в core/ и apps/; рядом с пакетом нет одноимённого модуля."""
 
 from __future__ import annotations
 
@@ -8,15 +8,6 @@ from pathlib import Path
 from scripts.gates.kit import REPO_ROOT, report
 
 _SKIP_PARTS = frozenset({"__pycache__", "node_modules", "vendor"})
-_LEGACY_MODULES = (
-    "core/ai/models.py",
-    "core/datasources/models.py",
-    "core/db/models/rag.py",
-    "core/mail/models.py",
-    "core/models/identity_models.py",
-    "core/worktracker/models.py",
-    "apps/flows/src/models/a2a_projection.py",
-)
 
 
 def _base_name(expr: ast.expr) -> str | None:
@@ -54,16 +45,13 @@ def _table_count(path: Path) -> int:
 
 def collect_errors() -> list[str]:
     errors: list[str] = []
-    for relative in _LEGACY_MODULES:
-        if (REPO_ROOT / relative).is_file():
-            errors.append(f"{relative}: tables belong in the package")
     for base in (REPO_ROOT / "core", REPO_ROOT / "apps"):
-        for package in base.rglob("models"):
-            if not package.is_dir() or _SKIP_PARTS.intersection(package.parts):
+        for package in base.rglob("__init__.py"):
+            if _SKIP_PARTS.intersection(package.parts):
                 continue
-            sibling = package.parent / "models.py"
+            sibling = package.parent.parent / f"{package.parent.name}.py"
             if sibling.is_file():
-                errors.append(f"{sibling.relative_to(REPO_ROOT).as_posix()}: tables belong in the package")
+                errors.append(f"{sibling.relative_to(REPO_ROOT).as_posix()}: модуль перекрыт одноимённым пакетом")
         for path in base.rglob("*.py"):
             if _SKIP_PARTS.intersection(path.parts):
                 continue

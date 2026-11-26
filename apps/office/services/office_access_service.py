@@ -120,15 +120,15 @@ class OfficeAccessService:
         self,
         record: FileRecord,
         *,
-        old_catalog_id: str,
+        previous_catalog_id: str,
     ) -> None:
         if record.catalog_id is None:
             raise ValueError("file has no catalog")
-        if old_catalog_id == record.catalog_id:
+        if previous_catalog_id == record.catalog_id:
             return
         await self._authz.write_and_delete(
             [document_file_catalog_link(record.file_id, record.catalog_id)],
-            [document_file_catalog_link(record.file_id, old_catalog_id)],
+            [document_file_catalog_link(record.file_id, previous_catalog_id)],
         )
 
     async def sync_document_deleted(self, file_id: str) -> None:

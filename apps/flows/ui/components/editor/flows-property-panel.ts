@@ -102,22 +102,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         const nodes = nodeMap(skillsData);
         const node = nodes[nodeId];
         if (!isPlainObject(node)) return;
-        const normalizedPatch: Record<string, unknown> = { ...patch };
-        if (Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm_override')) {
-            if (!Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm')) {
-                normalizedPatch.llm = normalizedPatch.llm_override;
-            }
-            delete normalizedPatch.llm_override;
-        }
-        const nextNode: Record<string, unknown> = { ...node, ...normalizedPatch };
-        const patchHasLlm = Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm');
-        if (
-            !patchHasLlm
-            && isPlainObject(nextNode.llm_override)
-        ) {
-            nextNode.llm = { ...nextNode.llm_override };
-        }
-        delete nextNode.llm_override;
+        const nextNode: Record<string, unknown> = { ...node, ...patch };
         nodes[nodeId] = nextNode;
         const nextData = { ...skillsData, nodes };
         this._editor.updateBranchData({ data: nextData });
@@ -152,11 +137,11 @@ export class FlowsPropertyPanel extends PlatformElement {
         const nodes = nodeMap(branchData);
         if (!nodes[nodeId]) return;
         const baseId = `${nodeId}_copy`;
-        let newId = baseId;
+        let copyId = baseId;
         let suffix = 1;
-        while (newId in nodes) {
+        while (copyId in nodes) {
             suffix += 1;
-            newId = `${baseId}_${suffix}`;
+            copyId = `${baseId}_${suffix}`;
         }
         const source = nodes[nodeId];
         if (!isPlainObject(source)) return;
@@ -165,7 +150,7 @@ export class FlowsPropertyPanel extends PlatformElement {
             throw new Error('flows-property-panel: node copy required');
         }
         const copy = parsed;
-        copy.node_id = newId;
+        copy.node_id = copyId;
         if (typeof copy.name === 'string') copy.name = `${copy.name} copy`;
         if (isPlainObject(copy.position)) {
             copy.position = {
@@ -179,7 +164,7 @@ export class FlowsPropertyPanel extends PlatformElement {
             if (fromCatalogId.length > 0 && this.flowId) {
                 void this._codeAgentCopyTree.run({
                     flow_id: this.flowId,
-                    node_id: newId,
+                    node_id: copyId,
                     branch_id: this.branchId,
                     from_catalog_id: fromCatalogId,
                 }).then((ensured) => {
@@ -188,26 +173,26 @@ export class FlowsPropertyPanel extends PlatformElement {
                     }
                     const latestData = isPlainObject(this._editor.state.branchData) ? this._editor.state.branchData : null;
                     if (latestData === null) {
-                        throw new Error(`flows-property-panel: code_agent copy missing after copy-tree: ${newId}`);
+                        throw new Error(`flows-property-panel: code_agent copy missing after copy-tree: ${copyId}`);
                     }
                     const latestNodes = nodeMap(latestData);
-                    const current = latestNodes[newId];
+                    const current = latestNodes[copyId];
                     if (!isPlainObject(current)) {
-                        throw new Error(`flows-property-panel: code_agent copy missing after copy-tree: ${newId}`);
+                        throw new Error(`flows-property-panel: code_agent copy missing after copy-tree: ${copyId}`);
                     }
-                    const nextNodes = { ...latestNodes, [newId]: { ...current, catalog_id: ensured.catalog_id } };
+                    const nextNodes = { ...latestNodes, [copyId]: { ...current, catalog_id: ensured.catalog_id } };
                     const nextLatest = { ...latestData, nodes: nextNodes };
                     this._editor.updateBranchData({ data: nextLatest });
                     this._editor.setDirty({ dirty: true });
                 });
             }
         }
-        const nextNodes = { ...nodes, [newId]: copy };
+        const nextNodes = { ...nodes, [copyId]: copy };
         const nextData = { ...branchData, nodes: nextNodes };
         this._editor.updateBranchData({ data: nextData });
         this._editor.setDirty({ dirty: true });
         this._editor.pushHistory({ snapshot: nextData });
-        this._editor.selectNode({ nodeId: newId });
+        this._editor.selectNode({ nodeId: copyId });
     }
 
     _renderEditor(node: Record<string, unknown>, nodeId: string) {

@@ -84,7 +84,7 @@ describe('translate', () => {
             common: { hello: 'Привет' },
             crm: { title: 'CRM' },
             with_var: 'Привет, {{name}}',
-            new_brace: 'Old {name}',
+            single_brace: 'Old {name}',
             section_3: {
                 title: 'Секция',
                 list: ['Первый пункт', 'Пункт про {name}'],
@@ -122,7 +122,7 @@ describe('translate', () => {
     });
 
     it('подстановка {var} (single)', () => {
-        expect(translate(stateWith(null), 'new_brace', { name: 'Bob' })).toBe('Old Bob');
+        expect(translate(stateWith(null), 'single_brace', { name: 'Bob' })).toBe('Old Bob');
     });
 
     it('элемент списка по числовому индексу', () => {

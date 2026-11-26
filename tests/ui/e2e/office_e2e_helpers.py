@@ -334,7 +334,7 @@ async def office_e2e_click_file_action(page: Page, title: str, *action_labels: s
     await item.click()
 
 
-async def office_e2e_rename_document(page: Page, title: str, new_title: str) -> None:
+async def office_e2e_rename_document(page: Page, title: str, renamed_title: str) -> None:
     row = page.locator("platform-file-row").filter(has_text=title).first
     await expect(row).to_be_visible(timeout=15_000)
     await row.click()
@@ -346,7 +346,7 @@ async def office_e2e_rename_document(page: Page, title: str, new_title: str) -> 
         await office_e2e_click_file_action(page, title, "Переименовать", "Rename")
     modal = page.locator("office-document-rename-modal")
     await expect(modal).to_be_visible(timeout=30_000)
-    await modal.locator("input.field-pill-input").first.fill(new_title)
+    await modal.locator("input.field-pill-input").first.fill(renamed_title)
     await office_e2e_click_modal_button(modal, "Сохранить", "Save")
     await expect(modal).to_be_hidden(timeout=45_000)
 

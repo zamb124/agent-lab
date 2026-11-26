@@ -363,15 +363,15 @@ class DocumentTreeService:
                 raise PlatformConflictError(f"name already exists: {name}")
             name = autorename(name, 1)
             key = name_key(name)
-        old_catalog_id = record.catalog_id
+        previous_catalog_id = record.catalog_id
         moved = record.model_copy(
             update={"catalog_id": catalog_id, "original_name": name, "name_key": key}
         )
         _ = await FileRecord.set(moved)
-        if old_catalog_id != catalog_id:
+        if previous_catalog_id != catalog_id:
             await self._authz.write_and_delete(
                 [document_file_catalog_link(record.file_id, catalog_id)],
-                [document_file_catalog_link(record.file_id, old_catalog_id)],
+                [document_file_catalog_link(record.file_id, previous_catalog_id)],
             )
         return moved
 

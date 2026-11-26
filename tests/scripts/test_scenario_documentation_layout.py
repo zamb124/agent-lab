@@ -54,8 +54,8 @@ class ScenarioScreenshotNamingTest(unittest.TestCase):
         )
 
     def test_prepare_removes_legacy_and_previous_generated_images_only(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            out_dir = Path(tmp) / "scenario"
+        with tempfile.TemporaryDirectory() as workdir:
+            out_dir = Path(workdir) / "scenario"
             legacy_dir = out_dir / "screenshots"
             legacy_dir.mkdir(parents=True)
             _ = (legacy_dir / "001.png").write_bytes(b"legacy")
@@ -73,8 +73,8 @@ class ScenarioScreenshotNamingTest(unittest.TestCase):
 
 class ScenarioScreenshotLayoutTest(unittest.TestCase):
     def test_quality_gate_accepts_flat_named_images(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            scenarios_root = Path(tmp) / "scenarios"
+        with tempfile.TemporaryDirectory() as workdir:
+            scenarios_root = Path(workdir) / "scenarios"
             slug_dir = scenarios_root / "sync" / "chat" / "send-message"
             slug_dir.mkdir(parents=True)
             names = [
@@ -105,8 +105,8 @@ class ScenarioScreenshotLayoutTest(unittest.TestCase):
             self.assertEqual(warnings, [])
 
     def test_quality_gate_rejects_legacy_subdirectory(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            scenarios_root = Path(tmp) / "scenarios"
+        with tempfile.TemporaryDirectory() as workdir:
+            scenarios_root = Path(workdir) / "scenarios"
             slug_dir = scenarios_root / "sync" / "chat" / "send-message"
             legacy_dir = slug_dir / "screenshots"
             legacy_dir.mkdir(parents=True)
@@ -126,8 +126,8 @@ class ScenarioScreenshotLayoutTest(unittest.TestCase):
             self.assertTrue(any("должен лежать рядом с README.md" in error for error in errors))
 
     def test_docs_prepare_copies_images_next_to_generated_index(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as workdir:
+            root = Path(workdir)
             src_dir = root / "source" / "send-message"
             dst_dir = root / "build" / "platform"
             src_dir.mkdir(parents=True)
@@ -149,8 +149,8 @@ class ScenarioScreenshotLayoutTest(unittest.TestCase):
 
 class ScenarioSidebarNavTest(unittest.TestCase):
     def test_pages_yaml_uses_titled_leaves_for_slug_pages(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            page = Path(tmp) / "platform-cron-field.md"
+        with tempfile.TemporaryDirectory() as workdir:
+            page = Path(workdir) / "platform-cron-field.md"
             _ = page.write_text('---\ntitle: "Cron Field"\n---\n\nbody\n', encoding="utf-8")
 
             self.assertEqual(_page_title(page), "Cron Field")

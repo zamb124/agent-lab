@@ -46,21 +46,3 @@ def file_ref_ids(files: Sequence[FileRef]) -> list[str]:
             continue
         ids.append(file_ref.file_id)
     return ids
-
-
-def minimal_file_refs_from_file_ids(file_ids: Sequence[str]) -> list[FileRef]:
-    """Минимальный FileRef snapshot по списку file_id (метаданные подгружаются UI)."""
-    refs: list[FileRef] = []
-    for raw_id in file_ids:
-        file_id = str(raw_id).strip()
-        if not file_id:
-            continue
-        refs.append(
-            FileRef(
-                file_id=file_id,
-                original_name=file_id,
-                content_type="application/octet-stream",
-                file_size=0,
-            )
-        )
-    return refs

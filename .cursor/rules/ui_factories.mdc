@@ -46,7 +46,7 @@ alwaysApply: false
 - Седьмой фабрики нет: нестандартный случай — комбинация (`createForm.submitEvent` → `op.events.REQUESTED` или `resource.events.CREATE_REQUESTED`).
 - Lookup-реестр (test-run хендлер ноды по `nodeType`/`resourceType`) — не фабрика: без slice и транспорта, 0 или больше одного совпадения — `throw`. `[без гейта]`
 - Контракт опций — типы и JSDoc файла фабрики `core/frontend/static/lib/events/factories/<kind>.ts`; отсутствие обязательной опции — `throw` на старте, дефолт снаружи не подставляется.
-- Тип состояния `S` фабрики задаёт аннотация параметра `state` в `extraReducer` (тип slice — рядом с фабрикой), тип элемента коллекции — возврат `mapItem`, методы контроллера — ключи `actions`; ручной интерфейс контроллера запрещён.
+- Тип состояния `S` фабрики задаёт аннотация параметра `state` в `extraReducer` (тип slice — рядом с фабрикой), тип элемента коллекции — явный generic `createResourceCollection<TItem>` или `result.items[number]` команды `<name>/list_requested` из `PlatformCommandMap` (`WireListItem`, `core/frontend/static/lib/events/factories/resource-collection.ts`), методы контроллера — ключи `actions`; ручной интерфейс контроллера запрещён.
 - `createSlice` запрещает `transport`, `request`, `restMirror`, `wsTimeoutMs`, `effect`; `extraInitial` (минимум один ключ) и pure `extraReducer` обязательны.
 
 ### Имена

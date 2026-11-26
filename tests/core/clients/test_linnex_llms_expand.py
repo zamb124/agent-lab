@@ -311,8 +311,8 @@ async def test_empty_redis_authored_fallback_http_only_openai(
         {fallback_model: lambda writer: _write_sse_text(writer, "openai-ok")}
     )
     await server.start()
-    old_settings = get_settings()
-    settings = old_settings.model_copy(
+    original_settings = get_settings()
+    settings = original_settings.model_copy(
         update={
             "testing": False,
             "llm": LLMConfig(
@@ -347,7 +347,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
         assert get_message_text(message) == "openai-ok"
         assert [request.model for request in server.requests] == [fallback_model]
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
         await server.close()
 
 
@@ -378,7 +378,7 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
 
 
 def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -397,11 +397,11 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
                     model_name=LINNEX_LLM_AUTO_MODEL,
                 )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
 
 def test_constructor_without_pool_uses_authored_fallback() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -432,7 +432,7 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
                 allow_platform_paid_fallback=False,
             )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
     assert client.model == "gpt-4o-mini"
     assert client.llm_provider == "openai"
     assert client._candidate_resolver is not None

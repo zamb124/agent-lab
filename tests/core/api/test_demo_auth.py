@@ -18,12 +18,12 @@ class TestDemoAuth:
         assert "POST" in detail or "password" in detail.lower()
 
     async def test_demo_status_when_disabled(self, frontend_client):
-        old = get_settings()
-        demo_off = old.auth.model_copy(
-            update={"demo": old.auth.demo.model_copy(update={"login_enabled": False})}
+        original_settings = get_settings()
+        demo_off = original_settings.auth.model_copy(
+            update={"demo": original_settings.auth.demo.model_copy(update={"login_enabled": False})}
         )
-        new_settings = old.model_copy(update={"auth": demo_off})
-        set_settings(new_settings)
+        patched_settings = original_settings.model_copy(update={"auth": demo_off})
+        set_settings(patched_settings)
         try:
             response = await frontend_client.get("/frontend/api/auth/demo/status")
             assert response.status_code == 200
@@ -31,7 +31,7 @@ class TestDemoAuth:
             assert data.get("enabled") is False
             assert "email" not in data
         finally:
-            set_settings(old)
+            set_settings(original_settings)
 
     async def test_auth_providers_public_without_session(self, frontend_client):
         response = await frontend_client.get("/frontend/api/auth/providers")
@@ -45,12 +45,12 @@ class TestDemoAuth:
             assert isinstance(item.get("auth_url"), str)
 
     async def test_login_demo_when_disabled_returns_401(self, frontend_client):
-        old = get_settings()
-        demo_off = old.auth.model_copy(
-            update={"demo": old.auth.demo.model_copy(update={"login_enabled": False})}
+        original_settings = get_settings()
+        demo_off = original_settings.auth.model_copy(
+            update={"demo": original_settings.auth.demo.model_copy(update={"login_enabled": False})}
         )
-        new_settings = old.model_copy(update={"auth": demo_off})
-        set_settings(new_settings)
+        patched_settings = original_settings.model_copy(update={"auth": demo_off})
+        set_settings(patched_settings)
         try:
             response = await frontend_client.post(
                 "/frontend/api/auth/login/demo",
@@ -58,10 +58,10 @@ class TestDemoAuth:
             )
             assert response.status_code == 401
         finally:
-            set_settings(old)
+            set_settings(original_settings)
 
     async def test_demo_login_success(self, unique_id, frontend_client, frontend_di):
-        old = get_settings()
+        original_settings = get_settings()
         subdomain = f"d{unique_id}"
         demo_cfg = DemoAuthConfig(
             login_enabled=True,
@@ -71,9 +71,9 @@ class TestDemoAuth:
             subdomain=subdomain,
             company_name="Demo Integration",
         )
-        new_auth = old.auth.model_copy(update={"demo": demo_cfg})
-        new_settings = old.model_copy(update={"auth": new_auth})
-        set_settings(new_settings)
+        patched_auth = original_settings.auth.model_copy(update={"demo": demo_cfg})
+        patched_settings = original_settings.model_copy(update={"auth": patched_auth})
+        set_settings(patched_settings)
         try:
             await ensure_demo_company_and_user(
                 authz=frontend_di.authz_service,
@@ -99,4 +99,4 @@ class TestDemoAuth:
             assert any("session_id=" in c for c in cookie_headers)
             assert any("auth_token=" in c for c in cookie_headers)
         finally:
-            set_settings(old)
+            set_settings(original_settings)

@@ -34,12 +34,12 @@ def flows_company_origin(origin: str, company_slug: str | None = None) -> str:
     if host is None or host.strip() == "":
         raise ValueError(f"Unsupported origin for flows company subdomain: {origin!r}")
     if host.endswith(".lvh.me"):
-        new_host = f"{slug}.lvh.me"
+        company_host = f"{slug}.lvh.me"
     elif host == "localhost" or host.endswith(".localhost"):
-        new_host = f"{slug}.localhost"
+        company_host = f"{slug}.localhost"
     else:
         raise ValueError(f"Unsupported origin for flows company subdomain: {origin!r}")
-    netloc = new_host if parsed.port is None else f"{new_host}:{parsed.port}"
+    netloc = company_host if parsed.port is None else f"{company_host}:{parsed.port}"
     return parsed._replace(netloc=netloc).geturl()
 
 
@@ -1541,13 +1541,13 @@ async def flows_drop_node(
     while time.monotonic() < deadline:
         await _flows_handle_post_drop_modal(page, node_type)
         after_ids = set(await flows_canvas_node_ids_of_type(page, node_type))
-        new_ids = sorted(after_ids - before_ids)
-        if len(new_ids) != 1:
-            filtered = [candidate for candidate in new_ids if candidate not in seed_node_ids]
+        created_ids = sorted(after_ids - before_ids)
+        if len(created_ids) != 1:
+            filtered = [candidate for candidate in created_ids if candidate not in seed_node_ids]
             if len(filtered) == 1:
-                new_ids = filtered
-        if len(new_ids) == 1:
-            node_id = new_ids[0]
+                created_ids = filtered
+        if len(created_ids) == 1:
+            node_id = created_ids[0]
             break
         await asyncio.sleep(0.2)
 

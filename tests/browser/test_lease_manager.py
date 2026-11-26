@@ -44,12 +44,12 @@ class _FakeContext:
 
 class FakeContextFactory:
     def __init__(self) -> None:
-        self.new_context_count = 0
-        self.new_page_count = 0
+        self.created_context_count = 0
+        self.created_page_count = 0
         self.close_page_count = 0
         self.close_context_count = 0
 
-    async def new_context(
+    async def create_context(
         self,
         browser: Any,
         endpoint_key: str,
@@ -60,11 +60,11 @@ class FakeContextFactory:
         _ = endpoint_key
         _ = signature
         _ = storage_state
-        self.new_context_count += 1
+        self.created_context_count += 1
         return _FakeContext()
 
-    async def new_page(self, context: Any) -> Any:
-        self.new_page_count += 1
+    async def create_page(self, context: Any) -> Any:
+        self.created_page_count += 1
         page = _FakePage(context)
         context.pages.append(page)
         return page
@@ -118,8 +118,8 @@ async def test_kill_session_closes_all_pages() -> None:
         page_ttl_sec=3600,
         warm_idle_sec=0,
     )
-    assert factory.new_context_count == 1
-    assert factory.new_page_count == 2
+    assert factory.created_context_count == 1
+    assert factory.created_page_count == 2
     await lm.kill_session("sess-a", warm_idle_sec=0)
     assert factory.close_page_count == 2
     assert factory.close_context_count == 1

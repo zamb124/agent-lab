@@ -15,10 +15,64 @@ if [ -z "${PROXY_PROXIES:-}" ]; then
   PROXY_PROXIES="[]"
 fi
 
+read -r EXECUTION_TOKEN_PRIV EXECUTION_TOKEN_PUB < <(
+  EXEC_PRIV_IN="${EXECUTION_TOKEN_PRIVATE_KEY:-}" AUTH_JWT_IN="${AUTH_JWT_SECRET:-}" python3 -c '
+import base64, hashlib, hmac, os
+
+def b64u_enc(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+def b64u_dec(val: str) -> bytes:
+    pad = "=" * (-len(val) % 4)
+    return base64.urlsafe_b64decode((val + pad).encode("ascii"))
+
+def ed25519_pub(seed: bytes) -> bytes:
+    p = 2**255 - 19
+    d = (-121665 * pow(121666, p - 2, p)) % p
+    Bx = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+    By = 46316835694926478169428394003475163141307993866256225615783033603165251855960
+    def add(P, Q):
+        (x1, y1, z1, t1), (x2, y2, z2, t2) = P, Q
+        A = (y1 - x1) * (y2 - x2) % p
+        B = (y1 + x1) * (y2 + x2) % p
+        C = t1 * 2 * d * t2 % p
+        D = z1 * 2 * z2 % p
+        E, F, G, H = (B - A) % p, (D - C) % p, (D + C) % p, (B + A) % p
+        return (E * F % p, G * H % p, F * G % p, E * H % p)
+    h = bytearray(hashlib.sha512(seed).digest()[:32])
+    h[0] &= 248; h[31] &= 127; h[31] |= 64
+    s = int.from_bytes(h, "little")
+    R, Q = (0, 1, 1, 0), (Bx, By, 1, Bx * By % p)
+    while s:
+        if s & 1: R = add(R, Q)
+        Q = add(Q, Q); s >>= 1
+    zi = pow(R[2], p - 2, p)
+    x, y = R[0] * zi % p, R[1] * zi % p
+    out = bytearray(y.to_bytes(32, "little"))
+    out[31] |= (x & 1) << 7
+    return bytes(out)
+
+priv_in = os.environ.get("EXEC_PRIV_IN", "").strip()
+jwt_in = os.environ.get("AUTH_JWT_IN", "").strip()
+if priv_in:
+    seed = b64u_dec(priv_in)
+    if len(seed) != 32:
+        raise SystemExit("EXECUTION_TOKEN_PRIVATE_KEY must decode to 32 raw bytes")
+elif jwt_in:
+    seed = hmac.new(jwt_in.encode("utf-8"), b"platform.capability.execution_token.ed25519.v1", hashlib.sha256).digest()
+else:
+    print(" ")
+    raise SystemExit(0)
+print(f"{b64u_enc(seed)} {b64u_enc(ed25519_pub(seed))}")
+'
+)
+
 jq -n \
   --arg postgresPassword "${POSTGRES_PASSWORD:-}" \
   --arg openfgaApiToken "${OPENFGA_API_TOKEN:-}" \
   --arg authJwtSecret "${AUTH_JWT_SECRET:-}" \
+  --arg executionTokenPrivateKey "${EXECUTION_TOKEN_PRIV:-}" \
+  --arg executionTokenPublicKey "${EXECUTION_TOKEN_PUB:-}" \
   --arg secretsEncryptionKey "${SECRETS_ENCRYPTION_KEY:-}" \
   --arg hfToken "${HF_TOKEN:-}" \
   --arg authYandexClientId "${AUTH_YANDEX_CLIENT_ID:-}" \
@@ -115,6 +169,8 @@ jq -n \
     postgresPassword: $postgresPassword,
     openfgaApiToken: $openfgaApiToken,
     authJwtSecret: $authJwtSecret,
+    executionTokenPrivateKey: $executionTokenPrivateKey,
+    executionTokenPublicKey: $executionTokenPublicKey,
     secretsEncryptionKey: $secretsEncryptionKey,
     hfToken: $hfToken,
     authYandexClientId: $authYandexClientId,

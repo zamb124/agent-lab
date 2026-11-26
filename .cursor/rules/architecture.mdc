@@ -27,7 +27,7 @@ alwaysApply: true
 
 1. `async def op_<entity>_<verb>(payload, *, user: User, di: Di) -> Result | None` в `apps/<svc>/realtime/operations.py` или `realtime/<area>_operations.py`; один `op_*` на verb.
 2. Каталог — `<SVC>_OPERATIONS: dict[str, RegisteredOperation[<Svc>Di]]` в `apps/<svc>/realtime/command_router.py`, значения `Operation(payload_model, fn)` (`core/websocket/operation.py`); регистрирует `create_service_app(operations=...)`.
-3. Scope — только хелперы `core/request_scope.py` (`require_company`, `require_company_viewer`, `require_company_admin`, `require_system_admin`, `require_namespace`, `require_customer`) и `core.context`: они проверяют членство в компании и namespace. Объектный Check, ветки сценария и `None` → not-found живут в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
+3. Scope — только хелперы `core/request_scope.py` (`require_company`, `require_company_viewer`, `require_company_admin`, `require_system_admin`, `require_namespace`, `require_customer`, `optional_customer`) и `core.context`: они проверяют членство в компании и namespace. Объектный Check, ветки сценария и `None` → not-found живут в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
 4. Команда без аргументов принимает `core.websocket.EmptyPayload`; свой `<Svc>EmptyPayload` запрещён.
 5. `op_*`, общий для нескольких сервисов, живёт в `core/` и регистрируется каталогами сервисов: `core/namespace/operations.py::op_namespaces_list`, `core/identity/team_operations.py::op_team_members_list`.
 6. `op_*` ставит тяжёлую работу через `enqueue`; сама команда исполняется in-process. Шаблон `op_*` → `main.mdc` § Куда писать код.
@@ -62,7 +62,7 @@ alwaysApply: true
 
 1. Исход границы в `op_*` и REST — только `core.websocket.raise_forbidden`, `raise_not_found(exc, detail=None)`, `raise_invalid`, `raise_conflict`, `raise_internal`, `raise_upstream`, `raise_unavailable` ; локальные `_forbidden`/`_not_found` запрещены.
 2. `HTTPException` в `apps/` запрещён. Гейт: ratchet `http_exception_in_services`.
-3. Доменные ошибки сервисов — `core/errors/boundary.py` (`PlatformNotFoundError`, `PlatformConflictError`, `PlatformAccessDeniedError`); `dispatch_ws_command` и REST-фабрика превращают их в `not_found`/`conflict`/`forbidden`; `op_*` ловит их только ради своего `detail`. Свой `*NotFoundError`/`*ConflictError` — только подкласс с дополнительными атрибутами.
+3. Доменные ошибки сервисов — `core/errors/boundary.py` (`PlatformNotFoundError`, `PlatformConflictError`, `PlatformAccessDeniedError`, `PlatformUnavailableError`); `dispatch_ws_command` и REST-фабрика превращают их в `not_found`/`conflict`/`forbidden`/`unavailable`; `op_*` ловит их только ради своего `detail`. Свой `*NotFoundError`/`*ConflictError` — только подкласс с дополнительными атрибутами.
 4. `WsCommandError.code` → HTTP по `WS_COMMAND_ERROR_HTTP_STATUS` (`core/websocket/operation.py`); неизвестный code — `raise` в `ws_command_error_status`.
 5. Тело `*_failed` и JSON-ошибка REST: `error_code` (ключ `platform:errors.*`, по умолчанию равен `code`), `error_detail`, `error_params`, `request_id`, `trace_id`, `service`; для компании `system` — `observability.logs_explore_url`. Реализация — `core/realtime/command_http.py` + `core/middleware/platform_error_envelope.py`; UI — `formatPlatformError`.
 6. Кириллица в аргументах `raise`, `raise_*`, `Platform*Error` запрещена; каждый `error_code` есть в `platform:errors` ru и en. Гейт: `scripts/gates/backend/backend_error_i18n.py`.
@@ -136,9 +136,9 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 ## Пагинация
 
-1. Коллекции — только `CursorPage[T]`, `OffsetPage[T]`, `ListResponse[T]` ; поле коллекции — `items`; ad-hoc `*Response` и голый `list[T]` как `response_model` запрещены.
-2. `CursorPage` (`items`, `next_cursor`, `prev_cursor`, `has_more`) — коллекции больше 1K, realtime, ленты, экспорт; `has_more` через `limit+1`, `COUNT(*)` запрещён; курсор — opaque `base64url(json({"ts": created_at, "id": entity_id}))`, `limit` не больше 1000.
-3. `OffsetPage` (`items`, `total`, `limit`, `offset`) — admin UI, поиск с прыжком, таблицы меньше 10K; `limit` не больше 200.
+1. Коллекции — только `CursorPage[T]`, `OffsetPage[T]`, `ListResponse[T]` ; поле коллекции — `items`; ad-hoc `*Response` и голый `list[T]` как `response_model` запрещены. Гейт: ratchet `bare_list_response_model`.
+2. `CursorPage` (`items`, `next_cursor`, `prev_cursor`, `has_more`) — коллекции больше 1K, realtime, ленты, экспорт; `has_more` через `limit+1`, `COUNT(*)` запрещён; курсор — только `encode_cursor`/`decode_cursor` (`core/pagination.py`), `limit` не больше 1000. `[без гейта]`
+3. `OffsetPage` (`items`, `total`, `limit`, `offset`) — admin UI, поиск с прыжком, таблицы меньше 10K; `limit` не больше 200. `[без гейта]`
 
 ### Исключения
 
@@ -159,9 +159,9 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 - `scripts/gates/backend/command_rest_mirror.py` — `restMirror`, FastAPI route, `transport: 'ws'`.
 - `scripts/gates/backend/realtime.py` — Centrifugo HTTP только у bus `realtime`.
 - `scripts/gates/backend/backend_error_i18n.py` — `error_code` ru ≡ en, кириллица в `raise`.
-- `scripts/gates/backend/forbidden_paths.py` — в корне процесса нет `components.py`.
+- `scripts/gates/backend/forbidden_paths.py` — нет `components.py`, `dependencies.py`, `container.py` и каталогов `db` сервисов.
 - `scripts/gates/backend/dependency_injection.py` — контракт `di.py`, DI только на boundary.
-- `scripts/gates/backend/ratchet_counts.py` — ratchet `http_exception_in_services`.
+- `scripts/gates/backend/ratchet_counts.py` — ratchet `http_exception_in_services`, `bare_list_response_model`.
 - `tests/core/di/test_service_kit.py`, `tests/core/realtime/test_command_owners.py`, `tests/realtime/test_*_commands.py`.
 
 Все гейты входят в `make lint`.

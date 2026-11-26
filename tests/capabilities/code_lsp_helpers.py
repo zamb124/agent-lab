@@ -490,9 +490,9 @@ def _completion_labels(result: JsonValue) -> set[str]:
             labels.add(filter_text)
         text_edit = item.get("textEdit")
         if isinstance(text_edit, dict):
-            new_text = text_edit.get("newText")
-            if isinstance(new_text, str) and new_text != "":
-                labels.add(new_text)
+            replacement_text = text_edit.get("newText")
+            if isinstance(replacement_text, str) and replacement_text != "":
+                labels.add(replacement_text)
     return labels
 
 

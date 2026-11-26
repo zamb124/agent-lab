@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from apps.flows.src.models import FlowConfig
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    new_embed_session_id,
+    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from apps.frontend.services.landing_demo_seed import (
@@ -204,7 +204,7 @@ async def issue_public_landing_session(
     )
 
     guest_id = f"landing_guest_{uuid.uuid4().hex}"
-    embed_session_id = new_embed_session_id()
+    embed_session_id = generate_embed_session_id()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
     _ = await ensure_persisted_runtime_user(
         di.authz_service,

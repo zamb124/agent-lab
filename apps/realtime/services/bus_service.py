@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from oxyde.exceptions import IntegrityError
 
-from apps.realtime.db.models import PlatformEventLog
+from apps.realtime.models.platform_event_log import PlatformEventLog
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config import get_settings
 from core.events.contract import (

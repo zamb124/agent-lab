@@ -26,6 +26,11 @@ import torchaudio  # pyright: ignore[reportMissingTypeStubs] — пакет бе
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
 from qwen_tts import Qwen3TTSModel  # pyright: ignore[reportMissingTypeStubs] — пакет без stub-ов
+from qwen_tts.core.tokenizer_12hz.modeling_qwen3_tts_tokenizer_v2 import (  # pyright: ignore[reportMissingTypeStubs] — пакет без stub-ов
+    Qwen3TTSTokenizerV2Encoder,
+)
+from transformers.models.mimi.configuration_mimi import MimiConfig
+from transformers.models.mimi.modeling_mimi import MimiModel
 
 from apps.provider_litserve.catalog import ModelCatalog
 from core.config.models import (
@@ -63,11 +68,6 @@ def _apply_qwen_tts_encoder_compat() -> None:
     global _qwen_tts_encoder_compat_applied
     if _qwen_tts_encoder_compat_applied:
         return
-    from qwen_tts.core.tokenizer_12hz.modeling_qwen3_tts_tokenizer_v2 import (  # pyright: ignore[reportMissingTypeStubs] — пакет без stub-ов
-        Qwen3TTSTokenizerV2Encoder,
-    )
-    from transformers.models.mimi.configuration_mimi import MimiConfig
-    from transformers.models.mimi.modeling_mimi import MimiModel
 
     def _init(self: Qwen3TTSTokenizerV2Encoder, config: MimiConfig) -> None:
         MimiModel.__init__(self, config)

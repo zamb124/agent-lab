@@ -434,7 +434,7 @@ class TestRevalue:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("-8"),
-            new_price=None,
+            unit_price=None,
             description="уценка просрочки",
         )
         assert layer.entry_kind == ValueEntryKind.REVALUATION
@@ -454,7 +454,7 @@ class TestRevalue:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=None,
-            new_price=Decimal("7"),
+            unit_price=Decimal("7"),
             description="дооценка",
         )
         assert layer.value == Decimal("8")
@@ -469,7 +469,7 @@ class TestRevalue:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("-8"),
-            new_price=None,
+            unit_price=None,
             description="уценка",
             idempotency_key=f"rev-{unique_id}",
         )
@@ -477,7 +477,7 @@ class TestRevalue:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("-8"),
-            new_price=None,
+            unit_price=None,
             description="уценка",
             idempotency_key=f"rev-{unique_id}",
         )
@@ -546,7 +546,7 @@ class TestRunningBalance:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("10"),
-            new_price=None,
+            unit_price=None,
             description="дооценка",
         )
         layers = await _layers(env)

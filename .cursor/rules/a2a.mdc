@@ -68,4 +68,4 @@ alwaysApply: false
 - `scripts/gates/backend/model_files.py` (`make lint`) — одна таблица проекции A2A на файл `apps/flows/src/models/a2a_projection/`.
 - `make check-a2a-fixtures` (в `make test`) — `VERSION` + sha256 pin на диске, без сети; `make check-a2a-fixtures-remote` — сверка с official, HTTP-ошибка = FAIL.
 - `tests/flows/a2a_conformance/` — conformance на реальном стеке (`make test-up`) без моков; builders — `tests/flows/_a2a_v1.py`.
-- `scripts/gates/flows/flow_ui_hard_cut.py` (`make lint`) — запрещённые имена второго UI-envelope.
+- `scripts/gates/flows/flow_ui_canon.py` (`make lint`) — capability `ui.*` только `ui.render`/`ui.navigate`, паритет рендереров Flow UI с грамматикой `FlowUIBlock`.

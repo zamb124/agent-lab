@@ -30,8 +30,8 @@ async def client_for(resolved: ResolvedStorage) -> S3Client:
     async with _lock:
         stale = [item for item in _clients if item[0] == resolved.storage_id and item != key]
         for item in stale:
-            old = _clients.pop(item)
-            await old.close()
+            stale_client = _clients.pop(item)
+            await stale_client.close()
         current = _clients.get(key)
         if current is None:
             current = build_client(resolved)

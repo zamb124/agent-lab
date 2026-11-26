@@ -163,7 +163,6 @@ export class FlowsMcpNodeEditor extends PlatformElement {
 
     override updated(changed: PropertyValues<this>) {
         super.updated(changed);
-        this._mcpFlattenLegacyNested();
         this._applyMcpToolFetchAndDraft();
     }
 
@@ -175,59 +174,21 @@ export class FlowsMcpNodeEditor extends PlatformElement {
      * Рантайм и API ожидают server_id / tool_name на корне ноды.
      * Ранее дроп писал их во вложенный `config` — смотрим оба варианта.
      */
+    /** NodeConfig хранит `server_id`/`tool_name`, ToolReference — `mcp_server_id`/`mcp_tool_name`. */
     _mcpFieldBundle() {
         const o = asObject(this.nodeConfig);
-        const nest = isPlainObject((o).config) ? (o).config : null;
-        let serverId = '';
-        if (typeof (o).server_id === 'string' && (o).server_id.length > 0) {
-            serverId = (o).server_id;
-        } else if (typeof (o).mcp_server_id === 'string' && (o).mcp_server_id.length > 0) {
-            serverId = (o).mcp_server_id;
-        } else if (nest && typeof nest.server_id === 'string' && nest.server_id.length > 0) {
-            serverId = nest.server_id;
-        } else if (nest && typeof nest.mcp_server_id === 'string' && nest.mcp_server_id.length > 0) {
-            serverId = nest.mcp_server_id;
-        }
-        let toolName = '';
-        if (typeof (o).tool_name === 'string' && (o).tool_name.length > 0) {
-            toolName = (o).tool_name;
-        } else if (typeof (o).mcp_tool_name === 'string' && (o).mcp_tool_name.length > 0) {
-            toolName = (o).mcp_tool_name;
-        } else if (nest && typeof nest.tool_name === 'string' && nest.tool_name.length > 0) {
-            toolName = nest.tool_name;
-        } else if (nest && typeof nest.mcp_tool_name === 'string' && nest.mcp_tool_name.length > 0) {
-            toolName = nest.mcp_tool_name;
-        }
-        let headers;
-        if (isPlainObject((o).headers)) {
-            headers = (o).headers;
-        } else if (nest && isPlainObject(nest.headers)) {
-            headers = nest.headers;
-        } else {
-            headers = {};
-        }
-        let stateMapping;
-        if (isPlainObject((o).state_mapping)) {
-            stateMapping = (o).state_mapping;
-        } else if (nest && isPlainObject(nest.state_mapping)) {
-            stateMapping = nest.state_mapping;
-        } else {
-            stateMapping = {};
-        }
-        let inputMapping;
-        if (isPlainObject((o).input_mapping)) {
-            inputMapping = (o).input_mapping;
-        } else if (nest && isPlainObject(nest.input_mapping)) {
-            inputMapping = nest.input_mapping;
-        } else {
-            inputMapping = undefined;
-        }
+        const serverId = typeof o.server_id === 'string'
+            ? o.server_id
+            : (typeof o.mcp_server_id === 'string' ? o.mcp_server_id : '');
+        const toolName = typeof o.tool_name === 'string'
+            ? o.tool_name
+            : (typeof o.mcp_tool_name === 'string' ? o.mcp_tool_name : '');
         return {
             serverId,
             toolName,
-            headers,
-            stateMapping,
-            inputMapping,
+            headers: isPlainObject(o.headers) ? o.headers : {},
+            stateMapping: isPlainObject(o.state_mapping) ? o.state_mapping : {},
+            inputMapping: isPlainObject(o.input_mapping) ? o.input_mapping : undefined,
         };
     }
 
@@ -268,32 +229,6 @@ export class FlowsMcpNodeEditor extends PlatformElement {
             }
         }
         return null;
-    }
-
-    _mcpFlattenLegacyNested() {
-        const o = asObject(this.nodeConfig);
-        if (typeof (o).server_id === 'string' && (o).server_id.length > 0) {
-            return;
-        }
-        const nest = isPlainObject((o).config) ? (o).config : null;
-        if (!nest) {
-            return;
-        }
-        if (typeof nest.server_id !== 'string' || nest.server_id.length === 0) {
-            return;
-        }
-        if (typeof nest.tool_name !== 'string' || nest.tool_name.length === 0) {
-            return;
-        }
-        const b = this._mcpFieldBundle();
-        this._emitPatch({
-            server_id: b.serverId,
-            tool_name: b.toolName,
-            headers: b.headers,
-            state_mapping: b.stateMapping,
-            input_mapping: b.inputMapping,
-            config: {},
-        });
     }
 
     _applyMcpToolFetchAndDraft() {

@@ -19,8 +19,9 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from apps.stock.models.common import QTY_DB, STOCK_DB, new_id
+from apps.stock.models.common import QTY_DB, STOCK_DB
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -98,7 +99,7 @@ class StockReorderRule(PlatformModel):
         now = utcnow()
         return await cls.objects.create(
             instance=cls(
-                rule_id=new_id("ror"),
+                rule_id=generate_id("ror"),
                 company_id=company_id,
                 warehouse_id=warehouse_id,
                 product_id=product_id,

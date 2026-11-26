@@ -84,7 +84,7 @@ async def test_sync_bootstrap_persists_inbox_into_mail_messages_and_personal_ns(
 
     result = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert result.bootstrap is True
-    assert result.new_messages == []
+    assert result.received_messages == []
 
     stored = await StoredMailMessage.list_for_folder_by_date_at_and_uid_desc(
         binding.mailbox_binding_id,
@@ -163,7 +163,7 @@ async def test_sync_incremental_persists_new_inbox_message(
     )
     second = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert second.bootstrap is False
-    assert len(second.new_messages) == 1
+    assert len(second.received_messages) == 1
 
     stored = await StoredMailMessage.list_for_folder_by_date_at_and_uid_desc(
         binding.mailbox_binding_id,
@@ -222,7 +222,7 @@ async def test_sync_sent_persists_without_inbox_notify(
     ]
     first = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert first.bootstrap is True
-    assert first.new_messages == []
+    assert first.received_messages == []
 
     sent_rows = await StoredMailMessage.list_for_folder_by_date_at_and_uid_desc(
         binding.mailbox_binding_id,

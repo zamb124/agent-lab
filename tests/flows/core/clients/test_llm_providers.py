@@ -25,20 +25,20 @@ from tests.fixtures.billing import make_test_billing_service
 @contextmanager
 def disable_testing_mode():
     """Контекст для отключения TESTING mode."""
-    old_testing = os.environ.get("TESTING")
-    old_pytest = os.environ.pop("PYTEST_CURRENT_TEST", None)
-    old_pytest_raise = os.environ.pop("_PYTEST_RAISE", None)
+    saved_testing = os.environ.get("TESTING")
+    saved_pytest_current_test = os.environ.pop("PYTEST_CURRENT_TEST", None)
+    saved_pytest_raise = os.environ.pop("_PYTEST_RAISE", None)
     os.environ["TESTING"] = "false"
 
     try:
         yield
     finally:
-        if old_testing:
-            os.environ["TESTING"] = old_testing
-        if old_pytest:
-            os.environ["PYTEST_CURRENT_TEST"] = old_pytest
-        if old_pytest_raise:
-            os.environ["_PYTEST_RAISE"] = old_pytest_raise
+        if saved_testing:
+            os.environ["TESTING"] = saved_testing
+        if saved_pytest_current_test:
+            os.environ["PYTEST_CURRENT_TEST"] = saved_pytest_current_test
+        if saved_pytest_raise:
+            os.environ["_PYTEST_RAISE"] = saved_pytest_raise
 
 
 from apps.flows.src.runtime.execution_context import execution_context_for  # noqa: E402

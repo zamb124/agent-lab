@@ -43,9 +43,7 @@ export function clampTimelinePercents(startPercent: number, endPercent: number, 
     sp = Math.max(0, Math.min(100, sp));
     ep = Math.max(0, Math.min(100, ep));
     if (ep < sp) {
-        const tmp = sp;
-        sp = ep;
-        ep = tmp;
+        [sp, ep] = [ep, sp];
     }
     const gap = timelineMinGapPercent(minTs, maxTs);
     if (ep - sp >= gap) {

@@ -51,6 +51,11 @@ class NamespaceTemplate(PlatformModel):
         ).get_or_none()
 
     @classmethod
+    async def list_system_for_company_by_template_id_asc(cls, company_id: str) -> list[Self]:
+        """Системные шаблоны компании, ORDER BY template_id ASC. Предела нет."""
+        return await cls.objects.filter(company_id=company_id, is_system=True).order_by("template_id").all()
+
+    @classmethod
     async def page_for_company_by_created_at_and_template_id_desc(
         cls,
         company_id: str,

@@ -42,6 +42,7 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityManifest,
     CodeExecutionRequest,
+    active_execution_token_public_key_b64,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -104,7 +105,7 @@ COMMON_TEST_ENV: dict[str, str] = {
     "SERVER__SEARCH_SERVICE_URL": "http://localhost:9010",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
     "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
-    "SERVER__CAPABILITY_GATEWAY_SERVICE_URL": "http://localhost:9016",
+    "SERVER__CAPABILITY_GATEWAY_SERVICE_URL": "http://127.0.0.1:9016",
     "SERVER__CODE_RUNNER_PYTHON_SERVICE_URL": "http://localhost:9017",
     "SERVER__CODE_RUNNER_NODE_SERVICE_URL": "http://localhost:9018",
     "SERVER__CODE_RUNNER_GO_SERVICE_URL": "http://localhost:9019",
@@ -638,7 +639,35 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 )
 
 
-def _build_process_env(service_env: dict[str, str]) -> dict[str, str]:
+def _build_process_env(service_env: dict[str, str], *, service_name: str = "") -> dict[str, str]:
+    if service_name.startswith("code_runner_"):
+        runner_env: dict[str, str] = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+            **(
+                {"PYTHON_GIL": os.environ["PYTHON_GIL"]}
+                if "PYTHON_GIL" in os.environ
+                else {}
+            ),
+            "PYTHONUNBUFFERED": "1",
+            "TESTING": "true",
+            "SERVER__ENV": "test",
+            "SERVER__CAPABILITY_GATEWAY_SERVICE_URL": COMMON_TEST_ENV[
+                "SERVER__CAPABILITY_GATEWAY_SERVICE_URL"
+            ],
+            "TRACING__POSTGRES_ENABLED": "false",
+            "TRACING__TEMPO_ENABLED": "false",
+            "CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
+            "NO_PROXY": TEST_DATABASE_ENV["NO_PROXY"],
+            "no_proxy": TEST_DATABASE_ENV["no_proxy"],
+            **service_env,
+        }
+        for passthrough_key in ("DOTNET_ROOT", "GOROOT", "GOPATH", "UV_PYTHON_INSTALL_DIR"):
+            val = os.environ.get(passthrough_key)
+            if val:
+                runner_env[passthrough_key] = val
+        return runner_env
     process_env: dict[str, str] = {
         **os.environ,
         **COMMON_TEST_ENV,
@@ -892,7 +921,7 @@ def _spawn_granian(service: GranianService) -> tuple[subprocess.Popen[bytes], St
         _granian_command(service),
         stdout=log_handle,
         stderr=err_handle,
-        env=_build_process_env(service.env),
+        env=_build_process_env(service.env, service_name=service.name),
         start_new_session=True,
     )
     return process, StackProcess(

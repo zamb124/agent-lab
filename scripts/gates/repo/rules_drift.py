@@ -7,8 +7,10 @@ Read-only. Выход 1, если найдено хотя бы одно нару
 globs совпадают с файлами), бюджеты размера, разделы `##` по шаблону, нумерация списков,
 символы в обратных кавычках существуют в коде, пары `Symbol (path)` разрешаются,
 таблицы `main.mdc` (сервисы и порты, список `core/`, навигация) равны коду.
-Правила, скилы, AGENTS.md: пути, `make`-цели, модули `python -m`, маски `*.js` при `.ts` на диске,
-запрещённые слова вне обратных кавычек. Любые файлы: `<name>.mdc` и `§ <Раздел>` указывают на существующее.
+Правила, скилы, AGENTS.md: пути в тексте и в блоках кода (шаблон `<x>`, `{a,b}`, `NNNN`, `*`
+совпадает хотя бы с одним файлом), markdown-ссылки `[..](path)` и `(mdc:path)`, имена `*.py`/`*.sh`,
+`make`-цели, модули `python -m`, маски `*.js` при `.ts` на диске, запрещённые слова вне обратных кавычек.
+Любые файлы: `<name>.mdc` и `§ <Раздел>` указывают на существующее.
 """
 
 from __future__ import annotations
@@ -24,10 +26,14 @@ from pathlib import Path
 from scripts.gates.kit import REPO_ROOT, report
 from scripts.gates.registry import GATES
 
-CODE_ROOTS = ("apps", "core", "scripts", "tests", "migrations", "deploy", "mk", "docs", "mobile", "typings", ".github", "ci_scripts")
+CODE_ROOTS = (
+    "apps", "core", "scripts", "sdk", "tests", "migrations", "deploy", "mk", "docs", "mobile", "typings", ".github",
+    "ci_scripts",
+)
+BASENAME_ROOTS = (*CODE_ROOTS, ".cursor", "conf", "blog")
 ROOT_FILES = (
     "Makefile", "README.md", "conf.json", "package.json", "pyproject.toml", "mprocs.yaml", "pytest.ini",
-    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts", "analyze_imports.py",
+    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts",
     "Dockerfile", "Dockerfile.gpu", "docker-compose-dev.yaml", "docker-compose-test.yaml",
 )
 SKIP_DIRS = frozenset({
@@ -40,7 +46,14 @@ INDEX_SUFFIXES = frozenset({
 })
 REF_SUFFIXES = frozenset({".md", ".mdc", ".py", ".js", ".ts", ".sh", ".mk", ".json", ".yaml", ".yml", ".txt", ".tpl", ".toml", ""})
 
-PATH_RE = re.compile(r"`((?:core|apps|scripts|tests|migrations|deploy|mk|docs|\.github|\.cursor)/[^`\s]+)`")
+PATH_PREFIXES = r"(?:core|apps|scripts|sdk|tests|migrations|deploy|mk|docs|typings|mobile|ci_scripts|conf|blog|\.github|\.cursor)"
+PATH_RE = re.compile(rf"`({PATH_PREFIXES}/[^`\s]+)`")
+FENCE_PATH_RE = re.compile(rf"(?<![\w/.:-])({PATH_PREFIXES}/[^\s\"'`()|;,]+)")
+MD_LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)\)")
+SCRIPT_NAME_RE = re.compile(r"^[\w<>{}*…-][\w.<>{}*…-]*\.(?:py|sh)$")
+GLOB_PLACEHOLDER_RE = re.compile(r"<[^<>]*>|\{[^{},]*\}|…")
+BRACE_ALT_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+OPAQUE_PATH_CHARS = frozenset("|$=\\")
 MDC_RE = re.compile(r"(?<![\w/.-])([a-z][a-z0-9_-]*\.mdc)\b")
 SECTION_REF_RE = re.compile(r"([a-z][a-z0-9_-]*\.mdc)[`*\])]*\s*§\s*«?([^;,.()|:\n`»→—\"*]+)")
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -87,6 +100,8 @@ CROSS_CUTTING = frozenset({
 OUTSIDE_TEMPLATE = frozenset({"main.mdc", "architecture.mdc", "rules.mdc"})
 DOMAIN_SECTIONS = ("Модель", "Инварианты", "Контракты", "Интеграции", "UI", "Запреты", "Исключения", "Гейты")
 CROSS_SECTIONS = ("Модель", "Канон", "Запреты", "Исключения", "Гейты")
+# Процессы без строки в таблице «Сервисы и стек»: `idle` — без HTTP, `test_a2a_sample` — образ A2A-агента теста.
+APPS_WITHOUT_PORT = frozenset({"idle", "test_a2a_sample"})
 MAIN_BUDGET_BYTES = 35 * 1024
 ARCHITECTURE_BUDGET_BYTES = 20 * 1024
 
@@ -104,6 +119,11 @@ EXAMPLE_NAMES = frozenset({
     "list_records", "get_record", "_forbidden", "_not_found",
 })
 ALLOWED_NAMES = EXTERNAL_NAMES | EXAMPLE_NAMES
+# Запрещённые формы путей и файлов: в «Запретах» они названы, а в репозитории их нет по канону.
+EXAMPLE_PATHS = frozenset({
+    "dependencies.py", "container.py", "components.py", "apps/*/conf.json", "apps/*/clients/", "apps/<svc>/db/",
+    "apps/<svc>/ui/services/", "apps/<svc>/ui/events/effects/",
+})
 
 
 @dataclass(frozen=True)
@@ -113,6 +133,7 @@ class CodeScan:
     section_refs: tuple[tuple[str, str, str], ...]
     js_names: frozenset[str]
     ts_names: frozenset[str]
+    basenames: frozenset[str]
 
 
 @dataclass
@@ -200,19 +221,81 @@ def section_errors(name: str, body: str) -> list[str]:
     return errors
 
 
+def path_patterns(candidate: str) -> list[str]:
+    """Шаблон пути → glob: `{a,b}` — альтернативы, `<x>`, `{x}`, `…` — `*`, `NNNN` — четыре цифры."""
+    match = BRACE_ALT_RE.search(candidate)
+    if match:
+        return [
+            pattern
+            for alternative in match.group(1).split(",")
+            for pattern in path_patterns(candidate[: match.start()] + alternative.strip() + candidate[match.end() :])
+        ]
+    return [GLOB_PLACEHOLDER_RE.sub("*", candidate).replace("NNNN", "[0-9][0-9][0-9][0-9]")]
+
+
 def path_exists(root: Path, raw: str) -> bool:
     candidate = raw.rstrip(".,:;)").split("::")[0]
-    if any(char in candidate for char in PLACEHOLDER_CHARS):
+    if candidate in EXAMPLE_PATHS or any(char in candidate for char in OPAQUE_PATH_CHARS):
         return True
-    return (root / candidate).exists()
+    for pattern in path_patterns(candidate):
+        if any(char in pattern for char in "*?["):
+            if glob.glob(str(root / pattern), recursive=True):
+                return True
+        elif (root / pattern).exists():
+            return True
+    return False
+
+
+def captures(pattern: re.Pattern[str], text: str, group: int = 1) -> list[str]:
+    found: list[str] = []
+    for match in pattern.finditer(text):
+        value = match.group(group)
+        if isinstance(value, str):
+            found.append(value)
+    return found
 
 
 def dead_path_errors(root: Path, label: str, text: str) -> list[str]:
+    prose_paths = captures(PATH_RE, FENCE_RE.sub("", text))
+    fence_paths = [path for block in captures(FENCE_RE, text, 0) for path in captures(FENCE_PATH_RE, block)]
     return [
-        f"{label}: мёртвый путь `{match.group(1)}`"
-        for match in PATH_RE.finditer(FENCE_RE.sub("", text))
-        if not path_exists(root, match.group(1))
+        f"{label}: мёртвый путь `{path}`"
+        for path in dict.fromkeys([*prose_paths, *fence_paths])
+        if not path_exists(root, path)
     ]
+
+
+def md_link_errors(root: Path, doc: Path, label: str, text: str) -> list[str]:
+    errors: list[str] = []
+    for target in captures(MD_LINK_RE, BACKTICK_RE.sub("", FENCE_RE.sub("", text))):
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        if target.startswith("mdc:"):
+            resolved = root / target.removeprefix("mdc:").split("#", 1)[0]
+        elif ":" in target:
+            continue
+        else:
+            resolved = doc.parent / target.split("#", 1)[0]
+        if not resolved.exists():
+            errors.append(f"{label}: мёртвая ссылка ({target})")
+    return errors
+
+
+def script_name_errors(label: str, text: str, basenames: frozenset[str]) -> list[str]:
+    errors: list[str] = []
+    for span in captures(BACKTICK_CAPTURE_RE, FENCE_RE.sub("", text)):
+        for token in span.split():
+            name = token.rstrip(".,:;)")
+            if "/" in name or name in EXAMPLE_PATHS or not SCRIPT_NAME_RE.match(name):
+                continue
+            patterns = path_patterns(name)
+            if any(char in "".join(patterns) for char in "*?["):
+                found = any(fnmatch.filter(basenames, pattern) for pattern in patterns)
+            else:
+                found = any(pattern in basenames for pattern in patterns)
+            if not found:
+                errors.append(f"{label}: файл `{name}` не найден в репозитории")
+    return errors
 
 
 def _name_shaped(part: str) -> bool:
@@ -373,6 +456,22 @@ def core_modules(root: Path) -> set[str]:
     }
 
 
+def app_dirs(root: Path) -> set[str]:
+    return {
+        entry.name
+        for entry in (root / "apps").iterdir()
+        if entry.is_dir() and not entry.name.startswith(("__", "."))
+    }
+
+
+def apps_dir_errors(main_text: str, app_names: Iterable[str]) -> list[str]:
+    expected = set(service_table(main_text)) | APPS_WITHOUT_PORT
+    actual = set(app_names)
+    errors = [f"main.mdc: каталог `apps/{name}` не процесс из «Сервисы и стек»" for name in sorted(actual - expected)]
+    errors += [f"main.mdc: процесс `{name}` без каталога `apps/{name}`" for name in sorted(expected - actual)]
+    return errors
+
+
 def table_errors(main_text: str, ports: Mapping[str, int], core_names: Iterable[str], rule_names: Iterable[str]) -> list[str]:
     errors: list[str] = []
     table = service_table(main_text)
@@ -462,8 +561,17 @@ def scan_code(root: Path) -> CodeScan:
         acc.section_refs.extend((relative, target, section.strip()) for target, section in SECTION_REF_RE.findall(text))
     return CodeScan(
         frozenset(acc.idents), tuple(acc.mdc_refs), tuple(acc.section_refs),
-        frozenset(acc.js_names), frozenset(acc.ts_names),
+        frozenset(acc.js_names), frozenset(acc.ts_names), repo_basenames(root),
     )
+
+
+def repo_basenames(root: Path) -> frozenset[str]:
+    names = {name for name in ROOT_FILES if (root / name).is_file()}
+    for top in BASENAME_ROOTS:
+        for _current, dirs, files in os.walk(root / top):
+            dirs[:] = [directory for directory in dirs if directory not in SKIP_DIRS]
+            names.update(files)
+    return frozenset(names)
 
 
 def ref_errors(
@@ -525,6 +633,8 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
         errors += pair_errors(root, name, body)
         errors += js_mask_errors(name, body, scan.js_names, scan.ts_names)
         errors += command_errors(root, name, text, targets)
+        errors += md_link_errors(root, rules_dir / name, name, body)
+        errors += script_name_errors(name, body, scan.basenames)
         no_gate_total += text.count("[без гейта]")
     prose_files = [*sorted((root / ".cursor" / "skills").rglob("*.md")), root / "AGENTS.md"]
     for path in prose_files:
@@ -536,6 +646,8 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
         errors += js_mask_errors(label, text, scan.js_names, scan.ts_names)
         errors += command_errors(root, label, text, targets)
         errors += ref_errors(label, text, rule_names, headings)
+        errors += md_link_errors(root, path, label, text)
+        errors += script_name_errors(label, text, scan.basenames)
         if path.name == "SKILL.md":
             errors += skill_frontmatter_errors(root, path)
     errors += symbol_errors("AGENTS.md", _file_text(root / "AGENTS.md"), scan.idents)
@@ -548,6 +660,7 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
         errors += _section_ref_error(relative, target, section, headings)
     ports = default_ports(_file_text(root / "core" / "config" / "models.py"))
     errors += table_errors(rule_texts["main.mdc"], ports, core_modules(root), rule_names)
+    errors += apps_dir_errors(rule_texts["main.mdc"], app_dirs(root))
     lint_gates = [(gate.name, gate.argv) for gate in GATES if gate.suites & {"lint", "lint_ts"}]
     infos = [f"info: меток [без гейта]: {no_gate_total}"]
     infos += [f"info: гейт {name} не упомянут в «Гейты» правил" for name in ungated_registry_gates(rule_texts, lint_gates)]

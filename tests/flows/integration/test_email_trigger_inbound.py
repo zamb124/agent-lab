@@ -423,22 +423,22 @@ async def test_sync_binding_new_mail_dispatches(
     )
     incremental = await mail_service.sync_binding(binding, max_new_messages=20)
     assert incremental.bootstrap is False
-    assert len(incremental.new_messages) >= 1
+    assert len(incremental.received_messages) >= 1
 
     fired = await dispatch_email_triggers_for_messages(
         di=di,
         binding=binding,
-        messages=incremental.new_messages,
+        messages=incremental.received_messages,
         dedup_ttl_seconds=3600,
     )
     assert fired == 1
 
-    new_msg = incremental.new_messages[-1]
+    received_message = incremental.received_messages[-1]
     run_id = email_trigger_run_id(
         mailbox_binding_id=binding.mailbox_binding_id,
         flow_id=flow_id,
         trigger_id=trigger_id,
-        mail_uid=new_msg.uid,
+        mail_uid=received_message.uid,
     )
     state = await _await_completed_state(di, f"{flow_id}:{run_id}")
     assert state.content == "New after sync"

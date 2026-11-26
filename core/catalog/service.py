@@ -38,7 +38,7 @@ from core.catalog.models import (
 )
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.pagination import CursorPage
-from core.utils.ids import new_id
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -74,7 +74,7 @@ class CatalogService:
         ``sku`` уникален на компанию → ``sku_conflict``; ``uom_id``
         обязан существовать и дальше иммутабелен. ``product_id`` —
         только для детерминированных сидов (демо); обычный путь —
-        ``new_id("prd")``. Коды привязываются к товару
+        ``generate_id("prd")``. Коды привязываются к товару
         (``uom_id=None``); дубль кода → ``barcode_conflict``.
         """
         if await CatalogUom.by_id(company_id, uom_id) is None:
@@ -83,7 +83,7 @@ class CatalogService:
         try:
             product = await CatalogProduct.create(
                 CatalogProduct(
-                    product_id=product_id or new_id("prd"),
+                    product_id=product_id or generate_id("prd"),
                     company_id=company_id,
                     sku=sku,
                     name=name,
@@ -266,7 +266,7 @@ class CatalogService:
             if saved is None:
                 saved = await CatalogProductOverride.create(
                     CatalogProductOverride(
-                        override_id=new_id("ovr"),
+                        override_id=generate_id("ovr"),
                         company_id=company_id,
                         product_id=product_id,
                         facet=scope.facet,
@@ -358,7 +358,7 @@ class CatalogService:
         try:
             return await CatalogUom.create(
                 CatalogUom(
-                    uom_id=new_id("uom"),
+                    uom_id=generate_id("uom"),
                     company_id=company_id,
                     name=name,
                     category=category,
@@ -401,7 +401,7 @@ class CatalogService:
                 continue
             _ = await CatalogUom.create(
                 CatalogUom(
-                    uom_id=new_id("uom"),
+                    uom_id=generate_id("uom"),
                     company_id=company_id,
                     name=name,
                     category=category,
@@ -465,7 +465,7 @@ class CatalogService:
         try:
             uom = await CatalogUom.create(
                 CatalogUom(
-                    uom_id=new_id("uom"),
+                    uom_id=generate_id("uom"),
                     company_id=company_id,
                     name=name,
                     category=base.category,

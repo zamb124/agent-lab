@@ -76,16 +76,16 @@ function _normalizeDiffItem(entry: unknown) {
     if (typeof changeType !== 'string') {
         throw new Error('flows/editor: diff entry.change_type must be a string');
     }
-    if (!('old_value' in entry)) {
-        throw new Error('flows/editor: diff entry.old_value is required');
+    if (!('value_before' in entry)) {
+        throw new Error('flows/editor: diff entry.value_before is required');
     }
-    if (!('new_value' in entry)) {
-        throw new Error('flows/editor: diff entry.new_value is required');
+    if (!('value_after' in entry)) {
+        throw new Error('flows/editor: diff entry.value_after is required');
     }
     return Object.freeze({
         path,
-        old_value: entry.old_value,
-        new_value: entry.new_value,
+        value_before: entry.value_before,
+        value_after: entry.value_after,
         change_type: changeType,
     });
 }
@@ -1210,11 +1210,11 @@ export const editorResource = createAsyncOp({
             const historyPosition = state.historyPosition;
             if (typeof historyPosition !== 'number') throw new Error('flows/editor: historyPosition required');
             if (historyPosition < 0) return state;
-            const newPos = historyPosition - 1;
+            const nextPosition = historyPosition - 1;
             return {
                 ...state,
-                historyPosition: newPos,
-                canUndo: newPos >= 0,
+                historyPosition: nextPosition,
+                canUndo: nextPosition >= 0,
                 canRedo: true,
             };
         }
@@ -1227,12 +1227,12 @@ export const editorResource = createAsyncOp({
             }
             const max = historyStack.length - 1;
             if (historyPosition >= max) return state;
-            const newPos = historyPosition + 1;
+            const nextPosition = historyPosition + 1;
             return {
                 ...state,
-                historyPosition: newPos,
+                historyPosition: nextPosition,
                 canUndo: true,
-                canRedo: newPos < max,
+                canRedo: nextPosition < max,
             };
         }
 

@@ -65,7 +65,7 @@ async def test_sync_bootstrap_then_incremental_and_uidvalidity_wipe(
     )
     incr = await mail_service.sync_binding(binding, max_new_messages=50)
     assert incr.bootstrap is False
-    assert any(msg.uid == "3" for msg in incr.new_messages)
+    assert any(msg.uid == "3" for msg in incr.received_messages)
 
     recording_mail_port.uidvalidity = 200
     recording_mail_port.inbox = [

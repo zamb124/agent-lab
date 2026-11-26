@@ -123,11 +123,11 @@ function _appendPickerDetailToTools(detail: unknown, tools: unknown[], existingK
     }
     const toolId = detail.tool_id;
     const kind = detail.kind === 'flow' ? 'flow' : 'tool';
-    const newKey = kind === 'flow' ? `flow:${toolId}` : `tool:${toolId}`;
-    if (existingKeys.has(newKey)) {
+    const toolKey = kind === 'flow' ? `flow:${toolId}` : `tool:${toolId}`;
+    if (existingKeys.has(toolKey)) {
         return;
     }
-    existingKeys.add(newKey);
+    existingKeys.add(toolKey);
     if (kind === 'flow') {
         const item = isPlainObject(detail.item) ? detail.item : null;
         if (item === null || !isPlainObject(item.parameters_schema)) {
@@ -603,22 +603,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         return bd.resources;
     }
 
-    _branchRefIsLlm(refRaw: unknown, catalog: readonly unknown[]) {
-        if (!isPlainObject(refRaw)) {
-            return false;
-        }
-        const inlineType = typeof refRaw.type === 'string' ? refRaw.type.trim() : '';
-        if (inlineType === 'llm') {
-            return true;
-        }
-        const rid = typeof refRaw.resource_id === 'string' ? refRaw.resource_id.trim() : '';
-        if (rid.length === 0) {
-            return false;
-        }
-        const def = catalogRow(catalog, rid);
-        return def !== null && def.type === 'llm';
-    }
-
     _branchRefIsLlmContext(refRaw: unknown, catalog: readonly unknown[]) {
         if (!isPlainObject(refRaw)) {
             return false;
@@ -685,117 +669,16 @@ export class FlowsLlmNodeEditor extends PlatformElement {
 
     _currentLlmResourceKey() {
         const lm = this.nodeConfig?.llm;
-        const legacy = this.nodeConfig?.llm_override;
-        const bag = isPlainObject(lm) ? lm : (isPlainObject(legacy) ? legacy : null);
-        if (!isPlainObject(bag)) {
+        if (!isPlainObject(lm)) {
             return '';
         }
-        const raw = bag.llm_resource_key;
+        const raw = lm.llm_resource_key;
         return typeof raw === 'string' ? raw.trim() : '';
-    }
-
-    _applyLlmResourceKeyToNode(nextKey: unknown) {
-        const k = typeof nextKey === 'string' ? nextKey.trim() : '';
-        if (k.length === 0) {
-            throw new Error('flows-llm-node-editor: bind base resource requires non-empty resource id');
-        }
-        const catalog = Array.isArray(this._resources.items) ? this._resources.items : [];
-        const flowRes = this._flowBranchResources();
-        const resourceBag = this.nodeConfig?.resources;
-        const resources: Record<string, unknown> = isPlainObject(resourceBag) ? { ...resourceBag } : {};
-        const rawLlm = this.nodeConfig?.llm;
-        const rawLegacy = this.nodeConfig?.llm_override;
-        const ov = isPlainObject(rawLlm)
-            ? { ...rawLlm }
-            : (isPlainObject(rawLegacy) ? { ...rawLegacy } : {});
-
-        const dropPinnedLlm = (next: Record<string, unknown>) => {
-            for (const [key, ref] of Object.entries(next)) {
-                const rid = isPlainObject(ref) && typeof ref.resource_id === 'string' ? ref.resource_id : key;
-                const row = catalogRow(catalog, rid);
-                if (row !== null && row.type === 'llm') {
-                    delete next[key];
-                }
-            }
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(flowRes, k)
-            && this._branchRefIsLlm(flowRes[k], catalog)
-        ) {
-            const next = { ...resources };
-            dropPinnedLlm(next);
-            ov.llm_resource_key = k;
-            this._emitPatch({
-                resources: next,
-                llm: ov,
-            });
-            return;
-        }
-
-        const def = catalogRow(catalog, k);
-        if (def !== null && def.type === 'llm') {
-            const next = { ...resources };
-            dropPinnedLlm(next);
-            next[k] = { resource_id: k };
-            ov.llm_resource_key = k;
-            this._emitPatch({
-                resources: next,
-                llm: ov,
-            });
-            return;
-        }
-
-        ov.llm_resource_key = k;
-        this._emitPatch({ llm: ov });
-    }
-
-    _legacySingleUnboundLlmResourceId() {
-        const existing = this._currentLlmResourceKey();
-        if (existing.length > 0) {
-            return null;
-        }
-        const catalog = Array.isArray(this._resources.items) ? this._resources.items : [];
-        const resources = this.nodeConfig?.resources && typeof this.nodeConfig.resources === 'object'
-            ? this.nodeConfig.resources
-            : {};
-        const flowRes = this._flowBranchResources();
-        /** @type {string[]} */
-        const found = [];
-        const seen = new Set();
-        const resourceMap: Record<string, unknown> = isPlainObject(resources) ? resources : {};
-        for (const [key, ref] of Object.entries(resourceMap)) {
-            const rid = isPlainObject(ref) && typeof ref.resource_id === 'string' && ref.resource_id.length > 0
-                ? ref.resource_id
-                : key;
-            if (typeof rid !== 'string' || rid.length === 0 || seen.has(rid)) {
-                continue;
-            }
-            let isLlm = false;
-            if (Object.prototype.hasOwnProperty.call(flowRes, rid) && this._branchRefIsLlm(flowRes[rid], catalog)) {
-                isLlm = true;
-            } else {
-                const def = catalogRow(catalog, rid);
-                if (def !== null && def.type === 'llm') {
-                    isLlm = true;
-                }
-            }
-            if (isLlm) {
-                seen.add(rid);
-                found.push(rid);
-            }
-        }
-        if (found.length !== 1) {
-            return null;
-        }
-        return found[0];
     }
 
     _llmConfigForEditor() {
         const cfg = asObject(this.nodeConfig);
-        const llm = isPlainObject(cfg.llm)
-            ? cfg.llm
-            : (isPlainObject(cfg.llm_override) ? cfg.llm_override : {});
+        const llm = isPlainObject(cfg.llm) ? cfg.llm : {};
         const { llm_resource_key: _drop, ...rest } = llm;
         return rest;
     }
@@ -1246,7 +1129,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     _renderLlmSection() {
         void this._branchResourcesSlice.value;
         const resourceKey = this._currentLlmResourceKey();
-        const legacyRid = this._legacySingleUnboundLlmResourceId();
         const pinned = resourceKey.length > 0;
         const llmForEditor = pinned
             ? this._resolvedLlmConfigForPinnedResource(resourceKey)
@@ -1262,15 +1144,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     'llm_node_editor.llm_section_help',
                 )}
                 <div class="block-card content-panel">
-                    ${legacyRid !== null ? html`
-                        <div class="row" style="align-items:center;gap:var(--space-2);flex-wrap:wrap;">
-                            <span class="block-hint">${this.t('llm_node_editor.llm_resource_legacy_hint')}</span>
-                            <platform-button variant="secondary" density="compact" type="button"
-                                @click=${() => this._applyLlmResourceKeyToNode(legacyRid)}>
-                                ${this.t('llm_node_editor.llm_resource_legacy_bind')}
-                            </platform-button>
-                        </div>
-                    ` : ''}
                     <flows-llm-config-editor
                         .config=${llmForEditor}
                         .capability=${llmCapability}

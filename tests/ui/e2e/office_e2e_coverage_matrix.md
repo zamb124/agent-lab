@@ -10,7 +10,6 @@
 | `documents_recent` | `/documents/recent` | `views-and-trash` (`test_office_views_trash.py`) |
 | `document_editor` | `/documents/edit/:fileId` | `documents-complete-guide`, `edit-in-onlyoffice`, `view-other-file-types`, `mobile-documents-workflow` |
 | `documents_public_preview` | `/documents/p/:token` | `public-link-preview` |
-| `documents_catalogs` | legacy redirect | smoke в `documents-complete-guide` |
 | `platform_services` | `/documents/services` | вне scope (platform launcher) |
 | `document_editor_embed` | embed | backend only |
 

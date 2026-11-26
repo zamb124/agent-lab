@@ -168,10 +168,10 @@ class InterruptManager:
         if state.interrupt is None:
             raise ValueError("enrich_system_from_channel: interrupt is missing")
         ir = state.interrupt
-        new_system = ir.system.model_copy(
+        enriched_system = ir.system.model_copy(
             update={"context_id": context_id, "task_id": task_id}
         )
-        state.interrupt = ir.model_copy(update={"system": new_system})
+        state.interrupt = ir.model_copy(update={"system": enriched_system})
 
     @staticmethod
     def get_interrupt(state: ExecutionState) -> InterruptData | None:

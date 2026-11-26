@@ -493,10 +493,10 @@ export const stockValuationRevalueForm = createForm({
         product_id: { required: true },
         mode: { required: true },
         value_delta: {},
-        new_price: {},
+        unit_price: {},
         description: { maxLength: 512 },
     },
-    initial: { product_id: '', mode: 'delta', value_delta: null, new_price: null, description: '' },
+    initial: { product_id: '', mode: 'delta', value_delta: null, unit_price: null, description: '' },
     submitEvent: stockValuationRevalueOp.events.REQUESTED,
     submittingClearOnEventTypes: [
         stockValuationRevalueOp.events.SUCCEEDED,
@@ -505,7 +505,7 @@ export const stockValuationRevalueForm = createForm({
     buildPayload: (draft) => ({
         product_id: typeof draft.product_id === 'string' ? draft.product_id : '',
         value_delta: draft.mode === 'delta' && typeof draft.value_delta === 'number' ? draft.value_delta : null,
-        new_price: draft.mode === 'price' && typeof draft.new_price === 'number' ? draft.new_price : null,
+        unit_price: draft.mode === 'price' && typeof draft.unit_price === 'number' ? draft.unit_price : null,
         description: typeof draft.description === 'string' ? draft.description : '',
     }),
 });

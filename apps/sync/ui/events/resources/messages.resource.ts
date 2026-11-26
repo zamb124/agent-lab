@@ -415,10 +415,10 @@ export const messagesStoreSlice = createSlice({
                 const p = payloadRecord(event);
                 if (!p || typeof p.channelId !== 'string' || p.channelId === '') return state;
                 if (!Array.isArray(p.items)) return state;
-                const newItems = _normalizeMessages(p.items);
+                const loadedItems = _normalizeMessages(p.items);
                 return updateChannel(p.channelId, (cur) => {
                     const seen = new Set(cur.items.map((x: Record<string, unknown>) => x.message_id));
-                    const merged = [...newItems.filter((x: Record<string, unknown>) => !seen.has(x.message_id)), ...cur.items];
+                    const merged = [...loadedItems.filter((x: Record<string, unknown>) => !seen.has(x.message_id)), ...cur.items];
                     return {
                         ...cur,
                         items: Object.freeze(merged),
@@ -435,10 +435,10 @@ export const messagesStoreSlice = createSlice({
                 const p = payloadRecord(event);
                 if (!p || typeof p.channelId !== 'string' || p.channelId === '') return state;
                 if (!Array.isArray(p.items)) return state;
-                const newItems = _normalizeMessages(p.items);
+                const loadedItems = _normalizeMessages(p.items);
                 return updateChannel(p.channelId, (cur) => {
                     const seen = new Set(cur.items.map((x: Record<string, unknown>) => x.message_id));
-                    const merged = [...cur.items, ...newItems.filter((x: Record<string, unknown>) => !seen.has(x.message_id))];
+                    const merged = [...cur.items, ...loadedItems.filter((x: Record<string, unknown>) => !seen.has(x.message_id))];
                     return {
                         ...cur,
                         items: Object.freeze(merged),

@@ -283,14 +283,14 @@ async def test_stock_admin_lots(
 
     await stock_e2e_nav(page, "stock_lots", page_selector="stock-lots-page")
     lots_page = page.locator("stock-lots-page")
-    old_row = lots_page.locator("tr", has_text=f"LOT-OLD-{unique_id[:6]}")
-    new_row = lots_page.locator("tr", has_text=f"LOT-NEW-{unique_id[:6]}")
-    await expect(old_row).to_be_visible(timeout=20_000)
-    await expect(new_row).to_be_visible(timeout=10_000)
-    await expect(old_row.locator(".lot-badge")).to_contain_text(
+    older_lot_row = lots_page.locator("tr", has_text=f"LOT-OLD-{unique_id[:6]}")
+    newer_lot_row = lots_page.locator("tr", has_text=f"LOT-NEW-{unique_id[:6]}")
+    await expect(older_lot_row).to_be_visible(timeout=20_000)
+    await expect(newer_lot_row).to_be_visible(timeout=10_000)
+    await expect(older_lot_row.locator(".lot-badge")).to_contain_text(
         "Истекает", timeout=10_000
     )
-    await expect(new_row.locator(".lot-badge")).to_contain_text(
+    await expect(newer_lot_row.locator(".lot-badge")).to_contain_text(
         "В норме", timeout=10_000
     )
     await scenario.step(

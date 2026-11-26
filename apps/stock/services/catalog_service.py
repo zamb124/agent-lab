@@ -26,7 +26,6 @@ from apps.stock.models import (
 )
 from apps.stock.models.api import StockProductView
 from apps.stock.services.barcode_service import BarcodeService
-from apps.stock.services.ids import new_id
 from core.catalog.contracts import (
     CatalogOverlay,
     CatalogScope,
@@ -37,6 +36,7 @@ from core.catalog.models import CatalogBarcode
 from core.catalog.service import CatalogService
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.pagination import OffsetPage
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 STOCK_FACET = "stock"
@@ -323,7 +323,7 @@ class StockCatalogService:
             )
         try:
             lot = await StockLot.create(StockLot(
-                    lot_id=new_id("lot"),
+                    lot_id=generate_id("lot"),
                     company_id=company_id,
                     product_id=product_id,
                     name=name,

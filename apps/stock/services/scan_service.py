@@ -42,13 +42,7 @@ from apps.stock.models import (
     StockTransfer,
     StockTransferState,
 )
-from apps.stock.models.common import (
-    STOCK_DB,
-    STOCK_ZERO,
-    StockMoveSpec,
-    new_id,
-    stock_command_lane,
-)
+from apps.stock.models.common import STOCK_DB, STOCK_ZERO, StockMoveSpec, stock_command_lane
 from apps.stock.models.move import PostedMove, move_done_event
 from apps.stock.models.scan import (
     ScanContext,
@@ -78,6 +72,7 @@ from core.lanes import (
 from core.request_scope import command_idempotency_key
 from core.tracing.attributes import ATTR_TENANT_COMPANY_ID
 from core.tracing.operation_span import traced_operation
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -862,7 +857,7 @@ class ScanService:
                     lot_id=line.lot_id,
                     owner_entity_id=owner_id,
                     warehouse_id=warehouse_id,
-                    quant_id=new_id("qnt"),
+                    quant_id=generate_id("qnt"),
                 )
                 await StockQuant.update_inventory_quantity_counted_at_and_user(
                     quant.quant_id,

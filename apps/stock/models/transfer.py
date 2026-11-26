@@ -33,13 +33,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.stock.models.barcode_index import StockBarcodeIndex
-from apps.stock.models.common import (
-    STOCK_DB,
-    STOCK_ZERO,
-    StockMoveSpec,
-    new_id,
-    stock_warehouse_lane,
-)
+from apps.stock.models.common import STOCK_DB, STOCK_ZERO, StockMoveSpec, stock_warehouse_lane
 from apps.stock.models.decision import StockDecision
 from apps.stock.models.enums import (
     STOCK_EXTERNAL_USAGES,
@@ -73,6 +67,7 @@ from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -333,7 +328,7 @@ class StockTransfer(PlatformModel):
         now = utcnow()
         prefix = source.name.rsplit("/", 1)[0]
         backorder = cls(
-            transfer_id=new_id("trf"),
+            transfer_id=generate_id("trf"),
             company_id=company_id,
             warehouse_id=source.warehouse_id,
             operation_type_id=source.operation_type_id,
@@ -364,7 +359,7 @@ class StockTransfer(PlatformModel):
             )
             _ = await StockMove.objects.create(
                 instance=StockMove(
-                    move_id=new_id("mov"),
+                    move_id=generate_id("mov"),
                     company_id=company_id,
                     warehouse_id=source.warehouse_id,
                     transfer_id=backorder.transfer_id,
@@ -461,7 +456,7 @@ class StockTransfer(PlatformModel):
             now = utcnow()
             transfer = await cls.create(
                 cls(
-                    transfer_id=new_id("trf"),
+                    transfer_id=generate_id("trf"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     operation_type_id=operation_type_id,
@@ -535,7 +530,7 @@ class StockTransfer(PlatformModel):
                     continue
                 _ = await StockMove.create(
                     StockMove(
-                        move_id=new_id("mov"),
+                        move_id=generate_id("mov"),
                         company_id=company_id,
                         warehouse_id=warehouse_id,
                         transfer_id=transfer.transfer_id,
@@ -999,7 +994,7 @@ class StockTransfer(PlatformModel):
             head = source.name.rsplit("/", 1)[0]
             back = await cls.create(
                 cls(
-                    transfer_id=new_id("trf"),
+                    transfer_id=generate_id("trf"),
                     company_id=company_id,
                     warehouse_id=source.warehouse_id,
                     operation_type_id=source.operation_type_id,
@@ -1061,9 +1056,9 @@ class StockTransfer(PlatformModel):
                         "Return quantity exceeds what was delivered",
                         error_code="return_quantity_exceeded",
                     )
-                new_move = await StockMove.create(
+                return_move = await StockMove.create(
                     StockMove(
-                        move_id=new_id("mov"),
+                        move_id=generate_id("mov"),
                         company_id=company_id,
                         warehouse_id=source.warehouse_id,
                         transfer_id=back.transfer_id,
@@ -1086,7 +1081,7 @@ class StockTransfer(PlatformModel):
                     )
                 )
                 _ = await StockMove.confirm_step(
-                    company_id=company_id, move=new_move
+                    company_id=company_id, move=return_move
                 )
                 # Возврат трассируемого товара из внешнего источника
                 # (клиент вернул партию/серийник): reserve_step создал бы
@@ -1097,7 +1092,7 @@ class StockTransfer(PlatformModel):
                     company_id, move.product_id
                 )
                 src_loc = await StockLocation.by_id(
-                    company_id, new_move.location_id
+                    company_id, return_move.location_id
                 )
                 mirrored = False
                 if (
@@ -1108,7 +1103,7 @@ class StockTransfer(PlatformModel):
                 ):
                     mirrored = await cls._mirror_return_lines(
                         company_id,
-                        new_move,
+                        return_move,
                         move,
                         qty,
                         back.owner_entity_id,
@@ -1116,13 +1111,13 @@ class StockTransfer(PlatformModel):
                 if not mirrored:
                     _ = await StockMove.reserve_step(
                         company_id=company_id,
-                        move=new_move,
+                        move=return_move,
                         dest_location_id=None,
                         owner_entity_id=back.owner_entity_id,
                     )
                 posted = await StockMove.post_step(
                     company_id=company_id,
-                    move=new_move,
+                    move=return_move,
                     warehouse_id=source.warehouse_id,
                     owner_entity_id=back.owner_entity_id,
                     actor_user_id=actor_user_id,
@@ -1169,7 +1164,7 @@ class StockTransfer(PlatformModel):
     async def _mirror_return_lines(
         cls,
         company_id: str,
-        new_move: StockMove,
+        return_move: StockMove,
         origin_move: StockMove,
         qty: Decimal,
         owner_entity_id: str | None,
@@ -1204,7 +1199,7 @@ class StockTransfer(PlatformModel):
         ]
         if not done_lines:
             return False
-        dst = await StockLocation.by_id(company_id, new_move.location_dest_id)
+        dst = await StockLocation.by_id(company_id, return_move.location_dest_id)
         walk_sequence = dst.pick_sequence if dst is not None else 0
         remaining = qty
         now = utcnow()
@@ -1214,19 +1209,19 @@ class StockTransfer(PlatformModel):
             take = min(origin_line.done_quantity, remaining)
             _ = await StockMoveLine.objects.create(
                 instance=StockMoveLine(
-                    move_line_id=new_id("mli"),
+                    move_line_id=generate_id("mli"),
                     company_id=company_id,
-                    move_id=new_move.move_id,
-                    transfer_id=new_move.transfer_id,
-                    warehouse_id=new_move.warehouse_id,
-                    product_id=new_move.product_id,
+                    move_id=return_move.move_id,
+                    transfer_id=return_move.transfer_id,
+                    warehouse_id=return_move.warehouse_id,
+                    product_id=return_move.product_id,
                     lot_id=origin_line.lot_id,
                     owner_entity_id=owner_entity_id,
                     quantity=take,
                     done_quantity=take,
-                    location_id=new_move.location_id,
-                    location_dest_id=new_move.location_dest_id,
-                    priority=new_move.priority,
+                    location_id=return_move.location_id,
+                    location_dest_id=return_move.location_dest_id,
+                    priority=return_move.priority,
                     sequence=walk_sequence,
                     created_at=now,
                 )
@@ -1238,24 +1233,24 @@ class StockTransfer(PlatformModel):
             # безликой строкой, проводка её отклонит для tracked.
             _ = await StockMoveLine.objects.create(
                 instance=StockMoveLine(
-                    move_line_id=new_id("mli"),
+                    move_line_id=generate_id("mli"),
                     company_id=company_id,
-                    move_id=new_move.move_id,
-                    transfer_id=new_move.transfer_id,
-                    warehouse_id=new_move.warehouse_id,
-                    product_id=new_move.product_id,
+                    move_id=return_move.move_id,
+                    transfer_id=return_move.transfer_id,
+                    warehouse_id=return_move.warehouse_id,
+                    product_id=return_move.product_id,
                     owner_entity_id=owner_entity_id,
                     quantity=remaining,
                     done_quantity=remaining,
-                    location_id=new_move.location_id,
-                    location_dest_id=new_move.location_dest_id,
-                    priority=new_move.priority,
+                    location_id=return_move.location_id,
+                    location_dest_id=return_move.location_dest_id,
+                    priority=return_move.priority,
                     sequence=walk_sequence,
                     created_at=now,
                 )
             )
         _ = await StockMove.write_state(
-            company_id, new_move, StockMoveState.ASSIGNED
+            company_id, return_move, StockMoveState.ASSIGNED
         )
         return True
 
@@ -1356,7 +1351,7 @@ class StockTransfer(PlatformModel):
                 )
             move = await StockMove.create(
                 StockMove(
-                    move_id=new_id("mov"),
+                    move_id=generate_id("mov"),
                     company_id=company_id,
                     warehouse_id=ot.warehouse_id or base_warehouse_id,
                     transfer_id=transfer.transfer_id,

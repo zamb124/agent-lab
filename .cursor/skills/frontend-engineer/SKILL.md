@@ -119,7 +119,7 @@ LOOP:
 ```bash
 make ui-typecheck                 # npx tsc -p tsconfig.json — 0 ошибок
 make ui-build                     # esbuild → apps/<svc>/ui-dist/, core/frontend/embed-dist/
-make lint-ts                      # tsc + check-events-canon + check_ui_kit_docs + field + ui kit canon + logging
+make lint-ts                      # npx tsc -p tsconfig.json + python -m scripts.gates --suite lint_ts
 make test-frontend-core           # канон core + vitest + WTR (включая UIKDS L1)
 make ui                           # всё выше одной командой — эталонный гейт UI
 uv run python -m scripts.gates.frontend.ui_kit_canon                              # ratchet hard-правил; --update только вниз

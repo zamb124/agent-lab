@@ -1,4 +1,4 @@
-"""Подпись и проверка execution token для sandbox capability calls."""
+"""Подпись и проверка execution token (Ed25519) для sandbox capability calls."""
 
 from __future__ import annotations
 
@@ -9,10 +9,24 @@ import json
 import time
 from typing import ClassVar
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.capabilities.models import CapabilityExecutionContext
 from core.config import get_settings
+
+_ED25519_DERIVATION_CONTEXT = b"platform.capability.execution_token.ed25519.v1"
+CAPABILITY_GATEWAY_TOKEN_AUDIENCE = "capability_gateway"
 
 
 class CapabilityExecutionTokenClaims(BaseModel):
@@ -38,17 +52,43 @@ class CapabilityExecutionTokenClaims(BaseModel):
     allowed_capabilities: list[str] = Field(default_factory=list)
     max_calls: int = Field(default=0, ge=0)
     approved_argument_hash: str | None = Field(default=None, min_length=1)
-    audience: str = Field(default="capability_gateway", min_length=1)
+    audience: str = Field(default=CAPABILITY_GATEWAY_TOKEN_AUDIENCE, min_length=1)
     test_scope: str | None = Field(default=None, min_length=1)
     exp: int = Field(..., gt=0)
+
+
+def derive_execution_token_keypair_from_secret(secret: str) -> tuple[str, str]:
+    """Детерминированно выводит (private_key_b64, public_key_b64) Ed25519 из строки секрета."""
+    normalized = secret.strip()
+    if not normalized:
+        raise ValueError("secret must be non-empty to derive execution token keypair")
+    seed = hmac.new(
+        normalized.encode("utf-8"),
+        _ED25519_DERIVATION_CONTEXT,
+        hashlib.sha256,
+    ).digest()
+    private_key = Ed25519PrivateKey.from_private_bytes(seed)
+    public_bytes = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return _b64url_encode(seed), _b64url_encode(public_bytes)
+
+
+def derive_ed25519_public_key_b64(private_key_b64: str) -> str:
+    """Возвращает base64url публичного ключа Ed25519 по base64url 32-байтного seed."""
+    private_key = _decode_private_key(private_key_b64)
+    public_bytes = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return _b64url_encode(public_bytes)
+
+
+def active_execution_token_public_key_b64() -> str:
+    """Возвращает актуальный base64url публичного ключа Ed25519 текущих настроек процесса."""
+    public_bytes = _verifying_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return _b64url_encode(public_bytes)
 
 
 def issue_execution_token(
     claims: CapabilityExecutionTokenClaims,
 ) -> str:
     payload = claims.model_dump(mode="json", exclude_none=True)
-    # Default grant fields are omitted so older runners (without these claims)
-    # can still verify tokens until all processes reload core.capabilities.
     if not payload.get("allowed_capabilities"):
         payload.pop("allowed_capabilities", None)
     if payload.get("max_calls", 0) == 0:
@@ -57,7 +97,8 @@ def issue_execution_token(
         payload.pop("audience", None)
     payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     payload_part = _b64url_encode(payload_bytes)
-    signature_part = _sign(payload_part)
+    signature_bytes = _signing_key().sign(payload_part.encode("ascii"))
+    signature_part = _b64url_encode(signature_bytes)
     return f"{payload_part}.{signature_part}"
 
 
@@ -66,17 +107,18 @@ def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
     if len(parts) != 2:
         raise ValueError("Invalid execution token format")
     payload_part, signature_part = parts
-    expected_signature = _sign(payload_part)
-    if not hmac.compare_digest(signature_part, expected_signature):
+    signature_bytes = _b64url_decode(signature_part)
+    if len(signature_bytes) != 64:
         raise ValueError("Invalid execution token signature")
+    try:
+        _verifying_key().verify(signature_bytes, payload_part.encode("ascii"))
+    except InvalidSignature as exc:
+        raise ValueError("Invalid execution token signature") from exc
     payload_bytes = _b64url_decode(payload_part)
     claims = CapabilityExecutionTokenClaims.model_validate_json(payload_bytes)
     if claims.exp < int(time.time()):
         raise ValueError("Execution token expired")
     return claims
-
-
-CAPABILITY_GATEWAY_TOKEN_AUDIENCE = "capability_gateway"
 
 
 def assert_capability_allowed(
@@ -139,17 +181,74 @@ def execution_token_exp(ttl_seconds: int) -> int:
     return int(time.time()) + ttl_seconds
 
 
-def _secret() -> bytes:
+def _decode_private_key(encoded: str) -> Ed25519PrivateKey:
+    raw = _b64url_decode(encoded.strip())
+    if len(raw) != 32:
+        raise ValueError("Ed25519 execution_token_private_key must decode to 32 raw bytes")
+    return Ed25519PrivateKey.from_private_bytes(raw)
+
+
+def _decode_public_key(encoded: str) -> Ed25519PublicKey:
+    raw = _b64url_decode(encoded.strip())
+    if len(raw) != 32:
+        raise ValueError("Ed25519 execution_token_public_key must decode to 32 raw bytes")
+    return Ed25519PublicKey.from_public_bytes(raw)
+
+
+def _signing_key() -> Ed25519PrivateKey:
     settings = get_settings()
-    secret = settings.auth.jwt_secret_key or settings.auth.secret_key
-    if secret is None or not secret.strip():
-        raise ValueError("auth.jwt_secret_key or auth.secret_key is required for capability execution tokens")
-    return secret.encode("utf-8")
+    configured_private = settings.code_runner.execution_token_private_key.strip()
+    if configured_private:
+        private_key = _decode_private_key(configured_private)
+        configured_public = settings.code_runner.execution_token_public_key.strip()
+        if configured_public:
+            expected_pub = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            actual_pub = _decode_public_key(configured_public).public_bytes(
+                Encoding.Raw, PublicFormat.Raw
+            )
+            if not hmac.compare_digest(expected_pub, actual_pub):
+                raise ValueError(
+                    "code_runner.execution_token_public_key does not match execution_token_private_key"
+                )
+        return private_key
+    if settings.server.env == "production":
+        raise ValueError(
+            "code_runner.execution_token_private_key is required to issue execution tokens in production"
+        )
+    fallback_secret = settings.auth.jwt_secret_key or settings.auth.secret_key
+    if fallback_secret is None or not fallback_secret.strip():
+        raise ValueError(
+            "code_runner.execution_token_private_key or auth.jwt_secret_key is required for execution tokens"
+        )
+    seed = hmac.new(
+        fallback_secret.encode("utf-8"),
+        _ED25519_DERIVATION_CONTEXT,
+        hashlib.sha256,
+    ).digest()
+    private_key = Ed25519PrivateKey.from_private_bytes(seed)
+    _ = private_key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+    return private_key
 
 
-def _sign(payload_part: str) -> str:
-    digest = hmac.new(_secret(), payload_part.encode("ascii"), hashlib.sha256).digest()
-    return _b64url_encode(digest)
+def _verifying_key() -> Ed25519PublicKey:
+    settings = get_settings()
+    configured_public = settings.code_runner.execution_token_public_key.strip()
+    configured_private = settings.code_runner.execution_token_private_key.strip()
+    if configured_public:
+        public_key = _decode_public_key(configured_public)
+        if configured_private:
+            expected_pub = (
+                _decode_private_key(configured_private)
+                .public_key()
+                .public_bytes(Encoding.Raw, PublicFormat.Raw)
+            )
+            actual_pub = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+            if not hmac.compare_digest(expected_pub, actual_pub):
+                raise ValueError(
+                    "code_runner.execution_token_public_key does not match execution_token_private_key"
+                )
+        return public_key
+    return _signing_key().public_key()
 
 
 def _b64url_encode(raw: bytes) -> str:

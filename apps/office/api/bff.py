@@ -427,12 +427,12 @@ async def onlyoffice_callback(
         async with get_httpx_client(timeout=120.0) as client:
             r = await client.get(url)
             _ = r.raise_for_status()
-            new_bytes = r.content
+            replacement_bytes = r.content
         previous_size = meta.file_size
         previous_checksum = meta.checksum
         updated = await di.files_service.replace_content(
             meta,
-            new_bytes,
+            replacement_bytes,
             content_type=meta.content_type or "application/octet-stream",
             expected_checksum=meta.checksum,
         )
@@ -455,7 +455,7 @@ async def onlyoffice_callback(
             viewer_scope=viewer_scope,
             file_id=file_id,
             status=status_int,
-            bytes=len(new_bytes),
+            bytes=len(replacement_bytes),
             old_size=previous_size,
             old_checksum=previous_checksum,
             new_checksum=digest,

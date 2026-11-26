@@ -76,10 +76,10 @@ class GeoTilesService:
                 f"tiles assets download failed: HTTP {resp.status_code}",
                 error_code="tiles_assets_failed",
             )
-        with tempfile.TemporaryDirectory(prefix="geo-tiles-assets-") as tmp:
-            archive = Path(tmp) / "assets.tar.gz"
+        with tempfile.TemporaryDirectory(prefix="geo-tiles-assets-") as download_dir:
+            archive = Path(download_dir) / "assets.tar.gz"
             _ = archive.write_bytes(resp.content)
-            extracted = Path(tmp) / "src"
+            extracted = Path(download_dir) / "src"
             extracted.mkdir()
             with tarfile.open(archive) as tar:
                 tar.extractall(extracted, filter="data")
@@ -96,12 +96,12 @@ class GeoTilesService:
                 if staged.is_dir():
                     shutil.rmtree(staged)
                 _ = shutil.move(str(src), str(staged))
-                old = root / f"{name}.old"
-                if old.is_dir():
-                    shutil.rmtree(old)
+                backup = root / f"{name}.old"
+                if backup.is_dir():
+                    shutil.rmtree(backup)
                 if dst.is_dir():
-                    _ = dst.rename(old)
+                    _ = dst.rename(backup)
                 _ = staged.rename(dst)
-                if old.is_dir():
-                    shutil.rmtree(old)
+                if backup.is_dir():
+                    shutil.rmtree(backup)
         return {"assets": "synced"}

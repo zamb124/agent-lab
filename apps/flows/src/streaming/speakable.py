@@ -20,15 +20,15 @@ whitelist (:data:`SPEAKABLE_ARTIFACT_NAMES`: ответ пользователю
 мыслей показывается в чате, но не синтезируется в речь (озвучивается итоговый
 ``response``). Если поле ``artifact.name`` пустое или отсутствует, но в артефакте
 есть хотя бы один непустой text Part, событие трактуется как ``response`` (потоковый
-вывод ноды без явного имени в событии). Вне whitelist —
-например ``tool_call_*``, ``tool_result_*``, ``node_*``, ``edge_*``,
-``ui_event`` и прочие служебные имена из :mod:`apps.flows.src.streaming.base`
-— **не** озвучиваются; пустое имя **без** текстовых частей не озвучивается.
+вывод ноды без явного имени в событии). Служебные артефакты из
+:mod:`apps.flows.src.streaming.base` (``node_*``, ``edge_*``, ``state``, ``ui``)
+в whitelist не входят и **не** озвучиваются; пустое имя **без** текстовых частей
+не озвучивается.
 
 Финальный ``TaskStatusUpdateEvent`` с текстом в ``status.message`` при
 прерывании графа (``input-required``, ``metadata.platform_interrupt``) на
 сервере не проходит через этот whitelist: озвучивание такого текста делает
-клиент (``core/frontend/static/lib/voice/a2a-result-tts.js``).
+клиент (``core/frontend/static/lib/voice/a2a-result-tts.ts``).
 
 Опциональный negative-override: если у артефакта в ``artifact.metadata``
 установлен ``speak=False``, он не озвучивается даже при whitelisted имени.
@@ -45,7 +45,7 @@ Markdown-таблицу и т. д.), но не кормить его в TTS.
 whitelist) через уже существующий ``Emitter.emit_text(...)`` — он попадёт
 в SSE/WS-поток A2A, отрисуется в UI-чате и при активной voice-сессии будет
 озвучен по контракту :mod:`apps.flows.src.streaming.speakable` и
-``core/frontend/static/lib/voice/a2a-result-tts.js``.
+``core/frontend/static/lib/voice/a2a-result-tts.ts``.
 
 ### Контракт метаданных
 
@@ -58,8 +58,8 @@ whitelist) через уже существующий ``Emitter.emit_text(...)``
 ### Зеркало на клиенте
 
 JS-эквивалент констант и функции ``is_speakable_artifact`` живёт в
-``core/frontend/static/lib/voice/speakable.js``. Оба файла обязаны
-изменяться парно; расхождение контракта = фейл CI (см. ``voice.mdc``).
+``core/frontend/static/lib/voice/speakable.ts``. Оба файла меняются парно;
+расхождение контракта ловит ``scripts/gates/voice/speakable_parity.py``.
 """
 
 from __future__ import annotations

@@ -350,14 +350,14 @@ class RecordingMailServerPort:
                 max_uid=max_uid,
                 messages=[],
             )
-        new_messages = sorted(
+        fetched_messages = sorted(
             (item for item in folder_items if int(item.uid) > since_uid),
             key=lambda item: int(item.uid),
         )[:limit]
         return MailUidBatch(
             uidvalidity=self.uidvalidity,
             max_uid=max_uid,
-            messages=list(new_messages),
+            messages=list(fetched_messages),
         )
 
     async def list_imap_folders(self, binding_secret: MailboxSecret) -> MailFolderListResult:
@@ -538,12 +538,12 @@ class RecordingMailServerPort:
             items = self.mailbox_messages.get(mailbox, [])
             self.mailbox_messages[mailbox] = [item for item in items if item.uid != uid]
         dest_items = self.mailbox_messages.setdefault(destination_folder, [])
-        new_uid = str(max((int(item.uid) for item in dest_items), default=0) + 1)
-        dest_items.append(message.model_copy(update={"uid": new_uid}))
+        next_uid = str(max((int(item.uid) for item in dest_items), default=0) + 1)
+        dest_items.append(message.model_copy(update={"uid": next_uid}))
         return MailUidMoveResult(
             source_uid=uid,
             destination_folder=destination_folder,
-            destination_uid=new_uid,
+            destination_uid=next_uid,
         )
 
     async def uid_expunge(
@@ -578,8 +578,8 @@ class RecordingMailServerPort:
         _ = binding_secret
         self.append_message_calls.append((mailbox, flags if flags is not None else ""))
         items = self.mailbox_messages.setdefault(mailbox, [])
-        new_uid = str(max((int(item.uid) for item in items), default=0) + 1)
-        message_id = f"append-{new_uid}@fake.local"
+        next_uid = str(max((int(item.uid) for item in items), default=0) + 1)
+        message_id = f"append-{next_uid}@fake.local"
         subject = "appended"
         for line in raw_message.split(b"\n"):
             lower = line.lower()
@@ -591,7 +591,7 @@ class RecordingMailServerPort:
         unread = flags is None or "SEEN" not in flags.upper()
         items.append(
             InboundMailMessage(
-                uid=new_uid,
+                uid=next_uid,
                 message_id=message_id,
                 subject=subject,
                 from_address=binding_secret.email_address,
@@ -600,7 +600,7 @@ class RecordingMailServerPort:
                 draft=draft,
             )
         )
-        return MailAppendResult(folder=mailbox, uid=new_uid, message_id=message_id)
+        return MailAppendResult(folder=mailbox, uid=next_uid, message_id=message_id)
 
     async def uid_search(
         self,

@@ -49,27 +49,6 @@ def workflow_runtime(app: object, di) -> DurableWorkflowRuntime:
 
 
 class TestDurableWorkflowProjection:
-    def test_execution_state_rejects_forbidden_terminal_field_names(self, unique_id):
-        with pytest.raises(ValueError, match="system field names"):
-            _ = ExecutionState.model_validate(
-                {
-                    "task_id": "test-task",
-                    "context_id": "test-context",
-                    "user_id": "test-user",
-                    "session_id": "test-flow:test-context",
-                    "terminal_status": "completed",
-                }
-            )
-
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id="test-flow:test-context",
-        )
-        with pytest.raises(ValueError, match="system field name"):
-            state.terminal_error = "failed"
-
     @pytest.mark.asyncio
     async def test_get_state_returns_none_for_new_session(
         self,

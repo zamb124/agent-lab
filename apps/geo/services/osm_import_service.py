@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import tempfile
 from datetime import UTC, datetime
+from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,12 +24,12 @@ from oxyde import execute_raw
 from pydantic import BaseModel
 
 from apps.geo.config import GeoSettings
-from apps.geo.db.import_lock import geo_import_lock
 from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
 from apps.geo.models.geo_region import GeoRegion
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services.geo_coverage_service import GeoCoverageService
 from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
+from core.db.advisory_lock import try_session_advisory_lock
 from core.http import get_httpx_client
 from core.logging import get_logger
 from core.tasks import enqueue
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
     from osmium.osm import NodeRef, TagList
 
 logger = get_logger(__name__)
+
+# Один импортёр справочника на кластер: этот же ключ сериализует синк ГАР с OSM-импортом.
+OSM_IMPORT_LOCK_KEY = "geo.osm_import"
 
 # highway-классы, исключаемые из графа вообще
 _HIGHWAY_SKIP = frozenset(
@@ -63,8 +67,6 @@ _ENTITY_BITS = (
 
 
 def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    from math import asin, cos, radians, sin, sqrt
-
     dlat = radians(lat2 - lat1)
     dlng = radians(lng2 - lng1)
     a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlng / 2) ** 2
@@ -571,7 +573,7 @@ class OsmImportService:
         _ = await self._ensure_state()
         if not self._settings.sync_enabled:
             return {"skipped": True, "reason": "sync_disabled"}
-        async with geo_import_lock(self._settings.database.geo_url) as acquired:
+        async with try_session_advisory_lock(self._settings.database.geo_url, OSM_IMPORT_LOCK_KEY) as acquired:
             if not acquired:
                 return {"skipped": True, "reason": "import_in_progress"}
             await self._coverage.ensure_seeded()
@@ -699,18 +701,18 @@ class OsmImportService:
                     if url.startswith("file://"):
                         paths.append(url.removeprefix("file://"))
                         continue
-                    tmp_path: str | None = None
+                    extract_path: str | None = None
                     async with client.stream("GET", url, follow_redirects=True) as resp:
                         _ = resp.raise_for_status()
                         with tempfile.NamedTemporaryFile(
                             suffix=".osm.pbf", delete=False
-                        ) as tmp:
-                            tmp_path = tmp.name
+                        ) as extract_file:
+                            extract_path = extract_file.name
                             async for chunk in resp.aiter_bytes(1 << 20):
-                                _ = tmp.write(chunk)
-                    assert tmp_path is not None
-                    paths.append(tmp_path)
-                    cleanup_paths.append(tmp_path)
+                                _ = extract_file.write(chunk)
+                    assert extract_path is not None
+                    paths.append(extract_path)
+                    cleanup_paths.append(extract_path)
                 bundles.append((region, paths))
         return bundles, cleanup_paths, newest
 
@@ -1137,8 +1139,8 @@ class OsmImportService:
         regions: list[GeoRegion],
     ) -> None:
         """Атомарный своп поколения + счётчики покрытия + очистка старого."""
-        new_gen = state.current_generation + 1
-        state.current_generation = new_gen
+        next_generation = state.current_generation + 1
+        state.current_generation = next_generation
         state.status = GeoImportStatus.IDLE
         state.source_name = "osm"
         state.source_modified_at = source_modified
@@ -1162,7 +1164,7 @@ class OsmImportService:
                 "restrictions", "barriers", "signals",
             ):
                 await GeoStats.set_rows(
-                    generation=new_gen,
+                    generation=next_generation,
                     source="osm",
                     region=region.name,
                     entity=entity,
@@ -1182,11 +1184,11 @@ class OsmImportService:
         ):
             _ = await execute_raw(
                 f"DELETE FROM {table} WHERE generation < $1 AND generation > 0",
-                [new_gen],
+                [next_generation],
                 using="geo",
             )
         logger.info(
             "geo.import.published",
-            generation=new_gen,
+            generation=next_generation,
             **totals,
         )

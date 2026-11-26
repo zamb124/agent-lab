@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import ClassVar, NamedTuple
+from typing import ClassVar, NamedTuple, Self
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
@@ -86,6 +86,61 @@ class GeoAddress(PlatformModel):
             )
             for row in rows
         ]
+
+    @classmethod
+    async def upsert_by_gar_object_id(
+        cls,
+        *,
+        gar_object_id: int,
+        display_name: str,
+        street: str,
+        housenumber: str,
+        lat: float,
+        lng: float,
+        region: str,
+        gar_guid: str,
+        cadastral_number: str,
+        created_at: datetime,
+    ) -> Self:
+        """Gen-0 адрес ``source='gar'`` по OBJECTID ГАР: вставка или merge точки, имён и кадастра."""
+        rows: list[JsonObject] = await execute_raw(
+            """
+            INSERT INTO geo_addresses
+                (osm_type, osm_id, display_name, city, street, housenumber,
+                 postcode, lat, lng, region, generation, source, gar_guid,
+                 canonical_name, cadastral_number, created_at)
+            VALUES ('gar', $1, $2, '', $3, $4,
+                    '', $5, $6, $7, 0, 'gar', $8, $2, $9, $10)
+            ON CONFLICT (osm_type, osm_id, generation) DO UPDATE
+            SET display_name = EXCLUDED.display_name,
+                street = EXCLUDED.street,
+                housenumber = EXCLUDED.housenumber,
+                lat = EXCLUDED.lat,
+                lng = EXCLUDED.lng,
+                gar_guid = EXCLUDED.gar_guid,
+                canonical_name = EXCLUDED.canonical_name,
+                cadastral_number = EXCLUDED.cadastral_number
+            RETURNING id, osm_type, osm_id, display_name, city, street, housenumber, postcode,
+                      lat, lng, region, generation, source, gar_guid, canonical_name,
+                      cadastral_number, created_at
+            """,
+            [
+                gar_object_id,
+                display_name,
+                street,
+                housenumber,
+                lat,
+                lng,
+                region,
+                gar_guid,
+                cadastral_number,
+                created_at,
+            ],
+            using="geo",
+        )
+        if len(rows) != 1:
+            raise RuntimeError(f"geo_addresses upsert gar {gar_object_id}: expected one row, got {len(rows)}")
+        return cls.model_validate(rows[0])
 
     @classmethod
     async def clear_stale_gar_attrs(cls, *, generation: int) -> int:

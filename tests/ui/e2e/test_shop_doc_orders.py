@@ -82,8 +82,8 @@ async def test_incoming_orders_board(
     await page.goto(
         f"{shop_ui.spa_url()}{storefront.shop_id}/orders", wait_until="load"
     )
-    new_col = page.locator(".col:has(button.col-title.new)")
-    await expect(new_col.locator(".card").first).to_be_visible(timeout=30_000)
+    incoming_column = page.locator(".col:has(button.col-title.new)")
+    await expect(incoming_column.locator(".card").first).to_be_visible(timeout=30_000)
     await scenario.step(
         "Новый заказ на доске",
         page,

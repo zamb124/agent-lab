@@ -1307,8 +1307,8 @@ async def test_onlyoffice_callback_save_reindexes_document(
     assert create_response.status_code == 200
     file_id = create_response.json()["file_id"]
 
-    new_body = f"replaced content with {needle}".encode()
-    office_saved_file_http["set_body"](new_body)
+    replacement_body = f"replaced content with {needle}".encode()
+    office_saved_file_http["set_body"](replacement_body)
 
     integ = get_office_settings().office
     ctx_tok = encode_callback_context_token(
@@ -1332,7 +1332,7 @@ async def test_onlyoffice_callback_save_reindexes_document(
 
     meta = await office_di.files_service.get(file_id)
     assert meta is not None
-    assert meta.checksum == hashlib.sha256(new_body).hexdigest()
+    assert meta.checksum == hashlib.sha256(replacement_body).hexdigest()
 
     await _wait_catalog_index_ready(
         office_client,

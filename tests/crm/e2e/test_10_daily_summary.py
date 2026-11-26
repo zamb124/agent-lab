@@ -195,30 +195,30 @@ class TestDailySummary:
         )
         assert update_response.status_code == 200
 
-        old_stale = await crm_client.post(
+        stale_response = await crm_client.post(
             "/crm/api/v1/entities/daily-summary",
             json={"date": original_day},
             headers=auth_headers_system,
         )
-        assert old_stale.status_code == 200
-        old_stale_payload = _http_json(old_stale)
-        assert _notes_count(old_stale_payload) == 0
-        assert _json_bool(old_stale_payload, "stale") is False
-        assert "не найдено" in _optional_summary_text(old_stale_payload)
+        assert stale_response.status_code == 200
+        stale_payload = _http_json(stale_response)
+        assert _notes_count(stale_payload) == 0
+        assert _json_bool(stale_payload, "stale") is False
+        assert "не найдено" in _optional_summary_text(stale_payload)
 
         _ = await wait_daily_summary_rebuild_done(
             crm_client,
             auth_headers_system,
             date_str=another_day,
         )
-        new_final = await crm_client.post(
+        final_response = await crm_client.post(
             "/crm/api/v1/entities/daily-summary",
             json={"date": another_day},
             headers=auth_headers_system,
         )
-        assert new_final.status_code == 200
-        new_payload = _http_json(new_final)
-        assert _notes_count(new_payload) >= 1
+        assert final_response.status_code == 200
+        final_payload = _http_json(final_response)
+        assert _notes_count(final_payload) >= 1
 
     @pytest.mark.asyncio
     async def test_summary_rebuild_triggered_after_note_delete(

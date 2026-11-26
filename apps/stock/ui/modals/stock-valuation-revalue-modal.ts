@@ -51,7 +51,7 @@ export class StockValuationRevalueModal extends PlatformFormModal {
             product_id: this.productId,
             mode: 'delta',
             value_delta: null,
-            new_price: null,
+            unit_price: null,
             description: '',
         });
         this.useEvent(this._revalueOp.op.events.SUCCEEDED, () => {
@@ -67,14 +67,14 @@ export class StockValuationRevalueModal extends PlatformFormModal {
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         const draft = this._form.draft;
-        const amount = draft.mode === 'price' ? draft.new_price : draft.value_delta;
+        const amount = draft.mode === 'price' ? draft.unit_price : draft.value_delta;
         this.isDirty = typeof amount === 'number';
     }
 
     private _valid(): boolean {
         const draft = this._form.draft;
         if (typeof draft.product_id !== 'string' || draft.product_id === '') return false;
-        const raw = draft.mode === 'price' ? draft.new_price : draft.value_delta;
+        const raw = draft.mode === 'price' ? draft.unit_price : draft.value_delta;
         return typeof raw === 'number' && Number.isFinite(raw);
     }
 
@@ -158,9 +158,9 @@ export class StockValuationRevalueModal extends PlatformFormModal {
                             type="number"
                             mode="edit"
                             .label=${this.t('valuation.field_new_price')}
-                            .value=${draft.new_price}
+                            .value=${draft.unit_price}
                             data-revalue-price
-                            @change=${(e: CustomEvent) => this._form.setField('new_price', e.detail.value)}
+                            @change=${(e: CustomEvent) => this._form.setField('unit_price', e.detail.value)}
                         ></platform-field>
                     `}
                 <platform-field

@@ -98,15 +98,15 @@ async def test_calendar_call_link_patch_updates_window(
     assert create.status_code == 201
     token = create.json()["link_token"]
 
-    new_start = start + timedelta(hours=2)
-    new_end = new_start + timedelta(hours=2)
+    rescheduled_start = start + timedelta(hours=2)
+    rescheduled_end = rescheduled_start + timedelta(hours=2)
     patch = await sync_client.patch(
         f"/sync/api/v1/calls/links/{token}",
         headers=sync_auth_headers,
         json={
             "scheduled_title": f"After {unique_id}",
-            "scheduled_start_at": new_start.isoformat(),
-            "scheduled_end_at": new_end.isoformat(),
+            "scheduled_start_at": rescheduled_start.isoformat(),
+            "scheduled_end_at": rescheduled_end.isoformat(),
         },
     )
     assert patch.status_code == 200

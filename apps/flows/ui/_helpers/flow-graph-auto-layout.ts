@@ -232,9 +232,9 @@ export function applyAutoLayoutToBranchData(branchData: any) {
     for (const id of nodeIds) {
         const p = positions.get(id);
         if (!p) continue;
-        const old = nextNodes[id];
-        if (!isPlainObject(old)) continue;
-        nextNodes[id] = { ...old, pos_x: p.x, pos_y: p.y };
+        const nodeBefore = nextNodes[id];
+        if (!isPlainObject(nodeBefore)) continue;
+        nextNodes[id] = { ...nodeBefore, pos_x: p.x, pos_y: p.y };
     }
     return {
         ...branchData,

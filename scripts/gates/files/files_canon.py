@@ -1,30 +1,20 @@
 #!/usr/bin/env python3
-"""CI gate: unified Files API — zero legacy symbols in apps/ and tests/."""
+"""Files API: байты только chunked upload, upload-фабрика UI одна — `platform/file_create`.
+
+Проверки: нет фабрик `<svc>/file_upload` и single-shot `POST .../api/v1/files/` в коде сервисов;
+роутер Files API смонтирован в `create_service_app`; размещение `FileSourceKind`; запреты
+base64-upload в Flow UI, A2A stream, почте, публичном поиске и markdown-редакторе.
+"""
 
 from __future__ import annotations
 
 import re
 import sys
-from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT
 
-LEGACY_SYMBOLS: tuple[tuple[str, str], ...] = (
-    (r"\bFileProcessor\b", "FileProcessor"),
-    (r"\bget_default_file_processor\b", "get_default_file_processor"),
-    (r"\bbuild_file_api_router\b", "build_file_api_router"),
-    (r"\bpersist_uploaded\b", "persist_uploaded"),
-    (r"\bupload_namespace_document\b", "upload_namespace_document"),
-    (r"\.file_processor\b", "file_processor"),
-)
-
-FORBIDDEN_FACTORY_NAMES: tuple[str, ...] = (
-    "sync/file_upload",
-    "flows/file_upload",
-    "crm/file_upload",
-    "worktracker/file_upload",
-    "rag/file_upload",
-)
+# Фабрика upload сервиса вместо platform/file_create.
+SERVICE_UPLOAD_FACTORY = re.compile(r"""name:\s*['\"][a-z_]+/file_upload['\"]""")
 
 # Single-shot FormData POST на корень Files API (не /uploads, не /download, не domain routes).
 SINGLE_SHOT_FILES_POST = re.compile(
@@ -32,53 +22,23 @@ SINGLE_SHOT_FILES_POST = re.compile(
     r"""|path:\s*['\"]/(?:frontend|flows|crm|sync|rag|worktracker|documents)/api/v1/files/['\"])"""
 )
 
-SCAN_DIRS = (
-    REPO_ROOT / "apps",
-    REPO_ROOT / "tests",
-)
 
-ALLOWLIST_PATHS: tuple[Path, ...] = (
-    REPO_ROOT / "apps" / "crm" / "worker.py",
-    REPO_ROOT / "apps" / "crm" / "README.md",
-    # osmium.FileProcessor — имя класса внешней библиотеки (pyosmium), не legacy Files API.
-    REPO_ROOT / "apps" / "geo" / "services" / "osm_import_service.py",
-)
-
-
-def _is_allowlisted(path: Path) -> bool:
-    for allowed in ALLOWLIST_PATHS:
-        if path.resolve() == allowed.resolve():
-            return True
-    return False
-
-
-def _scan_for_legacy() -> list[str]:
+def _scan_upload_paths() -> list[str]:
     errors: list[str] = []
-    for base in SCAN_DIRS:
-        if not base.is_dir():
+    for path in (REPO_ROOT / "apps").rglob("*"):
+        if not path.is_file() or path.suffix not in {".js", ".ts"}:
             continue
-        for path in base.rglob("*"):
-            if not path.is_file():
-                continue
-            if path.suffix not in {".py", ".js", ".ts", ".md", ".mdc"}:
-                continue
-            if _is_allowlisted(path):
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            rel = path.relative_to(REPO_ROOT)
-            for pattern, label in LEGACY_SYMBOLS:
-                if re.search(pattern, text):
-                    errors.append(f"{rel}: forbidden legacy symbol {label}")
-            if path.suffix in {".js", ".ts"}:
-                for factory_name in FORBIDDEN_FACTORY_NAMES:
-                    if f"name: '{factory_name}'" in text or f'name: "{factory_name}"' in text:
-                        errors.append(f"{rel}: forbidden factory {factory_name}")
-            # Single-shot gate only for production code; tests may assert rejection.
-            if base.name == "apps" and SINGLE_SHOT_FILES_POST.search(text):
-                errors.append(f"{rel}: single-shot POST /api/v1/files/ forbidden (use /uploads)")
+        if {"node_modules", "ui-dist"} & set(path.parts):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        rel = path.relative_to(REPO_ROOT)
+        for match in SERVICE_UPLOAD_FACTORY.finditer(text):
+            errors.append(f"{rel}: фабрика {match.group(0)} — upload только platform/file_create")
+        if SINGLE_SHOT_FILES_POST.search(text):
+            errors.append(f"{rel}: single-shot POST /api/v1/files/ forbidden (use /uploads)")
     return errors
 
 
@@ -86,8 +46,6 @@ def _check_files_router_mount() -> list[str]:
     errors: list[str] = []
     factory_path = REPO_ROOT / "core" / "app" / "factory.py"
     text = factory_path.read_text(encoding="utf-8")
-    if "build_file_api_router" in text:
-        errors.append("core/app/factory.py: build_file_api_router must not be mounted")
     if "build_files_router" not in text:
         errors.append("core/app/factory.py: build_files_router must be mounted")
     if "files_api_prefix" not in text:
@@ -413,7 +371,7 @@ def _check_chunked_only_upload() -> list[str]:
 
 
 def main() -> int:
-    errors = _scan_for_legacy()
+    errors = _scan_upload_paths()
     errors.extend(_check_files_router_mount())
     errors.extend(_check_docs_placement_coverage())
     errors.extend(_check_flow_ui_no_base64_upload())

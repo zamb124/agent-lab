@@ -1719,9 +1719,7 @@ export class CRMGraphWorkspace extends PlatformElement {
         }
         if (actionId === 'swap_path') {
             if (!this._pathSourceId || !this._pathTargetId) return;
-            const tmp = this._pathSourceId;
-            this._pathSourceId = this._pathTargetId;
-            this._pathTargetId = tmp;
+            [this._pathSourceId, this._pathTargetId] = [this._pathTargetId, this._pathSourceId];
             this._buildPathGraph();
             return;
         }

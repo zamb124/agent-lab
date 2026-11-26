@@ -252,18 +252,18 @@ async def test_catalog_access_rotate_invalidates_old_token(
     unique_id,
 ):
     catalog_id = await create_private_catalog(office_client, auth_headers_system, unique_id)
-    old_token, _body = await enable_catalog_link(office_client, auth_headers_system, catalog_id)
+    first_token, _body = await enable_catalog_link(office_client, auth_headers_system, catalog_id)
 
     rotate = await office_client.post(
         f"/documents/api/v1/catalogs/{catalog_id}/access/link/rotate",
         headers=auth_headers_system,
     )
     assert rotate.status_code == 200, rotate.text
-    new_token = extract_public_token(rotate.json()["public_url"])
-    assert new_token != old_token
+    rotated_token = extract_public_token(rotate.json()["public_url"])
+    assert rotated_token != first_token
 
-    old_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{old_token}")
-    assert old_resolve.status_code == 404
+    first_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{first_token}")
+    assert first_resolve.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -506,18 +506,18 @@ async def test_binding_access_rotate_invalidates_old_token(
         catalog_id=catalog_id,
         title=f"bind-rotate-{unique_id}",
     )
-    old_token, _body = await enable_document_link(office_client, auth_headers_system, file_id)
+    first_token, _body = await enable_document_link(office_client, auth_headers_system, file_id)
 
     rotate = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/access/link/rotate",
         headers=auth_headers_system,
     )
     assert rotate.status_code == 200
-    new_token = extract_public_token(rotate.json()["public_url"])
-    assert new_token != old_token
+    rotated_token = extract_public_token(rotate.json()["public_url"])
+    assert rotated_token != first_token
 
-    old_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{old_token}")
-    assert old_resolve.status_code == 404
+    first_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{first_token}")
+    assert first_resolve.status_code == 404
 
 
 @pytest.mark.asyncio

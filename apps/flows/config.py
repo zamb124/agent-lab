@@ -198,11 +198,11 @@ def get_settings() -> FlowSettings:
     return _settings
 
 
-def set_settings(new_settings: FlowSettings) -> None:
+def set_settings(settings: FlowSettings) -> None:
     """Устанавливает глобальный settings instance"""
     global _settings
-    _settings = new_settings
-    core_set_settings(new_settings)
+    _settings = settings
+    core_set_settings(settings)
 
 
 def reset_settings() -> None:

@@ -186,9 +186,9 @@ def _tools() -> list[MCPToolDefinition]:
             name="browser_navigate",
             description=(
                 "Навигация в рамках сессии (url + wait_policy + optional artifacts). "
-                "По умолчанию new_tab=true: новая вкладка (новая Playwright page) в том же контексте, "
-                "предыдущая закрывается; refs observe сбрасываются до следующего browser_observe. "
-                "new_tab=false — навигация в текущей вкладке."
+                "Навигация сбрасывает refs observe до следующего browser_observe. "
+                "По умолчанию переход в текущей вкладке; fresh_page=true — новая вкладка "
+                "(новая Playwright page) в том же контексте, предыдущая закрывается."
             ),
             parameters_schema=_schema_for_model(ToolNavigateArgs),
         ),
@@ -400,7 +400,7 @@ async def _tool_call(
                 snapshot=args.snapshot,
                 capture_pdf=args.capture_pdf,
                 navigation_timeout_ms=args.navigation_timeout_ms,
-                new_tab=args.new_tab,
+                fresh_page=args.fresh_page,
             ),
             di=di,
         )

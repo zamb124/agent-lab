@@ -18,13 +18,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, Q
 
-from apps.stock.models.common import (
-    QTY_DB,
-    STOCK_DB,
-    STOCK_ZERO,
-    new_id,
-    stock_command_lane,
-)
+from apps.stock.models.common import QTY_DB, STOCK_DB, STOCK_ZERO, stock_command_lane
 from apps.stock.models.enums import StockMoveLineKind, StockMoveLineState
 from apps.stock.models.events import (
     STOCK_MOVE_LINE_ASSIGNED,
@@ -46,6 +40,7 @@ from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models import StrictBaseModel
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -658,17 +653,17 @@ class StockMoveLine(PlatformModel):
             # done урезается вместе с требованием: строка не может
             # исполниться больше, чем реально осталось забрать —
             # иначе post отгрузил бы «недостающие» единицы как факт.
-            new_quantity = line.quantity - shortage
-            new_done = min(line.done_quantity, new_quantity)
+            reduced_quantity = line.quantity - shortage
+            reduced_done = min(line.done_quantity, reduced_quantity)
             _ = await cls.objects.filter(
                 company_id=company_id, move_line_id=move_line_id
             ).update(
                 using=STOCK_DB,
-                quantity=new_quantity,
-                done_quantity=new_done,
+                quantity=reduced_quantity,
+                done_quantity=reduced_done,
             )
-            line.quantity = new_quantity
-            line.done_quantity = new_done
+            line.quantity = reduced_quantity
+            line.done_quantity = reduced_done
             if line.kind == StockMoveLineKind.QUANTITY:
                 # Отпуск резерва на источнике — обещание снимается
                 # ровно на недостачу (reserved-защита от минуса внутри).
@@ -689,7 +684,7 @@ class StockMoveLine(PlatformModel):
                     )
             now = utcnow()
             count_line = cls(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=company_id,
                 move_id=line.move_id,
                 transfer_id=line.transfer_id,

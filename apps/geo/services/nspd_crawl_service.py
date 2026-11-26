@@ -35,7 +35,6 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from apps.geo.config import GeoSettings
-from apps.geo.db.import_lock import geo_import_lock
 from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
 from apps.geo.models.geo_building import GeoBuilding
@@ -50,6 +49,7 @@ from apps.geo.services.geo_enrich_service import (
     GeoEnrichDeferred,
     GeoEnrichService,
 )
+from core.db.advisory_lock import try_session_advisory_lock
 from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.logging import get_logger
@@ -271,9 +271,7 @@ class NspdCrawlService:
         regions = await GeoRegion.list_enabled_by_name_asc()
         if not regions:
             return NspdCrawlResult(skipped="no_regions")
-        async with geo_import_lock(
-            self._settings.database.geo_url, key=_NSPD_LOCK_KEY
-        ) as acquired:
+        async with try_session_advisory_lock(self._settings.database.geo_url, _NSPD_LOCK_KEY) as acquired:
             if not acquired:
                 return NspdCrawlResult(skipped="locked")
             client = NspdClient(self._settings)
@@ -475,16 +473,17 @@ class NspdCrawlService:
                 )
             )
         osm_id = int(gar_objectid)
-        _ = await self._upsert_gar_address(
-            osm_id=osm_id,
+        _ = await GeoAddress.upsert_by_gar_object_id(
+            gar_object_id=osm_id,
             display_name=canonical,
             street=street,
-            housenum=housenum,
+            housenumber=housenum,
             lat=lat,
             lng=lng,
             region=region,
             gar_guid=gar_guid,
-            cad_num=cad_num,
+            cadastral_number=cad_num,
+            created_at=datetime.now(UTC),
         )
         _ = await GeoAddressEnrich.upsert_by_object(
             GeoAddressEnrich(
@@ -512,52 +511,3 @@ class NspdCrawlService:
             ):
                 return feature
         return features[0] if features and not housenum else None
-
-    @staticmethod
-    async def _upsert_gar_address(
-        *,
-        osm_id: int,
-        display_name: str,
-        street: str,
-        housenum: str,
-        lat: float,
-        lng: float,
-        region: str,
-        gar_guid: str,
-        cad_num: str,
-    ) -> None:
-        """Gen-0 адрес ``source='gar'``: точка резолва из контура НСПД."""
-        from oxyde import execute_raw
-
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_addresses
-                (osm_type, osm_id, display_name, city, street, housenumber,
-                 postcode, lat, lng, region, generation, source, gar_guid,
-                 canonical_name, cadastral_number, created_at)
-            VALUES ('gar', $1, $2, '', $3, $4,
-                    '', $5, $6, $7, 0, 'gar', $8, $2, $9, $10)
-            ON CONFLICT (osm_type, osm_id, generation) DO UPDATE
-            SET display_name = EXCLUDED.display_name,
-                street = EXCLUDED.street,
-                housenumber = EXCLUDED.housenumber,
-                lat = EXCLUDED.lat,
-                lng = EXCLUDED.lng,
-                gar_guid = EXCLUDED.gar_guid,
-                canonical_name = EXCLUDED.canonical_name,
-                cadastral_number = EXCLUDED.cadastral_number
-            """,
-            [
-                osm_id,
-                display_name,
-                street,
-                housenum,
-                lat,
-                lng,
-                region,
-                gar_guid,
-                cad_num,
-                datetime.now(UTC),
-            ],
-            using="geo",
-        )

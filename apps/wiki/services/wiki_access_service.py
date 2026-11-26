@@ -71,17 +71,17 @@ class WikiAccessService:
         self,
         wiki_page_id: str,
         *,
-        old_parent_page_id: str | None,
-        new_parent_page_id: str | None,
+        previous_parent_page_id: str | None,
+        parent_page_id: str | None,
     ) -> None:
-        if old_parent_page_id == new_parent_page_id:
+        if previous_parent_page_id == parent_page_id:
             return
         writes: list[AuthzTuple] = []
         deletes: list[AuthzTuple] = []
-        if new_parent_page_id is not None:
-            writes.append(wiki_page_parent_tuple(wiki_page_id, new_parent_page_id))
-        if old_parent_page_id is not None:
-            deletes.append(wiki_page_parent_tuple(wiki_page_id, old_parent_page_id))
+        if parent_page_id is not None:
+            writes.append(wiki_page_parent_tuple(wiki_page_id, parent_page_id))
+        if previous_parent_page_id is not None:
+            deletes.append(wiki_page_parent_tuple(wiki_page_id, previous_parent_page_id))
         if writes or deletes:
             await self._authz.write_and_delete(writes, deletes)
 

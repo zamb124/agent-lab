@@ -537,22 +537,22 @@ class TestSettingsAPI:
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
         company_id = token_data.company_id
 
-        new_name = "Updated Company Name"
+        updated_name = "Updated Company Name"
 
         response = await frontend_client.patch(
             "/frontend/api/settings/company",
             headers=auth_headers,
-            json={"name": new_name}
+            json={"name": updated_name}
         )
 
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True
-        assert data["company"]["name"] == new_name
+        assert data["company"]["name"] == updated_name
 
         # Проверяем что изменение сохранилось в БД
         company = await Company.get(company_id)
-        assert company.name == new_name
+        assert company.name == updated_name
 
     async def test_update_company_settings_monthly_budget(
         self,
@@ -567,22 +567,22 @@ class TestSettingsAPI:
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
         company_id = token_data.company_id
 
-        new_budget = 5000.0
+        updated_budget = 5000.0
 
         response = await frontend_client.patch(
             "/frontend/api/settings/company",
             headers=auth_headers,
-            json={"monthly_budget": new_budget}
+            json={"monthly_budget": updated_budget}
         )
 
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True
-        assert data["company"]["monthly_budget"] == new_budget
+        assert data["company"]["monthly_budget"] == updated_budget
 
         # Проверяем БД
         company = await Company.get(company_id)
-        assert company.monthly_budget == new_budget
+        assert company.monthly_budget == updated_budget
 
     async def test_update_company_settings_negative_budget(
         self,

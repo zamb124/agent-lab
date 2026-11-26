@@ -136,7 +136,7 @@ def test_inspector_observed_run_removed_diff():
         nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
         observed_runs={
             "llm_1": {
-                "diff": [{"path": "temp", "old_value": "x", "new_value": None, "change_type": "removed"}],
+                "diff": [{"path": "temp", "value_before": "x", "value_after": None, "change_type": "removed"}],
             },
         },
     )

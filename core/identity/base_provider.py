@@ -111,16 +111,16 @@ class BaseAuthProvider(ABC):
 
         refresh_token_value = token_data.get("refresh_token")
         if refresh_token_value is None:
-            new_refresh_token = refresh_token
+            next_refresh_token = refresh_token
         elif isinstance(refresh_token_value, str):
-            new_refresh_token = refresh_token_value
+            next_refresh_token = refresh_token_value
         else:
             raise ValueError(
                 f"{self.provider_name.value} returned refresh_token that is not a string during refresh"
             )
 
         logger.info("auth.provider.token_refreshed", provider=self.provider_name.value)
-        return access_token, new_refresh_token
+        return access_token, next_refresh_token
 
     def validate_config(self) -> bool:
         """Проверяет что конфигурация провайдера корректна"""

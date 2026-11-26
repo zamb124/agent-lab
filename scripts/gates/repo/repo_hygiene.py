@@ -39,7 +39,6 @@ ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
         "linnex.io.fig",
         "README.md",
         "THIRD_PARTY_NOTICES.md",
-        "analyze_imports.py",
         "conf.json",
         "conf.local.json.example",
         "doc-sources.md",
@@ -87,6 +86,7 @@ ALLOWED_ROOT_DIRS: frozenset[str] = frozenset(
         "mk",
         "mobile",
         "scripts",
+        "sdk",
         "tests",
         "typings",
     }

@@ -16,7 +16,7 @@ from decimal import Decimal
 import pytest
 
 from apps.stock.models.barcode_index import StockBarcodeIndex
-from apps.stock.models.common import STOCK_DB, StockMoveSpec, new_id
+from apps.stock.models.common import STOCK_DB, StockMoveSpec
 from apps.stock.models.enums import (
     StockBarcodeEntityType,
     StockDecisionStatus,
@@ -36,6 +36,7 @@ from core.errors.boundary import (
     PlatformNotFoundError,
 )
 from core.lanes import LaneCommit
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 from .test_stock_domain import StockEnv, _layers, _make_env, _receipt, _stock_quant
@@ -107,7 +108,7 @@ class TestValuationAdjustments:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("20"),
-            new_price=None,
+            unit_price=None,
             description="дооценка запаса",
             idempotency_key=uuid.uuid7().hex,
         )
@@ -125,7 +126,7 @@ class TestValuationAdjustments:
         assert quant is not None and quant.quantity == Decimal("10")
 
     async def test_revalue_by_new_price_computes_delta(self, stock_di, unique_id: str) -> None:
-        """``new_price=7`` при остатке 10 шт и стоимости 40 ₽ → дельта +30."""
+        """``unit_price=7`` при остатке 10 шт и стоимости 40 ₽ → дельта +30."""
         env = await _env(stock_di, unique_id)
         _ = await _receipt(env, Decimal("10"), Decimal("4"))
 
@@ -133,7 +134,7 @@ class TestValuationAdjustments:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=None,
-            new_price=Decimal("7"),
+            unit_price=Decimal("7"),
             description="новая цена 7",
             idempotency_key=uuid.uuid7().hex,
         )
@@ -153,7 +154,7 @@ class TestValuationAdjustments:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("5"),
-            new_price=None,
+            unit_price=None,
             description="idem",
             idempotency_key=key,
         )
@@ -161,7 +162,7 @@ class TestValuationAdjustments:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("5"),
-            new_price=None,
+            unit_price=None,
             description="idem",
             idempotency_key=key,
         )
@@ -179,7 +180,7 @@ class TestValuationAdjustments:
             company_id=env.company_id,
             product_id=env.product.product_id,
             value_delta=Decimal("8"),
-            new_price=None,
+            unit_price=None,
             description="с событием",
             idempotency_key=key,
         )
@@ -243,7 +244,7 @@ class TestValuationAdjustments:
                 company_id=env_a.company_id,
                 product_id=env_b.product.product_id,
                 value_delta=Decimal("5"),
-                new_price=None,
+                unit_price=None,
                 description="чужой товар",
                 idempotency_key=uuid.uuid7().hex,
             )
@@ -304,7 +305,7 @@ class TestApplyDecision:
         env = await _env(stock_di, unique_id)
         orphan = await StockMove.create(
             StockMove(
-                move_id=new_id("mv"),
+                move_id=generate_id("mv"),
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 product_qty=Decimal("1"),
@@ -330,7 +331,7 @@ class TestApplyDecision:
         env = await _env(stock_di, unique_id)
         orphan = await StockMove.create(
             StockMove(
-                move_id=new_id("mv"),
+                move_id=generate_id("mv"),
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 product_qty=Decimal("1"),
@@ -546,22 +547,22 @@ class TestBarcodeIndex:
 
     async def test_replace_rebinds_code(self, stock_di, unique_id: str) -> None:
         env = await _env(stock_di, unique_id)
-        old_code, new_code = f"OLD-{unique_id}", f"NEW-{unique_id}"
+        replaced_code, replacement_code = f"OLD-{unique_id}", f"NEW-{unique_id}"
         _ = await env.di.barcode_service.register(
             company_id=env.company_id,
-            barcode=old_code,
+            barcode=replaced_code,
             entity_type=StockBarcodeEntityType.PRODUCT,
             entity_id=env.product.product_id,
         )
         await env.di.barcode_service.replace(
             company_id=env.company_id,
-            barcode=new_code,
+            barcode=replacement_code,
             entity_type=StockBarcodeEntityType.PRODUCT,
             entity_id=env.product.product_id,
         )
         with pytest.raises(PlatformNotFoundError):
-            _ = await env.di.barcode_service.resolve(company_id=env.company_id, barcode=old_code)
-        resolved = await env.di.barcode_service.resolve(company_id=env.company_id, barcode=new_code)
+            _ = await env.di.barcode_service.resolve(company_id=env.company_id, barcode=replaced_code)
+        resolved = await env.di.barcode_service.resolve(company_id=env.company_id, barcode=replacement_code)
         assert resolved.entity_id == env.product.product_id
 
     async def test_release_entity_unbinds(self, stock_di, unique_id: str) -> None:

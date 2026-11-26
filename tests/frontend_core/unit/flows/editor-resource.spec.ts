@@ -184,7 +184,7 @@ describe('flows/editor extraReducer', () => {
             result_preview: 'done',
             primary_field: 'response',
             diff: [
-                { path: 'response', old_value: null, new_value: 'done', change_type: 'added' },
+                { path: 'response', value_before: null, value_after: 'done', change_type: 'added' },
             ],
         });
         const s = getState().flowsEditor;
@@ -193,7 +193,7 @@ describe('flows/editor extraReducer', () => {
         expect(dig(s, 'nodeRunResults', 'a', '0', 'duration_ms')).toBe(42);
         expect(dig(s, 'nodeRunResults', 'a', '0', 'result_preview')).toBe('done');
         expect(dig(s, 'nodeRunResults', 'a', '0', 'diff')).toEqual([
-            { path: 'response', old_value: null, new_value: 'done', change_type: 'added' },
+            { path: 'response', value_before: null, value_after: 'done', change_type: 'added' },
         ]);
     });
 
@@ -202,8 +202,8 @@ describe('flows/editor extraReducer', () => {
         const longText = 'X'.repeat(400);
         const firstDiff = Array.from({ length: 12 }, (_, index) => ({
             path: `field_${index}`,
-            old_value: null,
-            new_value: index === 0 ? longText : index,
+            value_before: null,
+            value_after: index === 0 ? longText : index,
             change_type: 'added',
         }));
         bus.dispatch('flows/run/node_completed', {
@@ -218,19 +218,19 @@ describe('flows/editor extraReducer', () => {
             node_type: 'code',
             run_index: 1,
             result_preview: 'second',
-            diff: [{ path: 'result', old_value: 1, new_value: 2, change_type: 'changed' }],
+            diff: [{ path: 'result', value_before: 1, value_after: 2, change_type: 'changed' }],
         });
         const runs = dig(getState().flowsEditor, 'nodeRunResults', 'loop_node');
         expect(runs).toHaveLength(2);
         expect(dig(runs, '0', 'run_index')).toBe(0);
         expect(dig(runs, '1', 'run_index')).toBe(1);
         expect(dig(runs, '0', 'diff')).toHaveLength(12);
-        expect(dig(runs, '0', 'diff', '0', 'new_value')).toBe(longText);
+        expect(dig(runs, '0', 'diff', '0', 'value_after')).toBe(longText);
         expect(dig(runs, '0', 'diff', '11', 'path')).toBe('field_11');
         expect(dig(runs, '1', 'diff', '0')).toEqual({
             path: 'result',
-            old_value: 1,
-            new_value: 2,
+            value_before: 1,
+            value_after: 2,
             change_type: 'changed',
         });
     });

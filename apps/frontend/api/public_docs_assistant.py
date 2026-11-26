@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    new_embed_session_id,
+    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from core.docs.assistant import (
@@ -114,7 +114,7 @@ async def issue_public_docs_assistant_session(
         raise WsCommandError("internal", "Widget configuration is corrupt", error_code="internal")
 
     guest_id = f"docs_guest_{uuid.uuid4().hex}"
-    embed_session_id = new_embed_session_id()
+    embed_session_id = generate_embed_session_id()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
     _ = await ensure_persisted_runtime_user(
         di.authz_service,

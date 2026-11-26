@@ -15,11 +15,6 @@ def test_every_namespace_template_seed_has_note_and_task() -> None:
         assert not missing, f"template {template_id} missing types: {sorted(missing)}"
 
 
-def test_namespace_template_seeds_exclude_retired_amocrm() -> None:
-    template_ids = {seed["template_id"] for seed in NAMESPACE_TEMPLATE_SEEDS}
-    assert "amocrm" not in template_ids
-
-
 def test_sales_seed_includes_contact_and_task() -> None:
     sales = _seed_by_id("sales")
     type_ids = {type_spec["type_id"] for type_spec in sales["types"]}

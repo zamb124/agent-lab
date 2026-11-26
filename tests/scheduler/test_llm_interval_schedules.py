@@ -268,7 +268,6 @@ async def test_ensure_idle_interval_schedule_reconciles_payload_without_task_fal
                 interval_seconds=3300,
                 payload={
                     "system_task": PLATFORM_FREE_MODELS_SYNC_PAYLOAD_MARKER,
-                    "scheduler_task_id": "old-interval",
                     "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
                 },
             )

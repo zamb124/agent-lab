@@ -2613,14 +2613,14 @@ class MailService:
             MailFolderRole.SENT,
             company_id=resolved_company_id,
         )
-        temp_uid = -(
+        pending_uid = -(
             int(uuid.uuid5(uuid.NAMESPACE_URL, f"pending-send:{message_id}").int % 1_000_000_000)
             or 1
         )
         now = utcnow()
         snippet = mail_snippet(body_text=payload.body_text, body_html=payload.body_html)
         inbound = InboundMailMessage(
-            uid=str(temp_uid),
+            uid=str(pending_uid),
             message_id=message_id,
             subject=payload.subject,
             from_address=binding.email_address,
@@ -2639,7 +2639,7 @@ class MailService:
         mail_message_id = str(
             uuid.uuid5(
                 uuid.NAMESPACE_URL,
-                f"{binding.mailbox_binding_id}:{sent_folder}:{temp_uid}",
+                f"{binding.mailbox_binding_id}:{sent_folder}:{pending_uid}",
             )
         )
         stored = StoredMailMessage(
@@ -2648,7 +2648,7 @@ class MailService:
             mailbox_binding_id=binding.mailbox_binding_id,
             user_id=binding.user_id,
             folder=sent_folder,
-            uid=temp_uid,
+            uid=pending_uid,
             message_id=message_id,
             thread_id=thread_id_for_message(inbound),
             subject=payload.subject,
@@ -3049,23 +3049,23 @@ class MailService:
                     + f"{binding.mailbox_binding_id}/{folder_name}"
                 )
 
-            new_messages = list(batch.messages)
+            batch_messages = list(batch.messages)
             advanced_uid = cursor.last_uid
-            if new_messages:
-                advanced_uid = max(int(message.uid) for message in new_messages)
+            if batch_messages:
+                advanced_uid = max(int(message.uid) for message in batch_messages)
             elif batch.max_uid > cursor.last_uid:
                 advanced_uid = batch.max_uid
 
-            if new_messages:
+            if batch_messages:
                 await self._persist_synced_messages(
                     binding,
                     folder=folder_name,
-                    messages=new_messages,
+                    messages=batch_messages,
                     port=port,
                     secret=secret,
                 )
                 if is_inbox:
-                    inbox_notify.extend(new_messages)
+                    inbox_notify.extend(batch_messages)
 
             local_rows = await StoredMailMessage.list_for_folder_by_date_at_and_uid_desc(
                 binding.mailbox_binding_id,
@@ -3142,7 +3142,7 @@ class MailService:
             company_id=binding.company_id,
             user_id=binding.user_id,
             email_address=binding.email_address,
-            new_messages=inbox_notify,
+            received_messages=inbox_notify,
             bootstrap=inbox_bootstrap,
             backfill_remaining=backfill_remaining,
         )

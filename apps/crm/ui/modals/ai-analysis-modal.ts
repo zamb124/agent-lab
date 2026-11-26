@@ -145,14 +145,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
         _entityTypesNs: { state: true },
         _pendingAddEntities: { state: true },
         _pendingAddRelationships: { state: true },
-        _newEntityType: { state: true },
-        _newEntitySubtype: { state: true },
-        _newEntityName: { state: true },
-        _newRelSource: { state: true },
-        _newRelTarget: { state: true },
-        _newRelType: { state: true },
+        _composerEntityType: { state: true },
+        _composerEntitySubtype: { state: true },
+        _composerEntityName: { state: true },
+        _composerRelSource: { state: true },
+        _composerRelTarget: { state: true },
+        _composerRelType: { state: true },
         _pendingNamePatches: { state: true },
-        _newTaskTitle: { state: true },
+        _composerTaskTitle: { state: true },
         _showDraftEntityComposer: { state: true },
         _showDraftRelComposer: { state: true },
     };
@@ -170,14 +170,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
     declare _entityTypesNs: string;
     declare _pendingAddEntities: Record<string, unknown>[];
     declare _pendingAddRelationships: Record<string, unknown>[];
-    declare _newEntityType: string;
-    declare _newEntitySubtype: string;
-    declare _newEntityName: string;
-    declare _newRelSource: string;
-    declare _newRelTarget: string;
-    declare _newRelType: string;
+    declare _composerEntityType: string;
+    declare _composerEntitySubtype: string;
+    declare _composerEntityName: string;
+    declare _composerRelSource: string;
+    declare _composerRelTarget: string;
+    declare _composerRelType: string;
     declare _pendingNamePatches: Record<string, string>;
-    declare _newTaskTitle: string;
+    declare _composerTaskTitle: string;
     declare _showDraftEntityComposer: boolean;
     declare _showDraftRelComposer: boolean;
 
@@ -759,14 +759,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
         this._entityTypesNs = '';
         this._pendingAddEntities = [];
         this._pendingAddRelationships = [];
-        this._newEntityType = '';
-        this._newEntitySubtype = '';
-        this._newEntityName = '';
-        this._newRelSource = '';
-        this._newRelTarget = '';
-        this._newRelType = '';
+        this._composerEntityType = '';
+        this._composerEntitySubtype = '';
+        this._composerEntityName = '';
+        this._composerRelSource = '';
+        this._composerRelTarget = '';
+        this._composerRelType = '';
         this._pendingNamePatches = {};
-        this._newTaskTitle = '';
+        this._composerTaskTitle = '';
         this._showDraftEntityComposer = false;
         this._showDraftRelComposer = false;
         this._draftRepairPending = false;
@@ -817,14 +817,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
             this._customAttrTypesById = {};
             this._pendingAddEntities = [];
             this._pendingAddRelationships = [];
-            this._newEntityType = '';
-            this._newEntitySubtype = '';
-            this._newEntityName = '';
-            this._newRelSource = '';
-            this._newRelTarget = '';
-            this._newRelType = '';
+            this._composerEntityType = '';
+            this._composerEntitySubtype = '';
+            this._composerEntityName = '';
+            this._composerRelSource = '';
+            this._composerRelTarget = '';
+            this._composerRelType = '';
             this._pendingNamePatches = {};
-            this._newTaskTitle = '';
+            this._composerTaskTitle = '';
             this._showDraftEntityComposer = false;
             this._showDraftRelComposer = false;
             this._saveError = '';
@@ -848,14 +848,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
             this._customAttrTypesById = {};
             this._pendingAddEntities = [];
             this._pendingAddRelationships = [];
-            this._newEntityType = '';
-            this._newEntitySubtype = '';
-            this._newEntityName = '';
-            this._newRelSource = '';
-            this._newRelTarget = '';
-            this._newRelType = '';
+            this._composerEntityType = '';
+            this._composerEntitySubtype = '';
+            this._composerEntityName = '';
+            this._composerRelSource = '';
+            this._composerRelTarget = '';
+            this._composerRelType = '';
             this._pendingNamePatches = {};
-            this._newTaskTitle = '';
+            this._composerTaskTitle = '';
             this._showDraftEntityComposer = false;
             this._showDraftRelComposer = false;
             this._attrsExpandedIds = [];
@@ -911,7 +911,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
         return _isObject(pending) ? pending : null;
     }
 
-    _newDraftUuid() {
+    _generateDraftUuid() {
         if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
             return crypto.randomUUID();
         }
@@ -1530,24 +1530,24 @@ export class CRMAiAnalysisModal extends PlatformModal {
     _onNewEntityTypeChange(detail: Record<string, unknown>): void {
         const raw = detail && typeof detail.value === 'string' ? detail.value : '';
         const subOpts = this._subtypeEnumOptions(raw).filter((o: Record<string, unknown>) => o.value !== '');
-        let nextSub = typeof this._newEntitySubtype === 'string' ? this._newEntitySubtype : '';
+        let nextSub = typeof this._composerEntitySubtype === 'string' ? this._composerEntitySubtype : '';
         if (nextSub.length > 0 && subOpts.every((o: Record<string, unknown>) => o.value !== nextSub)) {
             nextSub = '';
         }
-        this._newEntityType = raw;
-        this._newEntitySubtype = nextSub;
+        this._composerEntityType = raw;
+        this._composerEntitySubtype = nextSub;
     }
 
     _onAddDraftEntity() {
-        const entityType = typeof this._newEntityType === 'string' ? this._newEntityType.trim() : '';
-        const name = typeof this._newEntityName === 'string' ? this._newEntityName.trim() : '';
-        const sub = typeof this._newEntitySubtype === 'string' ? this._newEntitySubtype.trim() : '';
+        const entityType = typeof this._composerEntityType === 'string' ? this._composerEntityType.trim() : '';
+        const name = typeof this._composerEntityName === 'string' ? this._composerEntityName.trim() : '';
+        const sub = typeof this._composerEntitySubtype === 'string' ? this._composerEntitySubtype.trim() : '';
         if (!entityType.length || !name.length) {
             this.toast('ai_analysis_modal.err_add_entity_required', { type: 'error' });
             return;
         }
         const row: Record<string, unknown> = {
-            draft_entity_id: this._newDraftUuid(),
+            draft_entity_id: this._generateDraftUuid(),
             entity_type: entityType,
             name,
             attributes: {},
@@ -1556,16 +1556,16 @@ export class CRMAiAnalysisModal extends PlatformModal {
             row.entity_subtype = sub;
         }
         this._pendingAddEntities = [...this._pendingAddEntities, row];
-        this._newEntityType = '';
-        this._newEntitySubtype = '';
-        this._newEntityName = '';
+        this._composerEntityType = '';
+        this._composerEntitySubtype = '';
+        this._composerEntityName = '';
         this._showDraftEntityComposer = false;
     }
 
     _onAddDraftRelationship(draft: Record<string, unknown>): void {
-        const source = typeof this._newRelSource === 'string' ? this._newRelSource.trim() : '';
-        const target = typeof this._newRelTarget === 'string' ? this._newRelTarget.trim() : '';
-        const relType = typeof this._newRelType === 'string' ? this._newRelType.trim() : '';
+        const source = typeof this._composerRelSource === 'string' ? this._composerRelSource.trim() : '';
+        const target = typeof this._composerRelTarget === 'string' ? this._composerRelTarget.trim() : '';
+        const relType = typeof this._composerRelType === 'string' ? this._composerRelType.trim() : '';
         if (!source.length || !target.length || !relType.length) {
             this.toast('ai_analysis_modal.err_add_rel_required', { type: 'error' });
             return;
@@ -1582,7 +1582,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
             return;
         }
         const row: Record<string, unknown> = {
-            draft_relationship_id: this._newDraftUuid(),
+            draft_relationship_id: this._generateDraftUuid(),
             source_draft_entity_id: source,
             target_draft_entity_id: target,
             relationship_type: relType,
@@ -1590,9 +1590,9 @@ export class CRMAiAnalysisModal extends PlatformModal {
             confidence: 1,
         };
         this._pendingAddRelationships = [...this._pendingAddRelationships, row];
-        this._newRelSource = '';
-        this._newRelTarget = '';
-        this._newRelType = '';
+        this._composerRelSource = '';
+        this._composerRelTarget = '';
+        this._composerRelType = '';
         this._showDraftRelComposer = false;
     }
 
@@ -2180,18 +2180,18 @@ export class CRMAiAnalysisModal extends PlatformModal {
             return;
         }
         event.preventDefault();
-        const title = typeof this._newTaskTitle === 'string' ? this._newTaskTitle.trim() : '';
+        const title = typeof this._composerTaskTitle === 'string' ? this._composerTaskTitle.trim() : '';
         if (!title.length) {
             return;
         }
         const row: Record<string, unknown> = {
-            draft_entity_id: this._newDraftUuid(),
+            draft_entity_id: this._generateDraftUuid(),
             entity_type: TASK_TYPE,
             name: title,
             attributes: {},
         };
         this._pendingAddEntities = [...this._pendingAddEntities, row];
-        this._newTaskTitle = '';
+        this._composerTaskTitle = '';
     }
 
     _renderSuggestedTasksBlock(entity: Record<string, unknown>, draft: Record<string, unknown>, tasks: Record<string, unknown>[]) {
@@ -2206,7 +2206,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                     type="text"
                     data-canon="inline-edit"
                     class="tasks-quick-add-input"
-                    .value=${this._newTaskTitle}
+                    .value=${this._composerTaskTitle}
                     placeholder=${this.t('ai_analysis_modal.tasks_quick_add_placeholder')}
                     ?disabled=${busy}
                     @input=${(e: Event) => {
@@ -2214,7 +2214,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                         if (!(target instanceof HTMLInputElement)) {
                             throw new Error('CRMAiAnalysisModal: task title input value required');
                         }
-                        this._newTaskTitle = target.value;
+                        this._composerTaskTitle = target.value;
                     }}
                     @keydown=${(e: KeyboardEvent) => this._onQuickAddTaskKeydown(e)}
                 />
@@ -2301,8 +2301,8 @@ export class CRMAiAnalysisModal extends PlatformModal {
         const relationships = this._mergeDraftRelationships(draft);
         const typeOpts = this._allTypeEnumOptions();
         const typesBusy = this._entityTypes.loading === true && typeOpts.length === 0;
-        const newSubOpts = this._subtypeEnumOptions(this._newEntityType);
-        const showNewSubtypeField = newSubOpts.some((o) => o.value !== '');
+        const composerSubtypeOptions = this._subtypeEnumOptions(this._composerEntityType);
+        const showComposerSubtypeField = composerSubtypeOptions.some((o) => o.value !== '');
         const relTypeCfg = this._relationshipTypeEnumConfigForDraft();
         const relItems = Array.isArray(this._relationshipTypes.items) ? this._relationshipTypes.items : [];
         const relTypesBusy = this._relationshipTypes.loading === true && relItems.length === 0;
@@ -2335,25 +2335,25 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                     type="enum"
                                     mode="edit"
                                     label=${this.t('ai_analysis_modal.kind_entity_type')}
-                                    .value=${this._newEntityType}
+                                    .value=${this._composerEntityType}
                                     .config=${{ values: typeOpts }}
                                     pill-density="compact"
                                     ?disabled=${typesBusy || this._draftSaveOp.busy}
                                     @change=${(e: CustomEvent) => this._onNewEntityTypeChange(e.detail)}
                                 ></platform-field>
-                                ${showNewSubtypeField
+                                ${showComposerSubtypeField
                                     ? html`
                                         <platform-field
                                             type="enum"
                                             mode="edit"
                                             label=${this.t('ai_analysis_modal.kind_entity_subtype')}
-                                            .value=${this._newEntitySubtype}
-                                            .config=${{ values: newSubOpts }}
+                                            .value=${this._composerEntitySubtype}
+                                            .config=${{ values: composerSubtypeOptions }}
                                             pill-density="compact"
                                             ?disabled=${typesBusy || this._draftSaveOp.busy}
                                             @change=${(e: CustomEvent) => {
                                                 const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                                                this._newEntitySubtype = v;
+                                                this._composerEntitySubtype = v;
                                             }}
                                         ></platform-field>
                                     `
@@ -2363,11 +2363,11 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                     mode="edit"
                                     label=${this.t('ai_analysis_modal.add_entity_name_label')}
                                     placeholder=${this.t('ai_analysis_modal.add_entity_name_placeholder')}
-                                    .value=${this._newEntityName}
+                                    .value=${this._composerEntityName}
                                     ?disabled=${this._draftSaveOp.busy}
                                     @change=${(e: CustomEvent) => {
                                         const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                                        this._newEntityName = v;
+                                        this._composerEntityName = v;
                                     }}
                                 ></platform-field>
                                 <div class="draft-composer-actions">
@@ -2411,39 +2411,39 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                     type="enum"
                                     mode="edit"
                                     label=${this.t('ai_analysis_modal.rel_source_label')}
-                                    .value=${this._newRelSource}
+                                    .value=${this._composerRelSource}
                                     .config=${{ values: this._draftEndpointEnumValues(draft) }}
                                     pill-density="compact"
                                     ?disabled=${relTypesBusy || this._draftSaveOp.busy}
                                     @change=${(e: CustomEvent) => {
                                         const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                                        this._newRelSource = v;
+                                        this._composerRelSource = v;
                                     }}
                                 ></platform-field>
                                 <platform-field
                                     type="enum"
                                     mode="edit"
                                     label=${this.t('ai_analysis_modal.rel_target_label')}
-                                    .value=${this._newRelTarget}
+                                    .value=${this._composerRelTarget}
                                     .config=${{ values: this._draftEndpointEnumValues(draft) }}
                                     pill-density="compact"
                                     ?disabled=${relTypesBusy || this._draftSaveOp.busy}
                                     @change=${(e: CustomEvent) => {
                                         const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                                        this._newRelTarget = v;
+                                        this._composerRelTarget = v;
                                     }}
                                 ></platform-field>
                                 <platform-field
                                     type="enum"
                                     mode="edit"
                                     label=${this.t('ai_analysis_modal.rel_type_label')}
-                                    .value=${this._newRelType}
+                                    .value=${this._composerRelType}
                                     .config=${relTypeCfg}
                                     pill-density="compact"
                                     ?disabled=${relTypesBusy || this._draftSaveOp.busy}
                                     @change=${(e: CustomEvent) => {
                                         const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                                        this._newRelType = v;
+                                        this._composerRelType = v;
                                     }}
                                 ></platform-field>
                                 <div class="draft-composer-actions">

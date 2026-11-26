@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from apps.flows.src.services.mcp_branding_seed import seed_mcp_branding_from_bundle
-from core.context import Context, clear_context, set_context
+from core.context import clear_context, set_context
+from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from tests.flows.integration.mcp_catalog_helpers import (

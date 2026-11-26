@@ -95,10 +95,10 @@ class DataTableViewerHandler:
                 code=code,
             )
             raise ValueError(f"failed to read DataTable file: {code}") from exc
-        tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
-        path = Path(tmp.name)
-        _ = tmp.write(body)
-        tmp.close()
+        sqlite_file = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
+        path = Path(sqlite_file.name)
+        _ = sqlite_file.write(body)
+        sqlite_file.close()
         connection = open_sqlite(path)
         try:
             initialize_platform_schema(

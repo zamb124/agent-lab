@@ -44,7 +44,7 @@ class SessionStateStore:
     Инварианты:
     - Доступ к отсутствующему ключу приводит к `KeyError`.
     - Неуспешная запись в Redis приводит к `RedisOperationError` (без тихой потери состояния).
-    - `capture_from` сохраняет state в формате, пригодном для повторного `new_context`.
+    - `capture_from` сохраняет state в формате, пригодном для `ContextFactory.create_context`.
     """
 
     def __init__(self, *, redis_client: RedisClient, ttl_sec: int) -> None:
@@ -54,7 +54,7 @@ class SessionStateStore:
         self._ttl_sec: int = ttl_sec
 
     @staticmethod
-    def _new_key() -> str:
+    def _generate_key() -> str:
         return secrets.token_hex(16)
 
     @staticmethod
@@ -88,7 +88,7 @@ class SessionStateStore:
         )
 
     async def put(self, blob: SessionStateBlob) -> str:
-        key = self._new_key()
+        key = self._generate_key()
         ok = await self._redis.set(self._redis_key(key), self._serialize(blob), ttl=self._ttl_sec)
         if not ok:
             raise RedisOperationError(f"put({key}): Redis is unavailable, session state was not saved")

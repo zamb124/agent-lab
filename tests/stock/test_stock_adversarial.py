@@ -22,7 +22,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.stock.models.common import STOCK_DB, StockMoveSpec, new_id
+from apps.stock.models.common import STOCK_DB, StockMoveSpec
 from apps.stock.models.decision import StockDecision
 from apps.stock.models.enums import (
     BackorderPolicy,
@@ -55,6 +55,7 @@ from core.errors.boundary import (
     PlatformNotFoundError,
 )
 from core.types import require_json_object
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 from .test_stock_domain import StockEnv, _make_env, _receipt, _stock_quant
@@ -278,8 +279,8 @@ class TestContainerGuards:
             _ = await StockLocation.rebind_subtree(
                 company_id=env.company_id,
                 root=bin_a,
-                new_parent=pallet,
-                new_warehouse_id=env.warehouse.warehouse_id,
+                target_parent=pallet,
+                target_warehouse_id=env.warehouse.warehouse_id,
             )
         assert exc.value.error_code == "container_nesting_invalid"
         # Дерево не пострадало.
@@ -334,7 +335,7 @@ class TestContainerGuards:
         bin_a = await _bin(env, f"E{unique_id}")
         _ = await StockMoveLine.objects.create(
             instance=StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=env.company_id,
                 move_id=move_id,
                 transfer_id=transfer_id,
@@ -417,7 +418,7 @@ class TestContainerGuards:
         )
         _ = await StockQuant.objects.create(
             instance=StockQuant(
-                quant_id=new_id("qt"),
+                quant_id=generate_id("qt"),
                 company_id=env.company_id,
                 warehouse_id=env.warehouse.warehouse_id,
                 product_id=other.product_id,
@@ -607,7 +608,7 @@ class TestBrokenConfiguration:
         assert base is not None
         _ = await CatalogUom.create(
             CatalogUom(
-                uom_id=new_id("uom"),
+                uom_id=generate_id("uom"),
                 company_id=env.company_id,
                 name=f"ZERO-{unique_id}",
                 category=base.category,

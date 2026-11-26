@@ -18,6 +18,7 @@ from core.billing.service import (
 from core.models.billing_models import TariffPlan
 from core.models.identity_models import Company
 from core.models.payment_models import PaymentProviderType
+from core.types import parse_json_object, require_json_array, require_json_object
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
 
@@ -331,18 +332,22 @@ async def test_platform_billing_companies_overview_system(frontend_client_system
         params={"limit": 10, "offset": 0},
     )
     assert response.status_code == 200
-    data = response.json()
-    assert "items" in data
-    assert "has_more" in data
-    assert isinstance(data["items"], list)
-    assert isinstance(data["has_more"], bool)
-    ids = {row["company_id"] for row in data["items"]}
+    data = parse_json_object(response.text, "companies_billing_overview")
+    items = require_json_array(data["items"], "items")
+    total = data["total"]
+    assert isinstance(total, int)
+    assert data["limit"] == 10
+    assert data["offset"] == 0
+    assert total >= len(items)
+    rows = [require_json_object(row, "items[]") for row in items]
+    ids = [row["company_id"] for row in rows]
     assert "system" in ids
-    first = next(r for r in data["items"] if r["company_id"] == "system")
+    first = next(r for r in rows if r["company_id"] == "system")
     assert "balance" in first
     assert "tariff_plan" in first
     assert "monthly_budget" in first
-    assert isinstance(first.get("name"), str) and len(first["name"]) > 0
+    name = first.get("name")
+    assert isinstance(name, str) and len(name) > 0
     assert first.get("subdomain") is not None
 
 

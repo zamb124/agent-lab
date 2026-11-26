@@ -403,9 +403,9 @@ class DataTableService:
         session_id: str | None,
         tables: list[DataTableCreateTableRequest],
     ) -> bytes:
-        tmp = tempfile.NamedTemporaryFile(suffix=DATA_TABLE_EXTENSION, delete=False)
-        path = Path(tmp.name)
-        tmp.close()
+        sqlite_file = tempfile.NamedTemporaryFile(suffix=DATA_TABLE_EXTENSION, delete=False)
+        path = Path(sqlite_file.name)
+        sqlite_file.close()
         connection = open_sqlite(path)
         try:
             initialize_platform_schema(
@@ -480,9 +480,9 @@ class DataTableService:
         self, record: FileRecord
     ) -> AsyncGenerator[tuple[sqlite3.Connection, Path, bytes], None]:
         body = await self._download_bytes(record)
-        tmp = tempfile.NamedTemporaryFile(suffix=DATA_TABLE_EXTENSION, delete=False)
-        path = Path(tmp.name)
-        tmp.close()
+        sqlite_file = tempfile.NamedTemporaryFile(suffix=DATA_TABLE_EXTENSION, delete=False)
+        path = Path(sqlite_file.name)
+        sqlite_file.close()
         _ = path.write_bytes(body)
         connection = open_sqlite(path)
         try:

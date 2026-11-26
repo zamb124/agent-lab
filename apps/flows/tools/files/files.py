@@ -3,6 +3,12 @@
 
 read_file — names → file_ids → capability files.read (HTTP gateway);
 create_file — capability files.create (HTTP gateway);
+replace_file — capability files.replace (HTTP gateway);
+edit_file — capability files.edit (HTTP gateway);
+delete_file — capability files.delete (HTTP gateway);
+list_files — capability files.list (HTTP gateway);
+glob_files — capability files.glob (HTTP gateway);
+grep_files — capability files.grep (HTTP gateway);
 files_locate_image_regions — capability files.locate_image_regions (HTTP gateway);
 files_materialize_image_regions — capability files.materialize_image_regions (HTTP gateway).
 """
@@ -329,6 +335,268 @@ async def create_file(
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
     return payload
+
+
+class ReplaceFileArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    file_id: str = Field(..., min_length=1, description="ID существующего файла.")
+    content: str = Field(..., description="Новое содержимое файла.")
+    content_mode: Literal["auto", "markdown", "base64", "raw"] = Field(
+        "raw",
+        description="auto, markdown, base64 или raw.",
+    )
+
+
+class DeleteFileArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    file_id: str = Field(..., min_length=1, description="ID файла, который нужно удалить.")
+
+
+@tool(
+    name="replace_file",
+    description="Заменяет байты файла в хранилище, сохраняя file_id. Доступ проверяется у запускающего пользователя.",
+    tags=["files"],
+    parameters_model=ReplaceFileArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def replace_file(
+    file_id: str,
+    content: str,
+    content_mode: Literal["auto", "markdown", "base64", "raw"] = "raw",
+    *,
+    state: ExecutionState,
+) -> JsonObject:
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.replace"],
+    )
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.replace",
+            kwargs={
+                "file_id": file_id,
+                "content": content,
+                "content_mode": content_mode,
+            },
+        ),
+        timeout=timeout,
+    )
+    file_item = FileRef.model_validate(response.result)
+    payload = require_json_object(file_item.model_dump(mode="json"), "replace_file.response")
+    upsert_state_file(state, file_item)
+    return payload
+
+
+class EditFileArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    file_id: str = Field(..., min_length=1, description="ID текстового файла.")
+    old_string: str = Field(..., min_length=1, description="Точный фрагмент для замены.")
+    new_string: str = Field(..., description="Новый фрагмент. Может быть пустым.")
+    replace_all: bool = Field(
+        default=False,
+        description="Заменить все вхождения. Без флага требуется ровно одно.",
+    )
+
+
+@tool(
+    name="edit_file",
+    description=(
+        "Заменяет точный фрагмент в UTF-8 файле и сохраняет тот же file_id. "
+        "Несколько вхождений без replace_all — ошибка."
+    ),
+    tags=["files"],
+    parameters_model=EditFileArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def edit_file(
+    file_id: str,
+    old_string: str,
+    new_string: str,
+    replace_all: bool = False,
+    *,
+    state: ExecutionState,
+) -> JsonObject:
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.edit"],
+    )
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.edit",
+            kwargs={
+                "file_id": file_id,
+                "old_string": old_string,
+                "new_string": new_string,
+                "replace_all": replace_all,
+            },
+        ),
+        timeout=timeout,
+    )
+    if response.result is None:
+        raise RuntimeError("files.edit returned empty result")
+    return require_json_object(response.result, "edit_file.response")
+
+
+class ListFilesArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    name: str = Field(default="", description="Подстрока имени. Пустая строка не фильтрует.")
+    limit: int = Field(default=50, ge=1, le=100, description="Сколько файлов вернуть.")
+
+
+@tool(
+    name="list_files",
+    description=(
+        "Список живых файлов компании, которые пользователь может читать. "
+        "Чужие компании не видны."
+    ),
+    tags=["files"],
+    parameters_model=ListFilesArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def list_files(
+    name: str = "",
+    limit: int = 50,
+    *,
+    state: ExecutionState,
+) -> JsonObject:
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.list"],
+    )
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.list",
+            kwargs={"name": name, "limit": limit},
+        ),
+        timeout=timeout,
+    )
+    if response.result is None:
+        raise RuntimeError("files.list returned empty result")
+    return require_json_object(response.result, "list_files.response")
+
+
+class GlobFilesArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    pattern: str = Field(..., min_length=1, description="Шаблон fnmatch по имени файла.")
+    limit: int = Field(default=50, ge=1, le=100, description="Сколько файлов вернуть.")
+
+
+@tool(
+    name="glob_files",
+    description="Имена файлов компании по шаблону fnmatch. Доступны только файлы, которые пользователь может читать.",
+    tags=["files"],
+    parameters_model=GlobFilesArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def glob_files(
+    pattern: str,
+    limit: int = 50,
+    *,
+    state: ExecutionState,
+) -> JsonObject:
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.glob"],
+    )
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.glob",
+            kwargs={"pattern": pattern, "limit": limit},
+        ),
+        timeout=timeout,
+    )
+    if response.result is None:
+        raise RuntimeError("files.glob returned empty result")
+    return require_json_object(response.result, "glob_files.response")
+
+
+class GrepFilesArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    pattern: str = Field(..., min_length=1, description="Подстрока в тексте файла.")
+    name: str = Field(default="", description="Подстрока имени. Пустая строка не фильтрует.")
+    glob: str | None = Field(default=None, description="fnmatch по имени. Без поля не фильтрует.")
+    limit: int = Field(default=50, ge=1, le=100, description="Сколько совпадений вернуть.")
+
+
+@tool(
+    name="grep_files",
+    description=(
+        "Ищет подстроку в UTF-8 файлах компании не больше 1 МБ. "
+        "glob ограничивает имена шаблоном fnmatch. Видны только файлы, которые пользователь может читать."
+    ),
+    tags=["files"],
+    parameters_model=GrepFilesArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def grep_files(
+    pattern: str,
+    name: str = "",
+    glob: str | None = None,
+    limit: int = 50,
+    *,
+    state: ExecutionState,
+) -> JsonObject:
+    if glob == "":
+        raise ValueError("glob must be a non-empty string")
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.grep"],
+    )
+    kwargs: JsonObject = {"pattern": pattern, "name": name, "limit": limit}
+    if glob is not None:
+        kwargs["glob"] = glob
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.grep",
+            kwargs=kwargs,
+        ),
+        timeout=timeout,
+    )
+    if response.result is None:
+        raise RuntimeError("files.grep returned empty result")
+    return require_json_object(response.result, "grep_files.response")
+
+
+@tool(
+    name="delete_file",
+    description="Удаляет файл из хранилища. Чужой компании и пользователю без доступа к компании файла отказ.",
+    tags=["files"],
+    parameters_model=DeleteFileArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def delete_file(file_id: str, *, state: ExecutionState) -> JsonObject:
+    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
+    execution_context = capability_execution_context(
+        state,
+        allowed_capabilities=["files.delete"],
+    )
+    response = await CapabilityGatewayClient().call(
+        CapabilityCallRequest(
+            context=execution_context,
+            name="files.delete",
+            kwargs={"file_id": file_id},
+        ),
+        timeout=timeout,
+    )
+    if response.result is None:
+        raise RuntimeError("files.delete returned empty result")
+    return require_json_object(response.result, "delete_file.response")
 
 
 class LocateImageRegionsArgs(StrictBaseModel):

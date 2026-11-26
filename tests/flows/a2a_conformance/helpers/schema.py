@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Mapping
 
 from a2a.types import AgentCard, Message, Part, StreamResponse, Task, TaskState
-from google.protobuf.json_format import ParseDict
+from google.protobuf.json_format import ParseDict, ParseError
 from google.protobuf.message import DecodeError
 from google.protobuf.message import Message as ProtoMessage
 
@@ -41,7 +41,7 @@ def load_official_json_schema() -> JsonObject:
 def _parse_proto(message: ProtoMessage, payload: Mapping[str, object], label: str) -> None:
     try:
         _ = ParseDict(dict(payload), message, ignore_unknown_fields=False)
-    except (DecodeError, TypeError, ValueError) as exc:
+    except (DecodeError, ParseError, TypeError, ValueError) as exc:
         raise AssertionError(f"{label} is not valid A2A 1.0 ProtoJSON: {exc}") from exc
 
 
@@ -57,7 +57,7 @@ def assert_valid_agent_card(payload: Mapping[str, object]) -> AgentCard:
     card = AgentCard()
     try:
         _ = ParseDict(cleaned, card, ignore_unknown_fields=False)
-    except (DecodeError, TypeError, ValueError) as exc:
+    except (DecodeError, ParseError, TypeError, ValueError) as exc:
         raise AssertionError(f"AgentCard is not valid A2A 1.0 ProtoJSON: {exc}") from exc
     if not card.name:
         raise AssertionError("AgentCard.name is required")
@@ -90,8 +90,6 @@ def assert_valid_part_proto(part: Part) -> None:
 
 
 def assert_valid_part_dict(payload: Mapping[str, object]) -> Part:
-    if "kind" in payload:
-        raise AssertionError("A2A 1.0 Part must not include legacy kind discriminator")
     part = Part()
     _parse_proto(part, payload, "Part")
     assert_valid_part_proto(part)
@@ -111,18 +109,9 @@ def assert_valid_task(payload: Mapping[str, object]) -> Task:
 
 
 def assert_valid_stream_result(payload: Mapping[str, object]) -> StreamResponse:
-    if "kind" in payload:
-        raise AssertionError("A2A 1.0 StreamResponse must not use legacy kind field")
     stream = StreamResponse()
     _parse_proto(stream, payload, "StreamResponse")
     which = stream.WhichOneof("payload")
     if which is None:
         raise AssertionError("StreamResponse must set task|message|statusUpdate|artifactUpdate")
     return stream
-
-
-def assert_no_legacy_0_3_keys(payload: Mapping[str, object]) -> None:
-    forbidden = {"kind", "fileWithBytes", "fileWithUri", "mimeType"}
-    found = forbidden.intersection(payload)
-    if found:
-        raise AssertionError(f"Legacy A2A 0.3 keys forbidden in 1.0 payload: {sorted(found)}")

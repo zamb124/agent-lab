@@ -7,20 +7,19 @@
 Рецепты записаны в форме `references/target-architecture.md` § Типовой контракт:
 
 - Модуль фабрик регистрирует каждое имя в `PlatformFactoryRegistry` (блок `declare module` в § 1); `use*` принимает только зарегистрированное имя своего вида.
-- Тип состояния `S` — аннотация параметра `state` в `extraReducer` типом slice, объявленным рядом с фабрикой; тип элемента коллекции — возврат `mapItem`; методы контроллера — ключи `actions`.
+- Тип состояния `S` — аннотация параметра `state` в `extraReducer` типом slice, объявленным рядом с фабрикой; тип элемента коллекции — явный generic `createResourceCollection<TItem>` или `result.items[number]` команды `<name>/list_requested` из `PlatformCommandMap`; методы контроллера — ключи `actions`.
 - Поле контроллера — инициализатор `private readonly _x = this.useX('<svc>/<entity>')` (тип выводится) или объявление `ControllerFor<'<svc>/<entity>'>` (`@platform/lib/base/use-resource.js`, только `import type`).
 - Тип элемента коллекции ограничен `ResourceItem` (`TItem extends ResourceItem`): объектный тип (`type Widget = { … }`), не `interface` без индекс-сигнатуры. Ограничение снимает корень «внутренности фабрик без erased-типов» (`idField: keyof TItem`).
-- Нет `wire.gen.ts` сервиса — тип объявляется в файле фабрики, функция границы `require<Entity>(raw: ResourceItem): <Entity>` проверяет обязательные поля и бросает; открытый корень «Wire-типы из Pydantic» называется в отчёте.
+- Нет нужного типа в `@platform/lib/events/wire/<svc>.gen.js` (сервис вне `SERVICES` в `scripts/build/wire_types.py`) — тип объявляется в файле фабрики, функция границы `require<Entity>(raw: ResourceItem): <Entity>` проверяет обязательные поля и бросает; открытый корень «Wire-типы из Pydantic» называется в отчёте.
 - Нужной возможности нет в kit (generic `createForm`, `createCursorList`, `createFacets`, типизированная статическая конфигурация баз) — корень P2, рекурсия; при ограниченной границе — блокер `kit_gap`. Каст, `any`, non-null и переобъявление типа в странице не заменяют ни один шаг.
 
 ## 1. CRUD-коллекция (`createResourceCollection`)
 
 1. Backend: `GET/POST /<svc>/api/<entities>`, `GET/PATCH/DELETE /<svc>/api/<entities>/{<entity>_id}` и команды `<svc>/<entities>/{list,create,update,remove}_requested`.
-2. Файл `apps/<svc>/ui/events/resources/<entity>.resource.ts`:
+2. Файл `apps/<svc>/ui/events/resources/<entity>.resource.ts`; тип элемента — `result.items[number]` команды `<svc>/widgets/list_requested` из `PlatformCommandMap`, команды нет в карте — явный generic `createResourceCollection<Widget>(…)`:
 
 ```ts
 import { createResourceCollection } from '@platform/lib/events/index.js';
-import { requireWidget } from '../wire.gen.js';
 
 export const widgetsResource = createResourceCollection({
     name: '<svc>/widgets',
@@ -30,7 +29,6 @@ export const widgetsResource = createResourceCollection({
     transport: 'ws',
     wsTimeoutMs: 8_000,
     toastKeys: { create: '<svc>:widgets.toast_created', update: '<svc>:widgets.toast_updated', remove: '<svc>:widgets.toast_removed' },
-    mapItem: requireWidget,
 });
 
 declare module '@platform/lib/events/factory-registry.js' {
@@ -58,7 +56,7 @@ export const callInviteOp = createAsyncOp({
 });
 ```
 
-1. Payload и результат выводятся из `CommandMap['sync/calls/invite_requested']`; WS-фабрике `request` не нужен: она шлёт кадр `commandType` и ждёт `*_succeeded`/`*_failed`.
+1. Payload и результат выводятся из `PlatformCommandMap['sync/calls/invite_requested']`; WS-фабрике `request` не нужен: она шлёт кадр `commandType` и ждёт `*_succeeded`/`*_failed`.
 2. HTTP-вариант (сервис вне `COMMAND_WS_SERVICES` или allowlist) — `request: async ({ payload }) => requireInviteResult(await httpRequest({ method, url, body: payload }))`; `HttpError` не ловится.
 3. Toast — `silent: true` либо пара `successToastKey` + `errorToastKey`; своя реакция на ошибку — `onFailure(ctx, …)`.
 4. Регистрация имени — блок `declare module` как в § 1.
@@ -167,7 +165,7 @@ import type { TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
-import type { Widget } from '../events/wire.gen.js';
+import type { Widget } from '@platform/lib/events/wire/<svc>.gen.js';
 
 export class WidgetsPage extends PlatformPage {
     static i18nNamespace = '<svc>';
@@ -277,7 +275,7 @@ registerBottomSheetKind(WidgetFilterSheet.bottomSheetKind, '<svc>-widget-filter-
 ## 11. Push с backend → мерж в фабрике
 
 1. Backend: `register_platform_event` в `apps/<svc>/events.py`, публикация `publish_event_to_user(s)` в сервисе; имя push — другое entity, чем у команды (`crm/note/updated` при команде `crm/notes/update_requested`) → `events.mdc`.
-2. Тип push — константа в `apps/<svc>/ui/events/types.ts`; payload — из `PlatformEventMap` (`wire.gen.ts`).
+2. Тип push — константа в `apps/<svc>/ui/events/types.ts`; payload — из `PlatformEventMap` (`@platform/lib/events/wire/index.js`).
 3. Мерж — `extraReducer` фабрики-владельца данных:
 
 ```ts

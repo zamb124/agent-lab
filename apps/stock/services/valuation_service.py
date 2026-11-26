@@ -303,7 +303,7 @@ class ValuationService:
         company_id: str,
         product_id: str,
         value_delta: Decimal | None,
-        new_price: Decimal | None,
+        unit_price: Decimal | None,
         description: str,
         idempotency_key: str | None = None,
         actor_user_id: str = "system",
@@ -315,21 +315,21 @@ class ValuationService:
         Два способа (ровно один обязателен):
           * ``value_delta`` — «добавь/убавь сумму запаса на N ₽»
             (уценка просрочки −3000 ₽);
-          * ``new_price`` — «с этого момента единица стоит X ₽»:
-            дельта вычисляется как ``new_price × остаток − текущая
+          * ``unit_price`` — «с этого момента единица стоит X ₽»:
+            дельта вычисляется как ``unit_price × остаток − текущая
             стоимость``.
 
         Пишется запись ``revaluation`` в журнал — количество не меняется
         (quantity_delta=0), только сумма. Нулевая дельта или пустой
         остаток — конфликт: переоценивать «ничего» бессмысленно.
         """
-        if (value_delta is None) == (new_price is None):
+        if (value_delta is None) == (unit_price is None):
             raise PlatformConflictError(
-                "Pass exactly one of value_delta/new_price",
+                "Pass exactly one of value_delta/unit_price",
                 error_code="revalue_input_invalid",
             )
         delta = value_delta
-        if new_price is not None:
+        if unit_price is not None:
             last = await StockValueLayer.last_for_product_by_entry_no_desc(company_id, product_id)
             qty = last.qty_after if last is not None else Decimal("0")
             if qty <= Decimal("0"):
@@ -338,7 +338,7 @@ class ValuationService:
                     error_code="revalue_empty_stock",
                 )
             current = last.value_after if last is not None else Decimal("0")
-            delta = quantize(new_price * qty - current)
+            delta = quantize(unit_price * qty - current)
         if delta is None or delta == Decimal("0"):
             raise PlatformConflictError(
                 "Revaluation delta is zero", error_code="revalue_delta_zero"

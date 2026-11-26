@@ -86,7 +86,7 @@ alwaysApply: false
 ## Гейты
 
 - `scripts/gates/<область>/<имя>.py` (`make lint`) — <что держит>.
-- `tests/<path>/test_x.py` — <какой инвариант проверяет>.
+- `tests/<path>/test_<x>.py` — <какой инвариант проверяет>.
 ```
 
 ## Запрещённые слова
@@ -95,4 +95,4 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/repo/rules_drift.py` (`make lint`) — frontmatter и globs, бюджеты, разделы шаблона, нумерация, пути и символы в обратных кавычках, пары `Symbol (path)`, make-цели и модули, маски JS-расширения при TS-файле на диске, таблицы `main.mdc` против `_default_ports`, `core/*` и `.cursor/rules`, ссылки `.mdc` и `§ <Раздел>` из правил, скилов, `AGENTS.md` и кода, запрещённые слова вне обратных кавычек; процедура — `refactor-engineer` → `references/discovery.md`.
+- `scripts/gates/repo/rules_drift.py` (`make lint`) — frontmatter и globs, бюджеты, разделы шаблона, нумерация, пути и символы в обратных кавычках, пути в блоках кода, шаблоны путей (`<x>`, `{a,b}`, `NNNN`, `*`) совпадают с файлом, markdown-ссылки `[..](path)` и `(mdc:path)`, имена `*.py`/`*.sh`, пары `Symbol (path)`, make-цели и модули, маски JS-расширения при TS-файле на диске, таблицы `main.mdc` против `_default_ports`, `apps/*`, `core/*` и `.cursor/rules`, ссылки `.mdc` и `§ <Раздел>` из правил, скилов, `AGENTS.md` и кода, запрещённые слова вне обратных кавычек; процедура — `refactor-engineer` → `references/discovery.md`.

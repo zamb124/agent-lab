@@ -1029,7 +1029,7 @@ def _render_terminal(summary: dict[str, object]) -> str:
     total_exec = _require_float(summary.get("total_exec_time_ms"))
     total_calls = _require_int(summary.get("total_calls"))
     slow_total = _require_int(summary.get("slow_query_count_total"))
-    temp_blks = _require_int(summary.get("total_temp_blks_written"))
+    spill_blocks = _require_int(summary.get("total_temp_blks_written"))
     deadlocks = _require_int(summary.get("deadlocks"))
     cache_hits = summary.get("cache_hit_by_service")
     avg_cache_hit = 100.0
@@ -1056,7 +1056,7 @@ def _render_terminal(summary: dict[str, object]) -> str:
             unicode_box=unicode_box,
         ),
         _box_line(
-            f"temp blks {_format_int(temp_blks):>10}  deadlocks {deadlocks:>8}",
+            f"temp blks {_format_int(spill_blocks):>10}  deadlocks {deadlocks:>8}",
             width,
             unicode_box=unicode_box,
         ),

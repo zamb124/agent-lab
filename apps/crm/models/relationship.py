@@ -262,25 +262,25 @@ class Relationship(PlatformModel):
     async def update_source_and_target_entity_id(
         cls,
         company_id: str,
-        old_entity_id: str,
-        new_entity_id: str,
+        from_entity_id: str,
+        to_entity_id: str,
     ) -> int:
-        """Пишет source_entity_id и target_entity_id рёбер компании, где конец равен old_entity_id. Возвращает сумму двух обновлений. Одинаковые id — ValueError."""
-        if old_entity_id == new_entity_id:
-            raise ValueError("old_entity_id and new_entity_id must differ")
+        """Пишет source_entity_id и target_entity_id рёбер компании, где конец равен from_entity_id. Возвращает сумму двух обновлений. Одинаковые id — ValueError."""
+        if from_entity_id == to_entity_id:
+            raise ValueError("from_entity_id and to_entity_id must differ")
         async with atomic(using="crm"):
             source_rows = await cls.objects.filter(
                 company_id=company_id,
-                source_entity_id=old_entity_id,
-            ).update(using="crm", source_entity_id=new_entity_id)
+                source_entity_id=from_entity_id,
+            ).update(using="crm", source_entity_id=to_entity_id)
             target_rows = await cls.objects.filter(
                 company_id=company_id,
-                target_entity_id=old_entity_id,
-            ).update(using="crm", target_entity_id=new_entity_id)
+                target_entity_id=from_entity_id,
+            ).update(using="crm", target_entity_id=to_entity_id)
         logger.info(
             "crm.rewrote.entity_id.source_rows.target_rows",
-            old_entity_id=old_entity_id,
-            new_entity_id=new_entity_id,
+            from_entity_id=from_entity_id,
+            to_entity_id=to_entity_id,
             source_rows=source_rows,
             target_rows=target_rows,
         )

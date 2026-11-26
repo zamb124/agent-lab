@@ -967,12 +967,12 @@ class ImapSmtpTransport:
             if since_uid <= 0:
                 return MailUidBatch(uidvalidity=uidvalidity, max_uid=max_uid, messages=[])
 
-            new_uids = sorted(
+            uids_to_fetch = sorted(
                 (uid for uid in all_uids if int(uid) > since_uid),
                 key=int,
             )[:limit]
             messages: list[InboundMailMessage] = []
-            for uid in new_uids:
+            for uid in uids_to_fetch:
                 fetch_response = await client.uid("fetch", uid, _HEADER_FETCH)
                 if fetch_response.result != "OK":
                     raise RuntimeError(f"IMAP UID FETCH failed for uid={uid}: {fetch_response}")

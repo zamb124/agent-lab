@@ -34,14 +34,16 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from apps.stock.models.common import STOCK_DB, new_id
+from apps.stock.models.common import STOCK_DB
 from apps.stock.models.enums import (
     StockLocationUsage,
     StockPartnerRole,
 )
+from apps.stock.models.storage_type import StockStorageType
 from core.errors.boundary import PlatformConflictError
 from core.models.platform_model import PlatformModel
 from core.types import require_json_object
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -130,7 +132,7 @@ class StockLocation(PlatformModel):
         partner_role: StockPartnerRole | None = None,
     ) -> Self:
         """Вставляет локацию. parent None — корень: parent_id None, путь от /, complete_name = name. Иначе путь и complete_name от родителя. pick_sequence None — 0. level None — 1."""
-        location_id = new_id("loc")
+        location_id = generate_id("loc")
         parent_path = parent.parent_path if parent is not None else "/"
         if parent is None:
             parent_name = ""
@@ -279,8 +281,6 @@ class StockLocation(PlatformModel):
         limit: int,
     ) -> list[Self]:
         """Активные ячейки склада, ORDER BY last_count_at ASC, не больше limit * 5. В ответе просроченные, не больше limit. Порог — cycle_count_days типа хранения, иначе due_before. last_count_at is None тоже просрочен."""
-        from apps.stock.models.storage_type import StockStorageType
-
         # Нижняя граница выборки — самый мягкий порог (минимальный
         # интервал): без неё per-type фильтрация уронила бы строки,
         # которые глобальный порог считает свежими.
@@ -354,8 +354,8 @@ class StockLocation(PlatformModel):
         *,
         company_id: str,
         root: Self,
-        new_parent: Self,
-        new_warehouse_id: str | None,
+        target_parent: Self,
+        target_warehouse_id: str | None,
     ) -> int:
         """Переезд контейнера со всем содержимым — один UPDATE по пути.
 
@@ -370,25 +370,25 @@ class StockLocation(PlatformModel):
         контейнеры (``container_nesting_invalid``) — «короб на паллете»
         да, «ячейка в коробе» нет.
         """
-        if new_parent.usage == StockLocationUsage.CONTAINER and (
+        if target_parent.usage == StockLocationUsage.CONTAINER and (
             root.usage != StockLocationUsage.CONTAINER
         ):
             raise PlatformConflictError(
                 "Only containers nest inside containers",
                 error_code="container_nesting_invalid",
             )
-        old_path = root.parent_path
-        new_path = cls.build_path(new_parent.parent_path, root.location_id)
+        source_path = root.parent_path
+        target_path = cls.build_path(target_parent.parent_path, root.location_id)
         rows = await execute_raw(
             "UPDATE stock_locations SET parent_path = $3 || substring(parent_path from length($4) + 1), complete_name = $5 || substring(complete_name from length($6) + 1), warehouse_id = $7 WHERE company_id = $1 AND parent_path LIKE $2 || '%' RETURNING location_id",
             [
                 company_id,
-                old_path,
-                new_path,
-                old_path,
-                new_parent.complete_name or new_parent.name,
+                source_path,
+                target_path,
+                source_path,
+                target_parent.complete_name or target_parent.name,
                 root.complete_name or root.name,
-                new_warehouse_id,
+                target_warehouse_id,
             ],
             using=STOCK_DB,
         )
@@ -396,7 +396,7 @@ class StockLocation(PlatformModel):
             company_id=company_id, location_id=root.location_id
         ).update(
             using=STOCK_DB,
-            parent_id=new_parent.location_id,
-            warehouse_id=new_warehouse_id,
+            parent_id=target_parent.location_id,
+            warehouse_id=target_warehouse_id,
         )
         return len(rows)

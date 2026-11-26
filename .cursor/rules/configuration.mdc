@@ -64,5 +64,5 @@ alwaysApply: false
 - `scripts/gates/repo/conf_keys_declared.py` (`make lint`) — каждый ключ `conf.json` объявлен в Settings.
 - `scripts/gates/repo/repo_hygiene.py` (`make lint`) — корень репозитория без дампов, ключей и документов.
 - `scripts/gates/repo/platform_brand_hardcode.py` (`make lint`) — нет хардкода apex-домена.
-- `scripts/gates/repo/variables_legacy.sh` (`make lint`) — второй API переменных запрещён.
+- `scripts/gates/repo/variables_owner.py` (`make lint`) — маршруты `/variables` только в `apps/secrets/api/`, UI-фабрики переменных только `secrets/*`.
 - `scripts/gates/backend/ratchet_counts.py` (`make lint`) — ratchet `os_environ`.

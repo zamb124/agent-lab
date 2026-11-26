@@ -126,8 +126,8 @@ class TestOrdersBoardLayout:
             await expect(col).to_have_class(re.compile(r"collapsed"))
             box = await col.bounding_box()
             assert box is not None and box["width"] <= 80, f"{status} width {box}"
-        new_box = await _col(ui_page_system, "new").bounding_box()
-        assert new_box is not None and new_box["width"] >= 200
+        incoming_box = await _col(ui_page_system, "new").bounding_box()
+        assert incoming_box is not None and incoming_box["width"] >= 200
 
         # Действия карточки: основная кнопка в строке + иконка отмены в шапке.
         card = _card(ui_page_system, str(created["public_code"]))

@@ -398,17 +398,17 @@ def _run_dump(
     service: str,
 ) -> tuple[dict[str, Any], list[tuple[str, str, str]], list[tuple[str, str]]]:
     script = Path(__file__).resolve()
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as dump_file:
+        dump_path = Path(dump_file.name)
     try:
         subprocess.run(
-            [sys.executable, str(script), "--dump", service, "--output", str(tmp_path)],
+            [sys.executable, str(script), "--dump", service, "--output", str(dump_path)],
             check=True,
             cwd=REPO_ROOT,
         )
-        return json.loads(tmp_path.read_text(encoding="utf-8"))
+        return json.loads(dump_path.read_text(encoding="utf-8"))
     finally:
-        tmp_path.unlink(missing_ok=True)
+        dump_path.unlink(missing_ok=True)
 
 
 def main() -> None:

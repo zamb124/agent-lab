@@ -452,20 +452,20 @@ export function resolveInspectValue(diffEntry: unknown, side: unknown) {
     if (!_isPlainObject(diffEntry)) {
         throw new Error('resolveInspectValue: diff entry must be an object');
     }
-    if (side !== 'new' && side !== 'old') {
-        throw new Error('resolveInspectValue: side must be new or old');
+    if (side !== 'after' && side !== 'before') {
+        throw new Error('resolveInspectValue: side must be after or before');
     }
     const entry = diffEntry;
-    if (side === 'new') {
-        if (!('new_value' in entry)) {
-            throw new Error('resolveInspectValue: new_value is required');
+    if (side === 'after') {
+        if (!('value_after' in entry)) {
+            throw new Error('resolveInspectValue: value_after is required');
         }
-        return entry.new_value;
+        return entry.value_after;
     }
-    if (!('old_value' in entry)) {
-        throw new Error('resolveInspectValue: old_value is required');
+    if (!('value_before' in entry)) {
+        throw new Error('resolveInspectValue: value_before is required');
     }
-    return entry.old_value;
+    return entry.value_before;
 }
 
 function _buildChangeRow(diffEntry: unknown, translate: unknown): NodeRunChangeRow {
@@ -481,11 +481,11 @@ function _buildChangeRow(diffEntry: unknown, translate: unknown): NodeRunChangeR
     if (changeType !== 'added' && changeType !== 'changed' && changeType !== 'removed') {
         throw new Error('buildNodeRunChangeRows: diff entry.change_type must be added, changed, or removed');
     }
-    if (!('old_value' in entry)) {
-        throw new Error('buildNodeRunChangeRows: diff entry.old_value is required');
+    if (!('value_before' in entry)) {
+        throw new Error('buildNodeRunChangeRows: diff entry.value_before is required');
     }
-    if (!('new_value' in entry)) {
-        throw new Error('buildNodeRunChangeRows: diff entry.new_value is required');
+    if (!('value_after' in entry)) {
+        throw new Error('buildNodeRunChangeRows: diff entry.value_after is required');
     }
     const t = _resolveTranslate(translate);
     let badge = '~';
@@ -497,16 +497,16 @@ function _buildChangeRow(diffEntry: unknown, translate: unknown): NodeRunChangeR
         badge = '-';
         badgeLabel = t('canvas_run_result.change_removed');
     }
-    const inspectValue = changeType === 'removed' ? entry.old_value : entry.new_value;
+    const inspectValue = changeType === 'removed' ? entry.value_before : entry.value_after;
     const classified = classifyNodeRunValue(inspectValue);
     const typeLabel = nodeRunValueKindLabel(classified, t);
     let detail = '';
     if (changeType === 'changed') {
-        const oldClassified = classifyNodeRunValue(entry.old_value);
-        const newClassified = classifyNodeRunValue(entry.new_value);
-        const oldText = _formatClassifiedCanvasValue(oldClassified, t, 24);
-        const newText = _formatClassifiedCanvasValue(newClassified, t, 24);
-        detail = `${oldText} → ${newText}`;
+        const classifiedBefore = classifyNodeRunValue(entry.value_before);
+        const classifiedAfter = classifyNodeRunValue(entry.value_after);
+        const textBefore = _formatClassifiedCanvasValue(classifiedBefore, t, 24);
+        const textAfter = _formatClassifiedCanvasValue(classifiedAfter, t, 24);
+        detail = `${textBefore} → ${textAfter}`;
     } else {
         detail = _formatClassifiedCanvasValue(classified, t, CANVAS_RUN_RESULT_VALUE_MAX);
     }
@@ -566,8 +566,8 @@ function _findDiffValue(result: Record<string, unknown>, pathPrefix: string): un
             continue;
         }
         if (entry.path === pathPrefix || entry.path.startsWith(`${pathPrefix}.`)) {
-            if ('new_value' in entry) {
-                return entry.new_value;
+            if ('value_after' in entry) {
+                return entry.value_after;
             }
         }
     }

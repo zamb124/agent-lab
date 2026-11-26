@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from core.authz.models import AuthzObject
+from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
+from core.authz.types import AuthzRelation
 from core.errors.boundary import PlatformAccessDeniedError
 from core.files.create_spec import RUNTIME_FLOW_ID, FileSourceKind
 from core.files.models import FileRecord
 from core.files.object_store.principals import (
     AnonymousPrincipal,
+    ExecutionPrincipal,
     FilePrincipal,
     SessionPrincipal,
     SignedFileGrant,
@@ -40,14 +42,13 @@ def _ref_str(ref: JsonObject, key: str) -> str | None:
     return None
 
 
-async def _parent_check(authz: AuthzService, record: FileRecord) -> None:
+def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
     kind = _source_kind(record)
     if kind is None:
-        return
+        return None
     ref = _source_ref(record)
     if kind is FileSourceKind.OFFICE_DOCUMENT:
-        await authz.require_can_view(AuthzObject.document_file(record.file_id))
-        return
+        return AuthzObject.document_file(record.file_id)
     channel_id = _ref_str(ref, "channel_id")
     if kind in (
         FileSourceKind.SYNC_MESSAGE,
@@ -55,20 +56,16 @@ async def _parent_check(authz: AuthzService, record: FileRecord) -> None:
         FileSourceKind.SYNC_SPEECH_SEGMENT,
         FileSourceKind.SYNC_CHANNEL_ASSET,
     ) and channel_id is not None:
-        await authz.require_can_view(AuthzObject.sync_channel(channel_id))
-        return
+        return AuthzObject.sync_channel(channel_id)
     entity_id = _ref_str(ref, "entity_id")
     if kind is FileSourceKind.CRM_ENTITY and entity_id is not None:
-        await authz.require_can_view(AuthzObject.crm_entity(entity_id))
-        return
+        return AuthzObject.crm_entity(entity_id)
     wiki_page_id = _ref_str(ref, "wiki_page_id")
     if kind is FileSourceKind.WIKI_PAGE and wiki_page_id is not None:
-        await authz.require_can_view(AuthzObject.wiki_page(wiki_page_id))
-        return
+        return AuthzObject.wiki_page(wiki_page_id)
     work_queue_id = _ref_str(ref, "work_queue_id")
     if kind is FileSourceKind.WORK_ITEM and work_queue_id is not None:
-        await authz.require_can_view(AuthzObject.work_queue(work_queue_id))
-        return
+        return AuthzObject.work_queue(work_queue_id)
     flow_id = _ref_str(ref, "flow_id")
     if kind in (FileSourceKind.FLOW_ASSET, FileSourceKind.FLOW_SESSION, FileSourceKind.CODE_AGENT_SOURCE):
         if (
@@ -76,11 +73,49 @@ async def _parent_check(authz: AuthzService, record: FileRecord) -> None:
             and flow_id != RUNTIME_FLOW_ID
             and record.company_id is not None
         ):
-            await authz.require_can_view(AuthzObject.flow(flow_id, company_id=record.company_id))
-        return
+            return AuthzObject.flow(flow_id, company_id=record.company_id)
+        return None
     mailbox_binding_id = _ref_str(ref, "mailbox_binding_id")
     if kind is FileSourceKind.MAIL_MESSAGE and mailbox_binding_id is not None:
-        await authz.require_can_view(AuthzObject.mailbox_binding(mailbox_binding_id))
+        return AuthzObject.mailbox_binding(mailbox_binding_id)
+    return None
+
+
+async def _parent_check(
+    authz: AuthzService,
+    record: FileRecord,
+    *,
+    user_id: str | None = None,
+) -> None:
+    target = _parent_authz_object(record)
+    if target is None:
+        return
+    await authz.require_can_view(target, user_id=user_id)
+
+
+def _is_own_flow_file(record: FileRecord, flow_id: str) -> bool:
+    kind = _source_kind(record)
+    if kind not in (
+        FileSourceKind.FLOW_ASSET,
+        FileSourceKind.FLOW_SESSION,
+        FileSourceKind.CODE_AGENT_SOURCE,
+    ):
+        return False
+    owner_flow_id = _ref_str(_source_ref(record), "flow_id")
+    return owner_flow_id in (None, RUNTIME_FLOW_ID, flow_id)
+
+
+async def principal_can_view_file(
+    record: FileRecord,
+    principal: FilePrincipal,
+    authz: AuthzService | None,
+) -> bool:
+    """True, если authorize_file пускает принципала. Отказ доступа — False."""
+    try:
+        await authorize_file(record, principal, authz)
+    except PlatformAccessDeniedError:
+        return False
+    return True
 
 
 async def authorize_file(
@@ -105,7 +140,42 @@ async def authorize_file(
     if isinstance(principal, SessionPrincipal):
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")
-        await authz.require_can_view(AuthzObject.company(record.company_id))
-        await _parent_check(authz, record)
+        await authz.require_can_view(
+            AuthzObject.company(record.company_id),
+            user_id=principal.user_id,
+        )
+        await _parent_check(authz, record, user_id=principal.user_id)
+        return
+    if isinstance(principal, ExecutionPrincipal):
+        effective_user_id = (
+            principal.user_id.strip()
+            if principal.user_id is not None and principal.user_id.strip() != ""
+            else None
+        )
+        if effective_user_id is not None and not effective_user_id.startswith("flow-ui-share-"):
+            if authz is None:
+                raise ValueError("ExecutionPrincipal with user_id requires AuthzService")
+            await authz.require_can_view(
+                AuthzObject.company(record.company_id),
+                user_id=effective_user_id,
+            )
+            if _is_own_flow_file(record, principal.flow_id):
+                return
+            await _parent_check(authz, record, user_id=effective_user_id)
+            return
+        if _is_own_flow_file(record, principal.flow_id):
+            return
+        if _source_kind(record) is FileSourceKind.MAIL_MESSAGE:
+            raise PlatformAccessDeniedError("mail attachment requires user context")
+        target = _parent_authz_object(record)
+        if target is None:
+            return
+        if authz is None:
+            raise ValueError("ExecutionPrincipal parent check requires AuthzService")
+        await authz.require(
+            AuthzSubject.company_member(record.company_id),
+            AuthzRelation.CAN_VIEW,
+            target,
+        )
         return
     return

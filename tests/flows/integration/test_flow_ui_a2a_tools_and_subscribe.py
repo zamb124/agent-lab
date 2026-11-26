@@ -157,9 +157,9 @@ def _replayed_task(frames: list[JsonObject], task_id: str) -> JsonObject:
             existing = artifacts[artifact_id]
             existing_parts = existing["parts"]
             assert isinstance(existing_parts, list)
-            new_parts = artifact["parts"]
-            assert isinstance(new_parts, list)
-            existing["parts"] = [*existing_parts, *new_parts]
+            artifact_parts = artifact["parts"]
+            assert isinstance(artifact_parts, list)
+            existing["parts"] = [*existing_parts, *artifact_parts]
             continue
         artifacts[artifact_id] = artifact
         if artifact_id not in order:

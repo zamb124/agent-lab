@@ -11,7 +11,9 @@ from core.ai.company_settings import (
     CompanyAIProviders,
     CompanyLLMOverride,
 )
-from core.context import Company, Context, User, clear_context, set_context
+from core.context import clear_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
 
 
 @pytest.fixture(autouse=True)

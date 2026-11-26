@@ -13,8 +13,8 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from apps.shop.models.common import new_id
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -60,7 +60,7 @@ class ShopLoyaltyAccount(PlatformModel):
         _ = await execute_raw(
             "INSERT INTO shop_loyalty_accounts (shop_loyalty_account_id, shop_id, customer_id, progress, rewards_available, created_at, updated_at) VALUES ($1, $2, $3, $6, $7, $5, $5) ON CONFLICT (shop_id, customer_id) DO UPDATE SET progress = CASE WHEN shop_loyalty_accounts.progress + 1 >= $4 THEN 0 ELSE shop_loyalty_accounts.progress + 1 END, rewards_available = shop_loyalty_accounts.rewards_available + CASE WHEN shop_loyalty_accounts.progress + 1 >= $4 THEN 1 ELSE 0 END, updated_at = $5",
             [
-                new_id("shoployaltyaccount"),
+                generate_id("shoployaltyaccount"),
                 shop_id,
                 customer_id,
                 goal,

@@ -148,9 +148,6 @@ export function readPropertyPanelRectPref(panelId: unknown): PropertyPanelRectPr
             return normalized;
         }
     }
-    if (panelId === '__legacy__' && _isPlainObject(root.property_panel)) {
-        return _normalizePropertyPanelRect(root.property_panel);
-    }
     return null;
 }
 

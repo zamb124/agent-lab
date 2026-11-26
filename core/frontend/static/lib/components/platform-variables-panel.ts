@@ -297,25 +297,25 @@ export class PlatformVariablesPanel extends PlatformElement {
         return entries;
     }
 
-    _updateKey(oldKey: string, newKey: string): void {
-        if (typeof oldKey !== 'string' || typeof newKey !== 'string') {
+    _updateKey(currentKey: string, requestedKey: string): void {
+        if (typeof currentKey !== 'string' || typeof requestedKey !== 'string') {
             return;
         }
-        const trimmed = newKey.trim();
-        if (!trimmed || trimmed === oldKey) {
+        const trimmed = requestedKey.trim();
+        if (!trimmed || trimmed === currentKey) {
             return;
         }
         const next = { ...this.variables };
         if (trimmed in next) {
             return;
         }
-        next[trimmed] = next[oldKey];
-        delete next[oldKey];
-        if (Object.prototype.hasOwnProperty.call(this._valueDrafts, oldKey)) {
+        next[trimmed] = next[currentKey];
+        delete next[currentKey];
+        if (Object.prototype.hasOwnProperty.call(this._valueDrafts, currentKey)) {
             const nextValueDrafts = { ...this._valueDrafts };
-            const draft = nextValueDrafts[oldKey];
+            const draft = nextValueDrafts[currentKey];
             if (typeof draft === 'string') nextValueDrafts[trimmed] = draft;
-            delete nextValueDrafts[oldKey];
+            delete nextValueDrafts[currentKey];
             this._valueDrafts = nextValueDrafts;
         }
         this._emitChange(next);

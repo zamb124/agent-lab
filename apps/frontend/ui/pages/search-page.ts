@@ -2354,13 +2354,13 @@ export class PublicSearchPage extends PlatformPage {
             if (url === null) {
                 continue;
             }
-            const oldRect = prevRects.get(url);
-            const newRect = nextRects.get(url);
-            if (oldRect === undefined || newRect === undefined) {
+            const prevRect = prevRects.get(url);
+            const nextRect = nextRects.get(url);
+            if (prevRect === undefined || nextRect === undefined) {
                 continue;
             }
-            const dx = oldRect.left - newRect.left;
-            const dy = oldRect.top - newRect.top;
+            const dx = prevRect.left - nextRect.left;
+            const dy = prevRect.top - nextRect.top;
             if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
                 continue;
             }

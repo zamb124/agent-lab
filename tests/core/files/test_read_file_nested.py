@@ -26,7 +26,7 @@ _MOCK_VISION = "MOCK_VISION"
 _TEXT_MARKER = "NESTED_TEXT_MARKER"
 
 
-def _temp_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
+def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
     path = Path(tempfile.mkdtemp()) / name
     path.write_bytes(raw)
     return FileRef(
@@ -39,7 +39,7 @@ def _temp_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
 
 @pytest.mark.asyncio
 async def test_refs_pdf_text_and_image_no_vision(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "nested_text_img.pdf",
         "application/pdf",
@@ -66,7 +66,7 @@ async def test_refs_pdf_text_and_image_no_vision(mock_llm_with_queue) -> None:
 
 @pytest.mark.asyncio
 async def test_parts_pdf_builds_raw_parts(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "nested_parts.pdf",
         "application/pdf",
@@ -119,7 +119,7 @@ def test_read_file_args_null_prompt_strings_from_llm_wire() -> None:
 
 @pytest.mark.asyncio
 async def test_forced_lane_text_no_nested(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "text_lane.pdf",
         "application/pdf",
@@ -139,7 +139,7 @@ async def test_forced_lane_text_no_nested(mock_llm_with_queue) -> None:
 @pytest.mark.asyncio
 async def test_forced_lane_text_skips_vision_on_scanned_pdf(mock_llm_with_queue) -> None:
     """forced_lane=text не вызывает vision даже если текст страницы непригоден."""
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_printed_page("SCANNED_MENU_NO_SELECTABLE_TEXT"),
         "scanned_menu.pdf",
         "application/pdf",
@@ -159,7 +159,7 @@ async def test_forced_lane_text_skips_vision_on_scanned_pdf(mock_llm_with_queue)
 
 @pytest.mark.asyncio
 async def test_pagination_nested_window(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_multipage_nested("MULTI", pages=3),
         "multi.pdf",
         "application/pdf",
@@ -202,7 +202,7 @@ async def test_pagination_nested_window(mock_llm_with_queue) -> None:
 
 @pytest.mark.asyncio
 async def test_docx_media_nested_refs(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         docx_heading_table_list_png("docxmedia"),
         "docx_media.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -224,7 +224,7 @@ async def test_docx_media_nested_refs(mock_llm_with_queue) -> None:
 
 @pytest.mark.asyncio
 async def test_max_nested_zero_omitted_stubs(mock_llm_with_queue) -> None:
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "max0.pdf",
         "application/pdf",
@@ -251,7 +251,7 @@ async def test_pseudo_text_page_hybrid_or_recursive(
     mock_llm_with_queue,
 ) -> None:
     """Псевдотекст: page hybrid и/или recursive дают MOCK_VISION в md."""
-    file_ref = _temp_file_ref(
+    file_ref = _bytes_file_ref(
         pdf_printed_page("PSEUDO"),
         "pseudo.pdf",
         "application/pdf",

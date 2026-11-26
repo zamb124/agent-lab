@@ -532,10 +532,10 @@ export class FlowsFloatingPanel extends PlatformElement {
     }
 
     _resolvedPanelId() {
-        if (typeof this.panelId === 'string' && this.panelId.length > 0) {
-            return this.panelId;
+        if (typeof this.panelId !== 'string' || this.panelId.length === 0) {
+            throw new Error('flows-floating-panel: panel-id is required');
         }
-        return '__legacy__';
+        return this.panelId;
     }
 
     _assistantColumnWidth() {

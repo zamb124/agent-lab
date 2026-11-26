@@ -9,7 +9,8 @@ from apps.flows.src.flow_ui.schema import flow_ui_schema
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
-from core.context import Context, clear_context, set_context
+from core.context import clear_context, set_context
+from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
 from core.ui_document.document import (

@@ -637,12 +637,12 @@ export const callUiResource = createSlice({
             case 'sync/call/admin_changed': {
                 const p = callRecord(event.payload);
                 if (!p || !s.activeCall || s.activeCall.call_id !== p.call_id) return state;
-                const newAdmin = (typeof p.created_by_user_id === 'string' && p.created_by_user_id !== '')
+                const adminUserId = (typeof p.created_by_user_id === 'string' && p.created_by_user_id !== '')
                     ? p.created_by_user_id
                     : s.activeCall.created_by_user_id;
                 return {
                     ...s,
-                    activeCall: { ...s.activeCall, created_by_user_id: newAdmin },
+                    activeCall: { ...s.activeCall, created_by_user_id: adminUserId },
                 };
             }
             default:

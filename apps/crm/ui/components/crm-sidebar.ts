@@ -32,7 +32,6 @@ import '@platform/lib/components/platform-notification-manager.js';
 import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import {
     buildDefaultSidebarNav,
-    dropCrmSidebarLegacyTopLevelNodes,
     enrichSidebarNavWithEntityTypeIcons,
     ensureCrmSidebarNavAllLeavesFirst,
     mapSidebarNavFromApi,
@@ -444,8 +443,7 @@ export class CRMSidebar extends PlatformElement {
         });
         let base;
         if (fromApi !== null && fromApi.length > 0) {
-            const cleaned = dropCrmSidebarLegacyTopLevelNodes(fromApi);
-            const patched = replaceCrmSidebarGroupChildrenFromCanonical(cleaned, canonical);
+            const patched = replaceCrmSidebarGroupChildrenFromCanonical(fromApi, canonical);
             base = mergeCrmSidebarNavMissingGroups(patched, canonical);
         } else {
             base = canonical;

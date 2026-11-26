@@ -163,11 +163,11 @@ export function buildAgentSkillDuplicatePayload(source: unknown, opts: unknown) 
     if (!isPlainRecord(opts)) {
         throw new Error('buildAgentSkillDuplicatePayload: opts required');
     }
-    const newId = typeof opts.agent_skill_id === 'string' ? opts.agent_skill_id.trim() : '';
-    if (!isValidAgentSkillId(newId)) {
+    const duplicateId = typeof opts.agent_skill_id === 'string' ? opts.agent_skill_id.trim() : '';
+    if (!isValidAgentSkillId(duplicateId)) {
         throw new Error('buildAgentSkillDuplicatePayload: valid agent_skill_id required');
     }
-    if (newId === source.agent_skill_id) {
+    if (duplicateId === source.agent_skill_id) {
         throw new Error('buildAgentSkillDuplicatePayload: new id must differ from source');
     }
     const nameRaw = typeof opts.name === 'string' ? opts.name.trim() : '';
@@ -175,7 +175,7 @@ export function buildAgentSkillDuplicatePayload(source: unknown, opts: unknown) 
         ? nameRaw
         : `${requireAgentSkillString(source.name, 'name')} (copy)`;
     return {
-        agent_skill_id: newId,
+        agent_skill_id: duplicateId,
         name,
         description: requireAgentSkillString(source.description, 'description'),
         body_markdown: requireAgentSkillString(source.body_markdown, 'body_markdown'),

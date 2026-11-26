@@ -30,22 +30,22 @@ const MCP_STATUS_DIFF = Object.freeze({
     diff: Object.freeze([
         {
             path: 'variables.search_providers_status',
-            old_value: null,
-            new_value: {
+            value_before: null,
+            value_after: {
                 index: { ok: true, latency_ms: 14770 },
             },
             change_type: 'added',
         },
         {
             path: 'variables.query',
-            old_value: 'old',
-            new_value: 'new',
+            value_before: 'old',
+            value_after: 'new',
             change_type: 'changed',
         },
         {
             path: 'mcp_result',
-            old_value: null,
-            new_value: { hits: 2, total: 2 },
+            value_before: null,
+            value_after: { hits: 2, total: 2 },
             change_type: 'added',
         },
     ]),
@@ -98,7 +98,7 @@ describe('flows-node-run-result', () => {
         expect(countNodeRunDiffChanges({
             kind: 'ok',
             diff: [
-                { path: 'response', old_value: null, new_value: 'x', change_type: 'added' },
+                { path: 'response', value_before: null, value_after: 'x', change_type: 'added' },
             ],
         })).toBe(1);
     });
@@ -115,15 +115,15 @@ describe('flows-node-run-result', () => {
         const lines = buildNodeRunDiffPreviewLines({
             kind: 'ok',
             diff: [
-                { path: 'a', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'b', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'c', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'd', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'e', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'f', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'g', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'h', old_value: 1, new_value: 2, change_type: 'changed' },
-                { path: 'i', old_value: 1, new_value: 2, change_type: 'changed' },
+                { path: 'a', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'b', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'c', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'd', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'e', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'f', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'g', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'h', value_before: 1, value_after: 2, change_type: 'changed' },
+                { path: 'i', value_before: 1, value_after: 2, change_type: 'changed' },
             ],
         }, undefined);
         expect(lines).toHaveLength(8);
@@ -138,11 +138,11 @@ describe('flows-node-run-result', () => {
 
     it('getNodeRunResultPillHeight учитывает label+detail для каждой строки diff', () => {
         const diff = Object.freeze([
-            { path: 'variables.a', old_value: null, new_value: 'x', change_type: 'added' },
-            { path: 'variables.b', old_value: null, new_value: 'y', change_type: 'added' },
-            { path: 'variables.c', old_value: null, new_value: 'z', change_type: 'added' },
-            { path: 'variables.d', old_value: null, new_value: 'w', change_type: 'added' },
-            { path: 'variables.e', old_value: null, new_value: 'v', change_type: 'added' },
+            { path: 'variables.a', value_before: null, value_after: 'x', change_type: 'added' },
+            { path: 'variables.b', value_before: null, value_after: 'y', change_type: 'added' },
+            { path: 'variables.c', value_before: null, value_after: 'z', change_type: 'added' },
+            { path: 'variables.d', value_before: null, value_after: 'w', change_type: 'added' },
+            { path: 'variables.e', value_before: null, value_after: 'v', change_type: 'added' },
         ]);
         const result = { kind: 'ok', node_type: 'mcp', result_preview: 'hello', diff };
         const expandedHeight = getNodeRunResultPillHeight(result, true, undefined);
@@ -185,8 +185,8 @@ describe('flows-node-run-result', () => {
             diff: [
                 {
                     path: 'result',
-                    old_value: null,
-                    new_value: [{ title: 'hit' }, { title: 'two' }],
+                    value_before: null,
+                    value_after: [{ title: 'hit' }, { title: 'two' }],
                     change_type: 'added',
                 },
             ],
@@ -200,8 +200,8 @@ describe('flows-node-run-result', () => {
     it('buildNodeRunChangeRows без limit возвращает все строки', () => {
         const diff = Array.from({ length: 12 }, (_, index) => ({
             path: `field_${index}`,
-            old_value: 1,
-            new_value: 2,
+            value_before: 1,
+            value_after: 2,
             change_type: 'changed',
         }));
         const rows = buildNodeRunChangeRows({ kind: 'ok', diff }, undefined);
@@ -234,15 +234,15 @@ describe('flows-node-run-result', () => {
         const short = {
             kind: 'ok',
             result_preview: 'ok',
-            diff: [{ path: 'result', old_value: null, new_value: { a: 1 }, change_type: 'added' }],
+            diff: [{ path: 'result', value_before: null, value_after: { a: 1 }, change_type: 'added' }],
         };
         const long = {
             kind: 'ok',
             result_preview: 'ok',
             diff: [{
                 path: 'result',
-                old_value: null,
-                new_value: { hits: Array.from({ length: 80 }, (_, index) => ({ title: `hit-${index}-${'x'.repeat(200)}` })) },
+                value_before: null,
+                value_after: { hits: Array.from({ length: 80 }, (_, index) => ({ title: `hit-${index}-${'x'.repeat(200)}` })) },
                 change_type: 'added',
             }],
         };
@@ -254,9 +254,9 @@ describe('flows-node-run-result', () => {
         const serialized = serializeNodeRunValue(payload);
         expect(serialized).toContain('"title": "hit"');
         expect(serialized).toContain('"items"');
-        expect(resolveInspectValue({ old_value: 'was', new_value: payload }, 'new')).toEqual(payload);
-        expect(resolveInspectValue({ old_value: 'was', new_value: payload }, 'old')).toBe('was');
-        expect(() => resolveInspectValue({ old_value: 1, new_value: 2 }, 'side')).toThrow(/side/);
+        expect(resolveInspectValue({ value_before: 'was', value_after: payload }, 'after')).toEqual(payload);
+        expect(resolveInspectValue({ value_before: 'was', value_after: payload }, 'before')).toBe('was');
+        expect(() => resolveInspectValue({ value_before: 1, value_after: 2 }, 'side')).toThrow(/side/);
     });
 
     it('findNodeRunResult и isLatestNodeRun работают по run_index', () => {
@@ -273,9 +273,9 @@ describe('flows-node-run-result', () => {
     it('findDiffEntryByPath и nodeRunDiffHasPath fail-closed', () => {
         const result = {
             kind: 'ok',
-            diff: [{ path: 'result', old_value: null, new_value: 'x', change_type: 'added' }],
+            diff: [{ path: 'result', value_before: null, value_after: 'x', change_type: 'added' }],
         };
-        expect(findDiffEntryByPath(result, 'result').new_value).toBe('x');
+        expect(findDiffEntryByPath(result, 'result').value_after).toBe('x');
         expect(nodeRunDiffHasPath(result, 'result')).toBe(true);
         expect(nodeRunDiffHasPath(result, 'missing')).toBe(false);
         expect(() => findDiffEntryByPath(result, 'missing')).toThrow(/missing/);

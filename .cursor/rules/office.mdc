@@ -67,7 +67,7 @@ Documents (`apps/office`) — каталог файлов компании по�
 
 1. SQL-таблицы участников и `user:*` на типах office; soft-coerce `link_permission`.
 2. Второй id placement; auto-pick каталога и «Общие» по умолчанию при create.
-3. `upload_namespace_document`/`delete_namespace_document` для индекса каталога.
+3. Загрузка байтов в RAG и полный `delete_namespace_document` для индекса каталога: только `RagClient.index_file` и `RagClient.delete_document_index`.
 4. Fallback OnlyOffice-файла на binary handler.
 
 ## Исключения

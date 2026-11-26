@@ -155,7 +155,6 @@ import { graphViewSlice } from '../events/resources/graph-view.resource.js';
 import { dailyNotesUiSlice } from '../events/resources/daily-notes-ui.resource.js';
 import { noteComposeSlice } from '../events/resources/note-compose.resource.js';
 import { createCrmPersistEffect } from '../events/crm-persist.effect.js';
-import { createCrmGraphLegacyRoutesEffect } from '../events/crm-graph-legacy-routes.effect.js';
 import { applyCompanyHostRedirectIfNeeded } from '@platform/lib/utils/company-host-guard.js';
 import type { CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
 import { getPlatformBus } from '@platform/lib/events/bus-singleton.js';
@@ -414,7 +413,6 @@ export class CRMApp extends PlatformApp {
     override getServiceEffects() {
         return [
             createRouterEffect({ baseUrl: '/crm', routes: CRM_ROUTES }),
-            createCrmGraphLegacyRoutesEffect(),
             createCrmPersistEffect(),
         ];
     }

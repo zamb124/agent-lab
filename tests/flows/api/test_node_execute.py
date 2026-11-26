@@ -154,15 +154,15 @@ def assert_execute_response(data, expected_success: bool, expected_error: str | 
             assert expected_error in data["error"]
 
 
-def assert_diff_item(diff_item, path: str, change_type: str, old_value=None, new_value=None):
+def assert_diff_item(diff_item, path: str, change_type: str, value_before=None, value_after=None):
     """Проверка одного элемента diff."""
     assert diff_item["path"] == path
     assert diff_item["change_type"] == change_type
 
-    if old_value is not None:
-        assert diff_item.get("old_value") == old_value
-    if new_value is not None:
-        assert diff_item.get("new_value") == new_value
+    if value_before is not None:
+        assert diff_item.get("value_before") == value_before
+    if value_after is not None:
+        assert diff_item.get("value_after") == value_after
 
 
 class TestCodeNode:
@@ -194,8 +194,8 @@ async def run(args, state):
         diff_by_path = {d["path"]: d for d in data["diff"]}
         assert "result" in diff_by_path
         assert diff_by_path["result"]["change_type"] == "changed"
-        assert diff_by_path["result"]["old_value"] is None
-        assert diff_by_path["result"]["new_value"] == "executed"
+        assert diff_by_path["result"]["value_before"] is None
+        assert diff_by_path["result"]["value_after"] == "executed"
         assert "doubled" in diff_by_path
         assert diff_by_path["doubled"]["change_type"] == "added"
 
@@ -401,8 +401,8 @@ async def run(args, state):
         diff_by_path = {d["path"]: d for d in data["diff"]}
         assert "new_field" in diff_by_path
         assert diff_by_path["new_field"]["change_type"] == "added"
-        assert diff_by_path["new_field"].get("old_value") is None
-        assert diff_by_path["new_field"].get("new_value") == "added"
+        assert diff_by_path["new_field"].get("value_before") is None
+        assert diff_by_path["new_field"].get("value_after") == "added"
 
     @pytest.mark.asyncio
     async def test_function_diff_modified(self, client, app):
@@ -426,8 +426,8 @@ async def run(args, state):
         diff_by_path = {d["path"]: d for d in data["diff"]}
         assert "existing" in diff_by_path
         assert diff_by_path["existing"]["change_type"] == "changed"
-        assert diff_by_path["existing"].get("old_value") == "original"
-        assert diff_by_path["existing"].get("new_value") == "modified"
+        assert diff_by_path["existing"].get("value_before") == "original"
+        assert diff_by_path["existing"].get("value_after") == "modified"
 
     @pytest.mark.asyncio
     async def test_function_diff_removed(self, client, app):
@@ -453,8 +453,8 @@ async def run(args, state):
         diff_by_path = {d["path"]: d for d in data["diff"]}
         assert "to_remove" in diff_by_path
         assert diff_by_path["to_remove"]["change_type"] == "changed"
-        assert diff_by_path["to_remove"].get("old_value") == "value"
-        assert diff_by_path["to_remove"].get("new_value") is None
+        assert diff_by_path["to_remove"].get("value_before") == "value"
+        assert diff_by_path["to_remove"].get("value_after") is None
 
     @pytest.mark.asyncio
     async def test_function_diff_no_changes(self, client, app):

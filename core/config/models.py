@@ -2277,6 +2277,44 @@ class CodeRunnerSettings(BaseModel):
         ge=1,
         description="Параллельные сборки C#. Пусто — от 2 до 8 по CPU; заданное значение не ниже 2.",
     )
+    python_max_concurrent: int = Field(
+        default=64,
+        ge=1,
+        description="Максимум одновременных исполнений Python sandbox.",
+    )
+    node_max_concurrent: int = Field(
+        default=64,
+        ge=1,
+        description="Максимум одновременных исполнений Node sandbox.",
+    )
+    go_max_concurrent: int = Field(
+        default=16,
+        ge=1,
+        description="Максимум одновременных исполнений Go sandbox.",
+    )
+    csharp_max_concurrent: int = Field(
+        default=16,
+        ge=1,
+        description="Максимум одновременных исполнений C# sandbox.",
+    )
+    queue_wait_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0.0,
+        description="Максимальное ожидание слота исполнения sandbox в секундах.",
+    )
+    build_timeout_seconds: float = Field(
+        default=60.0,
+        gt=0.0,
+        description="Таймаут компиляции артефакта Go/C# в секундах.",
+    )
+    execution_token_private_key: str = Field(
+        default="",
+        description="Ed25519 seed (base64url, 32 байта) для выпуска execution_token в доверенных сервисах.",
+    )
+    execution_token_public_key: str = Field(
+        default="",
+        description="Публичный ключ Ed25519 (base64url, 32 байта) для проверки execution_token в раннерах и gateway.",
+    )
     lsp_cache: str = Field(
         default="",
         description="Корень кэша language server. Пусто — <repo>/.cache.",

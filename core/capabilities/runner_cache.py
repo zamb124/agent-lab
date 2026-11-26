@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
+import tempfile
 from collections.abc import Generator
 from pathlib import Path
 
@@ -12,9 +14,11 @@ from core.config import get_settings
 
 @contextlib.contextmanager
 def sandbox_cache_lock(cache_root: Path) -> Generator[None, None, None]:
-    """flock на соседнем lock-файле: один процесс пересобирает кэш, остальные ждут."""
-    lock_path = cache_root.parent / f"{cache_root.name}.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    """flock в системном tmpdir: работает и при readOnlyRootFilesystem у родителя cache_root."""
+    digest = hashlib.sha256(str(cache_root).encode("utf-8")).hexdigest()[:16]
+    lock_dir = Path(tempfile.gettempdir()) / "code-runner-cache-locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{cache_root.name}-{digest}.lock"
     with lock_path.open("w") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         yield

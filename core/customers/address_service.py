@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import ClassVar
 
 from core.clients.geocoding.base import Geocoder
-from core.customers.contracts import new_id
 from core.customers.models import CustomerAddress
+from core.utils.ids import generate_id
 
 
 class CustomerAddressService:
@@ -55,7 +55,7 @@ class CustomerAddressService:
             if geo is not None:
                 lat, lng = geo.lat, geo.lng
         row = CustomerAddress(
-            customer_address_id=new_id("caddr"),
+            customer_address_id=generate_id("caddr"),
             customer_id=customer_id,
             label=label[:64],
             address=address[:500],

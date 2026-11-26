@@ -169,32 +169,32 @@ describe('flows-flow-canvas node run result pill', () => {
             diff: [
                 {
                     path: 'variables.search_providers_status',
-                    old_value: null,
-                    new_value: { index: { ok: true, latency_ms: 14770 } },
+                    value_before: null,
+                    value_after: { index: { ok: true, latency_ms: 14770 } },
                     change_type: 'added',
                 },
                 {
                     path: 'variables.query',
-                    old_value: 'old',
-                    new_value: 'new',
+                    value_before: 'old',
+                    value_after: 'new',
                     change_type: 'changed',
                 },
                 {
                     path: 'variables.search_user_query',
-                    old_value: null,
-                    new_value: 'hello',
+                    value_before: null,
+                    value_after: 'hello',
                     change_type: 'added',
                 },
                 {
                     path: 'variables.search_effective_query',
-                    old_value: null,
-                    new_value: 'hello',
+                    value_before: null,
+                    value_after: 'hello',
                     change_type: 'added',
                 },
                 {
                     path: 'variables.search_file_names',
-                    old_value: null,
-                    new_value: [],
+                    value_before: null,
+                    value_after: [],
                     change_type: 'added',
                 },
             ],
@@ -264,7 +264,7 @@ describe('flows-flow-canvas node run result pill', () => {
             duration_ms: 12,
             result_preview: 'ok',
             diff: [
-                { path: 'result', old_value: null, new_value: { title: 'x' }, change_type: 'added' },
+                { path: 'result', value_before: null, value_after: { title: 'x' }, change_type: 'added' },
             ],
         });
         await elementUpdated(el);
@@ -304,7 +304,7 @@ describe('flows-flow-canvas node run result pill', () => {
             node_type: 'code',
             run_index: 0,
             diff: [
-                { path: 'result', old_value: null, new_value: 'hello', change_type: 'added' },
+                { path: 'result', value_before: null, value_after: 'hello', change_type: 'added' },
             ],
         });
         await elementUpdated(el);
@@ -390,8 +390,8 @@ describe('flows-flow-canvas node run result pill', () => {
             result_preview: 'many',
             diff: Array.from({ length: 12 }, (_, index) => ({
                 path: `field_${index}`,
-                old_value: null,
-                new_value: index,
+                value_before: null,
+                value_after: index,
                 change_type: 'added',
             })),
         });
@@ -478,8 +478,8 @@ describe('flows-flow-canvas node run result pill', () => {
             result_preview: 'huge',
             diff: [{
                 path: 'result',
-                old_value: null,
-                new_value: Array.from({ length: 80 }, (_, index) => ({
+                value_before: null,
+                value_after: Array.from({ length: 80 }, (_, index) => ({
                     title: `hit-${index}-${'x'.repeat(200)}`,
                 })),
                 change_type: 'added',
@@ -527,8 +527,8 @@ describe('flows-flow-canvas node run result pill', () => {
             result_preview: 'ok',
             primary_field: 'result',
             diff: [
-                { path: 'result', old_value: null, new_value: { title: 'live' }, change_type: 'added' },
-                { path: 'field_extra', old_value: null, new_value: 1, change_type: 'added' },
+                { path: 'result', value_before: null, value_after: { title: 'live' }, change_type: 'added' },
+                { path: 'field_extra', value_before: null, value_after: 1, change_type: 'added' },
             ],
         });
         await elementUpdated(canvas);

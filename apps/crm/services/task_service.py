@@ -931,35 +931,35 @@ class TaskService:
 
     async def retry_task(self, task_id: str) -> CRMTask:
         """Перезапустить failed/cancelled задачу с теми же параметрами."""
-        old = await self.get_task(task_id)
-        if old is None:
+        source_task = await self.get_task(task_id)
+        if source_task is None:
             raise LookupError(task_id)
-        if old.status not in ("failed", "cancelled"):
+        if source_task.status not in ("failed", "cancelled"):
             raise ValueError(
-                f"Retry is available only for failed/cancelled, current: {old.status}"
+                f"Retry is available only for failed/cancelled, current: {source_task.status}"
             )
-        match old.task_type:
+        match source_task.task_type:
             case "knowledge_import":
-                return await self._retry_knowledge_import(old)
+                return await self._retry_knowledge_import(source_task)
             case "note_analyze":
-                return await self._retry_note_analyze(old)
+                return await self._retry_note_analyze(source_task)
             case "note_analysis_draft_repair":
-                return await self._retry_note_analysis_draft_repair(old)
+                return await self._retry_note_analysis_draft_repair(source_task)
             case "note_markdown_format":
-                return await self._retry_note_markdown_format(old)
+                return await self._retry_note_markdown_format(source_task)
             case "daily_summary":
-                return await self._retry_daily_summary(old)
+                return await self._retry_daily_summary(source_task)
             case "period_summary":
-                return await self._retry_period_summary(old)
+                return await self._retry_period_summary(source_task)
             case "namespace_integration_job":
-                return await self._retry_namespace_integration_job(old)
+                return await self._retry_namespace_integration_job(source_task)
             case _:
-                raise ValueError(f"Retry for type '{old.task_type}' is not supported")
+                raise ValueError(f"Retry for type '{source_task.task_type}' is not supported")
 
-    async def _retry_knowledge_import(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_knowledge_import(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         return await self.start_knowledge_import(
-            namespace=old.namespace,
+            namespace=source_task.namespace,
             mode=_task_data_import_mode(data, "mode", "notes_only"),
             source_file_ids=_task_data_str_list(data, "source_file_ids") or None,
             source_text=None,
@@ -968,8 +968,8 @@ class TaskService:
             chunk_max_chars=_task_data_int(data, "chunk_max_chars", 50_000),
         )
 
-    async def _retry_note_analyze(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_note_analyze(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         note_id = _task_data_required_str(data, "note_id")
         note = await self._entity_service.get_entity(note_id)
         if note is None:
@@ -983,43 +983,43 @@ class TaskService:
         return await self.start_note_analyze(
             note_id=note_id,
             note_name=note.name or "",
-            namespace=old.namespace,
+            namespace=source_task.namespace,
             mode=_task_data_required_str(data, "mode"),
             config=config,
         )
 
-    async def _retry_note_analysis_draft_repair(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_note_analysis_draft_repair(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         note_id = _task_data_required_str(data, "note_id")
         return await self.start_note_analysis_draft_repair(note_id=note_id)
 
-    async def _retry_note_markdown_format(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_note_markdown_format(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         note_id = _task_data_required_str(data, "note_id")
         return await self.start_note_markdown_format(note_id=note_id)
 
-    async def _retry_daily_summary(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_daily_summary(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         date_str = _task_data_required_str(data, "date_str")
         return await self.start_daily_summary(
-            namespace=old.namespace,
+            namespace=source_task.namespace,
             date_str=date_str,
             reason="retry",
         )
 
-    async def _retry_period_summary(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_period_summary(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         date_from = _task_data_required_str(data, "date_from")
         date_to = _task_data_required_str(data, "date_to")
         return await self.start_period_summary(
-            namespace=old.namespace,
+            namespace=source_task.namespace,
             date_from=date_from,
             date_to=date_to,
             reason="retry",
         )
 
-    async def _retry_namespace_integration_job(self, old: CRMTask) -> CRMTask:
-        data = old.data
+    async def _retry_namespace_integration_job(self, source_task: CRMTask) -> CRMTask:
+        data = source_task.data
         provider_raw = data.get("provider_id")
         job_raw = data.get("job")
         if not isinstance(provider_raw, str) or not provider_raw.strip():
@@ -1028,7 +1028,7 @@ class TaskService:
             raise ValueError("No valid job in integration task data")
         job: NamespaceIntegrationJobKind = job_raw
         return await self.start_namespace_integration_job(
-            namespace=old.namespace,
+            namespace=source_task.namespace,
             provider_id=provider_raw.strip(),
             job=job,
         )

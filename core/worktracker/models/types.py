@@ -11,12 +11,11 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field
 
-from core.files.file_attachments import minimal_file_refs_from_file_ids
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
-from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.types import JsonObject
 
 
 class WorktrackerModel(StrictBaseModel):
@@ -236,31 +235,6 @@ class WorkItemResolution(WorktrackerModel):
     text: str = ""
     files: list[FileRef] = Field(default_factory=list)
     resolved_by: WorkActor | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _stored_file_ids(cls, value: JsonValue) -> JsonValue:
-        def has_legacy_file_ids(raw: JsonValue) -> bool:
-            if not isinstance(raw, dict):
-                return False
-            return "file_ids" in raw and "files" not in raw
-
-        if not has_legacy_file_ids(value):
-            return value
-        stored = require_json_object(value, "resolution")
-        file_ids = require_json_array(stored["file_ids"], "resolution.file_ids")
-        ids: list[str] = []
-        for item in file_ids:
-            if not isinstance(item, str):
-                raise ValueError("resolution.file_ids must be strings")
-            ids.append(item)
-        refs = minimal_file_refs_from_file_ids(ids)
-        del stored["file_ids"]
-        stored["files"] = [
-            require_json_object(ref.model_dump(mode="json"), "resolution.files")
-            for ref in refs
-        ]
-        return stored
 
 
 # === Интерактивный контракт задачи (operator_handoff) ===

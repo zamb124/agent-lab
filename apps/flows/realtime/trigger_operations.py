@@ -82,7 +82,6 @@ def _trigger_response(trigger: TriggerConfig) -> TriggerResponse:
         enabled=trigger.enabled,
         config=_public_trigger_config(trigger.config),
         output_mapping=trigger.output_mapping,
-        input_mapping=trigger.input_mapping,
         output_actions=effective_output_actions_for_trigger(trigger),
         post_flow_output_enabled=trigger.post_flow_output_enabled,
         branch_id=trigger.branch_id,
@@ -240,17 +239,16 @@ async def op_flows_triggers_create(
         enabled=payload.enabled,
         config=payload.config,
         output_mapping=payload.output_mapping,
-        input_mapping=payload.input_mapping,
         output_actions=out_actions,
         post_flow_output_enabled=post_enabled,
         branch_id=payload.branch_id,
     )
-    old_config = flow_config.model_copy(deep=True)
+    previous_config = flow_config.model_copy(deep=True)
     flow_config.triggers[payload.trigger_id] = trigger
     flow_config = await di.trigger_registry.sync_triggers(
         flow_id=payload.flow_id,
-        old_config=old_config,
-        new_config=flow_config,
+        previous_config=previous_config,
+        current_config=flow_config,
     )
     _ = await FlowConfig.create_version(flow_config)
     updated_trigger = flow_config.triggers.get(payload.trigger_id)
@@ -267,12 +265,12 @@ async def op_flows_triggers_update(
     di: Di,
 ) -> TriggerResponse:
     _ = user
-    old_config = await _flow_for_edit(di, payload.flow_id)
-    trigger = old_config.triggers.get(payload.trigger_id)
+    previous_config = await _flow_for_edit(di, payload.flow_id)
+    trigger = previous_config.triggers.get(payload.trigger_id)
     if trigger is None:
         raise_not_found(LookupError(f"Trigger not found: {payload.trigger_id}"))
 
-    flow_config = old_config.model_copy(deep=True)
+    flow_config = previous_config.model_copy(deep=True)
     trigger = flow_config.triggers[payload.trigger_id]
     if payload.name is not None:
         trigger.name = payload.name
@@ -282,8 +280,6 @@ async def op_flows_triggers_update(
         trigger.config = payload.config
     if payload.output_mapping is not None:
         trigger.output_mapping = payload.output_mapping
-    if payload.input_mapping is not None:
-        trigger.input_mapping = payload.input_mapping
     if payload.output_actions is not None:
         trigger.output_actions = payload.output_actions
     if payload.post_flow_output_enabled is not None:
@@ -302,8 +298,8 @@ async def op_flows_triggers_update(
 
     flow_config = await di.trigger_registry.sync_triggers(
         flow_id=payload.flow_id,
-        old_config=old_config,
-        new_config=flow_config,
+        previous_config=previous_config,
+        current_config=flow_config,
     )
     _ = await FlowConfig.create_version(flow_config)
     updated_trigger = flow_config.triggers.get(payload.trigger_id)
@@ -320,11 +316,11 @@ async def op_flows_triggers_reregister(
     di: Di,
 ) -> TriggerResponse:
     _ = user
-    old_config = await _flow_for_edit(di, payload.flow_id)
-    if payload.trigger_id not in old_config.triggers:
+    previous_config = await _flow_for_edit(di, payload.flow_id)
+    if payload.trigger_id not in previous_config.triggers:
         raise_not_found(LookupError(f"Trigger not found: {payload.trigger_id}"))
 
-    flow_config = old_config.model_copy(deep=True)
+    flow_config = previous_config.model_copy(deep=True)
     trigger = flow_config.triggers[payload.trigger_id]
     try:
         updated = await di.trigger_registry.reregister_trigger(
@@ -354,16 +350,16 @@ async def op_flows_triggers_remove(
     di: Di,
 ) -> TriggerDeletedResponse:
     _ = user
-    old_config = await _flow_for_edit(di, payload.flow_id)
-    if payload.trigger_id not in old_config.triggers:
+    previous_config = await _flow_for_edit(di, payload.flow_id)
+    if payload.trigger_id not in previous_config.triggers:
         raise_not_found(LookupError(f"Trigger not found: {payload.trigger_id}"))
 
-    flow_config = old_config.model_copy(deep=True)
+    flow_config = previous_config.model_copy(deep=True)
     del flow_config.triggers[payload.trigger_id]
     flow_config = await di.trigger_registry.sync_triggers(
         flow_id=payload.flow_id,
-        old_config=old_config,
-        new_config=flow_config,
+        previous_config=previous_config,
+        current_config=flow_config,
     )
     _ = await FlowConfig.create_version(flow_config)
     logger.info("flows.trigger.deleted.flow_id.trigger", flow_id=payload.flow_id, trigger=payload.trigger_id)
@@ -383,8 +379,7 @@ async def op_flows_triggers_test(
         raise_not_found(LookupError(f"Trigger not found: {payload.trigger_id}"))
 
     mapper = InputMapper()
-    mapping = {**dict(trigger.input_mapping), **dict(trigger.output_mapping)}
-    mapped_data = mapper.map(payload.trigger_id, payload.payload, mapping)
+    mapped_data = mapper.map(payload.trigger_id, payload.payload, dict(trigger.output_mapping))
     return TriggerTestResponse(
         status="ok",
         trigger_id=payload.trigger_id,

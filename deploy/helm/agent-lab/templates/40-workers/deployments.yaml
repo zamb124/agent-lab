@@ -36,6 +36,10 @@ spec:
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: {{ $worker.command | toJson }}
           env:
+            {{- if eq $name "flows-worker" }}
+            - name: DATABASE__POOL_MAX_CONNECTIONS
+              value: "20"
+            {{- end }}
             {{- if eq $name "geo-worker" }}
             # НСПД (nspd.gov.ru) блокирует IP ноды: TLS-intercept + HTTP 403 —
             # краул мёртв до настройки RU-прокси; тик no-op, enrich-итемы defer.

@@ -272,10 +272,10 @@ async def test_shop_menu_live_listing_price_and_archive(
     card = page.locator("shop-menu-page .card", has_text=storefront.plain_product_name)
     await expect(card).to_be_visible(timeout=30_000)
 
-    new_price = 77700
+    updated_price = 77700
     resp = await shop_client_http.patch(
         f"/shop/api/v1/shops/{storefront.shop_id}/products/{storefront.plain_product_id}",
-        json={"price_minor": new_price},
+        json={"price_minor": updated_price},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text

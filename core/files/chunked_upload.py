@@ -15,6 +15,8 @@ from core.files.create_spec import FileCreateSpec, FileSourceKind
 from core.files.models import FileRecord
 from core.files.object_key import object_key
 from core.files.object_store.gate import FileGate
+from core.files.object_store.pool import client_for
+from core.files.object_store.resolver import resolve_storage_id
 from core.files.object_store.s3_client import S3Client
 from core.files.service import FilesService, RagIndexHook
 from core.files.storage import original_name_with_extension, to_ascii_s3_metadata
@@ -93,9 +95,6 @@ class ChunkedUploadService:
         )
 
     async def _client_for_session(self, session: ChunkedUploadSession) -> S3Client:
-        from core.files.object_store.pool import client_for
-        from core.files.object_store.resolver import resolve_storage_id
-
         return await client_for(await resolve_storage_id(session.storage_id))
 
     async def init_upload(

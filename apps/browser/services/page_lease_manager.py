@@ -426,35 +426,35 @@ class PageLeaseManager:
                     "swap_active_page_for_session: expected exactly one page for "
                     + f"session_id={session_id}, active {0 if pids is None else len(pids)}",
                 )
-            old_pid = next(iter(pids))
-            old_rec = self._leases.pop(old_pid, None)
-            if old_rec is None:
+            replaced_pid = next(iter(pids))
+            replaced_rec = self._leases.pop(replaced_pid, None)
+            if replaced_rec is None:
                 raise RuntimeError("swap_active_page_for_session: lease record is missing")
-            old_page = old_rec.page
+            replaced_page = replaced_rec.page
             _ = self._session_pages.pop(session_id, None)
 
-        self._detach_console_listeners(old_page)
-        await self._factory.close_page(old_page)
+        self._detach_console_listeners(replaced_page)
+        await self._factory.close_page(replaced_page)
 
-        new_page = await self._factory.new_page(ctx_rec.context)
-        self._attach_console_listeners(session_id=session_id, page=new_page)
-        new_rec = LeaseRecord(
+        fresh_page = await self._factory.create_page(ctx_rec.context)
+        self._attach_console_listeners(session_id=session_id, page=fresh_page)
+        fresh_rec = LeaseRecord(
             session_id=session_id,
-            endpoint_key=old_rec.endpoint_key,
-            context_signature=old_rec.context_signature,
-            page=new_page,
+            endpoint_key=replaced_rec.endpoint_key,
+            context_signature=replaced_rec.context_signature,
+            page=fresh_page,
             acquired_monotonic=time.monotonic(),
-            ttl_sec=old_rec.ttl_sec,
-            session_mode=old_rec.session_mode,
+            ttl_sec=replaced_rec.ttl_sec,
+            session_mode=replaced_rec.session_mode,
         )
-        new_pid = id(new_page)
+        fresh_pid = id(fresh_page)
         async with self._lock:
             current_ctx = self._session_contexts.get(session_id)
             if current_ctx is not ctx_rec:
                 raise RuntimeError("swap_active_page_for_session: session context changed during swap")
-            self._leases[new_pid] = new_rec
-            self._session_pages[session_id] = {new_pid}
-        return new_page
+            self._leases[fresh_pid] = fresh_rec
+            self._session_pages[session_id] = {fresh_pid}
+        return fresh_page
 
     def set_allow_acquire(self, value: bool) -> None:
         self._allow_acquire = value
@@ -509,7 +509,7 @@ class PageLeaseManager:
         cold_start = ctx_rec is None
         if ctx_rec is None:
             await self._enforce_context_ceiling()
-            context = await self._factory.new_context(
+            context = await self._factory.create_context(
                 browser,
                 endpoint_key,
                 signature,
@@ -540,7 +540,7 @@ class PageLeaseManager:
             ctx_rec.session_mode = session_mode
             context = ctx_rec.context
 
-        page = await self._factory.new_page(context)
+        page = await self._factory.create_page(context)
         self._attach_console_listeners(session_id=session_id, page=page)
         rec = LeaseRecord(
             session_id=session_id,

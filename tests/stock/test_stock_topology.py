@@ -382,12 +382,12 @@ class TestGs1Resolve:
             barcodes=[gtin],
         )
         from apps.stock.models import StockLot
-        from apps.stock.services.ids import new_id
+        from core.utils.ids import generate_id
         from core.utils.time import utcnow
 
         lot = await StockLot.create(
             StockLot(
-                lot_id=new_id("lot"),
+                lot_id=generate_id("lot"),
                 company_id=env.company_id,
                 product_id=product.product_id,
                 name="LOT-77",

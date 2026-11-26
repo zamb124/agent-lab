@@ -1596,10 +1596,10 @@ class EntityService:
         if not entity:
             raise ValueError(f"Entity not found: {entity_id}")
 
-        old_note_date = entity.note_date.isoformat() if entity.note_date is not None else None
-        old_namespace = entity.namespace
+        note_date_before = entity.note_date.isoformat() if entity.note_date is not None else None
+        namespace_before = entity.namespace
         is_note = entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID
-        old_attachment_ids = list(entity.attachment_ids or []) if is_note else []
+        attachment_ids_before = list(entity.attachment_ids or []) if is_note else []
 
         next_namespace_raw = updates["namespace"] if "namespace" in updates else entity.namespace
         if next_namespace_raw is not None and not isinstance(next_namespace_raw, str):
@@ -1673,7 +1673,7 @@ class EntityService:
             entity.attributes = task_attrs
 
         if is_note and "attachment_ids" in updates:
-            prior = frozenset(old_attachment_ids)
+            prior = frozenset(attachment_ids_before)
             added = [x for x in (entity.attachment_ids or []) if x not in prior]
             merged_desc: str | None = entity.description
             for fid in added:
@@ -1729,29 +1729,29 @@ class EntityService:
             )
 
         if is_note:
-            new_note_date = entity.note_date.isoformat() if entity.note_date is not None else None
-            new_namespace = entity.namespace
+            note_date_after = entity.note_date.isoformat() if entity.note_date is not None else None
+            namespace_after = entity.namespace
 
-            if old_note_date is not None:
+            if note_date_before is not None:
                 _ = await self.enqueue_daily_summary_rebuild(
-                    date_str=old_note_date,
-                    namespace=old_namespace,
+                    date_str=note_date_before,
+                    namespace=namespace_before,
                 )
-            if new_note_date is not None and (
-                new_note_date != old_note_date or new_namespace != old_namespace
+            if note_date_after is not None and (
+                note_date_after != note_date_before or namespace_after != namespace_before
             ):
                 _ = await self.enqueue_daily_summary_rebuild(
-                    date_str=new_note_date,
-                    namespace=new_namespace,
+                    date_str=note_date_after,
+                    namespace=namespace_after,
                 )
             if (
-                new_note_date is not None
-                and new_note_date == old_note_date
-                and new_namespace == old_namespace
+                note_date_after is not None
+                and note_date_after == note_date_before
+                and namespace_after == namespace_before
             ):
                 _ = await self.enqueue_daily_summary_rebuild(
-                    date_str=new_note_date,
-                    namespace=new_namespace,
+                    date_str=note_date_after,
+                    namespace=namespace_after,
                 )
 
             note_date_iso = entity.note_date.isoformat() if entity.note_date is not None else None
@@ -6293,15 +6293,15 @@ class EntityService:
             )
         return merged
 
-    def _merge_descriptions(self, existing: str | None, new: str | None) -> str:
+    def _merge_descriptions(self, existing: str | None, incoming: str | None) -> str:
         """Объединяет описания"""
         if not existing:
-            return new or ""
-        if not new:
+            return incoming or ""
+        if not incoming:
             return existing
-        if new.lower() in existing.lower():
+        if incoming.lower() in existing.lower():
             return existing
-        return f"{existing}\n\n{new}"
+        return f"{existing}\n\n{incoming}"
 
     async def _call_deduplicate_agent(
         self, extracted: AIExtractedEntity, candidate: CRMEntity

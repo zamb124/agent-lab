@@ -9,36 +9,36 @@ from apps.flows.src.runtime.state_diff import (
 
 
 def test_compute_state_diff_skips_messages() -> None:
-    old = {"response": None, "messages": []}
-    new = {"response": "hello", "messages": [{"role": "ROLE_USER", "content": "hi"}]}
-    items = compute_state_diff(old, new)
+    before = {"response": None, "messages": []}
+    after = {"response": "hello", "messages": [{"role": "ROLE_USER", "content": "hi"}]}
+    items = compute_state_diff(before, after)
     paths = [item.path for item in items]
     assert "response" in paths
     assert "messages" not in paths
 
 
 def test_compute_state_diff_keeps_all_items() -> None:
-    old = {"a": 1, "b": 1, "c": 1}
-    new = {"a": 2, "b": 2, "c": 2, "d": 2, "e": 2, "f": 2, "g": 2, "h": 2, "i": 2}
-    items = compute_state_diff(old, new)
+    before = {"a": 1, "b": 1, "c": 1}
+    after = {"a": 2, "b": 2, "c": 2, "d": 2, "e": 2, "f": 2, "g": 2, "h": 2, "i": 2}
+    items = compute_state_diff(before, after)
     assert len(items) > 8
     paths = {item.path for item in items}
     assert paths == {"a", "b", "c", "d", "e", "f", "g", "h", "i"}
     by_path = {item.path: item for item in items}
     assert by_path["i"].change_type == "added"
-    assert by_path["i"].old_value is None
-    assert by_path["i"].new_value == 2
+    assert by_path["i"].value_before is None
+    assert by_path["i"].value_after == 2
     assert by_path["a"].change_type == "changed"
-    assert by_path["a"].old_value == 1
-    assert by_path["a"].new_value == 2
+    assert by_path["a"].value_before == 1
+    assert by_path["a"].value_after == 2
 
 
 def test_compute_state_diff_keeps_full_new_value() -> None:
     long_text = "X" * 400
     items = compute_state_diff({}, {"response": "ok", "big": long_text})
     by_path = {item.path: item for item in items}
-    assert by_path["big"].new_value == long_text
-    assert by_path["response"].new_value == "ok"
+    assert by_path["big"].value_after == long_text
+    assert by_path["response"].value_after == "ok"
 
 
 def test_infer_primary_field_prefers_response() -> None:

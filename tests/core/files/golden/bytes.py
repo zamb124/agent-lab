@@ -228,8 +228,8 @@ def odt_bytes(unique_id: str) -> bytes:
 
 def sqlite_schema(unique_id: str) -> bytes:
     table_name = f"golden_{unique_id}"
-    with tempfile.NamedTemporaryFile(suffix=".sqlite") as tmp:
-        path = Path(tmp.name)
+    with tempfile.NamedTemporaryFile(suffix=".sqlite") as sqlite_file:
+        path = Path(sqlite_file.name)
         connection = open_sqlite(path)
         try:
             initialize_platform_schema(

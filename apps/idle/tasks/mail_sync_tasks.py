@@ -213,20 +213,20 @@ async def _sync_single_binding(
             return 0, 0, False, result.skipped_reason
         if result.bootstrap:
             return 0, 0, True, None
-        if len(result.new_messages) == 0:
+        if len(result.received_messages) == 0:
             return 0, 0, False, None
         sent = await _send_new_mail_notifications(
             di=di,
             binding=binding,
-            messages=result.new_messages,
+            messages=result.received_messages,
             dedup_ttl_seconds=dedup_ttl_seconds,
         )
         await _enqueue_email_triggers(
             binding=binding,
-            messages=result.new_messages,
+            messages=result.received_messages,
             dedup_ttl_seconds=dedup_ttl_seconds,
         )
-        return len(result.new_messages), sent, False, None
+        return len(result.received_messages), sent, False, None
 
 
 async def _enqueue_email_triggers(
@@ -348,7 +348,7 @@ async def mail_sync_tick(
                 exc_info=(type(outcome), outcome, outcome.__traceback__),
             )
             continue
-        new_count, sent_count, bootstrap, skipped_reason = outcome
+        received_count, sent_count, bootstrap, skipped_reason = outcome
         if skipped_reason is not None:
             stats.bindings_skipped += 1
             stats.bindings_success += 1
@@ -356,7 +356,7 @@ async def mail_sync_tick(
         stats.bindings_success += 1
         if bootstrap:
             stats.bootstraps += 1
-        stats.messages_new += new_count
+        stats.messages_new += received_count
         stats.notifications_sent += sent_count
 
     if (
@@ -379,7 +379,7 @@ async def mail_sync_tick(
         network_failed=stats.failures_network,
         validation_failed=stats.failures_validation,
         unknown_failed=stats.failures_unknown,
-        new_messages=stats.messages_new,
+        received_messages=stats.messages_new,
         notifications=stats.notifications_sent,
         bootstraps=stats.bootstraps,
         bindings_pending=stats.bindings_pending,
@@ -431,23 +431,23 @@ async def mail_sync_binding_task(
     if (
         result.skipped_reason is None
         and not result.bootstrap
-        and result.new_messages
+        and result.received_messages
     ):
         _ = await _send_new_mail_notifications(
             di=di,
             binding=binding,
-            messages=result.new_messages,
+            messages=result.received_messages,
             dedup_ttl_seconds=config.notification_dedup_ttl_seconds,
         )
         await _enqueue_email_triggers(
             binding=binding,
-            messages=result.new_messages,
+            messages=result.received_messages,
             dedup_ttl_seconds=config.notification_dedup_ttl_seconds,
         )
     return {
         "mailbox_binding_id": mailbox_binding_id,
         "bootstrap": result.bootstrap,
-        "new_messages": len(result.new_messages),
+        "received_messages": len(result.received_messages),
         "backfill_remaining": result.backfill_remaining,
         "skipped_reason": result.skipped_reason,
     }

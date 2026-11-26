@@ -85,8 +85,8 @@ describe('flows-node-run-result-modal', () => {
             diff: [
                 {
                     path: 'result',
-                    old_value: { a: 1 },
-                    new_value: { a: 1, nested: { b: 2 } },
+                    value_before: { a: 1 },
+                    value_after: { a: 1, nested: { b: 2 } },
                     change_type: 'changed',
                 },
             ],
@@ -100,8 +100,8 @@ describe('flows-node-run-result-modal', () => {
             diff: [
                 {
                     path: 'markdown',
-                    old_value: null,
-                    new_value: '# Title\n\nSee [docs](https://example.com)',
+                    value_before: null,
+                    value_after: '# Title\n\nSee [docs](https://example.com)',
                     change_type: 'added',
                 },
             ],
@@ -167,8 +167,8 @@ describe('flows-node-run-result-modal', () => {
             result_preview: 'many',
             diff: Array.from({ length: 12 }, (_, index) => ({
                 path: `field_${index}`,
-                old_value: null,
-                new_value: index,
+                value_before: null,
+                value_after: index,
                 change_type: 'added',
             })),
         });
@@ -193,8 +193,8 @@ describe('flows-node-run-result-modal', () => {
             result_preview: 'changed',
             diff: [{
                 path: 'result',
-                old_value: { a: 1 },
-                new_value: { a: 1, nested: { b: 2 } },
+                value_before: { a: 1 },
+                value_after: { a: 1, nested: { b: 2 } },
                 change_type: 'changed',
             }],
         });
@@ -210,8 +210,8 @@ describe('flows-node-run-result-modal', () => {
         const valueView = qs(shadow(modal), 'flows-node-run-value-view');
         expect(q(shadow(qs(shadow(valueView)!, 'platform-json-tree')), '.row[data-path="result.nested"]')).to.not.equal(null);
         const sideControl = qs(shadow(modal), '.viewer-toolbar platform-segmented-control');
-        const oldSegment = q(shadow(sideControl), 'button.segment[aria-label="Before"]');
-        (oldSegment as TestEl).click();
+        const beforeSegment = q(shadow(sideControl), 'button.segment[aria-label="Before"]');
+        (beforeSegment as TestEl).click();
         await elementUpdated(modal);
         await elementUpdated(valueView)!;
         expect(q(shadow(qs(shadow(valueView)!, 'platform-json-tree')), '.row[data-path="result.nested"]')).to.equal(null);
@@ -226,14 +226,14 @@ describe('flows-node-run-result-modal', () => {
             node_type: 'code',
             run_index: 0,
             result_preview: 'first',
-            diff: [{ path: 'one', old_value: null, new_value: 1, change_type: 'added' }],
+            diff: [{ path: 'one', value_before: null, value_after: 1, change_type: 'added' }],
         });
         bus.dispatch('flows/run/node_completed', {
             node_id: 'code_1',
             node_type: 'code',
             run_index: 1,
             result_preview: 'second',
-            diff: [{ path: 'two', old_value: null, new_value: 2, change_type: 'added' }],
+            diff: [{ path: 'two', value_before: null, value_after: 2, change_type: 'added' }],
         });
         const following = await fixture<TestEl>(html`
             <flows-node-run-result-modal .nodeId=${'code_1'} .runIndex=${1} .open=${true}></flows-node-run-result-modal>
@@ -245,7 +245,7 @@ describe('flows-node-run-result-modal', () => {
             node_type: 'code',
             run_index: 2,
             result_preview: 'third',
-            diff: [{ path: 'three', old_value: null, new_value: 3, change_type: 'added' }],
+            diff: [{ path: 'three', value_before: null, value_after: 3, change_type: 'added' }],
         });
         await elementUpdated(following);
         expect(q(shadow(following), '.run-row[data-run-index="2"][data-active="true"]')).to.not.equal(null);
@@ -261,7 +261,7 @@ describe('flows-node-run-result-modal', () => {
             node_type: 'code',
             run_index: 3,
             result_preview: 'fourth',
-            diff: [{ path: 'four', old_value: null, new_value: 4, change_type: 'added' }],
+            diff: [{ path: 'four', value_before: null, value_after: 4, change_type: 'added' }],
         });
         await elementUpdated(pinned);
         expect(q(shadow(pinned), '.run-row[data-run-index="0"][data-active="true"]')).to.not.equal(null);

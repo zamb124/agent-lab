@@ -37,7 +37,7 @@ SaaS автоматизации средних компаний. Подписк�
 | Геокодинг | `core/clients/geocoding` | `Geocoder` | `integrations.mdc` |
 | Права | OpenFGA через `AuthzService` (`core/authz`) | `require_can_*` | `authorization.mdc` |
 | Идентичность агента | `User` `flow_employee_{flow_id}` | одна ось `user_id` | `flow_employee.mdc` |
-| Пространства работы | `Namespace` (`core/namespace`) | `NamespaceService` | `namespace.mdc` |
+| Пространства работы | `core/namespace` | `NamespaceService` | `namespace.mdc` |
 | Секреты и переменные | `apps/secrets` | `VariablesService`, `@var:` | `configuration.mdc` |
 | Расписания | `apps/scheduler` | `core/clients/scheduler_client.py` | `taskiq.mdc` |
 | События | шина `platform:events` (`core/events`) + bus `realtime` | `publish_event*` | `events.mdc` |
@@ -64,21 +64,21 @@ SaaS автоматизации средних компаний. Подписк�
 1. **Фолбеки.** Не получилось — `raise`; `return None`, `= []`, тихий `pass` вместо ошибки запрещены. `[без гейта]`
 2. **Лишний try-except.** `try` — только вокруг IO и внешних сервисов; пойманное пробрасывается `raise ... from e`. `[без гейта]`
 3. **Проглоченное исключение.** Каждый `except` пробрасывает или логирует и `raise`. Гейт: ratchet `except_pass`.
-4. **Локальные импорты.** В `core/` и `apps/` импорты только на уровне файла; цикл чинится слоями → `architecture.mdc` § Service Kit DI. Тяжёлая third-party библиотека — `core.imports.lazy_module` в else-ветке `if TYPE_CHECKING`-импорта. Гейт: `analyze_imports.py`.
+4. **Локальные импорты.** В `core/` и `apps/` импорты только на уровне файла; цикл чинится слоями → `architecture.mdc` § Service Kit DI. Тяжёлая third-party библиотека — `core.imports.lazy_module` в else-ветке `if TYPE_CHECKING`-импорта. Гейт: `scripts/gates/backend/local_imports.py`.
 5. **Мета-комментарии.** «Отрефакторил», «обновил логику», «временное решение» запрещены. `[без гейта]`
-6. **Бессмысленные имена.** `new_`, `old_`, `temp_`, `data`, `result` без контекста запрещены. `[без гейта]`
+6. **Бессмысленные имена.** `new_`, `old_`, `temp_`, `tmp_`, `data`, `result` без контекста запрещены. Гейт: `scripts/gates/repo/meaningless_names.py`; `data`/`result` `[без гейта]`.
 7. **Неявные фолбеки значений.** `value or "default"`, `getattr(obj, "field", fallback)` запрещены. Гейт: `scripts/gates/backend/wider_repo_strictness.py` (getattr); `or`-фолбек `[без гейта]`.
-8. **Широкие типы.** `Any`, `object`, `Unknown`, голые `dict`/`list`, `dict[str, Any]`, `Callable[..., Any]`, `cast`, `# type: ignore` запрещены → § Типизация. Гейт: basedpyright, ratchet `cast_calls`, `object_annotations`, `type_ignore`.
+8. **Широкие типы.** `Any`, `object`, `Unknown`, голые `dict`/`list`, `dict[str, Any]`, `Callable[..., Any]`, `cast`, `# type: ignore`, `# pyright: ignore` запрещены → § Типизация. Гейт: basedpyright, ratchet `cast_calls`, `object_annotations`, `type_ignore`.
 9. **Дублирование функционала.** Совпавшие по смыслу классы и модели сливаются end-to-end. `[без гейта]`
-10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteCodeRunner` → `code-runner-*` и capability-gateway; `eval`, `exec`, `PythonNamespaceBuilder` запрещены → `eval.mdc`. `[без гейта]`
+10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteCodeRunner` → `code-runner-*` и capability-gateway; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
 11. **Translation-слои.** `*_to_*`, `*_from_*`, `convert_*`, `map_*`, `adapt_*`, `normalize_*`, `to_dict`/`from_dict`, proxy между почти одинаковыми моделями запрещены — нужен общий нативный тип. `[без гейта]`
 12. **Обёртки и посредники.** Wrapper, слой «чтобы не трогать callers», patch, метод-делегат запрещены: контракт меняется, consumers обновляются в том же изменении. `[без гейта]`
 13. **Дубли моделей.** Одна сущность — одна модель на всех слоях; `Foo`/`FooDTO`/`FooData`/`FooResponse` с теми же полями запрещены; отдельная модель — только при другой форме. `[без гейта]`
 14. **Незаконченный breaking change.** Две формы атрибутов контракта со слоем преобразования между ними запрещены. `[без гейта]`
 15. **Второй владелец.** Сущность из § Владельцы сущностей не заводится вторично. Гейты: `scripts/gates/files/files_canon.py`, `scripts/gates/backend/taskiq.py`, `scripts/gates/backend/platform_events.py`, `scripts/gates/authz/canon.py`, `scripts/gates/backend/billing_span.py`, `scripts/gates/ai/rag_post_retrieval_rerank_single.py`.
 16. **Копипаста между сервисами.** Одинаковый модуль в двух `apps/<svc>/` выносится в `core/`. Гейт: `scripts/gates/backend/cross_service_imports.py` (импорты); совпадение содержимого `[без гейта]`.
-17. **Oxyde вне модели.** Таблица — один `PlatformModel` в своём `models/<entity>.py`; запросы и PK-CRUD (`get`, `set`, `delete_by_id`, `list`, `count_all`, `get_many`) — `@classmethod` на `cls.objects`; `*Repository`, `db/repositories/`, `*_queries.py`, свободные функции над `objects` запрещены → `database.mdc`. Гейт: ratchet `raw_storage_in_services`; один `PlatformModel` на файл — `scripts/gates/backend/model_files.py`; расположение `models/<entity>.py` `[без гейта]`.
-18. **Второй объект композиции.** Service locator, `dependencies.py`, `container.py`, Protocol-зеркало DI и передача `di` в service/runtime/model/client запрещены → `architecture.mdc` § Service Kit DI. Гейт: `scripts/gates/backend/dependency_injection.py`; файлы `dependencies.py`/`container.py` `[без гейта]`.
+17. **Oxyde вне модели.** Таблица — один `PlatformModel` в своём `models/<entity>.py`; запросы и PK-CRUD (`get`, `set`, `delete_by_id`, `list`, `count_all`, `get_many`) — `@classmethod` на `cls.objects`; `*Repository`, `db/repositories/`, `*_queries.py`, свободные функции над `objects` запрещены → `database.mdc`. Гейт: ratchet `raw_storage_in_services`; один `PlatformModel` на файл — `scripts/gates/backend/model_files.py`; `db/repositories/` и `*_queries.py` — `scripts/gates/backend/forbidden_paths.py`; расположение `models/<entity>.py` `[без гейта]`.
+18. **Второй объект композиции.** Service locator, `dependencies.py`, `container.py`, Protocol-зеркало DI и передача `di` в service/runtime/model/client запрещены → `architecture.mdc` § Service Kit DI. Гейты: `scripts/gates/backend/dependency_injection.py`, `scripts/gates/backend/forbidden_paths.py`.
 
 ## Куда писать код
 
@@ -120,14 +120,11 @@ apps/<svc>/
 ```
 
 - Одна таблица — один файл `models/<entity>.py`; shared-таблица — файл в `core/<domain>/`. Миграции — цепочка `migrations/<db>/NNNN_<name>.py` от `0001_initial.py` → `database.mdc`. `[без гейта]`
-- `components.py` в корне процесса нет: recipes — в `di.py`. Гейт: `scripts/gates/backend/forbidden_paths.py`.
-- `apps/<svc>/db/`, `db/repositories/`, `dependencies.py`, `container.py`, `*_queries.py` не существуют; `di.py` содержит только `<Svc>Di`, recipes и alias `Di`. `[без гейта]`
+- `components.py`, `dependencies.py`, `container.py`, `*_queries.py`, `apps/<svc>/db/` и `db/repositories/` запрещены: recipes — в `di.py`, запросы — в модели. Гейт: `scripts/gates/backend/forbidden_paths.py`.
 - Общее — из `create_service_app` (`core/app/factory.py`): middleware, платформенные роутеры, health, tracing/logging lifecycle, каталог событий, `static_mounts`, `/{segment}/services`. Свой lifespan, `on_startup`/`on_shutdown`, `@app.exception_handler`, `app.add_middleware` в `main.py` запрещены → `architecture.mdc` § App-level поведение. `[без гейта]`
 - Статика и SPA-fallback — только `mount_service_spa` (`core/app/spa.py`) после собственных маршрутов; core-статику (`/static/core/lib` — собранный `embed-dist`, затем `/static/core`) монтирует только `mount_core_frontend`.
-- Сервис без UI (`secrets`, `scheduler`, `realtime`, `browser`, `search`, `voice`, `capability_gateway`, `code_runner_*`, `guest_runtime`) — подмножество той же схемы без новых папок. `idle` — процесс без HTTP: `di.py`, `worker.py`, `worker_a2a_push.py`, `tasks/`. `apps/test_a2a_sample` — образ A2A-агента тестового стека. Домен с моделями в `core/` держит в `apps/<svc>/` только `api/`, `realtime/`, `ui/` и `worker.py` с `tasks/`.
-- `apps/` содержит только процессы из § Сервисы и стек и библиотечный домен без HTTP-процесса `apps/worker_manifest.py` (топология очередей TaskIQ). `[без гейта]`
-- Типы событий регистрирует `apps/<svc>/events.py` (flows — `apps/flows/src/events.py`).
-
+- Сервис без UI (`secrets`, `scheduler`, `realtime`, `browser`, `search`, `voice`, `capability_gateway`, `code_runner_*`, `guest_runtime`) — подмножество той же схемы без новых папок `[без гейта]`. `idle` — процесс без HTTP: `di.py`, `worker.py`, `worker_a2a_push.py`, `tasks/`. `apps/test_a2a_sample` — образ A2A-агента тестового стека. Домен с моделями в `core/` держит в `apps/<svc>/` только `api/`, `realtime/`, `ui/` и `worker.py` с `tasks/`.
+- `apps/` содержит только процессы из § Сервисы и стек и библиотечный домен без HTTP-процесса `apps/worker_manifest.py` (топология очередей TaskIQ). Гейт: `scripts/gates/repo/rules_drift.py`.
 ### Исключения
 
 - Исключение: flows держит код в `apps/flows/src/**` по whitelist пакетов → `flows.mdc` § Layout.
@@ -135,7 +132,7 @@ apps/<svc>/
 
 ## Границы core и apps
 
-`core/` не импортирует `apps/`. `[без гейта]` `apps/<a>` не импортирует `apps/<b>`, кроме воркера своего владельца, `*.tasks.task_names`, моделей владельца и библиотечных доменов. Гейт: `scripts/gates/backend/cross_service_imports.py`.
+`core/` не импортирует `apps/`; `apps/<a>` не импортирует `apps/<b>`, кроме `*.tasks.task_names`, моделей владельца и библиотечных доменов. Гейт: `scripts/gates/backend/cross_service_imports.py`.
 
 `sdk/` — `platform` → `sdk.mdc`. `scripts/gates/backend/sdk_isolation.py`.
 
@@ -199,10 +196,10 @@ apps/<svc>/
 
 ## Lint gate
 
-После правки в `core/`, `apps/`, `tests/`, `scripts/`, UI, i18n или `.cursor/rules` агент сразу прогоняет статику по **своим** путям этого контекста и чинит до зелёного — не ждёт просьбы и не отвечает «готово» на красном своих файлов (`mk/lint.mk`). Чужие незавершённые правки в working tree и падения вне своего diff не чинит и не откатывает.
+После правки в `core/`, `apps/`, `tests/`, `scripts/`, UI, i18n или `.cursor/rules` агент сразу прогоняет статику по **своим** путям и чинит до зелёного — не ждёт просьбы и не отвечает «готово» на красном своих файлов (`mk/lint.mk`). Чужие незавершённые правки в working tree и падения вне своего diff не чинит и не откатывает.
 
 1. Свой файл — `make lint <path>` (`.py`: ruff + basedpyright; `.ts`/`.js`: `lint-ts`).
-2. Свой срез / перед завершением — `make lint` по затронутому контуру: ruff → `scripts.gates --suite lint` → basedpyright (`apps`/`core`, warning = fail) → `analyze_imports.py` → `make lint-ts` (`tsc` + `scripts.gates --suite lint_ts`); красное вне своего diff — сообщить, не править.
+2. Свой срез / перед завершением — `make lint` по затронутому контуру: ruff → `scripts.gates --suite lint` → basedpyright (`apps`/`core`, warning = fail) → `make lint-ts` (`tsc` + `scripts.gates --suite lint_ts`); красное вне своего diff — сообщить, не править.
 3. CI `make test` → `test-static` — тот же контур; warning = fail.
 
 Каталог гейтов → `.cursor/skills/refactor-engineer/references/gates.md`. `[без гейта]`

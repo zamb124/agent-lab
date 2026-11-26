@@ -555,7 +555,7 @@ class MailSyncBindingResult(StrictBaseModel):
     company_id: str
     user_id: str | None
     email_address: str
-    new_messages: list[InboundMailMessage] = Field(default_factory=list)
+    received_messages: list[InboundMailMessage] = Field(default_factory=list)
     bootstrap: bool = False
     skipped_reason: str | None = None
     backfill_remaining: bool = False

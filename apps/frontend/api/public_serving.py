@@ -13,6 +13,7 @@ import io
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Request
 from fastapi.responses import (
@@ -42,6 +43,7 @@ from apps.frontend.services.seo_snapshot_service import SNAPSHOT_BYPASS_PARAM
 from core.app.spa import resolve_ui_static_dir
 from core.config.loader import get_project_root
 from core.http.client import get_httpx_client
+from core.imports import lazy_module
 from core.logging import get_logger
 from core.platform_brand.resolver import (
     resolve_brand,
@@ -50,6 +52,11 @@ from core.platform_brand.resolver import (
 )
 from core.utils.domain import extract_company_subdomain
 from core.websocket import WsCommandError
+
+if TYPE_CHECKING:
+    from PIL import Image
+else:
+    Image = lazy_module("PIL.Image")
 
 logger = get_logger(__name__)
 
@@ -199,8 +206,6 @@ def _render_favicon_ico() -> bytes:
     """Мульти-size ICO (16/32/48) из брендового PNG — собирается один раз на процесс."""
     global _favicon_ico_bytes
     if _favicon_ico_bytes is None:
-        from PIL import Image
-
         buf = io.BytesIO()
         Image.open(_FAVICON_SOURCE).save(buf, format="ICO", sizes=[(16, 16), (32, 32), (48, 48)])
         _favicon_ico_bytes = buf.getvalue()

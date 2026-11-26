@@ -16,7 +16,7 @@ from apps.frontend.api.public_session_security import (
     PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
     enforce_public_search_run_quota,
     enforce_public_session_issue_rate_limit,
-    new_embed_session_id,
+    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from apps.frontend.services.public_search_bootstrap import (
@@ -211,7 +211,7 @@ async def issue_public_search_session(
     if persisted_config.branch_id != config.branch_id:
         raise WsCommandError("internal", "Search branch configuration is corrupt", error_code="internal")
 
-    embed_session_id = new_embed_session_id()
+    embed_session_id = generate_embed_session_id()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
     runtime_attributes: JsonObject
     if platform_user is not None:

@@ -68,18 +68,18 @@ async def test_deleted_page_leaves_search_results(wiki_client, create_page, uniq
 
 
 async def test_updated_text_replaces_old_search_terms(wiki_client, create_page, unique_id):
-    old_marker = f"старыйтермин{unique_id}"
-    new_marker = f"новыйтермин{unique_id}"
-    page = await create_page(f"Правимая {unique_id}", markdown=f"Текст {old_marker}.")
+    replaced_marker = f"старыйтермин{unique_id}"
+    replacement_marker = f"новыйтермин{unique_id}"
+    page = await create_page(f"Правимая {unique_id}", markdown=f"Текст {replaced_marker}.")
 
     updated = await wiki_client.put(
         f"{PAGES_URL}/{page['wiki_page_id']}/content",
-        json={"markdown": f"Текст {new_marker}."},
+        json={"markdown": f"Текст {replacement_marker}."},
     )
     assert updated.status_code == 200, updated.text
 
-    assert await _search(wiki_client, old_marker, mode="lexical") == []
-    assert [item["wiki_page_id"] for item in await _search(wiki_client, new_marker, mode="lexical")] == [
+    assert await _search(wiki_client, replaced_marker, mode="lexical") == []
+    assert [item["wiki_page_id"] for item in await _search(wiki_client, replacement_marker, mode="lexical")] == [
         page["wiki_page_id"]
     ]
 

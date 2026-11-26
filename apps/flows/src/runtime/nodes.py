@@ -894,12 +894,12 @@ class BaseNode(ABC):
         skip_fields = {"messages", "prompt_history", "node_history", "nested_states"}
 
         diff_parts: list[str] = []
-        for key, new_value in state_after_dict.items():
+        for key, value_after in state_after_dict.items():
             if key in skip_fields:
                 continue
-            old_value = state_before.get(key)
-            if old_value != new_value and new_value is not None:
-                diff_parts.append(f"{key}: {new_value}")
+            value_before = state_before.get(key)
+            if value_before != value_after and value_after is not None:
+                diff_parts.append(f"{key}: {value_after}")
 
         if not diff_parts:
             return None
@@ -959,17 +959,17 @@ class BaseNode(ABC):
         Применяет inputs и фильтрует messages.
         Сбрасывает current_nodes чтобы вложенный flow начал со своего entry.
         """
-        new_state = state.runtime_copy()
+        nested_state = state.runtime_copy()
 
         for key, value in inputs.items():
-            new_state[key] = value
+            nested_state[key] = value
 
-        new_state.messages = self.get_filtered_messages(state)
+        nested_state.messages = self.get_filtered_messages(state)
 
         # Сбрасываем current_nodes — вложенный flow начнёт со своего entry
-        new_state.current_nodes = []
+        nested_state.current_nodes = []
 
-        return new_state
+        return nested_state
 
 
 class LlmNode(BaseNode):
@@ -1064,19 +1064,19 @@ class LlmNode(BaseNode):
         """
         Копия state для раннера LLM: общий список messages с родителем (полный лог), без подмены фильтром.
         """
-        new_state = state.runtime_copy()
+        runner_state = state.runtime_copy()
         for key, value in inputs.items():
-            new_state[key] = value
+            runner_state[key] = value
         # input_mapping is the explicit contract for values consumed by this
         # LLM node. Make mapped targets available to the prompt resolver as
         # {target}; node_config.local_variables still wins later in the runner.
-        new_state.variables = {
+        runner_state.variables = {
             **require_json_object(state.variables or {}, "state.variables"),
             **dict(inputs),
         }
-        new_state.messages = state.messages
-        new_state.current_nodes = list(state.current_nodes)
-        return new_state
+        runner_state.messages = state.messages
+        runner_state.current_nodes = list(state.current_nodes)
+        return runner_state
 
     @property
     def llm_node_id(self) -> str:

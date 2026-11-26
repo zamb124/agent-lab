@@ -407,22 +407,22 @@ class NamespaceTemplateService:
         data = prev.model_dump()
         for field_name in incoming.model_fields_set:
             data[field_name] = getattr(incoming, field_name)
-        new_settings = NamespaceCRMSettings.model_validate(data)
+        merged_settings = NamespaceCRMSettings.model_validate(data)
         if "suggests" in incoming.model_fields_set:
             if prev.suggests.schedule_task_id:
                 _ = await self._scheduler_client.cancel_schedule(prev.suggests.schedule_task_id)
-            new_settings.suggests.schedule_task_id = None
-            if new_settings.suggests.enabled:
+            merged_settings.suggests.schedule_task_id = None
+            if merged_settings.suggests.enabled:
                 created = await self._scheduler_client.create_schedule(
                     PlatformScheduleCreateRequest(
                         target_service="crm",
                         task_name=CRM_GENERATE_NAMESPACE_SUGGESTS.name,
                         queue_name="crm",
                         schedule_type=PlatformScheduleType.CRON,
-                        cron=new_settings.suggests.cron,
+                        cron=merged_settings.suggests.cron,
                         payload={"company_id": ns.company_id, "namespace": namespace_name},
                     )
                 )
-                new_settings.suggests.schedule_task_id = created.schedule_task_id
-        ns.crm_settings = new_settings
+                merged_settings.suggests.schedule_task_id = created.schedule_task_id
+        ns.crm_settings = merged_settings
         return await self._namespace_service.save(ns)

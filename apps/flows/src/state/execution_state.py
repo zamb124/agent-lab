@@ -29,7 +29,6 @@ from pydantic import (
     WithJsonSchema,
     field_serializer,
     field_validator,
-    model_validator,
 )
 
 from apps.flows.src.agent_plan.models import AgentPlan
@@ -66,9 +65,6 @@ ExecutionTaskState = Literal[
     "unknown",
 ]
 TERMINAL_TASK_STATES: frozenset[str] = frozenset(get_args(ExecutionTaskState))
-FORBIDDEN_EXECUTION_STATE_FIELD_NAMES: frozenset[str] = frozenset(
-    {"terminal_status", "terminal_error", "mock", "ui_document", "ui_values"}
-)
 ChildWorkflowStatus = Literal["running", "suspended", "completed", "failed"]
 
 
@@ -438,23 +434,6 @@ class ExecutionState(FlexibleBaseModel):
         if edge_evaluation_sequence is not None:
             self._durable_edge_evaluation_sequence = edge_evaluation_sequence
 
-    @model_validator(mode="before")
-    @classmethod
-    def reject_forbidden_system_field_names(cls, value: JsonValue) -> JsonValue:
-        if not isinstance(value, dict):
-            return value
-        raw = value
-        forbidden_field_names = sorted(
-            FORBIDDEN_EXECUTION_STATE_FIELD_NAMES.intersection(raw.keys())
-        )
-        if forbidden_field_names:
-            names = ", ".join(forbidden_field_names)
-            raise ValueError(
-                f"ExecutionState system field names are forbidden: {names}. "
-                + "Use terminal_task_state and terminal_task_error."
-            )
-        return dict(raw)
-
     @field_validator("session_id")
     @classmethod
     def validate_session_id_format(cls, v: str) -> str:
@@ -635,11 +614,6 @@ class ExecutionState(FlexibleBaseModel):
         if name.startswith("__pydantic"):
             super().__setattr__(name, value)
             return
-        if name in FORBIDDEN_EXECUTION_STATE_FIELD_NAMES:
-            raise ValueError(
-                f"ExecutionState system field name is forbidden: {name}. "
-                + "Use terminal_task_state or terminal_task_error."
-            )
         guard_setattr_if_user_code(name)
         assigned = value
         if name == "interrupt" and assigned is not None and type(assigned) is not InterruptData:
@@ -993,8 +967,8 @@ def assert_frozen_fields_unchanged(
     snapshot: dict[str, ExecutionStateValue],
 ) -> None:
     """Проверяет, что user/eval-код не поменял frozen-поля in-place."""
-    for key, old_val in snapshot.items():
-        if old_val != state[key]:
+    for key, snapshot_value in snapshot.items():
+        if snapshot_value != state[key]:
             raise FrozenStateFieldError(
                 field=key,
                 reason="in_place_mutation",

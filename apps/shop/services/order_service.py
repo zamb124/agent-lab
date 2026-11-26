@@ -47,8 +47,7 @@ from apps.shop.models.api import (
     ShopPromoAppliedResponse,
     normalize_shop_features,
 )
-from apps.shop.models.common import new_id
-from apps.shop.models.order import new_public_code
+from apps.shop.models.order import generate_public_code
 from apps.shop.services.hours import shop_open_state
 from apps.shop.services.loyalty_service import LoyaltyService
 from apps.shop.services.modifier_pricing import (
@@ -73,6 +72,7 @@ from core.request_scope import CustomerScope
 from core.tasks import enqueue
 from core.types import JsonObject
 from core.utils.geo import is_valid_delivery_zone, point_in_polygon, polygon_ring
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -458,7 +458,7 @@ class ShopOrderService:
                 "Order total is below the minimum", error_code="below_min_order"
             )
         discount_total = sum(priced_cart.line_discounts) + priced_cart.order_discount_minor
-        order_id = new_id("shoporder")
+        order_id = generate_id("shoporder")
         public_code = await self._allocate_public_code()
         # Награда лояльности оплачивает товары, не доставку: атомарный claim
         # последним перед вставкой — любое падение ниже компенсируется возвратом.
@@ -469,7 +469,7 @@ class ShopOrderService:
             )
         order_items = [
             ShopOrderItem(
-                shop_order_item_id=new_id("shoporderitem"),
+                shop_order_item_id=generate_id("shoporderitem"),
                 order_id=order_id,
                 product_id=p.product.product_id,
                 name_snapshot=p.name_snapshot,
@@ -865,7 +865,7 @@ class ShopOrderService:
 
     async def _allocate_public_code(self) -> str:
         for _ in range(5):
-            code = new_public_code()
+            code = generate_public_code()
             if await ShopOrder.get_by_public_code(code) is None:
                 return code
         raise PlatformConflictError(

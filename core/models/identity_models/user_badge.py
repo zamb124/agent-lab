@@ -19,7 +19,7 @@ from oxyde.exceptions import UniqueViolationError
 
 from core.errors.boundary import PlatformConflictError
 from core.models.platform_model import PlatformModel
-from core.utils.ids import new_id
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -91,7 +91,7 @@ class UserBadge(PlatformModel):
         try:
             return await cls.objects.create(
                 instance=cls(
-                    badge_id=new_id("ubg"),
+                    badge_id=generate_id("ubg"),
                     company_id=company_id,
                     code=normalized,
                     user_id=user_id,

@@ -358,6 +358,6 @@ describe('shop-home-page: slug-поле', () => {
         input.value = 'выфвыфвфы';
         input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         await elementUpdated(el);
-        expect((el as unknown as { _newSlug: string })._newSlug).to.equal('vyfvyfvfy');
+        expect((el as unknown as { _draftSlug: string })._draftSlug).to.equal('vyfvyfvfy');
     });
 });

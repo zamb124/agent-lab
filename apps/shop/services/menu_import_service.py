@@ -14,7 +14,6 @@ from apps.shop.models.api import (
     ShopProductCreateRequest,
     ShopProductUpdateRequest,
 )
-from apps.shop.models.common import new_id
 from apps.shop.models.enums import MenuImportStatus
 from apps.shop.models.product import ShopProduct
 from apps.shop.services.shop_service import (
@@ -30,6 +29,7 @@ from core.errors.boundary import (
     PlatformUnavailableError,
 )
 from core.types import JsonObject, JsonValue
+from core.utils.ids import generate_id
 
 _DRAFT_TTL_SECONDS = 24 * 60 * 60
 _PORTION_LABEL = {"g": "г", "ml": "мл", "pcs": "шт"}
@@ -165,7 +165,7 @@ def items_from_agent_sections(sections: JsonValue) -> list[MenuImportItem]:
             )
             items.append(
                 MenuImportItem(
-                    item_id=new_id("menuimp"),
+                    item_id=generate_id("menuimp"),
                     section_name=section_name.strip(),
                     name=name.strip(),
                     description=description,

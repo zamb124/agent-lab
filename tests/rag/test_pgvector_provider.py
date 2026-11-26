@@ -1068,11 +1068,11 @@ async def test_write_reembed_chunk_embeddings_updates_vector_and_model(
                              company_id=rag_company_id, content="payload",
                              embedding_model=None)
 
-    new_vector = [0.0] * 1024
-    new_vector[0] = 0.5
+    replacement_vector = [0.0] * 1024
+    replacement_vector[0] = 0.5
     target = "writeback/model-1"
     written = await rag_provider_pgvector.write_reembed_chunk_embeddings(
-        [(chunk_id, new_vector)], target,
+        [(chunk_id, replacement_vector)], target,
     )
     assert written == 1
 

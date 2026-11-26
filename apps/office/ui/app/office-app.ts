@@ -9,7 +9,6 @@
  *
  * Маршруты:
  *   /documents                                   → documents_list
- *   /documents/catalogs                          → redirect → documents_list (legacy)
  *   /documents/edit/:fileId                      → document_editor
  *   /documents/embed/edit/:fileId                → document_editor_embed
  */
@@ -42,7 +41,6 @@ import {
     catalogRagSettingsOp,
 } from '../events/resources/catalog-rag.resource.js';
 import { catalogRagSearchOp } from '../events/resources/catalog-rag-search.resource.js';
-import { createOfficeCatalogsLegacyRoutesEffect } from '../events/office-catalogs-legacy-routes.effect.js';
 import { companyMembersOp } from '../events/resources/company-members.resource.js';
 import {
     documentsOp,
@@ -106,7 +104,6 @@ const OFFICE_ROUTES = [
     { key: 'documents_list',     path: '',                                           titleKey: 'routes.documents_list' },
     { key: 'documents_recent',   path: 'recent',           parent: 'documents_list', titleKey: 'routes.documents_recent' },
     { key: 'platform_services',  path: 'services',           parent: 'documents_list', titleKey: 'routes.platform_services' },
-    { key: 'documents_catalogs', path: 'catalogs',           parent: 'documents_list', titleKey: 'routes.documents_catalogs' },
     { key: 'documents_public_preview', path: 'p/:token', titleKey: 'routes.documents_public_preview' },
     { key: 'document_editor',    path: 'edit/:fileId',    parent: 'documents_list', titleKey: 'routes.document_editor' },
     { key: 'document_editor_embed', path: 'embed/edit/:fileId', titleKey: 'routes.document_editor' },
@@ -234,7 +231,6 @@ export class OfficeApp extends PlatformApp {
     override getServiceEffects(): EventEffect[] {
         return [
             createRouterEffect({ baseUrl: '/documents', routes: OFFICE_ROUTES }),
-            createOfficeCatalogsLegacyRoutesEffect(),
         ];
     }
 

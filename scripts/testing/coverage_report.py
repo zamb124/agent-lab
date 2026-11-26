@@ -678,8 +678,8 @@ def cmd_term(*, coverage_file: Path | None = None) -> None:
     if not data_path.is_file():
         raise RuntimeError(f"coverage data not found: {data_path}")
 
-    with tempfile.TemporaryDirectory(prefix="coverage_term_") as tmp_dir_name:
-        summary_path = Path(tmp_dir_name) / "summary.json"
+    with tempfile.TemporaryDirectory(prefix="coverage_term_") as report_dir_name:
+        summary_path = Path(report_dir_name) / "summary.json"
         env = os.environ.copy()
         env["COVERAGE_FILE"] = str(data_path.resolve())
         completed = subprocess.run(

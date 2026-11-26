@@ -1824,13 +1824,13 @@ export class FlowsFlowCanvas extends PlatformElement {
         }
         await this._bulkDelete.run({ flow_id: this.flowId, node_ids: deletableIds });
         const data = this._branchData();
-        const newNodes = { ...asObject(data.nodes) };
-        for (const id of deletableIds) delete newNodes[id];
-        const newEdges = asArray(data.edges).filter((edge) => {
+        const keptNodes = { ...asObject(data.nodes) };
+        for (const id of deletableIds) delete keptNodes[id];
+        const keptEdges = asArray(data.edges).filter((edge) => {
             const { from_node, to_node } = getEdgeEndpoints(edge);
             return !deletableIds.includes(from_node) && !deletableIds.includes(to_node);
         });
-        const next = { ...data, nodes: newNodes, edges: newEdges };
+        const next = { ...data, nodes: keptNodes, edges: keptEdges };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
         (this._editor.setDirty({ dirty: true }));
@@ -1848,7 +1848,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         if (targetIds.length === 0) return;
         const data = this._branchData();
         const nodes = { ...asObject(data.nodes) };
-        const newIds = [];
+        const copyIds = [];
         for (const id of targetIds) {
             const orig = nodes[id];
             if (!isPlainObject(orig)) continue;
@@ -1875,13 +1875,13 @@ export class FlowsFlowCanvas extends PlatformElement {
                 }
             }
             nodes[copyId] = copy;
-            newIds.push(copyId);
+            copyIds.push(copyId);
         }
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
         (this._editor.setDirty({ dirty: true }));
-        (this._editor.setMultiSelection({ nodeIds: newIds }));
+        (this._editor.setMultiSelection({ nodeIds: copyIds }));
     }
 
     _moveSelectionByArrow(key: string) {
@@ -2046,14 +2046,14 @@ export class FlowsFlowCanvas extends PlatformElement {
             for (const id of (this._drag).ids) {
                 const orig = (this._drag).offsets[id];
                 if (!orig || !nodes[id]) continue;
-                let newX = orig.x + dx;
-                let newY = orig.y + dy;
+                let posX = orig.x + dx;
+                let posY = orig.y + dy;
                 if ((this._state()).smartGuidesEnabled !== false && id === (this._drag).primaryId) {
-                    const snap = this._snapToGuides(newX, newY, id, nodes);
-                    newX = snap.x; newY = snap.y;
+                    const snap = this._snapToGuides(posX, posY, id, nodes);
+                    posX = snap.x; posY = snap.y;
                     guides.push(...snap.guides);
                 }
-                nodes[id] = { ...nodes[id], pos_x: newX, pos_y: newY };
+                nodes[id] = { ...nodes[id], pos_x: posX, pos_y: posY };
             }
             (this._editor.updateBranchData({ data: { ...data, nodes } }));
             (this._editor.setSmartGuides({ guides }));
@@ -2187,17 +2187,17 @@ export class FlowsFlowCanvas extends PlatformElement {
                 } else {
                     const data = this._branchData();
                     const fromPort = (this._connection).fromPort;
-                    let newEdge;
+                    let createdEdge;
                     if (
                         this._isReflectionNode(fromN)
                         && typeof fromPort === 'string'
                         && fromPort.length > 0
                     ) {
-                        newEdge = buildReflectionExitEdge(fromNodeId, targetNodeId, fromPort);
+                        createdEdge = buildReflectionExitEdge(fromNodeId, targetNodeId, fromPort);
                     } else {
-                        newEdge = { from_node: fromNodeId, to_node: targetNodeId };
+                        createdEdge = { from_node: fromNodeId, to_node: targetNodeId };
                     }
-                    const edges = [...asArray(data.edges), newEdge];
+                    const edges = [...asArray(data.edges), createdEdge];
                     const next = { ...data, edges };
                     (this._editor.updateBranchData({ data: next }));
                     (this._editor.pushHistory({ snapshot: next }));
@@ -2598,7 +2598,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                     throw new Error('flows-flow-canvas: datasource drop requires connector_id');
                 }
                 const id = genId('n');
-                const newNode = {
+                const createdNode = {
                     type: 'datasource',
                     name: connectorId.trim(),
                     connector_id: connectorId.trim(),
@@ -2606,7 +2606,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                     pos_x: local.x - NODE_W / 2,
                     pos_y: local.y - NODE_H / 2,
                 };
-                const nodes = { ...asObject(data.nodes), [id]: newNode };
+                const nodes = { ...asObject(data.nodes), [id]: createdNode };
                 const next = { ...data, nodes };
                 (this._editor.updateBranchData({ data: next }));
                 (this._editor.pushHistory({ snapshot: next }));
@@ -2621,13 +2621,13 @@ export class FlowsFlowCanvas extends PlatformElement {
                 pos_x: local.x - NODE_W / 2,
                 pos_y: local.y - NODE_H / 2,
             };
-            const newNode =
+            const createdNode =
                 nodeType === 'external_api'
                     ? { ...base, ...getBlankExternalApiNodeConfig() }
                     : nodeType === 'hitl_node'
                         ? { ...base, ...getBlankHitlNodeConfig() }
                         : { ...base, config: {} };
-            const nodes = { ...asObject(data.nodes), [id]: newNode };
+            const nodes = { ...asObject(data.nodes), [id]: createdNode };
             const next = { ...data, nodes };
             (this._editor.updateBranchData({ data: next }));
             (this._editor.pushHistory({ snapshot: next }));
@@ -2654,7 +2654,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             if (typeof attachId !== 'string' || !nextNodes[attachId]) {
                 attachId = null;
             }
-            let newWrapperNodeId = null;
+            let wrapperNodeId = null;
             if (attachId) {
                 const target = nextNodes[attachId];
                 if (!isPlainObject(target)) {
@@ -2664,10 +2664,10 @@ export class FlowsFlowCanvas extends PlatformElement {
                 prevRes[rid] = { resource_id: rid };
                 nextNodes = { ...nextNodes, [attachId]: { ...target, resources: prevRes } };
             } else {
-                newWrapperNodeId = genId('n');
+                wrapperNodeId = genId('n');
                 nextNodes = {
                     ...nextNodes,
-                    [newWrapperNodeId]: {
+                    [wrapperNodeId]: {
                         type: 'resource',
                         name: resourceName,
                         pos_x: local.x - NODE_W / 2,
@@ -2677,10 +2677,10 @@ export class FlowsFlowCanvas extends PlatformElement {
                 };
             }
             let next: Record<string, unknown> = { ...data, resources: flowResources, nodes: nextNodes };
-            if (newWrapperNodeId !== null) {
+            if (wrapperNodeId !== null) {
                 const ent = typeof next.entry === 'string' ? next.entry : '';
                 if (ent.length === 0 || !nextNodes[ent]) {
-                    next = { ...next, entry: newWrapperNodeId };
+                    next = { ...next, entry: wrapperNodeId };
                 }
             }
             (this._editor.updateBranchData({ data: next }));
@@ -2691,8 +2691,8 @@ export class FlowsFlowCanvas extends PlatformElement {
                 const tnode = nextNodes[attachId];
                 const nm = isPlainObject(tnode) && typeof tnode.name === 'string' && tnode.name.length > 0 ? tnode.name : attachId;
                 this.toast('flows:canvas.resource_attached_to_node', { type: 'success', vars: { resource: resourceType, node: nm } });
-            } else if (newWrapperNodeId !== null) {
-                (this._editor.selectNode({ nodeId: newWrapperNodeId }));
+            } else if (wrapperNodeId !== null) {
+                (this._editor.selectNode({ nodeId: wrapperNodeId }));
                 this.toast('flows:canvas.resource_dropped_new_node', { type: 'success', vars: { resource: resourceType } });
             }
             if (resourceType === 'data_table') {
@@ -2781,14 +2781,14 @@ export class FlowsFlowCanvas extends PlatformElement {
     _placeCodeNode(p: CodeNodePlacement) {
         const { nodeId, local, name, config } = p;
         const data = this._branchData();
-        const newNode = {
+        const createdNode = {
             type: 'code',
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
             ...config,
         };
-        const nodes = { ...asObject(data.nodes), [nodeId]: newNode };
+        const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
@@ -2822,14 +2822,14 @@ export class FlowsFlowCanvas extends PlatformElement {
     _placeFlowNode(p: FlowNodePlacement) {
         const { nodeId, local, name, flowId } = p;
         const data = this._branchData();
-        const newNode = {
+        const createdNode = {
             type: 'flow',
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
             config: { flow_id: flowId, branch_id: 'default' },
         };
-        const nodes = { ...asObject(data.nodes), [nodeId]: newNode };
+        const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
@@ -2886,7 +2886,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             throw new Error('flows-flow-canvas: _placeMcpNode state_mapping must be a plain object');
         }
         const data = this._branchData();
-        const newNode = {
+        const createdNode = {
             type: 'mcp',
             name,
             pos_x: local.x - NODE_W / 2,
@@ -2896,7 +2896,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             headers,
             state_mapping,
         };
-        const nodes = { ...asObject(data.nodes), [nodeId]: newNode };
+        const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
@@ -2907,14 +2907,14 @@ export class FlowsFlowCanvas extends PlatformElement {
     _placeReflectionNode(p: PlacedNode) {
         const { nodeId, local } = p;
         const data = this._branchData();
-        const newNode = {
+        const createdNode = {
             type: 'reflection',
             name: 'reflection',
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
             ...getBlankReflectionNodeConfig(),
         };
-        const nodes = { ...asObject(data.nodes), [nodeId]: newNode };
+        const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));
@@ -2925,14 +2925,14 @@ export class FlowsFlowCanvas extends PlatformElement {
     _placeCodeAgentNode(p: PlacedNode) {
         const { nodeId, local } = p;
         const data = this._branchData();
-        const newNode = {
+        const createdNode = {
             type: 'code_agent',
             name: 'code_agent',
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
             ...getBlankCodeAgentNodeConfig(),
         };
-        const nodes = { ...asObject(data.nodes), [nodeId]: newNode };
+        const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
         (this._editor.pushHistory({ snapshot: next }));

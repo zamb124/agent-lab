@@ -533,7 +533,7 @@ export class PlatformFlowUI extends LitElement {
     async startNewContext() {
         if (!this.client) throw new Error('platform-flow-ui: client is not ready');
         stopStreamTtsPlayback();
-        const contextId = this.client.newContext();
+        const contextId = this.client.resetContext();
         this.contextId = contextId === null ? '' : contextId;
         this._emit('flow-ui-ready', { contextId });
         return contextId;

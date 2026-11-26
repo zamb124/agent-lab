@@ -53,7 +53,7 @@ function pinnedResourceId(ref: unknown, key: string): string {
     return key;
 }
 
-function llmOverrideRecord(value: unknown): Record<string, unknown> {
+function llmConfigRecord(value: unknown): Record<string, unknown> {
     return isPlainObject(value) ? { ...value } : {};
 }
 
@@ -735,12 +735,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
     }
 
     _nodeConfigForPayload() {
-        const cfg: Record<string, unknown> = { ...asObject(this.nodeConfig) };
-        if (isPlainObject(cfg.llm_override)) {
-            cfg.llm = { ...cfg.llm_override };
-        }
-        delete cfg.llm_override;
-        return cfg;
+        return { ...asObject(this.nodeConfig) };
     }
 
     async _runNodeTest() {
@@ -1104,11 +1099,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             const next = { ...resources };
             dropPinnedLlm(next);
             patch.resources = next;
-            const ov = llmOverrideRecord(
-                this.nodeConfig?.llm && typeof this.nodeConfig.llm === 'object'
-                    ? this.nodeConfig.llm
-                    : this.nodeConfig?.llm_override,
-            );
+            const ov = llmConfigRecord(this.nodeConfig?.llm);
             ov.llm_resource_key = resourceId;
             patch.llm = ov;
             this._emitPatch(patch);
@@ -1122,11 +1113,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             dropPinnedLlm(next);
             next[resourceId] = { resource_id: resourceId };
             patch.resources = next;
-            const ov = llmOverrideRecord(
-                this.nodeConfig?.llm && typeof this.nodeConfig.llm === 'object'
-                    ? this.nodeConfig.llm
-                    : this.nodeConfig?.llm_override,
-            );
+            const ov = llmConfigRecord(this.nodeConfig?.llm);
             ov.llm_resource_key = resourceId;
             patch.llm = ov;
         } else {
@@ -1141,11 +1128,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         const next = { ...resources };
         delete next[key];
         const patch: Record<string, unknown> = { resources: next };
-        const ov = llmOverrideRecord(
-            this.nodeConfig?.llm && typeof this.nodeConfig.llm === 'object'
-                ? this.nodeConfig.llm
-                : this.nodeConfig?.llm_override,
-        );
+        const ov = llmConfigRecord(this.nodeConfig?.llm);
         const presetRaw = ov.llm_resource_key;
         const presetKey = typeof presetRaw === 'string' ? presetRaw.trim() : '';
         if (presetKey === key) {
@@ -1435,7 +1418,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             return resources[row.resource_id] === undefined;
         });
         const flowRes = this._flowBranchResources();
-        const ov = llmOverrideRecord(cfg?.llm && typeof cfg.llm === 'object' ? cfg.llm : cfg?.llm_override);
+        const ov = llmConfigRecord(cfg?.llm);
         const presetRaw = ov.llm_resource_key;
         const presetKey = typeof presetRaw === 'string' ? presetRaw.trim() : '';
         const catalog = allResources;

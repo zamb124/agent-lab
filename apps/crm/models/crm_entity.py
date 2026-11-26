@@ -341,16 +341,16 @@ class CRMEntity(PlatformModel):
     async def update_source_entity_id(
         cls,
         company_id: str,
-        old_entity_id: str,
-        new_entity_id: str,
+        from_entity_id: str,
+        to_entity_id: str,
     ) -> int:
-        """Пишет source_entity_id у строк компании, где он равен old_entity_id. Возвращает число строк. Одинаковые id — ValueError."""
-        if old_entity_id == new_entity_id:
-            raise ValueError("old_entity_id and new_entity_id must differ")
+        """Пишет source_entity_id у строк компании, где он равен from_entity_id. Возвращает число строк. Одинаковые id — ValueError."""
+        if from_entity_id == to_entity_id:
+            raise ValueError("from_entity_id and to_entity_id must differ")
         updated = await cls.objects.filter(
             company_id=company_id,
-            source_entity_id=old_entity_id,
-        ).update(using="crm", source_entity_id=new_entity_id)
+            source_entity_id=from_entity_id,
+        ).update(using="crm", source_entity_id=to_entity_id)
         return updated
 
     @classmethod

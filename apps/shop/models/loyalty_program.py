@@ -13,9 +13,9 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from apps.shop.models.common import new_id
 from apps.shop.models.enums import ShopLoyaltyRewardKind
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 DEFAULT_ORDERS_GOAL = 5
@@ -69,7 +69,7 @@ class ShopLoyaltyProgram(PlatformModel):
         now = utcnow()
         if program is None:
             program = cls(
-                shop_loyalty_program_id=new_id("shoployaltyprogram"),
+                shop_loyalty_program_id=generate_id("shoployaltyprogram"),
                 shop_id=shop_id,
                 orders_goal=orders_goal,
                 reward_kind=reward_kind,

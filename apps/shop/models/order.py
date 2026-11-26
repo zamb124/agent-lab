@@ -21,7 +21,7 @@ from core.types import JsonObject
 _PUBLIC_CODE_ALPHABET = string.ascii_uppercase + string.digits
 
 
-def new_public_code(length: int = 8) -> str:
+def generate_public_code(length: int = 8) -> str:
     return "".join(secrets.choice(_PUBLIC_CODE_ALPHABET) for _ in range(length))
 
 

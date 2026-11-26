@@ -3,7 +3,7 @@ TriggerRegistry - управление регистрацией триггеро
 
 Ключевой компонент:
 - sync_triggers() вызывается при сохранении агента
-- Находит diff между старыми и новыми триггерами
+- Находит diff между предыдущими и текущими триггерами
 - Вызывает register/unregister для handlers
 """
 
@@ -84,69 +84,69 @@ class TriggerRegistry:
     async def sync_triggers(
         self,
         flow_id: str,
-        old_config: FlowConfig | None,
-        new_config: FlowConfig,
+        previous_config: FlowConfig | None,
+        current_config: FlowConfig,
     ) -> FlowConfig:
         """
         Синхронизирует триггеры при сохранении агента.
 
-        Находит diff между старыми и новыми триггерами и вызывает
+        Находит diff между предыдущими и текущими триггерами и вызывает
         register/unregister для каждого изменения.
 
         Аргументы:
             flow_id: ID агента
-            old_config: Предыдущий конфиг (None если новый агент)
-            new_config: Новый конфиг
+            previous_config: Сохранённый до этого конфиг (None для нового агента)
+            current_config: Сохраняемый конфиг
 
         Возвращает:
-            Обновленный new_config с runtime данными триггеров
+            Обновлённый current_config с runtime данными триггеров
         """
-        old_triggers = old_config.triggers if old_config else {}
-        new_triggers = new_config.triggers
+        previous_triggers = previous_config.triggers if previous_config else {}
+        current_triggers = current_config.triggers
 
-        old_ids = set(old_triggers.keys())
-        new_ids = set(new_triggers.keys())
+        previous_ids = set(previous_triggers.keys())
+        current_ids = set(current_triggers.keys())
 
         # Триггеры для удаления
-        removed_ids = old_ids - new_ids
+        removed_ids = previous_ids - current_ids
 
         # Триггеры для добавления
-        added_ids = new_ids - old_ids
+        added_ids = current_ids - previous_ids
 
         # Триггеры которые могли измениться
-        common_ids = old_ids & new_ids
+        common_ids = previous_ids & current_ids
 
         # Снятие с регистрации удалённых
         for trigger_id in removed_ids:
-            trigger = old_triggers[trigger_id]
+            trigger = previous_triggers[trigger_id]
             await self._unregister_trigger(flow_id, trigger)
 
         # Регистрация новых
         for trigger_id in added_ids:
-            trigger = new_triggers[trigger_id]
+            trigger = current_triggers[trigger_id]
             if trigger.enabled:
                 updated_trigger = await self._register_trigger(flow_id, trigger)
-                new_triggers[trigger_id] = updated_trigger
+                current_triggers[trigger_id] = updated_trigger
 
         # Проверяем изменения в существующих
         for trigger_id in common_ids:
-            old_trigger = old_triggers[trigger_id]
-            new_trigger = new_triggers[trigger_id]
+            previous_trigger = previous_triggers[trigger_id]
+            current_trigger = current_triggers[trigger_id]
 
-            if self._trigger_changed(old_trigger, new_trigger):
+            if self._trigger_changed(previous_trigger, current_trigger):
                 # Перерегистрируем
-                await self._unregister_trigger(flow_id, old_trigger)
-                if new_trigger.enabled:
-                    updated_trigger = await self._register_trigger(flow_id, new_trigger)
-                    new_triggers[trigger_id] = updated_trigger
+                await self._unregister_trigger(flow_id, previous_trigger)
+                if current_trigger.enabled:
+                    updated_trigger = await self._register_trigger(flow_id, current_trigger)
+                    current_triggers[trigger_id] = updated_trigger
                 else:
                     # Отключён — обновляем статус
-                    new_trigger.status = TriggerStatus.INACTIVE
-                    new_triggers[trigger_id] = new_trigger
+                    current_trigger.status = TriggerStatus.INACTIVE
+                    current_triggers[trigger_id] = current_trigger
 
         # Обновляем конфиг
-        new_config.triggers = new_triggers
-        return new_config
+        current_config.triggers = current_triggers
+        return current_config
 
     async def register_all(self, flow_id: str, config: FlowConfig) -> FlowConfig:
         """
@@ -292,24 +292,21 @@ class TriggerRegistry:
 
     def _trigger_changed(
         self,
-        old_trigger: TriggerConfig,
-        new_trigger: TriggerConfig,
+        previous_trigger: TriggerConfig,
+        current_trigger: TriggerConfig,
     ) -> bool:
         """
         Проверяет изменился ли триггер.
 
         Сравнивает ключевые поля, игнорируя runtime данные.
         """
-        if old_trigger.enabled != new_trigger.enabled:
+        if previous_trigger.enabled != current_trigger.enabled:
             return True
 
-        if old_trigger.type != new_trigger.type:
+        if previous_trigger.type != current_trigger.type:
             return True
 
-        if old_trigger.config != new_trigger.config:
-            return True
-
-        if old_trigger.input_mapping != new_trigger.input_mapping:
+        if previous_trigger.config != current_trigger.config:
             return True
 
         return False

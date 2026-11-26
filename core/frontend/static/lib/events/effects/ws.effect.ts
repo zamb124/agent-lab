@@ -175,7 +175,7 @@ async function _getToken(): Promise<string> {
     return _cookieValue('auth_token');
 }
 
-function _newEventId(): string {
+function _generateEventId(): string {
     _requestSeq = (_requestSeq + 1) & 0xffffffff;
     const ts = Date.now().toString(36);
     const seq = _requestSeq.toString(36);
@@ -371,7 +371,7 @@ function _rejectAllPreConnect(error: WsTransportError): void {
 function _buildCommandEvent(queued: QueuedCommand): { event_id: string; type: string; company_id: string; payload: unknown; meta: Record<string, unknown> } {
     const token = _cookieValue('auth_token');
     const companyId = _sessionCompanyId(token);
-    const eventId = queued.causationEventId || _newEventId();
+    const eventId = queued.causationEventId || _generateEventId();
     return {
         event_id: eventId,
         type: queued.type,

@@ -911,7 +911,7 @@ class TestValuationErrors:
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 value_delta=None,
-                new_price=Decimal("10"),
+                unit_price=Decimal("10"),
                 description="reprice",
             )
 
@@ -929,7 +929,7 @@ class TestValuationErrors:
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 value_delta=None,
-                new_price=None,
+                unit_price=None,
                 description="reprice",
             )
         assert exc_revalue_input_invalid.value.error_code == "revalue_input_invalid"
@@ -939,7 +939,7 @@ class TestValuationErrors:
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 value_delta=Decimal("5"),
-                new_price=Decimal("10"),
+                unit_price=Decimal("10"),
                 description="reprice",
             )
 
@@ -956,7 +956,7 @@ class TestValuationErrors:
                 company_id=env.company_id,
                 product_id=env.product.product_id,
                 value_delta=Decimal("0"),
-                new_price=None,
+                unit_price=None,
                 description="reprice",
             )
 

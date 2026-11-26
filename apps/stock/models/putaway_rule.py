@@ -14,8 +14,9 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from apps.stock.models.common import STOCK_DB, new_id
+from apps.stock.models.common import STOCK_DB
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 
 
 class StockPutawayRule(PlatformModel):
@@ -100,7 +101,7 @@ class StockPutawayRule(PlatformModel):
         """Вставляет правило. rule_id новый."""
         return await cls.objects.create(
             instance=cls(
-                rule_id=new_id("pur"),
+                rule_id=generate_id("pur"),
                 company_id=company_id,
                 warehouse_id=warehouse_id,
                 product_id=product_id,

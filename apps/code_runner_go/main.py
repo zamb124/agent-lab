@@ -12,7 +12,7 @@ app = create_service_app(
     "code_runner_go",
     CodeRunnerGoSettings,
     CodeRunnerGoDi,
-    database="shared_url",
+    database=None,
     routers=[execute_router, validate_router, analyze_router, lsp_router],
     cors_origins=["*"],
     title="Platform Go Code Runner",

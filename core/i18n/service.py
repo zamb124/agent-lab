@@ -70,12 +70,12 @@ class TranslationManager:
             if loop.is_running():
 
                 def load_in_thread():
-                    new_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(new_loop)
+                    thread_loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(thread_loop)
                     try:
-                        new_loop.run_until_complete(self._load_existing_translations())
+                        thread_loop.run_until_complete(self._load_existing_translations())
                     finally:
-                        new_loop.close()
+                        thread_loop.close()
 
                 thread = threading.Thread(target=load_in_thread)
                 thread.start()

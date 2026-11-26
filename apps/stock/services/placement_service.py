@@ -49,7 +49,6 @@ from apps.stock.models.storage_rules import (
     PlacementItem,
     check_placement,
 )
-from apps.stock.services.ids import new_id
 from apps.stock.tasks.task_names import STOCK_PUTAWAY_SHADOW_RECORD
 from core.a2a.pending_call import PendingCallStatus, PlatformA2APendingCall
 from core.a2a.submit import (
@@ -66,6 +65,7 @@ from core.lanes import publish_lane_run
 from core.pagination import OffsetPage
 from core.request_scope import command_idempotency_key
 from core.types import JsonObject, require_json_object
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -542,7 +542,7 @@ class PlacementService:
                 f"Unknown putaway mode {mode}", error_code="putaway_mode_invalid"
             )
         return StockDecision(
-            decision_id=new_id("dec"),
+            decision_id=generate_id("dec"),
             company_id=company_id,
             warehouse_id=warehouse.warehouse_id,
             operation_type_id=operation_type.operation_type_id,
@@ -719,7 +719,7 @@ class PlacementService:
                 )
                 status = StockDecisionStatus.SUGGESTED
         decision = StockDecision(
-            decision_id=new_id("dec"),
+            decision_id=generate_id("dec"),
             company_id=company_id,
             warehouse_id=warehouse_id,
             operation_type_id=operation_type_id,
@@ -857,7 +857,7 @@ class PlacementService:
                 "Decision location not found", error_code="location_not_found"
             )
         decision = StockDecision(
-            decision_id=new_id("dec"),
+            decision_id=generate_id("dec"),
             company_id=company_id,
             warehouse_id=warehouse.warehouse_id,
             operation_type_id=operation_type.operation_type_id,

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest_asyncio
 
-from core.context import Context, clear_context, set_context
+from core.context import clear_context, set_context
+from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
 

@@ -13,9 +13,11 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, LLMContextPatch
-from core.context import Company, Context, User, clear_context, set_context
+from core.context import clear_context, set_context
 from core.di import require_di
 from core.llm_context import LLMContextProfile
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
 from core.types import JsonObject
 from tests.flows.agent_skills_harness import make_skill_state
 from tests.flows.durable_runtime_harness import ensure_workflow_started

@@ -308,9 +308,9 @@ export function requireEvaluationRole(role: string) {
 /**
  * @returns {string}
  */
-export function newEvaluationNodeId(prefix: string) {
+export function generateEvaluationNodeId(prefix: string) {
     if (typeof prefix !== 'string' || prefix.length === 0) {
-        throw new Error('newEvaluationNodeId: prefix required');
+        throw new Error('generateEvaluationNodeId: prefix required');
     }
     const suffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID().replace(/-/g, '').slice(0, 10)

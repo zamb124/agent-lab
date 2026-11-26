@@ -441,13 +441,13 @@ async def test_graph_page_orders_by_created_at_and_hides_other_company(unique_id
 async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: str) -> None:
     company_id = f"rel-rw-{unique_id}"
     other_company_id = f"rel-rw-other-{unique_id}"
-    old_id = f"old-{unique_id}"
-    new_id = f"new-{unique_id}"
+    from_entity_id = f"old-{unique_id}"
+    to_entity_id = f"new-{unique_id}"
     as_source = await Relationship.create(
         Relationship(
             relationship_id=f"rw-src-{unique_id}",
             company_id=company_id,
-            source_entity_id=old_id,
+            source_entity_id=from_entity_id,
             target_entity_id=f"peer-{unique_id}",
             relationship_type="link",
             namespace="default",
@@ -458,7 +458,7 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
             relationship_id=f"rw-tgt-{unique_id}",
             company_id=company_id,
             source_entity_id=f"peer2-{unique_id}",
-            target_entity_id=old_id,
+            target_entity_id=from_entity_id,
             relationship_type="link",
             namespace="default",
         )
@@ -467,23 +467,23 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
         Relationship(
             relationship_id=f"rw-foreign-{unique_id}",
             company_id=other_company_id,
-            source_entity_id=old_id,
+            source_entity_id=from_entity_id,
             target_entity_id=f"peer3-{unique_id}",
             relationship_type="link",
             namespace="default",
         )
     )
-    updated = await Relationship.update_source_and_target_entity_id(company_id, old_id, new_id)
+    updated = await Relationship.update_source_and_target_entity_id(company_id, from_entity_id, to_entity_id)
     assert updated == 2
     source_row = await Relationship.get(as_source.relationship_id)
     target_row = await Relationship.get(as_target.relationship_id)
     foreign_row = await Relationship.get(foreign.relationship_id)
-    assert source_row is not None and source_row.source_entity_id == new_id
-    assert target_row is not None and target_row.target_entity_id == new_id
-    assert foreign_row is not None and foreign_row.source_entity_id == old_id
-    assert await Relationship.update_source_and_target_entity_id(company_id, old_id, new_id) == 0
-    with pytest.raises(ValueError, match="old_entity_id and new_entity_id must differ"):
-        _ = await Relationship.update_source_and_target_entity_id(company_id, new_id, new_id)
+    assert source_row is not None and source_row.source_entity_id == to_entity_id
+    assert target_row is not None and target_row.target_entity_id == to_entity_id
+    assert foreign_row is not None and foreign_row.source_entity_id == from_entity_id
+    assert await Relationship.update_source_and_target_entity_id(company_id, from_entity_id, to_entity_id) == 0
+    with pytest.raises(ValueError, match="from_entity_id and to_entity_id must differ"):
+        _ = await Relationship.update_source_and_target_entity_id(company_id, to_entity_id, to_entity_id)
     assert (
         await Relationship.delete_by_company_and_relationship_id(
             company_id,

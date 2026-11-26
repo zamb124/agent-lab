@@ -12,7 +12,7 @@ from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.context import require_active_company
-from core.errors.boundary import PlatformNotFoundError
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.models.identity_models import (
     Namespace,
     NamespaceCRMSettings,
@@ -136,9 +136,8 @@ class NamespaceService:
         """Идемпотентно гарантирует системный default namespace текущей компании."""
         existing = await Namespace.by_name(_DEFAULT_NAMESPACE_NAME)
         if existing is not None:
-            migrated = await self._migrate_legacy_kind(existing)
-            await self._ensure_platform_namespace_authz(migrated)
-            return migrated
+            await self._ensure_platform_namespace_authz(existing)
+            return existing
         company_id = require_active_company().company_id
         namespace = Namespace(
             name=_DEFAULT_NAMESPACE_NAME,
@@ -238,12 +237,18 @@ class NamespaceService:
         crm_settings: NamespaceCRMSettings | None = None,
         sync_settings: NamespaceSyncSettings | None = None,
     ) -> Namespace:
-        """Возвращает namespace, создавая его при отсутствии (идемпотентно)."""
+        """Возвращает namespace, создавая его при отсутствии (идемпотентно).
+
+        Явный ``kind`` у существующего namespace с другим kind — ``PlatformConflictError``.
+        """
         existing = await Namespace.by_name(name)
         if existing is not None:
-            migrated = await self._migrate_legacy_kind(existing, preferred_kind=kind)
-            await self._ensure_platform_namespace_authz(migrated)
-            return migrated
+            if kind is not None and existing.kind != kind:
+                raise PlatformConflictError(
+                    f"Namespace {name} has kind {existing.kind.value}, requested {kind.value}"
+                )
+            await self._ensure_platform_namespace_authz(existing)
+            return existing
         resolved_kind = infer_namespace_kind(name, explicit=kind)
         if resolved_kind == NamespaceKind.PERSONAL:
             if owner_user_id is None:
@@ -278,9 +283,8 @@ class NamespaceService:
             existing = await self.ensure_default()
         if existing is None:
             raise ValueError(f"Namespace not found: {name}")
-        migrated = await self._migrate_legacy_kind(existing)
-        await self._ensure_platform_namespace_authz(migrated)
-        return migrated
+        await self._ensure_platform_namespace_authz(existing)
+        return existing
 
     async def set_sync_settings(
         self, name: str, sync_settings: NamespaceSyncSettings | None
@@ -308,44 +312,6 @@ class NamespaceService:
         if deletes:
             await self._authz.delete(deletes)
         return await Namespace.delete_by_name(name)
-
-    async def _migrate_legacy_kind(
-        self,
-        namespace: Namespace,
-        *,
-        preferred_kind: NamespaceKind | None = None,
-    ) -> Namespace:
-        """
-        Дописывает kind/owner для записей, созданных до введения kind.
-
-        Pydantic default уже company_workspace; technical/personal по имени.
-        """
-        inferred = infer_namespace_kind(namespace.name, explicit=preferred_kind)
-        needs_save = False
-        updates: dict[str, NamespaceKind | str | None] = {}
-        if namespace.kind != inferred and (
-            preferred_kind is not None
-            or namespace.kind == NamespaceKind.COMPANY_WORKSPACE
-            and inferred != NamespaceKind.COMPANY_WORKSPACE
-        ):
-            updates["kind"] = inferred
-            needs_save = True
-        if inferred == NamespaceKind.PERSONAL and namespace.owner_user_id is None:
-            prefix = "user-"
-            if namespace.name.startswith(prefix):
-                updates["owner_user_id"] = namespace.name[len(prefix) :]
-                updates["kind"] = NamespaceKind.PERSONAL
-                needs_save = True
-        if not needs_save:
-            return namespace
-        migrated = namespace.model_copy(update=updates)
-        _ = await self._save_row(migrated)
-        try:
-            await self._write_platform_namespace_authz(migrated)
-        except Exception:
-            _ = await self._save_row(namespace)
-            raise
-        return migrated
 
     async def _persist_new_namespace(self, namespace: Namespace) -> Namespace:
         _ = await self._save_row(namespace)

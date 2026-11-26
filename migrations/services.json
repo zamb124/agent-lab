@@ -12,7 +12,7 @@
     },
     {
       "name": "crm",
-      "models_module": "apps.crm.db",
+      "models_module": "apps.crm.models",
       "database_url_key": "crm_url"
     },
     {
@@ -57,7 +57,7 @@
     },
     {
       "name": "realtime",
-      "models_module": "apps.realtime.db.models",
+      "models_module": "apps.realtime.models",
       "database_url_key": "realtime_url"
     },
     {

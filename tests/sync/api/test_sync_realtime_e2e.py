@@ -239,8 +239,8 @@ async def test_message_updated_broadcast_on_edit(
             timeout=15.0,
         )
 
-    new_text = next(c for c in frame["payload"]["contents"] if c["type"] == "text/plain")
-    assert new_text["data"]["body"] == f"v2 {unique_id}"
+    text_content = next(c for c in frame["payload"]["contents"] if c["type"] == "text/plain")
+    assert text_content["data"]["body"] == f"v2 {unique_id}"
     assert frame["payload"].get("edited_at") is not None
 
 

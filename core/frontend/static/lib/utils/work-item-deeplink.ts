@@ -99,7 +99,8 @@ export function readWorkItemIdFromLocation(locationLike: { pathname?: string; se
     return workItemId;
 }
 
-export function hasLegacyWorkItemQuery(locationLike: { search?: string } | null | undefined): boolean {
+/** Query боковой панели `?work_item_id=` (его ставит `replaceWorkItemUrl`); при открытии приложения ведёт на canonical deep link. */
+export function hasWorkItemPanelQuery(locationLike: { search?: string } | null | undefined): boolean {
     if (!locationLike || typeof locationLike.search !== 'string') {
         return false;
     }

@@ -93,10 +93,10 @@ export function formatExecuteViewModel({ opError, lastResult }: any) {
             if (typeof changeType !== 'string') {
                 throw new Error('formatExecuteViewModel: diff entry.change_type must be a string');
             }
-            const oldVal = 'old_value' in entry ? entry.old_value : undefined;
-            const newVal = 'new_value' in entry ? entry.new_value : undefined;
+            const valueBefore = 'value_before' in entry ? entry.value_before : undefined;
+            const valueAfter = 'value_after' in entry ? entry.value_after : undefined;
             lines.push(
-                `${path} (${changeType}): ${_stringifyValue(oldVal)} \u2192 ${_stringifyValue(newVal)}`,
+                `${path} (${changeType}): ${_stringifyValue(valueBefore)} \u2192 ${_stringifyValue(valueAfter)}`,
             );
         }
     } else {

@@ -13,7 +13,7 @@ import uuid
 from core.types import JsonObject
 
 
-def new_chat_completion_id() -> str:
+def generate_chat_completion_id() -> str:
     return f"chatcmpl-{uuid.uuid4().hex}"
 
 
@@ -141,7 +141,7 @@ __all__ = [
     "build_chat_completion_chunk",
     "build_chat_completion_usage_chunk",
     "build_openai_usage",
-    "new_chat_completion_id",
+    "generate_chat_completion_id",
     "openai_error_body",
     "sse_data_line",
     "sse_done_line",

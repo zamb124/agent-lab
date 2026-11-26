@@ -225,7 +225,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
         this._selectedRunIndex = null;
         this._selectedPath = '';
         this._diffQuery = '';
-        this._valueSide = 'new';
+        this._valueSide = 'after';
         this._followLatest = true;
         this._resultsLength = 0;
         this._editor = this.useOp('flows/editor');
@@ -361,7 +361,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
         this._selectedRunIndex = runIndex;
         this._followLatest = isLatestNodeRun(results, runIndex);
         this._ensurePathForResult(findNodeRunResult(results, runIndex));
-        this._valueSide = 'new';
+        this._valueSide = 'after';
     }
 
     /**
@@ -402,7 +402,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
      */
     _selectPath(path: string) {
         this._selectedPath = path;
-        this._valueSide = 'new';
+        this._valueSide = 'after';
     }
 
     /**
@@ -421,8 +421,8 @@ export class FlowsNodeRunResultModal extends PlatformModal {
      */
     _onSideChange(event: CustomEvent) {
         const next = event.detail && event.detail.value;
-        if (next !== 'new' && next !== 'old') {
-            throw new Error('flows-node-run-result-modal: value side must be new or old');
+        if (next !== 'after' && next !== 'before') {
+            throw new Error('flows-node-run-result-modal: value side must be after or before');
         }
         this._valueSide = next;
     }
@@ -651,8 +651,8 @@ export class FlowsNodeRunResultModal extends PlatformModal {
                             density="dense"
                             .value=${this._valueSide}
                             .items=${[
-                                { value: 'old', label: this.t('node_run_result_modal.value_old') },
-                                { value: 'new', label: this.t('node_run_result_modal.value_new') },
+                                { value: 'before', label: this.t('node_run_result_modal.value_before') },
+                                { value: 'after', label: this.t('node_run_result_modal.value_after') },
                             ]}
                             @change=${this._onSideChange}
                         ></platform-segmented-control>

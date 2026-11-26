@@ -24,9 +24,10 @@ from oxyde import Field as DbField
 from oxyde import Index
 from pydantic import Field
 
-from apps.stock.models.common import STOCK_DB, new_id
+from apps.stock.models.common import STOCK_DB
 from core.models import StrictBaseModel
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -113,7 +114,7 @@ class StockRoute(PlatformModel):
         """Вставляет маршрут. route_id новый. steps None становится пустым списком и сортируется по sequence. code по умолчанию пустая строка."""
         return await cls.objects.create(
             instance=cls(
-                route_id=new_id("rte"),
+                route_id=generate_id("rte"),
                 company_id=company_id,
                 warehouse_id=warehouse_id,
                 name=name,

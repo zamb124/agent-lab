@@ -22,9 +22,10 @@ from apps.flows.src.services.platform_assistant_skills import PLATFORM_ASSISTANT
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
 from core.authz.company_sync import sync_company_member_roles
-from core.context import Context, clear_context, get_context, set_context
+from core.context import clear_context, get_context, set_context
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
+from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.ui_document.document import FlowUISkillActivity
 from tests.flows._flow_ui import conversation_blocks

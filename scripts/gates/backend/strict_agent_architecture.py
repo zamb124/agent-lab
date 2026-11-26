@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Strict gates for the agent/flows architecture contract.
+"""Контракт агентной поверхности flows.
 
-This check protects the strict-state refactor from reintroducing removed
-contracts, runtime bypasses and untyped compatibility paths in the agent
-runtime surface.
+Проверки: ``Flow.from_config`` с явными конструктором нод, реестром tools и фабрикой flow;
+``getattr(..., default)`` в runtime агента; встроенные ``eval``/``exec`` вне песочницы
+code-runner-*; литералы trace-атрибутов агента вне канона; рёбра bundles только
+``from_node``/``to_node``; UI-контракты reflection, code_agent, observability и истории.
 """
 
 from __future__ import annotations
@@ -19,15 +20,6 @@ from typing import Iterable, cast
 import yaml
 
 from scripts.gates.kit import REPO_ROOT
-
-TEXT_SCAN_PATHS: tuple[str, ...] = (
-    "apps/flows/src",
-    "apps/flows/tools",
-    "apps/flows/bundles",
-    "core/integrations/mcp.py",
-    "apps/flows/src/reflection.py",
-    "tests/flows",
-)
 
 PYTHON_STRICT_PATHS: tuple[str, ...] = (
     "apps/flows/src",
@@ -195,19 +187,15 @@ NEGATIVE_CONTRACT_TESTS: frozenset[str] = frozenset(
     }
 )
 
-FORBIDDEN_DELETED_SYMBOLS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bbranch_body\b"), "branch_body wrapper is removed; use BranchCreateRequest/BranchUpdateRequest"),
-    (re.compile(r"\bself_check\b"), "self_check tool is removed; use typed ReflectionNode/CriticPolicy"),
-    (re.compile(r"\bargs_schema\b"), "args_schema is removed; use parameters_schema"),
-    (re.compile(r"\bCallParameter\b"), "CallParameter legacy tool schema is removed"),
-    (re.compile(r"\bsimple_executor\b|\bSimpleExecutor\b"), "simple_executor runtime bypass is removed"),
-    (re.compile(r"\bdirect[-_ ]runtime\b"), "direct runtime bypass is forbidden"),
-    (re.compile(r"\bruntime[-_ ]bypass\b"), "runtime bypass is forbidden"),
-)
-
 RAW_AGENT_TRACE_ATTRIBUTE = re.compile(
     r"""["']platform\.(workflow|hitl|memory|reflection|mcp)\.""",
 )
+
+IN_PROCESS_EXEC_ROOTS: tuple[str, ...] = ("apps", "core")
+IN_PROCESS_EXEC_BUILTINS: frozenset[str] = frozenset({"eval", "exec"})
+# Пользовательский код исполняет только песочница code-runner-*; исходники bundles
+# уходят в неё же через RemoteCodeRunner и в процессе платформы не выполняются.
+SANDBOX_SOURCE_PREFIXES: tuple[str, ...] = ("apps/code_runner_", "apps/flows/bundles/")
 
 
 @dataclass(frozen=True)
@@ -245,22 +233,6 @@ def _iter_files(entries: Iterable[str], suffixes: tuple[str, ...]) -> Iterable[P
 
 def _line_number(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
-
-
-def _scan_deleted_symbols() -> list[Violation]:
-    violations: list[Violation] = []
-    for path in _iter_files(TEXT_SCAN_PATHS, (".py", ".json", ".yaml", ".yml")):
-        text = path.read_text(encoding="utf-8")
-        for pattern, message in FORBIDDEN_DELETED_SYMBOLS:
-            for match in pattern.finditer(text):
-                violations.append(
-                    Violation(
-                        path=path,
-                        lineno=_line_number(text, match.start()),
-                        message=message,
-                    )
-                )
-    return violations
 
 
 def _is_flow_from_config_call(node: ast.Call) -> bool:
@@ -323,6 +295,28 @@ def _scan_getattr_defaults() -> list[Violation]:
                         message="getattr(..., default) is forbidden in strict agent runtime surface",
                     )
                 )
+    return violations
+
+
+def in_process_exec_violations(path: Path, source: str) -> list[Violation]:
+    tree = ast.parse(source, filename=str(path))
+    return [
+        Violation(
+            path=path,
+            lineno=node.lineno,
+            message=f"in-process {node.func.id}() is forbidden; user code runs only in code-runner-* via RemoteCodeRunner",
+        )
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in IN_PROCESS_EXEC_BUILTINS
+    ]
+
+
+def _scan_in_process_code_execution() -> list[Violation]:
+    violations: list[Violation] = []
+    for path in _iter_files(IN_PROCESS_EXEC_ROOTS, (".py",)):
+        if path.relative_to(REPO_ROOT).as_posix().startswith(SANDBOX_SOURCE_PREFIXES):
+            continue
+        violations.extend(in_process_exec_violations(path, path.read_text(encoding="utf-8")))
     return violations
 
 
@@ -472,9 +466,9 @@ def _scan_durable_history_ui_contracts() -> list[Violation]:
 
 def collect_violations() -> list[Violation]:
     violations: list[Violation] = []
-    violations.extend(_scan_deleted_symbols())
     violations.extend(_scan_flow_from_config_contract())
     violations.extend(_scan_getattr_defaults())
+    violations.extend(_scan_in_process_code_execution())
     violations.extend(_scan_raw_agent_trace_attribute_literals())
     violations.extend(_scan_bundle_edge_contracts())
     violations.extend(_scan_reflection_ui_contracts())

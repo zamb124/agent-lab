@@ -389,14 +389,14 @@ def _sync_manifest_from_icon_files(
         if server_id in entries_by_id:
             continue
         rel_file = f"icons/{icon_path.name}"
-        new_entry: dict[str, object] = {
+        branding_entry: dict[str, object] = {
             "server_id": server_id,
             "file": rel_file,
             "source": "recovered-local",
             "license": "unknown",
         }
-        entries_raw.append(new_entry)
-        entries_by_id[server_id] = new_entry
+        entries_raw.append(branding_entry)
+        entries_by_id[server_id] = branding_entry
         synced += 1
     return synced
 
@@ -495,14 +495,14 @@ def fetch_icons_from_registry(
             icon_path.write_bytes(payload)
             entry = entries_by_id.get(row.server_id)
             if entry is None:
-                new_entry: dict[str, object] = {
+                branding_entry: dict[str, object] = {
                     "server_id": row.server_id,
                     "file": rel_file,
                     "source": source,
                     "license": license_name,
                 }
-                entries_raw.append(new_entry)
-                entries_by_id[row.server_id] = new_entry
+                entries_raw.append(branding_entry)
+                entries_by_id[row.server_id] = branding_entry
             else:
                 entry["file"] = rel_file
                 entry["source"] = source
@@ -578,14 +578,14 @@ def fetch_icons(
             icon_path.write_bytes(payload)
             entry = entries_by_id.get(server_id)
             if entry is None:
-                new_entry: dict[str, object] = {
+                branding_entry: dict[str, object] = {
                     "server_id": server_id,
                     "file": rel_file,
                     "source": source,
                     "license": license_name,
                 }
-                entries_raw.append(new_entry)
-                entries_by_id[server_id] = new_entry
+                entries_raw.append(branding_entry)
+                entries_by_id[server_id] = branding_entry
             else:
                 entry["file"] = rel_file
                 entry["source"] = source

@@ -34,12 +34,12 @@ def report_path(worker_id: str, nodeid: str) -> Path:
 def write_test_report(report: UiPerfTestReport) -> Path:
     path = report_path(report.worker_id, report.nodeid)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    _ = tmp.write_text(
+    staging_path = path.with_suffix(".json.tmp")
+    _ = staging_path.write_text(
         report.model_dump_json(indent=2),
         encoding="utf-8",
     )
-    os.replace(tmp, path)
+    os.replace(staging_path, path)
     return path
 
 
@@ -163,7 +163,7 @@ def rebuild_summary() -> Path | None:
             lines.append(row)
 
     lines.append("")
-    tmp = summary_path.with_suffix(".md.tmp")
-    _ = tmp.write_text("\n".join(lines), encoding="utf-8")
-    os.replace(tmp, summary_path)
+    staging_path = summary_path.with_suffix(".md.tmp")
+    _ = staging_path.write_text("\n".join(lines), encoding="utf-8")
+    os.replace(staging_path, summary_path)
     return summary_path

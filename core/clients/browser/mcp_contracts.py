@@ -55,7 +55,7 @@ class ToolNavigateArgs(BaseModel):
     snapshot: bool = False
     capture_pdf: bool = False
     navigation_timeout_ms: int = Field(default=5_000, ge=1000)
-    new_tab: bool = True
+    fresh_page: bool = False
 
 
 class ToolObserveArgs(BaseModel):

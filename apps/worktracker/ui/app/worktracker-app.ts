@@ -24,7 +24,7 @@ import {
     replaceWorkItemUrl,
     readWorkItemIdFromLocation,
     readWorkItemIdFromPathname,
-    hasLegacyWorkItemQuery,
+    hasWorkItemPanelQuery,
 } from '@platform/lib/utils/work-item-deeplink.js';
 import { buildWorktrackerAssistantContext } from '../_helpers/platform-assistant-context.js';
 
@@ -197,7 +197,7 @@ export class WorktrackerApp extends PlatformApp {
         if (fromPath.length > 0) {
             return;
         }
-        if (hasLegacyWorkItemQuery(location)) {
+        if (hasWorkItemPanelQuery(location)) {
             const workItemId = readWorkItemIdFromLocation(location);
             this.dispatch(
                 CoreEvents.ROUTER_NAVIGATE_REQUESTED,

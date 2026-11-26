@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from core.config import get_settings
+
 
 def normalize_openai_v1_base_url(url: str) -> str:
     """
@@ -30,15 +32,11 @@ def openai_v1_base_url(service_url: str) -> str:
 
 def provider_litserve_service_url() -> str:
     """Канонический адрес provider_litserve для текущего процесса (без ``/v1``)."""
-    from core.config import get_settings
-
     return get_settings().server.get_service_url("provider_litserve")
 
 
 def provider_litserve_api_key() -> str | None:
     """Ключ для ``Authorization: Bearer`` на ``/v1`` (``LIT_SERVER_API_KEY`` на поде)."""
-    from core.config import get_settings
-
     key = get_settings().provider_litserve.lit_server_api_key
     if key is None or not key.strip():
         return None

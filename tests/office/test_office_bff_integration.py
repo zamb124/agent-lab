@@ -153,14 +153,14 @@ async def test_office_empty_document_list_rename_delete(office_client, auth_head
     assert "created_by_display_name" in match
     assert "created_by_avatar_url" in match
 
-    new_title = f"Renamed {unique_id}"
+    renamed_title = f"Renamed {unique_id}"
     pr = await office_client.patch(
         f"/documents/api/v1/documents/{file_id}",
         headers=auth_headers_system,
-        json={"title": new_title},
+        json={"title": renamed_title},
     )
     assert pr.status_code == 200
-    assert pr.json()["title"] == new_title
+    assert pr.json()["title"] == renamed_title
 
     dr = await office_client.delete(
         f"/documents/api/v1/documents/{file_id}",
@@ -386,8 +386,8 @@ async def test_onlyoffice_callback_saves_to_s3(
     file_id = cr.json()["file_id"]
     file_id = cr.json()["file_id"]
 
-    new_body = b"replaced-by-onlyoffice-callback-pipeline"
-    office_saved_file_http["set_body"](new_body)
+    replacement_body = b"replaced-by-onlyoffice-callback-pipeline"
+    office_saved_file_http["set_body"](replacement_body)
 
     integ = get_office_settings().office
     ctx_tok = encode_callback_context_token(
@@ -411,9 +411,9 @@ async def test_onlyoffice_callback_saves_to_s3(
 
     meta = await office_di.files_service.get(file_id)
     assert meta is not None
-    expected_checksum = hashlib.sha256(new_body).hexdigest()
+    expected_checksum = hashlib.sha256(replacement_body).hexdigest()
     assert meta.checksum == expected_checksum
-    assert meta.file_size == len(new_body)
+    assert meta.file_size == len(replacement_body)
 
     er = await office_client.get(
         f"/documents/api/v1/documents/{file_id}/editor-config",
@@ -435,7 +435,7 @@ async def test_onlyoffice_callback_saves_to_s3(
 
     meta_after = await office_di.files_service.get(file_id)
     assert meta_after.checksum == expected_checksum
-    assert meta_after.file_size == len(new_body)
+    assert meta_after.file_size == len(replacement_body)
 
 
 @pytest.mark.asyncio

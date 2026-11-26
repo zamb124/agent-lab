@@ -74,7 +74,7 @@ from core.clients.llm.openai_api_codec import (
     build_chat_completion_chunk,
     build_chat_completion_usage_chunk,
     build_openai_usage,
-    new_chat_completion_id,
+    generate_chat_completion_id,
     openai_error_body,
     sse_data_line,
     sse_done_line,
@@ -675,7 +675,7 @@ async def _stream_llm_proxy_sse(
     llm: LLMClient | MockLLM,
     response_model_id: str,
 ) -> AsyncIterator[bytes]:
-    completion_id = new_chat_completion_id()
+    completion_id = generate_chat_completion_id()
     yield sse_data_line(
         build_chat_completion_chunk(
             completion_id=completion_id,
@@ -773,7 +773,7 @@ def _openai_messages_from_body(body: OpenAIChatCompletionsRequest) -> list[JsonO
 
 
 async def _stream_lara_sse(*, model_id: str, content: str) -> AsyncIterator[bytes]:
-    completion_id = new_chat_completion_id()
+    completion_id = generate_chat_completion_id()
     yield sse_data_line(
         build_chat_completion_chunk(
             completion_id=completion_id,
@@ -931,7 +931,7 @@ async def dispatch_chat_completions(
             )
         return JSONResponse(
             build_chat_completion(
-                completion_id=new_chat_completion_id(),
+                completion_id=generate_chat_completion_id(),
                 model_id=requested_model,
                 content=content,
                 tool_calls=None,
@@ -989,7 +989,7 @@ async def dispatch_chat_completions(
     finish_reason = "tool_calls" if tool_calls_json else "stop"
     return JSONResponse(
         build_chat_completion(
-            completion_id=new_chat_completion_id(),
+            completion_id=generate_chat_completion_id(),
             model_id=response_model_id,
             content=content,
             tool_calls=tool_calls_json,

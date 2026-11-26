@@ -141,15 +141,15 @@ async def test_public_open_edit_permission_viewer_save_updates_content(
     )
     open_body = await public_open(office_client, token)
     save_url = parse_text_save_url(open_body)
-    new_content = b"after-content-by-guest"
+    guest_content = b"after-content-by-guest"
 
-    save_response = await office_client.post(save_url, content=new_content)
+    save_response = await office_client.post(save_url, content=guest_content)
     assert save_response.status_code == 204
 
     stream_url = parse_text_stream_url(open_body)
     stream_response = await office_client.get(stream_url)
     assert stream_response.status_code == 200
-    assert stream_response.content == new_content
+    assert stream_response.content == guest_content
 
 
 @pytest.mark.asyncio
@@ -186,7 +186,7 @@ async def test_viewer_stream_old_token_after_rotate_forbidden(
     )
     token, _body = await enable_document_link(office_client, auth_headers_system, file_id)
     open_body = await public_open(office_client, token)
-    old_stream_url = parse_text_stream_url(open_body)
+    first_stream_url = parse_text_stream_url(open_body)
 
     rotate = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/access/link/rotate",
@@ -194,8 +194,8 @@ async def test_viewer_stream_old_token_after_rotate_forbidden(
     )
     assert rotate.status_code == 200
 
-    old_stream = await office_client.get(old_stream_url)
-    assert old_stream.status_code == 403
+    first_stream = await office_client.get(first_stream_url)
+    assert first_stream.status_code == 403
 
 
 @pytest.mark.asyncio

@@ -160,7 +160,7 @@ def _orchestrator_task(*, cron: str) -> PlatformScheduledTask:
 
 
 @pytest.mark.asyncio
-async def test_ensure_search_crawl_schedules_reconciles_legacy_orchestrator_cron() -> None:
+async def test_ensure_search_crawl_schedules_reconciles_drifted_orchestrator_cron() -> None:
     service = _InMemorySchedulerService([_orchestrator_task(cron="0 */6 * * *")])
 
     await ensure_search_crawl_schedules(scheduler_service=service)

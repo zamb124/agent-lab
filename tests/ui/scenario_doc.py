@@ -372,8 +372,8 @@ def prepare_flat_screenshot_output(out_dir: Path, instruction_slug: str) -> Path
         shutil.rmtree(legacy_dir)
     elif legacy_dir.exists():
         legacy_dir.unlink()
-    for old_image in out_dir.glob(f"{instruction_slug}--*.png"):
-        old_image.unlink()
+    for stale_image in out_dir.glob(f"{instruction_slug}--*.png"):
+        stale_image.unlink()
     return out_dir
 
 

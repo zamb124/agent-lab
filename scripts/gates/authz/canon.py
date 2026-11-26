@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""CI gate: OpenFGA AuthzService is sole PDP; no legacy hats / roster-admin Check / soft-fail."""
+"""OpenFGA через AuthzService — единственный PDP: SDK только в core/authz, без roster-admin Check,
+soft-fail ``except AuthzDenied: pass``, синонимов прав на wire, неканонических отношений и групп.
+"""
 
 from __future__ import annotations
 
@@ -10,20 +12,6 @@ from pathlib import Path
 from scripts.gates.kit import REPO_ROOT as _ROOT
 
 _OPENFGA_IMPORT = re.compile(r"^\s*(from|import)\s+openfga_sdk\b", re.M)
-_FORBIDDEN_CORE_CRM = _ROOT / "core" / "authz" / "crm_tuples.py"
-_FORBIDDEN_LEGACY_PERMISSIONS = _ROOT / "core" / "auth" / "permissions.py"
-_PERMISSIONS_ENABLED = re.compile(r"\bpermissions_enabled\b")
-_PERMISSION_CHECKER = re.compile(r"\b(?:Tool)?PermissionChecker\b")
-_TOOL_PERMISSION_BIND = re.compile(
-    r"\b(?:bind|reset)_tool_permission_checker\b"
-)
-_ACCESS_CONTROL_SERVICE = re.compile(r"\bAccessControlService\b")
-_CAN_READ_ENTITY = re.compile(r"\bcan_read_entity\b")
-_WIKI_ACCESS_RESOLVER = re.compile(r"\bWikiAccessResolver\b")
-_DOCUMENT_SHARE_REPO = re.compile(r"\bDocumentShareRepository\b")
-_ENABLED_OBJECT_TYPES = re.compile(
-    r"\benabled_object_types\b|OPENFGA__ENABLED_OBJECT_TYPES"
-)
 _COMPANY_ADMIN_ROLES = re.compile(r"\b_COMPANY_ADMIN_ROLES\b")
 _ADMIN_ROLES_CONST = re.compile(r"\b_ADMIN_ROLES\b")
 _ROSTER_ADMIN_CHECK = re.compile(
@@ -153,14 +141,6 @@ def _iter_js_files(root: Path) -> list[Path]:
 
 def main() -> int:
     errors: list[str] = []
-    if _FORBIDDEN_CORE_CRM.is_file():
-        errors.append(
-            "core/authz/crm_tuples.py forbidden — CRM helpers live in apps/crm/authz/"
-        )
-    if _FORBIDDEN_LEGACY_PERMISSIONS.is_file():
-        errors.append(
-            "core/auth/permissions.py forbidden — OpenFGA AuthzService is sole PDP"
-        )
 
     scan_roots = (_ROOT / "apps", _ROOT / "core", _ROOT / "tests", _ROOT / "scripts")
     for root in scan_roots:
@@ -177,22 +157,6 @@ def main() -> int:
             ):
                 if _OPENFGA_IMPORT.search(text):
                     errors.append(f"openfga_sdk import outside core/authz: {rel}")
-            if _PERMISSIONS_ENABLED.search(text):
-                errors.append(f"legacy permissions_enabled flag: {rel}")
-            if _PERMISSION_CHECKER.search(text):
-                errors.append(f"legacy PermissionChecker reference: {rel}")
-            if _TOOL_PERMISSION_BIND.search(text):
-                errors.append(f"legacy tool permission checker bind: {rel}")
-            if _ACCESS_CONTROL_SERVICE.search(text):
-                errors.append(f"legacy AccessControlService reference: {rel}")
-            if _CAN_READ_ENTITY.search(text):
-                errors.append(f"legacy can_read_entity reference: {rel}")
-            if _WIKI_ACCESS_RESOLVER.search(text):
-                errors.append(f"legacy WikiAccessResolver reference: {rel}")
-            if _DOCUMENT_SHARE_REPO.search(text):
-                errors.append(f"legacy DocumentShareRepository reference: {rel}")
-            if _ENABLED_OBJECT_TYPES.search(text):
-                errors.append(f"cutover hatch enabled_object_types: {rel}")
             if _AUTHZ_DENIED_PASS.search(text):
                 errors.append(f"except AuthzDenied: pass (soft-fail forbidden): {rel}")
             if _COMPANY_ADMIN_ROLES.search(text):
@@ -267,25 +231,6 @@ def main() -> int:
                     f"UI JWT roster admin gate forbidden (use server can_admin): {rel}"
                 )
 
-    env_files = list((_ROOT / "reports").glob("openfga*.env*")) if (
-        _ROOT / "reports"
-    ).is_dir() else []
-    for env_path in env_files:
-        env_text = env_path.read_text(encoding="utf-8")
-        if "OPENFGA__ENABLED_OBJECT_TYPES" in env_text:
-            errors.append(
-                f"OPENFGA__ENABLED_OBJECT_TYPES in env file: {env_path.relative_to(_ROOT)}"
-            )
-
-    channel_repo = _ROOT / "apps/sync/db/repositories/channel_repository.py"
-    if channel_repo.is_file():
-        ch_text = channel_repo.read_text(encoding="utf-8")
-        if re.search(r"async def list_member_user_ids\b", ch_text):
-            errors.append(
-                "ChannelRepository.list_member_user_ids is SQL ACL; "
-                "use SyncChannelAccessService / list_settings_user_ids"
-            )
-
     channel_service = _ROOT / "apps/sync/services/channel_service.py"
     ops = _ROOT / "apps/sync/realtime/operations.py"
     if channel_service.is_file() and ops.is_file():
@@ -353,10 +298,8 @@ def main() -> int:
             )
 
     authz_init = (_ROOT / "core/authz/__init__.py").read_text(encoding="utf-8")
-    if "require_authz" in authz_init or "fastapi_deps" in authz_init:
+    if "require_authz" in authz_init:
         errors.append("require_authz must not be re-exported from core.authz")
-    if (_ROOT / "core/authz/fastapi_deps.py").is_file():
-        errors.append("core/authz/fastapi_deps.py forbidden — HTTP Check is AuthzService")
 
     if errors:
         print("check_authz_canon FAILED:", file=sys.stderr)

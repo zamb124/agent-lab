@@ -449,7 +449,7 @@ class WikiPage(PlatformModel):
         page_ids: list[str],
         root_page_id: str,
         depth_shift: int,
-        new_parent_page_id: str | None,
+        parent_page_id: str | None,
         moved_page_id: str,
     ) -> None:
         """Перенести поддерево в другой namespace одной транзакцией."""
@@ -470,7 +470,7 @@ class WikiPage(PlatformModel):
             _ = await cls.objects.filter(
                 company_id=company_id,
                 wiki_page_id=moved_page_id,
-            ).update(using="wiki", parent_page_id=new_parent_page_id)
+            ).update(using="wiki", parent_page_id=parent_page_id)
             _ = await WikiRevision.objects.filter(
                 company_id=company_id,
                 namespace=source_namespace,

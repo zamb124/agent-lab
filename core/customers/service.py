@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from core.customers.contracts import CustomerMe, new_id
+from core.customers.contracts import CustomerMe
 from core.customers.enums import (
     CustomerIdentityProvider,
     CustomerStatus,
@@ -14,6 +14,7 @@ from core.customers.enums import (
 )
 from core.customers.models import Customer, CustomerIdentity
 from core.customers.ref import CustomerRef
+from core.utils.ids import generate_id
 
 
 class CustomerService:
@@ -26,7 +27,7 @@ class CustomerService:
         found = await Customer.get_by_phone(phone_e164)
         if found is not None:
             return found
-        customer = Customer(customer_id=new_id("cust"), phone_e164=phone_e164, name=name)
+        customer = Customer(customer_id=generate_id("cust"), phone_e164=phone_e164, name=name)
         return await Customer.objects.create(instance=customer)
 
     async def get(self, customer_id: str) -> Customer | None:
@@ -47,7 +48,7 @@ class CustomerService:
         if existing is not None:
             return existing
         identity = CustomerIdentity(
-            identity_id=new_id("custid"),
+            identity_id=generate_id("custid"),
             customer_id=customer_id,
             provider=provider,
             provider_user_id=provider_user_id,

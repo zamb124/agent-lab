@@ -98,11 +98,11 @@ async def _send_new_event_notifications(
     company_id: str,
     user_id: str,
     provider: CalendarProvider,
-    new_event_ids: set[str],
+    created_event_ids: set[str],
     dedup_ttl_seconds: int,
 ) -> int:
     sent = 0
-    for event_id in new_event_ids:
+    for event_id in created_event_ids:
         dedup_key = f"calendar:notify:{company_id}:{user_id}:{provider.value}:{event_id}"
         existing = await di.shared_storage.get(key=dedup_key)
         if existing is not None:
@@ -179,18 +179,18 @@ async def _sync_single_integration(
             start_at=start_at,
             end_at=end_at,
         )
-        new_event_ids = after_ids - before_ids
-        if not integration.settings.notifications_enabled or len(new_event_ids) == 0:
-            return len(new_event_ids), 0
+        created_event_ids = after_ids - before_ids
+        if not integration.settings.notifications_enabled or len(created_event_ids) == 0:
+            return len(created_event_ids), 0
         sent = await _send_new_event_notifications(
             di=di,
             company_id=integration.company_id,
             user_id=integration.user_id,
             provider=provider,
-            new_event_ids=new_event_ids,
+            created_event_ids=created_event_ids,
             dedup_ttl_seconds=dedup_ttl_seconds,
         )
-        return len(new_event_ids), sent
+        return len(created_event_ids), sent
 
 
 @platform_task(TASK_CALENDAR_SYNC_TICK)
@@ -300,9 +300,9 @@ async def calendar_sync_tick(
                 exc_info=(type(outcome), outcome, outcome.__traceback__),
             )
             continue
-        new_events_count, sent_notifications = outcome
+        created_events_count, sent_notifications = outcome
         stats.integrations_success += 1
-        stats.events_new += new_events_count
+        stats.events_new += created_events_count
         stats.notifications_sent += sent_notifications
 
     logger.info(

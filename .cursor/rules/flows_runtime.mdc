@@ -21,7 +21,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 - `activity_tasks` (`ActivityTask`: identity, `input_hash`, `idempotency_key`, `side_effect_policy` `pure`/`idempotent`/`non_idempotent`) и `activity_attempts` (`ActivityAttempt`: попытка, статус, lease). `ActivityTask.any_activity_record(*, company_id, session_id, execution_branch_id, activity_id=None, idempotency_key=None) -> ActivityRecord | None` — запись ветки по `activity_id` или `idempotency_key`. Задача через `.first()` без порядка: какая взята, не задано. Попытка — `ActivityAttempt.latest_by_attempt_desc(activity_id, *, for_update) -> ActivityAttempt | None`, `ORDER BY attempt DESC`. Нет строки — `None`. Нет ни одного ключа — `ValueError` с текстом `activity_id or idempotency_key is required`. Нет попытки — `RuntimeError`. `completed_result` возвращает `result_json` только у `completed`: нет записи или другой статус — `None`, другой `input_hash` — `ValueError`.
 - `ExecutionState` (`apps/flows/src/state/execution_state.py`) — нативный Pydantic во всём runtime; сериализация — только на границах (snapshot, event, TaskIQ, API, tracing). Граф нод и JSON flow в state не хранятся; ресурсы — `FlowFactory.get_resource_maps(...)`.
 - `session_id` = `{flow_id}:{context_id}`; один `context_id` — одна durable-беседа, каждый ход (текст или `ui-action`) — новый `task_id` в ней.
-- Итог задачи — `terminal_task_state` + `terminal_task_error`; имена `terminal_status`, `terminal_error` запрещены.
+- Итог задачи — `terminal_task_state` + `terminal_task_error`.
 
 ## Инварианты
 
@@ -84,5 +84,5 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 ## Гейты
 
 - `scripts/gates/backend/model_files.py` (`make lint`) — одна таблица durable execution на файл `apps/flows/src/durable_execution/models/`.
-- `scripts/gates/backend/strict_agent_architecture.py` (`make lint`) — удалённые runtime-символы flows.
+- `scripts/gates/backend/strict_agent_architecture.py` (`make lint`) — `Flow.from_config` с явными конструктором нод, реестром tools и фабрикой flow; `getattr(..., default)` в runtime агента запрещён.
 - Инварианты ledger (append-only, activity key, boundary-коммит) `[без гейта]`.

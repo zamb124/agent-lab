@@ -344,7 +344,7 @@ class AccessRequestService:
 
             # Создаем relationship в новой компании
 
-            new_rel = Relationship(
+            copied_rel = Relationship(
                 relationship_id=str(uuid.uuid4()),
                 company_id=copy.company_id,
                 namespace=rel.namespace,
@@ -355,7 +355,7 @@ class AccessRequestService:
                 confidence=rel.confidence,
                 attributes=rel.attributes,
             )
-            _ = await Relationship.create(new_rel)
+            _ = await Relationship.create(copied_rel)
 
         logger.info(
             "crm.entity.deep_copy_created",

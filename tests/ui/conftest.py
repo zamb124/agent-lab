@@ -158,7 +158,7 @@ async def _ui_e2e_company_resources(
             await crm_di.company_init_service.initialize_company(company_id)
 
 
-async def _new_browser_context(
+async def _open_browser_context(
     browser: Browser,
     *,
     with_test_scope: bool = True,
@@ -199,7 +199,7 @@ async def _close_browser_context(context: BrowserContext) -> None:
 @pytest_asyncio.fixture
 async def page(_browser_session: Browser) -> Page:
     """Браузер без cookie — редирект на логин / embed host без X-Test-Scope."""
-    context = await _new_browser_context(_browser_session, with_test_scope=False)
+    context = await _open_browser_context(_browser_session, with_test_scope=False)
     p = await context.new_page()
     yield p
     await _close_browser_context(context)
@@ -212,7 +212,7 @@ async def ui_page_anonymous(page: Page) -> Page:
 
 
 async def _authenticated_page(browser: Browser, token: str) -> tuple[Page, BrowserContext]:
-    context = await _new_browser_context(browser)
+    context = await _open_browser_context(browser)
     await add_auth_token_cookie(context, token)
     page = await context.new_page()
     return page, context

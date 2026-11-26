@@ -322,6 +322,30 @@ class FileRecord(PlatformModel):
         return await rows.order_by("original_name").limit(limit).all()
 
     @classmethod
+    async def list_alive_by_updated_at_desc(
+        cls,
+        company_id: str,
+        *,
+        name_query: str,
+        limit: int,
+    ) -> list[Self]:
+        """Живые файлы компании, ORDER BY updated_at DESC, не больше limit.
+
+        Пустой name_query не фильтрует имя. Непустой — original_name содержит подстроку
+        без учёта регистра. Каталог не обязателен: сюда входят и файлы code node.
+        """
+        if company_id == "":
+            raise ValueError("company_id is required")
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        rows = cls.objects.filter(company_id=company_id, deleted_at__isnull=True).exclude(
+            status=FileStatus.DELETED
+        )
+        if name_query != "":
+            rows = rows.filter(original_name__icontains=name_query)
+        return await rows.order_by("-updated_at").limit(limit).all()
+
+    @classmethod
     async def mark_trashed(cls, record: Self, *, user_id: str, deleted_at: datetime) -> Self:
         record.deleted_at = deleted_at
         record.deleted_by_user_id = user_id

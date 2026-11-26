@@ -535,13 +535,13 @@ def _try_antiword(raw: bytes) -> str | None:
     antiword = shutil.which("antiword")
     if antiword is None:
         return None
-    with tempfile.NamedTemporaryFile(suffix=".doc", delete=False) as tmp:
-        _ = tmp.write(raw)
-        tmp_path = tmp.name
+    with tempfile.NamedTemporaryFile(suffix=".doc", delete=False) as doc_file:
+        _ = doc_file.write(raw)
+        doc_path = doc_file.name
     try:
-        proc = subprocess.run([antiword, tmp_path], capture_output=True, timeout=60)
+        proc = subprocess.run([antiword, doc_path], capture_output=True, timeout=60)
     finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        Path(doc_path).unlink(missing_ok=True)
     if proc.returncode != 0:
         return None
     text = proc.stdout.decode("utf-8", errors="replace").strip()
@@ -1728,12 +1728,12 @@ def _read_epub_sync(
     typed_epub = module_sdk(epub, _EpubModule)
 
     # ebooklib читает только с диска, поэтому пишем во временный файл
-    with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as tmp:
-        _ = tmp.write(raw)
-        tmp_path = tmp.name
+    with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as epub_file:
+        _ = epub_file.write(raw)
+        epub_path = epub_file.name
     try:
         try:
-            book = typed_epub.read_epub(tmp_path)
+            book = typed_epub.read_epub(epub_path)
         except Exception as exc:
             raise FileReadError(f"Failed to open EPUB: {file_name}") from exc
         pages: list[ReadPage] = []
@@ -1750,7 +1750,7 @@ def _read_epub_sync(
                     )
                 )
     finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        Path(epub_path).unlink(missing_ok=True)
     if not pages:
         raise FileReadError(f"EPUB contains no documents: {file_name}")
     return FileReadResult(
@@ -1773,12 +1773,12 @@ def _read_msg_sync(
     del opts
     typed_extract_msg = module_sdk(extract_msg, _ExtractMsgModule)
 
-    with tempfile.NamedTemporaryFile(suffix=".msg", delete=False) as tmp:
-        _ = tmp.write(raw)
-        tmp_path = tmp.name
+    with tempfile.NamedTemporaryFile(suffix=".msg", delete=False) as msg_file:
+        _ = msg_file.write(raw)
+        msg_path = msg_file.name
     try:
         try:
-            msg = typed_extract_msg.openMsg(tmp_path)
+            msg = typed_extract_msg.openMsg(msg_path)
         except Exception as exc:
             raise FileReadError(f"Failed to open MSG: {file_name}") from exc
         try:
@@ -1806,7 +1806,7 @@ def _read_msg_sync(
         finally:
             msg.close()
     finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        Path(msg_path).unlink(missing_ok=True)
     if not text.strip():
         raise FileReadError(f"MSG is empty: {file_name}")
     return FileReadResult(

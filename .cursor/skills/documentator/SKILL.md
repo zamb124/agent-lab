@@ -205,8 +205,8 @@ Fallback из `label_en`/`label` существует только для сов
     → ScenarioRecorder.finalize()
     → docs/scenarios/<service>/<tag>/<slug>/README*.md
       + <slug>--<номер>-<screenshot_name>.png в том же каталоге
-    → check_scenario_docs_quality.py
-    → docs_prepare.py и опубликованная документация
+    → scripts/gates/repo/scenario_docs_quality.py
+    → scripts/docs/prepare.py (make doc) и опубликованная документация
 ```
 
 `scripts/gates/repo/scenario_docs_quality.py` проверяет технический минимум, taxonomy, плоское размещение PNG и формат имени. Его успешный результат **не означает**, что учебный контракт этого skill выполнен.
@@ -230,7 +230,7 @@ Fallback из `label_en`/`label` существует только для сов
 
 **Seed:** использовать `httpx2` с auth cookie или готовый repo helper, а не `page.evaluate(fetch)`. Технически подготовленные данные не выдавать за действия пользователя.
 
-**Эталоны механики:** [`test_sync_complete_guide.py`](../../../tests/ui/e2e/test_sync_complete_guide.py) показывает использование `details`; [`test_flows_api_console_docs.py`](../../../tests/ui/e2e/test_flows_api_console_docs.py) показывает двуязычные `details`. Не копировать их объём целиком: новый сценарий обязан укладываться в 1–2 минуты и 4–7 шагов.
+**Эталоны механики:** [`test_sync_complete_guide.py`](../../../tests/ui/e2e/test_sync_complete_guide.py) показывает использование `details`; [`test_frontend_doc_console.py`](../../../tests/ui/e2e/test_frontend_doc_console.py) показывает двуязычные `details`/`details_en`. Не копировать их объём целиком: новый сценарий обязан укладываться в 1–2 минуты и 4–7 шагов.
 
 ## Локализация
 
@@ -276,7 +276,7 @@ Cookies из [`browser_auth.py`](../../../tests/ui/browser_auth.py): `auth_token
 
 ## Embed / ESM
 
-- Embed-бандлы собираются self-contained; [`check_embed_esm_closure.py`](../../../scripts/gates/frontend/embed_esm_closure.py) проверяет, что в `embed-dist` нет bare-спецификаторов и внешних URL.
+- Embed-бандлы собираются self-contained; [`embed_esm_closure.py`](../../../scripts/gates/frontend/embed_esm_closure.py) проверяет, что в `embed-dist` нет bare-спецификаторов и внешних URL.
 - `embed_browser_http_stack_ready` должен зависеть от `secrets_service`, если flow использует переменные.
 - Host page и API base должны использовать согласованный origin `localhost:9004`.
 

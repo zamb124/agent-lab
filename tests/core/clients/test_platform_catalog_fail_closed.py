@@ -200,7 +200,7 @@ async def test_sync_empty_catalog_does_not_delete_existing_records(
 ) -> None:
     server = _JsonGetServer(status=200, payload={"data": []})
     await server.start()
-    old_settings = flows_get_settings()
+    original_settings = flows_get_settings()
     model_id = f"keep-{unique_id}"
     existing = AIModelRecord(
         provider="groq",
@@ -212,9 +212,9 @@ async def test_sync_empty_catalog_does_not_delete_existing_records(
     await AIModelRecord.set(existing)
     try:
         flows_set_settings(
-            old_settings.model_copy(
+            original_settings.model_copy(
                 update={
-                    "llm": old_settings.llm.model_copy(
+                    "llm": original_settings.llm.model_copy(
                         update={
                             "groq": GroqProviderConfig(
                                 api_key="sk-test",
@@ -232,7 +232,7 @@ async def test_sync_empty_catalog_does_not_delete_existing_records(
         assert stored is not None
         assert stored.model_id == model_id
     finally:
-        flows_set_settings(old_settings)
+        flows_set_settings(original_settings)
         await server.close()
 
 
@@ -243,7 +243,7 @@ async def test_sync_http_500_does_not_empty_catalog(
 ) -> None:
     server = _JsonGetServer(status=500, payload={"error": "fail"})
     await server.start()
-    old_settings = flows_get_settings()
+    original_settings = flows_get_settings()
     model_id = f"keep-500-{unique_id}"
     existing = AIModelRecord(
         provider="groq",
@@ -255,9 +255,9 @@ async def test_sync_http_500_does_not_empty_catalog(
     await AIModelRecord.set(existing)
     try:
         flows_set_settings(
-            old_settings.model_copy(
+            original_settings.model_copy(
                 update={
-                    "llm": old_settings.llm.model_copy(
+                    "llm": original_settings.llm.model_copy(
                         update={
                             "groq": GroqProviderConfig(
                                 api_key="sk-test",
@@ -275,5 +275,5 @@ async def test_sync_http_500_does_not_empty_catalog(
         assert stored is not None
         assert stored.model_id == model_id
     finally:
-        flows_set_settings(old_settings)
+        flows_set_settings(original_settings)
         await server.close()

@@ -12,8 +12,9 @@ from typing import Any, Dict
 
 import pytest
 
-from core.context import Context, clear_context, set_context
+from core.context import clear_context, set_context
 from core.files.file_ref import FileRef
+from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,

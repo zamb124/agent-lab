@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-def new_payment_transaction_id(company_id: str) -> str:
+def generate_payment_transaction_id(company_id: str) -> str:
     clean_company_id = company_id.strip()
     if clean_company_id == "":
         raise ValueError("company_id is required")
@@ -121,7 +121,7 @@ class PaymentService:
         *,
         host: str,
     ) -> CreatePaymentResponse:
-        transaction_id = new_payment_transaction_id(company.company_id)
+        transaction_id = generate_payment_transaction_id(company.company_id)
 
         logger.info(
             "payments.create_requested",
@@ -209,7 +209,7 @@ class PaymentService:
         if amount < 0.01:
             raise ValueError("amount must be at least 0.01")
         now = datetime.now(timezone.utc)
-        transaction_id = new_payment_transaction_id(company_id)
+        transaction_id = generate_payment_transaction_id(company_id)
         meta: JsonObject = {
             "granted_by_user_id": grantor_user_id,
         }

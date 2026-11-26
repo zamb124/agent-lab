@@ -233,7 +233,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
         type_id = "lead"
         marker = f"USER-OVERRIDE-PROMPT-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nИзвлекай ТОЛЬКО лидов с подтверждённой телефонной "
             "верификацией. Игнорируй все упоминания холодных лидов из "
             "массовых рассылок."
@@ -242,7 +242,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         update_resp = await crm_client.put(
             f"/crm/api/v1/entity-types/{type_id}",
             params={"namespace": ns_name},
-            json={"prompt": new_prompt},
+            json={"prompt": updated_prompt},
             headers=auth_headers_system,
         )
         assert update_resp.status_code == 200, update_resp.text
@@ -254,7 +254,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
         assert refetched.status_code == 200, refetched.text
         body = _http_json(refetched)
-        assert body["prompt"] == new_prompt
+        assert body["prompt"] == updated_prompt
         assert marker in object_str(body["prompt"], field="prompt")
 
     @pytest.mark.asyncio
@@ -270,7 +270,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
         type_id = "campaign"
         marker = f"CAMPAIGN-OVERRIDE-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nИзвлекай ТОЛЬКО кампании с явным бюджетом > 0 и "
             "указанной валютой. Иначе пропускай."
         )
@@ -278,7 +278,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         update_resp = await crm_client.put(
             f"/crm/api/v1/entity-types/{type_id}",
             params={"namespace": ns_name},
-            json={"prompt": new_prompt},
+            json={"prompt": updated_prompt},
             headers=auth_headers_system,
         )
         assert update_resp.status_code == 200, update_resp.text
@@ -291,7 +291,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         assert type_id in loaded_by_id, sorted(loaded_by_id)
         loaded_prompt = loaded_by_id[type_id].prompt
         assert loaded_prompt is not None
-        assert loaded_prompt == new_prompt
+        assert loaded_prompt == updated_prompt
         assert marker in loaded_prompt
 
     @pytest.mark.asyncio
@@ -307,7 +307,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
         type_id = "ticket"
         marker = f"TICKET-OVERRIDE-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nИзвлекай только тикеты SEV1 и SEV2 с подтверждённым "
             "пользователем. Не извлекай вопросы из FAQ."
         )
@@ -315,7 +315,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         update_resp = await crm_client.put(
             f"/crm/api/v1/entity-types/{type_id}",
             params={"namespace": ns_name},
-            json={"prompt": new_prompt},
+            json={"prompt": updated_prompt},
             headers=auth_headers_system,
         )
         assert update_resp.status_code == 200, update_resp.text
@@ -334,7 +334,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
                 entity_types, relationship_types, None, None,
             )
         assert marker in composite, "Перетёртый prompt должен попасть в analyze prompt"
-        assert new_prompt.split("\n", 1)[1] in composite, (
+        assert updated_prompt.split("\n", 1)[1] in composite, (
             "Тело пользовательского prompt также должно быть в analyze prompt"
         )
 
@@ -355,7 +355,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
             f"Точная стадия в рекрутинговой воронке (метка теста {unique_id})"
         )
         unique_value_id = f"qa_test_{unique_id}".replace("-", "_")
-        new_optional_fields: JsonObject = {
+        updated_optional_fields: JsonObject = {
             "stage": {
                 "type": "enum",
                 "label": unique_label,
@@ -367,7 +367,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         update_resp = await crm_client.put(
             f"/crm/api/v1/entity-types/{type_id}",
             params={"namespace": ns_name},
-            json={"optional_fields": new_optional_fields},
+            json={"optional_fields": updated_optional_fields},
             headers=auth_headers_system,
         )
         assert update_resp.status_code == 200, update_resp.text
@@ -453,7 +453,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
 
         marker = f"REL-OVERRIDE-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nКОГДА ИСПОЛЬЗОВАТЬ: только если в тексте явно указано "
             "слово «упомянул». Примеры: «Иван упомянул проект X». "
             "КОГДА НЕ ИСПОЛЬЗОВАТЬ: для блокировок и владения — для них "
@@ -472,7 +472,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
             assert mentions_row is not None, "у компании system должен быть тип mentions"
             original_prompt = mentions_row.prompt
             try:
-                mentions_row.prompt = new_prompt
+                mentions_row.prompt = updated_prompt
                 _ = await RelationshipType.update_loaded_by_company_and_type_id(mentions_row)
 
                 entity_types = await crm_di.entity_service._load_all_entity_types_for_namespace(  # pyright: ignore[reportPrivateUsage]

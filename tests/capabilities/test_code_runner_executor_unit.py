@@ -21,10 +21,7 @@ from apps.code_runner_go.services.executor import (
     GoSandboxExecutor,
 )
 from apps.code_runner_node.services.executor import NodeSandboxExecutor
-from apps.code_runner_python.services.executor import (
-    PythonSandboxExecutor,
-    _PythonWorker,
-)
+from apps.code_runner_python.services.executor import PythonSandboxExecutor
 from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
@@ -221,6 +218,29 @@ class TestGoStaticSourceGuard:
         executor = GoSandboxExecutor()
         assert executor._go_imports("package main\n") == []
 
+    def test_go_imports_reads_dot_alias_and_ignores_strings(self) -> None:
+        executor = GoSandboxExecutor()
+        source = "\n".join(
+            [
+                "package main",
+                'import . "os"',
+                'import alias "os/exec"',
+                "import (",
+                '    "fmt"',
+                '    renamed "net/http"',
+                ")",
+                "func Run(args map[string]any, state map[string]any) (any, error) {",
+                '    note := "import \\"os\\""',
+                "    // import \"syscall\"",
+                "    _ = note",
+                "    return nil, nil",
+                "}",
+            ]
+        )
+        assert executor._go_imports(source) == ["os", "os/exec", "fmt", "net/http"]
+        with pytest.raises(PermissionError, match="os"):
+            executor._validate_user_source(source)
+
 
 # --- C# static source guard -------------------------------------------------
 
@@ -266,6 +286,19 @@ class TestCsharpStaticSourceGuard:
         )
         with pytest.raises(PermissionError, match="Diagnostics"):
             executor._validate_user_source(source)
+
+    def test_allows_forbidden_words_inside_strings_and_comments(self) -> None:
+        executor = CsharpSandboxExecutor()
+        source = (
+            "using System.Collections.Generic;\n\n"
+            "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
+            "{\n"
+            '    // System.Diagnostics.Process.Start("ls")\n'
+            '    var note = "Process the Environment Directory";\n'
+            "    return note;\n"
+            "}\n"
+        )
+        executor._validate_user_source(source)
 
     def test_rejects_reflection_pattern(self) -> None:
         executor = CsharpSandboxExecutor()
@@ -365,79 +398,36 @@ class TestPythonExecutorInProcess:
         assert 'current_request.get("traceparent")' in source
         assert 'headers["traceparent"]' in source
 
-    @staticmethod
-    def _worker_with_fake_process(
-        response: CodeExecutionResponse,
-    ) -> tuple[_PythonWorker, bytearray]:
-        from asyncio.subprocess import Process
-        from pathlib import Path
-        from typing import cast
-
-        class _FakeStdin:
-            buffer: bytearray
-
-            def __init__(self) -> None:
-                self.buffer = bytearray()
-
-            def write(self, data: bytes) -> None:
-                self.buffer.extend(data)
-
-            async def drain(self) -> None:
-                pass
-
-        class _FakeStdout:
-            _line: bytes
-
-            def __init__(self, line: bytes) -> None:
-                self._line = line
-
-            async def readline(self) -> bytes:
-                return self._line
-
-        class _FakeProcess:
-            returncode: int | None
-            stdin: _FakeStdin
-            stdout: _FakeStdout
-
-            def __init__(self, line: bytes) -> None:
-                self.returncode = None
-                self.stdin = _FakeStdin()
-                self.stdout = _FakeStdout(line)
-
-        process = _FakeProcess(response.model_dump_json().encode("utf-8") + b"\n")
-        written = process.stdin.buffer
-        worker = _PythonWorker(
-            worker_path=Path("worker.py"),
-            gateway_url="http://localhost/capability-gateway",
-            sandbox_site=Path("sandbox-site"),
-        )
-        worker._process = cast(Process, cast(object, process))
-        return worker, written
-
-    def test_invoke_injects_traceparent_into_ipc_payload(self) -> None:
-        import asyncio
+    def test_serialize_ipc_payload_injects_traceparent(self) -> None:
         import json
+        from pathlib import Path
 
-        worker, written = self._worker_with_fake_process(
-            CodeExecutionResponse(status="completed", result={"ok": True})
-        )
+        executor = PythonSandboxExecutor()
         request = _execution_request("python", "async def run(args, state):\n    return args\n")
         traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-        response = asyncio.run(worker.invoke(request, traceparent=traceparent))
-
-        payload = json.loads(written.decode("utf-8"))
+        payload = json.loads(
+            executor._serialize_ipc_payload(
+                request,
+                call_tmp_dir=Path("/tmp/code-runner-call"),
+                traceparent=traceparent,
+            )
+        )
         assert payload["traceparent"] == traceparent
-        assert response.status == "completed"
+        assert payload["_call_tmp_dir"] == "/tmp/code-runner-call"
 
-    def test_invoke_omits_traceparent_when_not_provided(self) -> None:
-        import asyncio
+    def test_serialize_ipc_payload_omits_traceparent_when_absent(self) -> None:
         import json
+        from pathlib import Path
 
-        worker, written = self._worker_with_fake_process(CodeExecutionResponse(status="completed"))
+        executor = PythonSandboxExecutor()
         request = _execution_request("python", "async def run(args, state):\n    return args\n")
-        _ = asyncio.run(worker.invoke(request))
-
-        payload = json.loads(written.decode("utf-8"))
+        payload = json.loads(
+            executor._serialize_ipc_payload(
+                request,
+                call_tmp_dir=Path("/tmp/code-runner-call"),
+                traceparent=None,
+            )
+        )
         assert "traceparent" not in payload
 
     def test_execute_rejects_wrong_language_without_worker(self) -> None:

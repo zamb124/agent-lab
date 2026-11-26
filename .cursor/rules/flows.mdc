@@ -29,7 +29,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 
 ### Layout
 
-Исключение из `main.mdc` § Стандарт сервиса: код сервиса — в `apps/flows/src/**`, DI — `FlowsDi` в `apps/flows/di.py`, воркер — `apps/flows/worker.py` с `di_class=FlowsDi`, builtin tools — `apps/flows/tools/<tag>/`, bundles — `apps/flows/bundles/`. В `apps/flows/src/` существуют только пакеты: `a2a`, `agent_plan` (контракты AgentPlan), `api`, `channels`, `durable_execution`, `evaluation`, `files`, `flow_ui` (машинерия мутаций ExecutionState и контент: `action`, `effects`, `html_bindings`, `problems`, `projection`, `runtime`, `schema`, `templates`; wire-грамматика — `core/ui_document`), `llm_proxy` (OpenAI LLM proxy), `models` (все таблицы flows), `observability`, `registry`, `resources`, `runners`, `runtime`, `services`, `state` (`ExecutionState` и mutation policy), `streaming`, `tasks`, `tools` (базовые классы tools), `triggers` и модули `contracts.py`, `events.py`, `mapping.py`, `reflection.py`. HTTP-клиент peer-сервиса — `core/clients/` (`TeamClient` в `core/clients/team_client.py`, `WorktrackerClient` в `core/clients/worktracker_client.py`). Фасад, который зовёт сервис flows, — модуль `apps/flows/src/services/`. Каталога clients в `apps/flows/src/` нет. DB-примитивы — `core/db/`, middleware — `core/middleware/`. Остальной состав `apps/flows/src/` сверх перечисленных пакетов `[без гейта]`.
+Исключение из `main.mdc` § Стандарт сервиса: код сервиса — в `apps/flows/src/**`, DI — `FlowsDi` в `apps/flows/di.py`, воркер — `apps/flows/worker.py` с `di_class=FlowsDi`, builtin tools — `apps/flows/tools/<tag>/`, bundles — `apps/flows/bundles/`. В `apps/flows/src/` существуют только пакеты: `a2a`, `agent_plan` (контракты AgentPlan), `api`, `channels`, `durable_execution`, `evaluation`, `files`, `flow_ui` (машинерия мутаций ExecutionState и контент: `action`, `effects`, `html_bindings`, `problems`, `projection`, `runtime`, `schema`, `templates`; wire-грамматика — `core/ui_document`), `llm_proxy` (OpenAI LLM proxy), `middleware` (`EmbedDynamicCorsMiddleware`: CORS embed по `resolve_embed_target`), `models` (все таблицы flows), `observability`, `registry`, `resources`, `runners`, `runtime`, `services`, `state` (`ExecutionState` и mutation policy), `streaming`, `tasks`, `tools` (базовые классы tools), `triggers` и модули `contracts.py`, `events.py`, `mapping.py`, `reflection.py`. HTTP-клиент peer-сервиса — `core/clients/` (`TeamClient` в `core/clients/team_client.py`, `WorktrackerClient` в `core/clients/worktracker_client.py`). Фасад, который зовёт сервис flows, — модуль `apps/flows/src/services/`. Каталога clients в `apps/flows/src/` нет. DB-примитивы — `core/db/`, платформенный middleware — `core/middleware/`. Остальной состав `apps/flows/src/` сверх перечисленных пакетов `[без гейта]`.
 
 ### Ноды
 
@@ -63,7 +63,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ### Триггеры
 
 1. Типы — `telegram`, `webhook`, `email`, `platform_event` (с handler) и `cron` (контракт без runtime, `apps/flows/docs/triggers_runtime_matrix.md`).
-2. `output_mapping`: слева только `content` и `context.*` (`variables.*` запрещены), справа — путь в payload; `branch_id` триггера — ключ `FlowConfig.branches`.
+2. `output_mapping`: слева только `content` и `context.*` (`variables.*` запрещены), справа — путь в payload; `branch_id` триггера — ключ `FlowConfig.branches`. Канал `output_actions` — только из `TRIGGER_OUTPUT_CHANNELS[type]` (`apps/flows/src/models/trigger_config.py`), иначе `ValueError`; UI-зеркало — `outputChannelTypesForTrigger` (`flows-trigger-editor-modal.ts`).
 3. Webhook — `/flows/api/v1/triggers/{telegram|webhook}/{flow_id}/{trigger_id}`, всегда async (HTTP 202 `{status, task_id, context_id, session_id}`); URL строит `resolve_flows_webhook_public_base_url_from_context` по `Host`; смена apex — `POST .../triggers/{trigger_id}/reregister`.
 4. `platform_event` — consumer group `flows` (`PlatformEventConsumerService` во `flows_worker`) → `dispatch_platform_event_triggers`; identity — `meta.actor_user_id` или владелец flow из OpenFGA; `task_id`/`context_id` = `uuid5(event_id + trigger_id)`; синтетический `user_id` с `:` запрещён → `events.mdc`.
 5. `email` — индекс `flows:email_triggers:{mailbox_binding_id}`, постановка `dispatch_email_triggers` из синхронизации почты → `mail.mdc`.
@@ -108,8 +108,8 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ## Гейты
 
 - `scripts/gates/backend/model_files.py` (`make lint`) — одна таблица evaluation lab на файл `apps/flows/src/models/evaluation_lab/`.
-- `scripts/gates/backend/forbidden_paths.py` (`make lint`) — в `apps/flows/src/` нет каталога clients.
-- `scripts/gates/backend/strict_agent_architecture.py` (`make lint`) — удалённые символы flows и контракты reflection, code_agent, observability.
+- `scripts/gates/backend/forbidden_paths.py` (`make lint`) — в `apps/flows/src/` нет каталогов `clients` и `db`.
+- `scripts/gates/backend/strict_agent_architecture.py` (`make lint`) — контракт `Flow.from_config`, рёбра bundles `from_node`/`to_node`, UI-контракты reflection, code_agent, observability и истории исполнения.
 - `scripts/gates/flows/tool_contracts.py`, `scripts/gates/flows/tool_tags.py` (`make lint`) — `parameters_schema`, tag builtin tools.
 - `scripts/gates/frontend/ui_canon.sh` п.23–32 (`make check-ui-canon`) — стили UI flows.
 - `tests/realtime/test_flows_commands.py` — тождество WS ≡ REST команд flows.

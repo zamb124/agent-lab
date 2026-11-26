@@ -37,7 +37,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.shots)
 
 
-async def _new_shot_context(
+async def _open_shot_context(
     browser: Browser,
     *,
     token: str | None,
@@ -74,7 +74,7 @@ async def _new_shot_context(
 async def shot_desktop_page(
     _browser_session: Browser, auth_token_system: str
 ) -> AsyncIterator[Page]:
-    context = await _new_shot_context(
+    context = await _open_shot_context(
         _browser_session,
         token=auth_token_system,
         viewport=DESKTOP_VIEWPORT,
@@ -90,7 +90,7 @@ async def shot_desktop_page(
 async def shot_mobile_page(
     _browser_session: Browser, auth_token_system: str
 ) -> AsyncIterator[Page]:
-    context = await _new_shot_context(
+    context = await _open_shot_context(
         _browser_session,
         token=auth_token_system,
         viewport=MOBILE_VIEWPORT,
@@ -105,7 +105,7 @@ async def shot_mobile_page(
 @pytest_asyncio.fixture
 async def shot_anonymous_page(_browser_session: Browser) -> AsyncIterator[Page]:
     """Публичная витрина/лендинг без auth-cookie."""
-    context = await _new_shot_context(
+    context = await _open_shot_context(
         _browser_session,
         token=None,
         viewport=DESKTOP_VIEWPORT,
@@ -119,7 +119,7 @@ async def shot_anonymous_page(_browser_session: Browser) -> AsyncIterator[Page]:
 
 @pytest_asyncio.fixture
 async def shot_anonymous_mobile(_browser_session: Browser) -> AsyncIterator[Page]:
-    context = await _new_shot_context(
+    context = await _open_shot_context(
         _browser_session,
         token=None,
         viewport=MOBILE_VIEWPORT,

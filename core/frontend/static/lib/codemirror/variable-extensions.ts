@@ -4,6 +4,8 @@
  * platform-variable-input.
  */
 
+import type { Transaction } from '@codemirror/state';
+
 import {
     findCatalogEntry,
     flattenPreviewPaths,
@@ -103,18 +105,7 @@ export interface CmCompartmentLike {
     reconfigure(extension: unknown): unknown;
 }
 
-export interface CmTransactionLike {
-    docChanged: boolean;
-    newDoc: { lines: number; toString(): string };
-    newSelection: unknown;
-    startState: { doc: { length: number } };
-    state: { doc: { toString(): string } };
-    changes: {
-        iterChanges(
-            fn: (fromA: number, toA: number, fromB: number, toB: number, inserted: { toString(): string }) => void,
-        ): void;
-    };
-}
+export type CmTransactionLike = Transaction;
 
 export interface CmModule {
     Decoration: {

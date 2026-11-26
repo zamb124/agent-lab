@@ -1718,9 +1718,9 @@ async def _apply_document_bytes_mutation(
         except DocumentMutationError as exc:
             raise WsCommandError("ws_invalid_payload", str(exc), error_code='ws_invalid_payload') from exc
         if isinstance(mutation_result, tuple):
-            new_bytes, changed = mutation_result
+            mutated_bytes, changed = mutation_result
         else:
-            new_bytes, changed = mutation_result, changed_count
+            mutated_bytes, changed = mutation_result, changed_count
         if changed == 0:
             return OfficeDocumentMutationResponse(
                 file_id=row.file_id,
@@ -1731,14 +1731,14 @@ async def _apply_document_bytes_mutation(
             )
         updated = await di.files_service.replace_content(
             meta,
-            new_bytes,
+            mutated_bytes,
             content_type=meta.content_type or "application/octet-stream",
             expected_checksum=meta.checksum,
         )
         return OfficeDocumentMutationResponse(
             file_id=row.file_id,
             checksum=updated.checksum,
-            file_size=len(new_bytes),
+            file_size=len(mutated_bytes),
             editor_url=editor_embed_url(row.file_id, scope.namespace),
             changed_count=changed,
         )
@@ -1944,7 +1944,7 @@ async def op_documents_move(
     )
     await di.office_access_service.sync_document_moved(
         moved,
-        old_catalog_id=source_catalog_id,
+        previous_catalog_id=source_catalog_id,
     )
     await OfficeDocumentEvent.append_new_event(
         file_id=payload.file_id,

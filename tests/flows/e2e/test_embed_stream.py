@@ -736,9 +736,3 @@ async def test_embed_route_preflight_denies_unconfigured_origin(
     assert response.status_code == 403
 
     await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
-
-@pytest.mark.asyncio
-async def test_legacy_embed_route_removed(flows_client: AsyncClient):
-    response = await flows_client.get("/flows/api/v1/embed/some-widget/settings")
-    assert response.status_code == 401

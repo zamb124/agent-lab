@@ -76,6 +76,15 @@ async def call_capability(
     otel_token = otel_context.attach(otel_extract(http_request.headers))
     try:
         return await di.capability_registry.call(request)
+    except ValueError as exc:
+        detail = str(exc)
+        if not detail:
+            raise
+        raise WsCommandError(
+            "ws_invalid_payload",
+            detail,
+            error_code="ws_invalid_payload",
+        ) from exc
     except ServiceClientError as exc:
         # 4xx peer (например tool-runtime 422) — не маскировать под 500 gateway.
         status_code = exc.status_code

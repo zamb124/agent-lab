@@ -160,7 +160,7 @@ export function htmlToPlainText(rawHtml: string): string {
     if (sanitized.length === 0) {
         return '';
     }
-    const tmp = document.createElement('div');
-    tmp.innerHTML = sanitized;
-    return tmp.innerText;
+    const textHost = document.createElement('div');
+    textHost.innerHTML = sanitized;
+    return textHost.innerText;
 }

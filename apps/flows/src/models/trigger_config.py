@@ -17,10 +17,21 @@ from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
 
 from .channel_config import OutputAction
-from .enums import TriggerStatus, TriggerType
+from .enums import ChannelType, TriggerStatus, TriggerType
 from .trigger_mapping_validators import validate_trigger_state_mapping_keys
 
 _TRIGGER_ID_RE = re.compile(r"^[a-zA-Z0-9_\-]+$")
+
+_REPLY_CHANNELS = frozenset({ChannelType.TELEGRAM, ChannelType.EMAIL, ChannelType.WEBHOOK})
+
+# Канал ответа привязан к типу входа: Telegram-вход отвечает только в Telegram, email-вход — только в email.
+TRIGGER_OUTPUT_CHANNELS: dict[TriggerType, frozenset[ChannelType]] = {
+    TriggerType.TELEGRAM: frozenset({ChannelType.TELEGRAM}),
+    TriggerType.EMAIL: frozenset({ChannelType.EMAIL}),
+    TriggerType.WEBHOOK: _REPLY_CHANNELS,
+    TriggerType.CRON: _REPLY_CHANNELS,
+    TriggerType.PLATFORM_EVENT: _REPLY_CHANNELS,
+}
 
 
 class TriggerConfig(StrictBaseModel):
@@ -66,12 +77,6 @@ class TriggerConfig(StrictBaseModel):
     output_mapping: dict[str, str] = Field(
         default_factory=dict,
         description="Маппинг payload path -> state path"
-    )
-
-    # Deprecated: используйте output_mapping
-    input_mapping: dict[str, str] = Field(
-        default_factory=dict,
-        description="DEPRECATED: используйте output_mapping"
     )
 
     # Output: действия после выполнения агента
@@ -125,7 +130,13 @@ class TriggerConfig(StrictBaseModel):
     @model_validator(mode="after")
     def _after_validate(self) -> "TriggerConfig":
         validate_trigger_state_mapping_keys(self.output_mapping, "output_mapping")
-        validate_trigger_state_mapping_keys(self.input_mapping, "input_mapping")
+        allowed_channels = TRIGGER_OUTPUT_CHANNELS[self.type]
+        for action in self.output_actions:
+            channel = ChannelType(action.channel)
+            if channel not in allowed_channels:
+                raise ValueError(
+                    f"output channel {channel.value} is not allowed for trigger type {self.type.value}"
+                )
         if self.type == TriggerType.CRON and self.post_flow_output_enabled:
             self.post_flow_output_enabled = False
         return self
@@ -334,10 +345,6 @@ class TriggerCreateRequest(StrictBaseModel):
         default_factory=dict,
         description="Маппинг payload -> state (state.path -> payload.path)",
     )
-    input_mapping: dict[str, str] = Field(
-        default_factory=dict,
-        description="DEPRECATED: используйте output_mapping",
-    )
     output_actions: list[OutputAction] = Field(
         default_factory=list,
         description="Действия отправки ответа в канал после агента",
@@ -361,7 +368,6 @@ class TriggerUpdateRequest(StrictBaseModel):
     enabled: bool | None = None
     config: JsonObject | None = None
     output_mapping: dict[str, str] | None = None
-    input_mapping: dict[str, str] | None = None
     output_actions: list[OutputAction] | None = None
     post_flow_output_enabled: bool | None = None
     branch_id: str | None = None
@@ -381,7 +387,6 @@ class TriggerResponse(StrictBaseModel):
     enabled: bool
     config: JsonObject
     output_mapping: dict[str, str]
-    input_mapping: dict[str, str]
     output_actions: list[OutputAction]
     post_flow_output_enabled: bool
     branch_id: str

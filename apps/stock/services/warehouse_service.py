@@ -32,10 +32,10 @@ from apps.stock.models import (
     StockWarehouse,
 )
 from apps.stock.models.scan import ScanFlow
-from apps.stock.services.ids import new_id
 from apps.stock.services.stock_access_service import StockAccessService
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.pagination import CursorPage, OffsetPage
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -163,7 +163,7 @@ class WarehouseService:
         """
         preset = layout_preset
         now = utcnow()
-        warehouse_id = new_id("whs")
+        warehouse_id = generate_id("whs")
         view = await StockLocation.create_with_parent_path(
             company_id=company_id,
             warehouse_id=warehouse_id,
@@ -223,7 +223,7 @@ class WarehouseService:
             (StockOperationCode.INTERNAL, "Internal Transfers", stock.location_id, stock.location_id),
         ):
             _ = await StockOperationType.create(StockOperationType(
-                    operation_type_id=new_id("opt"),
+                    operation_type_id=generate_id("opt"),
                     company_id=company_id,
                     warehouse_id=warehouse_id,
                     code=op_code,

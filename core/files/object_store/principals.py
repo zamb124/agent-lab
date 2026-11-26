@@ -15,6 +15,7 @@ class SessionPrincipal:
 class ExecutionPrincipal:
     company_id: str
     flow_id: str
+    user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

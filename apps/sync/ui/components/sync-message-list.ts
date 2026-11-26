@@ -308,8 +308,8 @@ export class SyncMessageList extends PlatformElement {
             oldestCursor: oldestCursorNext,
         });
         await this.updateComplete;
-        const newHeight = this._scrollEl.scrollHeight;
-        this._scrollEl.scrollTop = prevTop + (newHeight - prevHeight);
+        const nextHeight = this._scrollEl.scrollHeight;
+        this._scrollEl.scrollTop = prevTop + (nextHeight - prevHeight);
     }
 
     _maybeStickBottom() {

@@ -30,6 +30,7 @@ alwaysApply: false
 11. Секретные колонки (`password_encrypted`, токены, `key_hash`, `s3_*`) исключены из JSON-сериализации модели. `[без гейта]`
 12. Процесс подключает свою базу алиасом `default` и нужные алиасы других баз через `init_oxyde_databases` (`core/db/oxyde_runtime.py`); размер пула — `DatabaseConfig.pool_max_connections`, `pool_acquire_timeout_seconds`; закрытие — shutdown `create_service_app`.
 13. У каждой базы свой физический URL; один URL во всех `DATABASE__*_URL` запрещён. Список баз, `models_module` и `database_url_key` — `migrations/services.json`.
+14. Секцию из нескольких коротких транзакций (инициализация компании, сид каталога, импорт справочника) сериализует сессионный advisory lock на отдельном соединении — только `session_advisory_lock` (ждёт) и `try_session_advisory_lock` (не ждёт) из `core/db/advisory_lock.py`; свой `asyncpg.connect` под lock в сервисе запрещён. `[без гейта]`
 
 ### Имена методов
 
@@ -99,7 +100,8 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/backend/model_files.py` (`make lint`) — не больше одного `PlatformModel` на файл в `core/` и `apps/`.
+- `scripts/gates/backend/model_files.py` (`make lint`) — не больше одного `PlatformModel` на файл в `core/` и `apps/`; модуль `<name>.py` рядом с пакетом `<name>/` запрещён.
+- `scripts/gates/backend/forbidden_paths.py` (`make lint`) — нет `db/repositories/`, `*_queries.py` и каталогов `apps/<svc>/db/`.
 - `scripts/gates/backend/model_method_order_names.py` (`make lint`) — публичный метод, который сортирует строки, показывает порядок или ранг в имени. `op_*` и методы с `_` пропускаются.
 - `scripts/gates/backend/migration_files.py` (`make lint`) — цепочка `migrations/<db>/NNNN_<name>.py` от `0001_initial.py` без разрывов.
 - `scripts/gates/backend/redis_ttl.py` (`make lint`) — TTL у каждой записи, `from_url` только в allowlist.

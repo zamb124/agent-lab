@@ -594,8 +594,8 @@ class TestTaskRetry:
         )
         assert resp.status_code in (202, 400), resp.text
         if resp.status_code == 202:
-            new_task_id = resp.json().get("task_id")
-            assert new_task_id != task_id, "Retry должен создать новую задачу"
+            retried_task_id = resp.json().get("task_id")
+            assert retried_task_id != task_id, "Retry должен создать новую задачу"
 
 
 # ─── Новые API эндпоинты ──────────────────────────────────────────────────────
@@ -803,7 +803,7 @@ class TestStaleTasksAndWorkerGuards:
         """Задачи с устаревшим updated_at закрываются reconcile_stale_worker_tasks."""
         ns = f"g_{unique_id}"
         tid = f"stale-{unique_id}"
-        old = _NOW() - timedelta(minutes=120)
+        stale_at = _NOW() - timedelta(minutes=120)
         task = CRMTask(
             task_id=tid,
             task_type="daily_summary",
@@ -815,9 +815,9 @@ class TestStaleTasksAndWorkerGuards:
             user_id=system_user_id,
             data={"date_str": "2024-06-01", "reason": "test"},
             cancel_requested=False,
-            started_at=old,
-            created_at=old,
-            updated_at=old,
+            started_at=stale_at,
+            created_at=stale_at,
+            updated_at=stale_at,
         )
         await _insert_task(task, "system", ns, system_user_id)
 
@@ -871,7 +871,7 @@ class TestStaleTasksAndWorkerGuards:
         unique_id: str,
         system_user_id: str,
     ) -> None:
-        old = _NOW() - timedelta(minutes=120)
+        stale_at = _NOW() - timedelta(minutes=120)
         ns = f"g_{unique_id}"
         tid = f"stale-cancel-{unique_id}"
         task = CRMTask(
@@ -885,9 +885,9 @@ class TestStaleTasksAndWorkerGuards:
             user_id=system_user_id,
             data={},
             cancel_requested=True,
-            started_at=old,
-            created_at=old,
-            updated_at=old,
+            started_at=stale_at,
+            created_at=stale_at,
+            updated_at=stale_at,
         )
         await _insert_task(task, "system", ns, system_user_id)
 

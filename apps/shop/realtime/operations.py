@@ -95,7 +95,6 @@ from apps.shop.models.api import (
     normalize_shop_theme,
 )
 from apps.shop.models.badge_icons import BADGE_ICONS
-from apps.shop.models.common import new_id
 from apps.shop.models.enums import (
     ShopFeedbackChip,
     ShopLoyaltyRewardKind,
@@ -131,6 +130,7 @@ from core.request_scope import (
 from core.tasks import enqueue
 from core.types import JsonValue
 from core.utils.geo import is_valid_delivery_zone
+from core.utils.ids import generate_id
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
@@ -1555,7 +1555,7 @@ async def _ai_call(
     *, verb: str, scope: CompanyScope, shop_id: str, kwargs: dict[str, JsonValue]
 ) -> ShopAiCallResponse:
     """Постановка AI-вызова в TaskIQ; результат — ``shop/ai_call/finished`` по ``call_id``."""
-    call_id = new_id("aicall")
+    call_id = generate_id("aicall")
     _ = await enqueue(
         SHOP_AI_CALL,
         verb=verb,
@@ -1678,7 +1678,7 @@ async def op_menu_import_start(
     _ = await enqueue(
         SHOP_AI_CALL,
         verb="import_menu",
-        call_id=new_id("aicall"),
+        call_id=generate_id("aicall"),
         company_id=scope.company_id,
         user_id=scope.user_id,
         shop_id=payload.shop_id,

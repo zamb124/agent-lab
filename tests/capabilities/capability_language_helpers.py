@@ -26,6 +26,9 @@ STATIC_PLATFORM_CAPABILITIES = {
     "channel.send",
     "channel.send_with_buttons",
     "files.create",
+    "files.replace",
+    "files.edit",
+    "files.delete",
     "files.get_bytes",
     "files.get_metadata",
     "files.read",
@@ -246,6 +249,20 @@ async def run(args, state):
     results["files.get_metadata"] = metadata["file_id"]
     read_result = await call("files.read", {"file_ids": [created["file_id"]]})
     results["files.read"] = read_result["files"][0]["results"][0]["result"]
+    replaced = await call("files.replace", {
+        "file_id": created["file_id"],
+        "content": "capability replaced",
+        "content_mode": "raw",
+    })
+    results["files.replace"] = replaced["file_id"]
+    edited = await call("files.edit", {
+        "file_id": created["file_id"],
+        "old_string": "replaced",
+        "new_string": "edited",
+    })
+    results["files.edit"] = edited["replacements"]
+    deleted = await call("files.delete", {"file_id": created["file_id"]})
+    results["files.delete"] = deleted["deleted"]
     http_result = await call("http.request", {"method": "GET", "url": state["manifest_url"], "timeout_seconds": 10})
     results["http.request"] = http_result["status_code"]
     for method in ["get", "post", "put", "patch", "delete", "head"]:
@@ -340,6 +357,20 @@ async function run(args, state) {
   results["files.get_metadata"] = metadata.file_id;
   const readResult = await call("files.read", {file_ids: [created.file_id]});
   results["files.read"] = readResult.files[0].results[0].result;
+  const replaced = await call("files.replace", {
+    file_id: created.file_id,
+    content: "capability replaced",
+    content_mode: "raw",
+  });
+  results["files.replace"] = replaced.file_id;
+  const edited = await call("files.edit", {
+    file_id: created.file_id,
+    old_string: "replaced",
+    new_string: "edited",
+  });
+  results["files.edit"] = edited.replacements;
+  const deleted = await call("files.delete", {file_id: created.file_id});
+  results["files.delete"] = deleted.deleted;
   const httpResult = await call("http.request", {method: "GET", url: state.manifest_url, timeout_seconds: 10});
   results["http.request"] = httpResult.status_code;
   for (const method of ["get", "post", "put", "patch", "delete", "head"]) {
@@ -455,6 +486,32 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     readFile := readFiles[0].(map[string]any)
     readResults := readFile["results"].([]any)
     results["files.read"] = readResults[0].(map[string]any)["result"]
+
+    replaced, err := callObj("files.replace", map[string]any{
+        "file_id": created["file_id"],
+        "content": "capability replaced",
+        "content_mode": "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    results["files.replace"] = replaced["file_id"]
+
+    edited, err := callObj("files.edit", map[string]any{
+        "file_id": created["file_id"],
+        "old_string": "replaced",
+        "new_string": "edited",
+    })
+    if err != nil {
+        return nil, err
+    }
+    results["files.edit"] = edited["replacements"]
+
+    deleted, err := callObj("files.delete", map[string]any{"file_id": created["file_id"]})
+    if err != nil {
+        return nil, err
+    }
+    results["files.delete"] = deleted["deleted"]
 
     httpResult, err := callObj("http.request", map[string]any{
         "method": "GET",
@@ -637,6 +694,22 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     var readFile = (Dictionary<string, object?>) readFiles[0]!;
     var readResults = (List<object?>) readFile["results"]!;
     results["files.read"] = ((Dictionary<string, object?>) readResults[0]!)["result"];
+    var replaced = await CallObj("files.replace", new Dictionary<string, object?> {
+        ["file_id"] = created["file_id"],
+        ["content"] = "capability replaced",
+        ["content_mode"] = "raw",
+    });
+    results["files.replace"] = replaced["file_id"];
+    var edited = await CallObj("files.edit", new Dictionary<string, object?> {
+        ["file_id"] = created["file_id"],
+        ["old_string"] = "replaced",
+        ["new_string"] = "edited",
+    });
+    results["files.edit"] = edited["replacements"];
+    var deleted = await CallObj("files.delete", new Dictionary<string, object?> {
+        ["file_id"] = created["file_id"],
+    });
+    results["files.delete"] = deleted["deleted"];
 
     var httpResult = await CallObj("http.request", new Dictionary<string, object?> {
         ["method"] = "GET",
@@ -1151,6 +1224,9 @@ async def assert_language_runs_static_platform_capabilities(
     assert results["files.get_bytes"] == EXPECTED_FILE_BASE64
     assert isinstance(results["files.get_metadata"], str) and results["files.get_metadata"]
     assert "capability smoke" in results["files.read"]
+    assert results["files.replace"] == results["files.create"]
+    assert results["files.edit"] == 1
+    assert results["files.delete"] is True
     assert results["http.request"] == 200
     for method in ["get", "post", "put", "patch", "delete", "head"]:
         assert isinstance(results[f"http.{method}"], int)

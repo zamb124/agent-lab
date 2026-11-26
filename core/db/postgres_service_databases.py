@@ -44,7 +44,7 @@ def _connect_args(url: str) -> tuple[str, int, str, str, str, str]:
     elif url.startswith("postgresql://") or url.startswith("postgres://"):
         normalized = url
     else:
-        raise ValueError("database.shared_url must be a postgresql URL")
+        raise ValueError("database URL must be a postgresql URL")
     parsed = urlparse(normalized)
     host = parsed.hostname
     user = parsed.username
@@ -58,7 +58,7 @@ def _connect_args(url: str) -> tuple[str, int, str, str, str, str]:
         or password is None
         or database == ""
     ):
-        raise ValueError("database.shared_url must include host, user, password and database")
+        raise ValueError("database URL must include host, user, password and database")
     port = 5432 if parsed.port is None else parsed.port
     ssl_values = parse_qs(parsed.query).get("sslmode", [])
     if len(ssl_values) == 0:
@@ -66,7 +66,7 @@ def _connect_args(url: str) -> tuple[str, int, str, str, str, str]:
     elif len(ssl_values) == 1 and ssl_values[0] in {"disable", "require"}:
         ssl = ssl_values[0]
     else:
-        raise ValueError("database.shared_url sslmode must be disable or require")
+        raise ValueError("database URL sslmode must be disable or require")
     return host, port, unquote(user), unquote(password), database, ssl
 
 
@@ -81,7 +81,7 @@ def _pg_target_debug(url: str) -> str:
     )
 
 
-async def _open(url: str, database: str) -> asyncpg.Connection:
+async def _open(url: str, database: str, *, command_timeout: float) -> asyncpg.Connection:
     host, port, user, password, _database, ssl = _connect_args(url)
     try:
         return await asyncpg.connect(
@@ -92,16 +92,16 @@ async def _open(url: str, database: str) -> asyncpg.Connection:
             database=database,
             ssl=ssl,
             timeout=_CONNECT_TIMEOUT,
-            command_timeout=_COMMAND_TIMEOUT,
+            command_timeout=command_timeout,
         )
     except InvalidPasswordError as exc:
         raise RuntimeError(f"{_PG_AUTH_HINT}\n{_pg_target_debug(url)}") from exc
 
 
-async def open_postgres_connection(url: str) -> asyncpg.Connection:
+async def open_postgres_connection(url: str, *, command_timeout: float) -> asyncpg.Connection:
     """Одно соединение к базе из URL. Пароль в ошибке не печатается."""
     target = _connect_args(url)
-    return await _open(url, target[4])
+    return await _open(url, target[4], command_timeout=command_timeout)
 
 
 async def _apply_extensions(
@@ -166,7 +166,7 @@ async def ensure_postgres_service_databases_async(
             )
         _require_safe_ident(ext_db, "ensure_postgres_service_databases (postgis_extensions)")
 
-    admin = await _open(shared_str, "postgres")
+    admin = await _open(shared_str, "postgres", command_timeout=_COMMAND_TIMEOUT)
     try:
         for db_name in databases:
             exists = await admin.fetchval(
@@ -184,7 +184,7 @@ async def ensure_postgres_service_databases_async(
         await admin.close()
 
     for db_name in databases:
-        connection = await _open(shared_str, db_name)
+        connection = await _open(shared_str, db_name, command_timeout=_COMMAND_TIMEOUT)
         try:
             await _apply_extensions(
                 connection,

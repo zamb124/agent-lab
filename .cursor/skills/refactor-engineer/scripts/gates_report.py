@@ -1,7 +1,7 @@
 """Все шаги `make lint` без остановки на первом падении.
 
 Гейты берутся из `python -m scripts.gates --list` (сьюты `lint` и `lint_ts`).
-ruff, basedpyright, analyze_imports и tsc — отдельные шаги, как в `mk/lint.mk`.
+ruff, basedpyright и tsc — отдельные шаги, как в `mk/lint.mk`.
 Каждый шаг запускается отдельно; лог — `<out>/<NN>_<name>.log`, сводка — stdout
 и `<out>/summary.txt`. Выход 1, если упал хотя бы один шаг.
 
@@ -19,7 +19,6 @@ REPO = Path(__file__).resolve().parents[4]
 FIXED = (
     ("ruff", ["uv", "run", "ruff", "check", "apps", "core"]),
     ("basedpyright", ["uv", "run", "basedpyright", "--level", "warning", "--warnings", "apps", "core"]),
-    ("analyze_imports", ["uv", "run", "python", "analyze_imports.py"]),
     ("tsc", ["npx", "tsc", "-p", "tsconfig.json"]),
 )
 

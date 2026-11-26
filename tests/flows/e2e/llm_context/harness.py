@@ -223,10 +223,10 @@ async def run_context_flow(
         result = await run_flow(di=di, flow=flow, state=state)
     assert result["response"] == response
     calls = await capture()
-    new_calls = calls[before_count:]
+    recorded_calls = calls[before_count:]
     main_calls = [
         call
-        for call in new_calls
+        for call in recorded_calls
         if query in call_text(call) and "Compress this closed conversation segment" not in call_text(call)
     ]
     assert main_calls

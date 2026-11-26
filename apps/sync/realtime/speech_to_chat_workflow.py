@@ -50,6 +50,8 @@ from core.files.audio_transcode import transcode_audio_bytes_to_m4a_aac
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.models import AudioAttachmentContent, AudioTranscriptionStatus
 from core.files.object_store.gate import EgressTarget, FileGate
+from core.files.object_store.pool import client_for
+from core.files.object_store.resolver import resolve_storage_id
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.http import get_httpx_client
@@ -236,9 +238,6 @@ async def _audio_segment_entries_from_s3_prefix(
     settings = get_settings()
     if not settings.s3.enabled:
         return []
-    from core.files.object_store.pool import client_for
-    from core.files.object_store.resolver import resolve_storage_id
-
     client = await client_for(await resolve_storage_id(storage_id))
     listed = await client.list_objects(
         prefix=prefix,
@@ -299,9 +298,6 @@ async def _fetch_segment_bytes(*, storage_id: str, storage_url: str) -> bytes:
     if "/" in path and settings.s3.enabled and settings.s3.bucket_name != "":
         bucket_part, _, object_key = path.partition("/")
         if object_key != "":
-            from core.files.object_store.pool import client_for
-            from core.files.object_store.resolver import resolve_storage_id
-
             resolved = await resolve_storage_id(storage_id)
             client = await client_for(resolved)
             if bucket_part == resolved.bucket_name or bucket_part == resolved.storage_id:

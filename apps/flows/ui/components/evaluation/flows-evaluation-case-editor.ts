@@ -15,7 +15,7 @@ import {
     flowBodyWithNode,
     flowBodyWithoutNode,
     listEffectiveLlmNodes,
-    newEvaluationNodeId,
+    generateEvaluationNodeId,
     requireEvaluationRole,
 } from '../../_helpers/evaluation-flow-nodes.js';
 import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
@@ -727,7 +727,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             return;
         }
         const evaluationRole = requireEvaluationRole(role);
-        const nodeId = newEvaluationNodeId(evaluationRole === 'judge' ? 'eval_judge' : 'eval_tester');
+        const nodeId = generateEvaluationNodeId(evaluationRole === 'judge' ? 'eval_judge' : 'eval_tester');
         const prompt = evaluationRole === 'judge'
             ? this.t('evaluation.case_editor.judge_node_default_prompt')
             : this.t('evaluation.case_editor.tester_node_default_prompt');

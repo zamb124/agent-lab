@@ -713,7 +713,7 @@ class TestPushNotificationEdgeCases:
         )
 
         # Обновляем
-        new_url = f"{webhook_url}?updated=true"
+        updated_url = f"{webhook_url}?updated=true"
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
@@ -723,7 +723,7 @@ class TestPushNotificationEdgeCases:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": new_url,
+                    "id": config_id, "url": updated_url,
                 },
             },
         )
@@ -731,7 +731,7 @@ class TestPushNotificationEdgeCases:
         data = resp.json()
         _validate_jsonrpc_response(data)
 
-        assert data["result"]["url"] == new_url
+        assert data["result"]["url"] == updated_url
 
         # GET должен вернуть обновлённый
         get_resp = await client.post(
@@ -745,4 +745,4 @@ class TestPushNotificationEdgeCases:
             },
         )
 
-        assert get_resp.json()["result"]["url"] == new_url
+        assert get_resp.json()["result"]["url"] == updated_url

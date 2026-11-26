@@ -219,6 +219,18 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: auth-jwt-secret
+- name: CODE_RUNNER__EXECUTION_TOKEN_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: execution-token-private-key
+      optional: true
+- name: CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: execution-token-public-key
+      optional: true
 - name: SECRETS__ENCRYPTION_KEY
   valueFrom:
     secretKeyRef:
@@ -760,6 +772,72 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 - name: PYTHON_GIL
   value: "0"
 {{ include "agentlab.appEnvShared" . -}}
+{{- end -}}
+
+{{- define "agentlab.isCodeRunner" -}}
+{{- if or (eq . "code-runner-python") (eq . "code-runner-node") (eq . "code-runner-go") (eq . "code-runner-csharp") -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Минимальный zero-secret контур для isolated code-runner-* подов:
+никаких паролей Postgres, Redis, S3, OpenFGA, JWT или Secrets encryption key.
+Проверка входящего контекста — только по публичному ключу Ed25519.
+*/}}
+{{- define "agentlab.codeRunnerEnv" -}}
+- name: PYTHON_GIL
+  value: "0"
+- name: GRANIAN_WORKERS
+  value: "1"
+- name: GRANIAN_RUNTIME_THREADS
+  value: "2"
+- name: GRANIAN_STATIC_PATH_EXPIRES
+  value: "0"
+- name: GRANIAN_METRICS_ENABLED
+  value: "true"
+- name: GRANIAN_METRICS_ADDRESS
+  value: "0.0.0.0"
+- name: SERVER__ENV
+  value: "production"
+- name: SERVER__DEBUG
+  value: "false"
+- name: SERVER__DEPLOYMENT_VERSION
+  value: {{ include "agentlab.imageTag" . | quote }}
+{{- $capabilityGateway := index .Values.applications "capability-gateway" }}
+{{- if and $capabilityGateway $capabilityGateway.enabled }}
+- name: SERVER__CAPABILITY_GATEWAY_SERVICE_URL
+  value: http://{{ $capabilityGateway.serviceName }}:{{ $capabilityGateway.port }}
+{{- end }}
+- name: CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: execution-token-public-key
+- name: TRACING__POSTGRES_ENABLED
+  value: "false"
+- name: TRACING__OTLP_ENDPOINT
+  value: http://alloy:4317
+- name: HOME
+  value: "/tmp"
+- name: TMPDIR
+  value: "/tmp"
+- name: CODE_RUNNER__PYTHON_SANDBOX_SITE
+  value: "/opt/sandbox/python-site"
+- name: CODE_RUNNER__NODE_SANDBOX_MODULES
+  value: "/opt/sandbox/node-modules"
+- name: CODE_RUNNER__LSP_CACHE
+  value: "/tmp/lsp-cache"
+- name: GOCACHE
+  value: "/tmp/go-build-cache"
+- name: DOTNET_CLI_HOME
+  value: "/tmp/dotnet-home"
+- name: DOTNET_SKIP_FIRST_TIME_EXPERIENCE
+  value: "1"
+- name: DOTNET_CLI_TELEMETRY_OPTOUT
+  value: "1"
+- name: NUGET_PACKAGES
+  value: "/opt/sandbox/dotnet-packages"
 {{- end -}}
 
 {{/*

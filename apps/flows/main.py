@@ -33,7 +33,6 @@ from apps.flows.src.api import (  # noqa: E402
 )
 from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
 from apps.flows.src.api.v1.llm_proxy import router as llm_proxy_router  # noqa: E402
-from apps.flows.src.db.bundle_seed_lock import flows_bundle_seed_lock  # noqa: E402
 from apps.flows.src.llm_proxy import proxy as llm_proxy  # noqa: E402
 from apps.flows.src.middleware.embed_dynamic_cors import EmbedDynamicCorsMiddleware  # noqa: E402
 from apps.flows.src.services.demo_company_variables import seed_demo_company_variables  # noqa: E402
@@ -71,6 +70,7 @@ from core.clients.llm.mock import (  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
 from core.context import reset_context, set_context  # noqa: E402
+from core.db.advisory_lock import session_advisory_lock  # noqa: E402
 from core.db.storage import SharedStorage  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
@@ -89,6 +89,10 @@ from core.worktracker.service import WorkItemService  # noqa: E402
 _ = importlib.import_module("apps.flows.src.events")
 
 logger = get_logger(__name__)
+
+_BUNDLE_SEED_LOCK_KEY = "flows.bundle_seed"
+# Воркер ждёт, пока другой процесс сидирует каталог bundles.
+_BUNDLE_SEED_LOCK_WAIT_SECONDS = 300.0
 
 # CORS для A2A/embed с другого порта (CRM :8003 → flows :8001): credentials несовместимы с Allow-Origin: *.
 _FLOWS_DEV_CORS_ORIGIN_REGEX = (
@@ -132,7 +136,9 @@ async def seed_testing_bundle(
         if seed_marker == "done":
             logger.info("flows.startup.seed_already_done")
             return
-        async with flows_bundle_seed_lock():
+        async with session_advisory_lock(
+            get_settings().database.flows_url, _BUNDLE_SEED_LOCK_KEY, wait_timeout=_BUNDLE_SEED_LOCK_WAIT_SECONDS
+        ):
             # Пока ждали лок, сид мог завершить другой процесс — повторная проверка.
             seed_marker = await shared_storage.get("flows:testing_bundle_seed")
             if seed_marker == "done":
@@ -375,20 +381,6 @@ _INDEX_HTML = (_UI_STATIC_PATH / "index.html").read_text(encoding="utf-8") if _U
 async def root():
     """Корневой запрос — редирект на SPA."""
     return RedirectResponse(url="/flows", status_code=302)
-
-
-@app.get("/ui")
-@app.get("/ui/{path:path}")
-async def old_ui_redirect():
-    """Редирект со старых путей /ui на новый /flows."""
-    return RedirectResponse(url="/flows", status_code=301)
-
-
-@app.get("/flows/ui")
-@app.get("/flows/ui/{path:path}")
-async def old_flows_ui_redirect():
-    """Редирект со старых путей /flows/ui на /flows."""
-    return RedirectResponse(url="/flows", status_code=301)
 
 
 @app.get("/flows", response_class=HTMLResponse)

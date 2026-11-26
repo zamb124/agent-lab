@@ -37,6 +37,7 @@ logger = get_logger(__name__)
 
 _tables_loaded = False
 _MIGRATION_LOCK_HELD = "Cannot acquire migration lock"
+_MIGRATION_QUERY_TIMEOUT_SECONDS = 120.0
 _MIGRATION_WAIT_ATTEMPTS = 90
 
 
@@ -148,8 +149,8 @@ def _replayed_schema_json(directory: Path) -> str:
     return json.dumps(parsed)
 
 
-def _diff_operations(old_schema: str, new_schema: str) -> list[JsonObject]:
-    parsed = parse_json_value(migration_compute_diff(old_schema, new_schema), "oxyde diff")
+def _diff_operations(replayed_schema: str, target_schema: str) -> list[JsonObject]:
+    parsed = parse_json_value(migration_compute_diff(replayed_schema, target_schema), "oxyde diff")
     if not isinstance(parsed, list):
         raise RuntimeError("oxyde diff is not a list")
     operations: list[JsonObject] = []
@@ -225,7 +226,7 @@ def _migration_stems(directory: Path) -> list[str]:
 
 
 async def _applied_migration_names(db_url: str) -> set[str] | None:
-    connection = await open_postgres_connection(db_url)
+    connection = await open_postgres_connection(db_url, command_timeout=_MIGRATION_QUERY_TIMEOUT_SECONDS)
     try:
         try:
             rows = await connection.fetch("SELECT name FROM oxyde_migrations")
@@ -237,7 +238,7 @@ async def _applied_migration_names(db_url: str) -> set[str] | None:
 
 
 async def _has_tables(db_url: str) -> bool:
-    connection = await open_postgres_connection(db_url)
+    connection = await open_postgres_connection(db_url, command_timeout=_MIGRATION_QUERY_TIMEOUT_SECONDS)
     try:
         count = await connection.fetchval(
             """

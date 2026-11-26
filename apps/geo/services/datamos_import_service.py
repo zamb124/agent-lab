@@ -22,7 +22,6 @@ from difflib import SequenceMatcher
 from pydantic import BaseModel
 
 from apps.geo.config import GeoSettings
-from apps.geo.db.import_lock import geo_import_lock
 from apps.geo.models.geo_address import GeoAddress, GeoAddressMatchRow
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
 from apps.geo.models.geo_import_state import GeoImportState
@@ -31,6 +30,7 @@ from apps.geo.models.geo_source import GeoSource
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services import address_match
+from core.db.advisory_lock import try_session_advisory_lock
 from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.logging import get_logger
@@ -96,9 +96,7 @@ class DataMosImportService:
         regions = await GeoRegion.list_enabled_by_name_asc()
         if not regions:
             return DataMosSyncResult(skipped="no_regions")
-        async with geo_import_lock(
-            self._settings.database.geo_url, key=_LOCK_KEY
-        ) as acquired:
+        async with try_session_advisory_lock(self._settings.database.geo_url, _LOCK_KEY) as acquired:
             if not acquired:
                 return DataMosSyncResult(skipped="locked")
             async with get_httpx_client(

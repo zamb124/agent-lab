@@ -22,7 +22,7 @@ class PlaywrightAdapter:
 
     Связи:
     - Делегирует start/navigate/stop в interactor.
-    - Явно запрещает legacy action-выполнение произвольного кода.
+    - Явно запрещает выполнение произвольного кода через action.
     - Строит visibility/accessibility/listeners через AX/CDP утилиты.
 
     Состояние:

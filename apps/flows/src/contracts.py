@@ -166,8 +166,8 @@ class TriggerRegistryProtocol(Protocol):
     async def sync_triggers(
         self,
         flow_id: str,
-        old_config: FlowConfig | None,
-        new_config: FlowConfig,
+        previous_config: FlowConfig | None,
+        current_config: FlowConfig,
     ) -> FlowConfig: ...
 
     async def reregister_trigger(

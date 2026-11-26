@@ -21,8 +21,8 @@ def _indexing_materialization_config_dict(cfg: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def _indexing_config_requires_reindex(old: dict[str, Any], new: dict[str, Any]) -> bool:
-    return _indexing_materialization_config_dict(old) != _indexing_materialization_config_dict(new)
+def _indexing_config_requires_reindex(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    return _indexing_materialization_config_dict(before) != _indexing_materialization_config_dict(after)
 
 
 def test_index_profile_config_defaults_roundtrip() -> None:
@@ -93,6 +93,6 @@ def test_indexing_materialization_ignores_search_defaults() -> None:
 def test_split_change_requires_reindex() -> None:
     a = IndexProfileConfig().model_dump(mode="json")
     cfg = IndexProfileConfig.model_validate(a)
-    new_split = cfg.split.model_copy(update={"chunk_size": 256})
-    b_dict = cfg.model_copy(update={"split": new_split}).model_dump(mode="json")
+    resized_split = cfg.split.model_copy(update={"chunk_size": 256})
+    b_dict = cfg.model_copy(update={"split": resized_split}).model_dump(mode="json")
     assert _indexing_config_requires_reindex(a, b_dict)

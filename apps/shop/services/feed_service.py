@@ -41,7 +41,6 @@ from apps.shop.models.api import (
     ShopShelfCreateRequest,
     ShopShelfUpdateRequest,
 )
-from apps.shop.models.common import new_id
 from apps.shop.models.enums import (
     ShopShelfKind,
     ShopShelfLayout,
@@ -55,6 +54,7 @@ from core.errors.boundary import (
     PlatformNotFoundError,
 )
 from core.types import JsonValue
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 _HITS_WINDOW_DAYS = 30
@@ -86,7 +86,7 @@ class FeedService:
         await self._validate_shelf_source(shop_id, kind, payload.product_ids, payload.category_id)
         now = utcnow()
         shelf = ShopShelf(
-            shop_shelf_id=new_id("shopshelf"),
+            shop_shelf_id=generate_id("shopshelf"),
             shop_id=shop_id,
             kind=kind,
             layout=ShopShelfLayout(payload.layout),
@@ -250,7 +250,7 @@ class FeedService:
         self._validate_banner_link(payload.link)
         now = utcnow()
         banner = ShopBanner(
-            shop_banner_id=new_id("shopbanner"),
+            shop_banner_id=generate_id("shopbanner"),
             shop_id=shop_id,
             title=payload.title,
             subtitle=payload.subtitle,
@@ -345,7 +345,7 @@ class FeedService:
             return True
         _ = await ShopBackInStock.create(
             ShopBackInStock(
-                shop_back_in_stock_id=new_id("shopbis"),
+                shop_back_in_stock_id=generate_id("shopbis"),
                 product_id=product_id,
                 customer_id=customer_id,
                 created_at=utcnow(),
@@ -377,7 +377,7 @@ class FeedService:
                 return True
             _ = await ShopFavorite.create(
                 ShopFavorite(
-                    shop_favorite_id=new_id("shopfav"),
+                    shop_favorite_id=generate_id("shopfav"),
                     shop_id=shop_id,
                     product_id=product_id,
                     customer_id=customer_id,
@@ -520,7 +520,7 @@ class FeedService:
         display_name = await self._review_display_name(order, customer_id)
         return await ShopOrderFeedback.create(
             ShopOrderFeedback(
-                shop_order_feedback_id=new_id("shopfb"),
+                shop_order_feedback_id=generate_id("shopfb"),
                 shop_id=shop_id,
                 shop_order_id=order.shop_order_id,
                 customer_id=customer_id,

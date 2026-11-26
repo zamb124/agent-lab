@@ -79,8 +79,8 @@ export class WikiPageAccessModal extends PlatformModal {
     static i18nNamespace = 'wiki';
 
     declare pageId: string;
-    declare _newMemberId: string;
-    declare _newRelation: string;
+    declare _draftMemberId: string;
+    declare _draftRelation: string;
     declare _issuedLinkUrl: string;
     private _access: OpController;
     private _page: OpController;
@@ -97,8 +97,8 @@ export class WikiPageAccessModal extends PlatformModal {
         return {
             ...PlatformModal.properties,
             pageId: { type: String, attribute: 'page-id' },
-            _newMemberId: { state: true },
-            _newRelation: { state: true },
+            _draftMemberId: { state: true },
+            _draftRelation: { state: true },
             /** Адрес известен только в этой сессии — сразу после выпуска ссылки. */
             _issuedLinkUrl: { state: true },
         };
@@ -199,8 +199,8 @@ export class WikiPageAccessModal extends PlatformModal {
         super();
         this.size = 'md';
         this.pageId = '';
-        this._newMemberId = '';
-        this._newRelation = RELATION_VIEWER;
+        this._draftMemberId = '';
+        this._draftRelation = RELATION_VIEWER;
         this._issuedLinkUrl = '';
         this._access = this.useOp('wiki/access_read');
         this._page = this.useOp('wiki/page_read');
@@ -292,15 +292,15 @@ export class WikiPageAccessModal extends PlatformModal {
     }
 
     private async _addMember(): Promise<void> {
-        if (this._newMemberId === '') {
+        if (this._draftMemberId === '') {
             return;
         }
         await this._memberAdd.run({
             wiki_page_id: this.pageId,
-            user_id: this._newMemberId,
-            relation: this._newRelation,
+            user_id: this._draftMemberId,
+            relation: this._draftRelation,
         });
-        this._newMemberId = '';
+        this._draftMemberId = '';
         await this._reload();
     }
 
@@ -505,17 +505,17 @@ export class WikiPageAccessModal extends PlatformModal {
                         type="enum"
                         mode="edit"
                         label=${this.t('access.member_add')}
-                        .value=${this._newMemberId}
+                        .value=${this._draftMemberId}
                         .config=${this._memberConfig()}
-                        @change=${(event: CustomEvent<{ value?: unknown }>) => { this._newMemberId = missingAsEmpty(event.detail.value); }}
+                        @change=${(event: CustomEvent<{ value?: unknown }>) => { this._draftMemberId = missingAsEmpty(event.detail.value); }}
                     ></platform-field>
                     <platform-field
                         type="enum"
                         mode="edit"
                         label=${this.t('access.relation_label')}
-                        .value=${this._newRelation}
+                        .value=${this._draftRelation}
                         .config=${this._relationConfig()}
-                        @change=${(event: CustomEvent<{ value?: unknown }>) => { this._newRelation = missingAsEmpty(event.detail.value); }}
+                        @change=${(event: CustomEvent<{ value?: unknown }>) => { this._draftRelation = missingAsEmpty(event.detail.value); }}
                     ></platform-field>
                     <platform-button variant="primary" data-wiki-member-add @click=${() => this._addMember()}>
                         <platform-icon name="plus" size="16"></platform-icon>

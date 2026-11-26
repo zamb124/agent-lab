@@ -422,17 +422,9 @@ ROUTE_RULES: list[RouteRule] = [
 
     # UI агентов — публичные превью лендинга (статика под /flows/demo_cards на сервисе flows)
     RouteRule("/flows/demo_cards/*", auth_required=False, context_type="anonymous"),
-    # UI агентов - статика без авторизации (должна быть перед /flows/ui/*)
-    RouteRule("/flows/ui/static/*", auth_required=False, context_type="anonymous"),
-    RouteRule("/ui/static/*", auth_required=False, context_type="anonymous"),
 
     # UI агентов - страницы (требуют авторизацию)
-    RouteRule("/flows/ui/*", context_type="frontend", auth_required=True),
-    RouteRule("/flows/ui", context_type="frontend", auth_required=True),
     RouteRule("/flows", context_type="frontend", auth_required=True),
-    # Прямой доступ на порт сервиса (без nginx-префикса /agents)
-    RouteRule("/ui/*", context_type="frontend", auth_required=True),
-    RouteRule("/ui", context_type="frontend", auth_required=True),
 
     # Скачивание файлов — публичный доступ для всех сервисов;
     # приватные файлы проверяются самим хендлером по company_id

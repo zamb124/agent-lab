@@ -2517,7 +2517,7 @@ export interface StockValuationReportRow {
 export interface StockValuationRevaluePayload {
     "product_id": string;
     "value_delta"?: number | string | null | undefined;
-    "new_price"?: number | string | null | undefined;
+    "unit_price"?: number | string | null | undefined;
     "description"?: string | undefined;
     "idempotency_key"?: string | null | undefined;
     [key: string]: unknown;

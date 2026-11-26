@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 
 
 def child_process_env(updates: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -14,9 +15,36 @@ def child_process_env(updates: Mapping[str, str] | None = None) -> dict[str, str
     return env
 
 
+def sandbox_process_env(
+    workspace_dir: Path,
+    extra: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Минимальное окружение дочернего sandbox-процесса без секретов родительского пода."""
+    parent_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    workspace = str(workspace_dir)
+    env: dict[str, str] = {
+        "PATH": parent_path,
+        "HOME": workspace,
+        "TMPDIR": workspace,
+        "TMP": workspace,
+        "TEMP": workspace,
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1",
+    }
+    if extra is not None:
+        env.update(dict(extra))
+    return env
+
+
 def pod_name_env() -> str | None:
     """``HOSTNAME`` окружения процесса — имя пода в Kubernetes/test-стеке; None, если не задан."""
     return os.environ.get("HOSTNAME")
 
 
-__all__ = ["child_process_env", "pod_name_env"]
+__all__ = ["child_process_env", "pod_name_env", "sandbox_process_env"]

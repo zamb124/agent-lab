@@ -44,6 +44,19 @@ COPY tests/ui/design-system/components ./tests/ui/design-system/components
 # ставим явно, пока база не пересобрана с новым lockfile.
 RUN uv pip install --python /opt/venv/bin/python "silero-vad==6.2.3"
 
+# Предсобранный sandbox code-runner: под с readOnlyRootFilesystem не качает колёса на старте.
+# Каталоги читает uid 10001 (securityContext code-runner-*).
+RUN groupadd --system --gid 10001 sandbox \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
+    && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
+    && uv pip install --python /opt/venv/bin/python --target /opt/sandbox/python-site \
+        -r apps/code_runner_python/sandbox-requirements.txt \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && cp apps/code_runner_node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
+    && npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && chmod -R a+rX /opt/sandbox
+
 # UI-бандлы: tsc (strict) и esbuild per-app → apps/<svc>/ui-dist/. В образ уходит
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).

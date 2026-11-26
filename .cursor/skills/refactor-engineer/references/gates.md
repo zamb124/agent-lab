@@ -5,7 +5,7 @@
 ## Состав `make lint`
 
 - `make lint` = `_lint-py` + `lint-ts` (`mk/lint.mk`). `make lint <path>` — ruff + basedpyright на файл (`.py`) или `lint-ts` (`.js`, `.ts`).
-- `_lint-py` = `ruff check apps core` + `python -m scripts.gates --suite lint` + basedpyright + `analyze_imports.py`.
+- `_lint-py` = `ruff check apps core` + `python -m scripts.gates --suite lint` + basedpyright.
 - `lint-ts` = `tsc -p tsconfig.json` + `python -m scripts.gates --suite lint_ts`.
 - Сьют `lint_ts` покрывает канон событий, кроме гейтов уже в `lint` (файлы, MCP branding), плюс UI Kit, field canon и logging.
 - `make test-static` = `_lint-py` + `python -m scripts.gates --suite static` + `tests/core/ai/test_platform_model_scoring_fixtures.py`. Сьют `static` — `scripts/generate/a2a_fixtures.py --check`.
@@ -26,7 +26,7 @@
 | `flows/` | tags и контракты tools, MCP branding, канон Flow UI |
 | `sync/` | `op_adapters.py` — `op_*` зовут сервис |
 | `frontend/` | UI canon, field canon, фабрики, UI Kit, core frontend, embed ESM, i18n |
-| `repo/` | гигиена корня, `conf.json`, бренд, переменные, колёса, layout скриптов, документация |
+| `repo/` | гигиена корня, `conf.json`, бренд, переменные, бессмысленные имена, колёса, layout скриптов, документация |
 
 Смежные пакеты не гейты: `dev/` — `run.py` и bootstrap; `db/` — миграции; `testing/` — стек pytest; `build/` — UI и i18n; `docs/` — Zensical; `generate/` — фикстуры и ассеты; `tools/` — диагностика и отчёты.
 
@@ -36,8 +36,6 @@
 - `make lint` останавливается, если упал ruff, сьют или basedpyright. Полный отчёт по шагам — `gates_report.py`: он читает `--list`, а не рецепт Makefile.
 - Мягкие режимы: `scripts/gates/frontend/i18n_keys.py` без `--strict`, `scripts/gates/backend/command_rest_mirror.py` и `scripts/gates/frontend/ui_factories.py` без `--strict` печатают предупреждения без fail. В сьют `lint_ts` ключи i18n входят с `--mode missing --strict`.
 - Ratchet: рост — FAIL; снижение — OK и подсказка `--update`. Файлы по метрике — `.cursor/skills/refactor-engineer/scripts/ratchet_list.py <metric>`. Текущее число ниже baseline — `uv run python -m scripts.gates.backend.ratchet_counts --update`.
-- `analyze_imports.py`: читать `Total local imports`, а не код выхода.
-
 ## Allowlist: принцип или остаток
 
 - Принцип (не сокращается срезом): `PROTOCOL_HANDLERS`, `COMMAND_WS_HTTP_ALLOWLIST`, инфраструктурные точки Redis/TaskIQ, billing entrypoints, allowlist корня репозитория, `FGA_ONLY_*`. Каждый пункт — `Исключение:` в правиле-владельце.

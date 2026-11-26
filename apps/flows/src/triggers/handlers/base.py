@@ -95,7 +95,7 @@ class BaseTriggerHandler(ABC):
         Обрабатывает входящее событие триггера.
 
         1. Валидирует payload (secret_token, allowed_users, etc.)
-        2. Применяет input_mapping для формирования initial state
+        2. Применяет output_mapping для формирования initial state
         3. Запускает агента через TriggerExecutor
 
         Аргументы:

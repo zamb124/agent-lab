@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import time
 from typing import Literal
-from uuid import uuid4
 
 from pydantic import Field
 
@@ -35,10 +34,6 @@ class CustomerMeUpdatePayload(StrictBaseModel):
     """`POST .../customer-auth/me` — правка профиля покупателя."""
 
     name: str = Field(min_length=1, max_length=200)
-
-
-def new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid4().hex[:24]}"
 
 
 def now_ts() -> int:
@@ -217,6 +212,5 @@ __all__ = [
     "OAuthStartView",
     "ProviderPhone",
     "TelegramWebhookUpdate",
-    "new_id",
     "now_ts",
 ]

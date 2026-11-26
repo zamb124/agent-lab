@@ -1406,19 +1406,19 @@ async def op_flows_nodes_bulk_delete(
         raise_invalid(ValueError("flow.nodes is required"))
     target_ids = set(payload.node_ids)
     deleted_ids = [node_id for node_id in nodes if node_id in target_ids]
-    new_nodes = {
+    kept_nodes = {
         node_id: node_value for node_id, node_value in nodes.items() if node_id not in target_ids
     }
-    new_edges: list[Edge] = []
+    kept_edges: list[Edge] = []
     deleted_edge_count = 0
     for edge in existing.edges:
         if edge.from_node in target_ids or edge.to_node in target_ids:
             deleted_edge_count += 1
             continue
-        new_edges.append(edge)
-    new_entry = existing.entry if existing.entry not in target_ids else None
+        kept_edges.append(edge)
+    kept_entry = existing.entry if existing.entry not in target_ids else None
     updated = existing.model_copy(
-        update={"nodes": new_nodes, "edges": new_edges, "entry": new_entry}
+        update={"nodes": kept_nodes, "edges": kept_edges, "entry": kept_entry}
     )
     _ = await persist_flow_with_authz(di, updated)
     await publish_event_to_user(

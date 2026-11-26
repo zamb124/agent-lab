@@ -51,7 +51,7 @@ describe('flows-floating-panel', () => {
 
     it('рендерит header с title и icon', async () => {
         const el = await fixture<TestEl>(html`
-            <flows-floating-panel header-icon="code" header-title="My Node" color-token="var(--accent)">
+            <flows-floating-panel panel-id="test-header-panel" header-icon="code" header-title="My Node" color-token="var(--accent)">
                 <span>Body</span>
             </flows-floating-panel>
         `);
@@ -63,7 +63,7 @@ describe('flows-floating-panel', () => {
 
     it('collapse toggle сворачивает body', async () => {
         const el = await fixture<TestEl>(html`
-            <flows-floating-panel header-icon="code" header-title="X">
+            <flows-floating-panel panel-id="test-collapse-panel" header-icon="code" header-title="X">
                 <span>Body</span>
             </flows-floating-panel>
         `);
@@ -95,14 +95,14 @@ describe('flows-floating-panel', () => {
 
     it('без show-backdrop backdrop не рендерится', async () => {
         const el = await fixture<TestEl>(html`
-            <flows-floating-panel header-icon="code" header-title="X"></flows-floating-panel>
+            <flows-floating-panel panel-id="test-no-backdrop-panel" header-icon="code" header-title="X"></flows-floating-panel>
         `);
         expect(q(shadow(el), '.panel-backdrop')).to.be.null;
     });
 
     it('close-кнопка эмитит close', async () => {
         const el = await fixture<TestEl>(html`
-            <flows-floating-panel header-icon="code" header-title="X"></flows-floating-panel>
+            <flows-floating-panel panel-id="test-close-panel" header-icon="code" header-title="X"></flows-floating-panel>
         `);
         await elementUpdated(el);
         let closed = false;

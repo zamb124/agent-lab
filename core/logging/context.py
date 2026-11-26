@@ -1,8 +1,8 @@
 """
 Лог-контекст: bind/unbind/clear поверх structlog.contextvars.
 
-Лог-контекст полностью отделен от бизнес-контекста (core.context.Context):
-- core.context.Context используется бизнес-логикой (user, company, language).
+Лог-контекст полностью отделен от бизнес-контекста (``Context``, ``core.context.get_context()``):
+- ``Context`` используется бизнес-логикой (user, company, language).
 - core.logging.context биндит структурированные поля в каждый лог-вывод.
 
 Любой код, который попадает на стек обработки запроса/задачи, видит эти

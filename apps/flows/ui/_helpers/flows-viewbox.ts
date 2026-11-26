@@ -96,15 +96,15 @@ export function zoomViewBoxAroundPoint(viewBox: any, factor: any, pivotX: any, p
     if (!(viewBox.w > 0) || !(viewBox.h > 0)) {
         throw new Error('zoomViewBoxAroundPoint: viewBox.w/h must be positive');
     }
-    const newW = viewBox.w * factor;
-    const newH = viewBox.h * factor;
+    const zoomedW = viewBox.w * factor;
+    const zoomedH = viewBox.h * factor;
     const rx = (pivotX - viewBox.x) / viewBox.w;
     const ry = (pivotY - viewBox.y) / viewBox.h;
     return {
-        x: pivotX - rx * newW,
-        y: pivotY - ry * newH,
-        w: newW,
-        h: newH,
+        x: pivotX - rx * zoomedW,
+        y: pivotY - ry * zoomedH,
+        w: zoomedW,
+        h: zoomedH,
     };
 }
 

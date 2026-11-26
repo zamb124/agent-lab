@@ -487,13 +487,6 @@ class PlatformBillingCompanyOverviewItem(BaseModel):
     current_month_spent: float
 
 
-class PlatformBillingCompaniesOverviewResponse(BaseModel):
-    """Страница списка компаний с полями биллинга."""
-
-    items: list[PlatformBillingCompanyOverviewItem]
-    has_more: bool
-
-
 class PlatformBillingBalanceGrantRequest(BaseModel):
     """Начисление гранта на баланс (только компания system)."""
 

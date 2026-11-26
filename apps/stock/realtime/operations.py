@@ -1005,7 +1005,7 @@ async def op_valuation_revalue(
         company_id=scope.company_id,
         product_id=payload.product_id,
         value_delta=payload.value_delta,
-        new_price=payload.new_price,
+        unit_price=payload.unit_price,
         description=payload.description,
         idempotency_key=command_idempotency_key(payload.idempotency_key),
         actor_user_id=scope.user_id,

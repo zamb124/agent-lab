@@ -132,26 +132,26 @@ async def test_update_viz_creates_new_version(app, di, unique_id: str) -> None:
     assert created["success"] is True
     previous_file_id = require_json_object(created["file"], "create_viz.file")["file_id"]
     assert isinstance(previous_file_id, str)
-    new_source = "flowchart TD\n  A-->B-->C"
+    updated_source = "flowchart TD\n  A-->B-->C"
     updated = require_json_object(
         await update_viz.run(
-            {"file_id": previous_file_id, "source": new_source, "title": f"V2 {unique_id}"},
+            {"file_id": previous_file_id, "source": updated_source, "title": f"V2 {unique_id}"},
             state,
         ),
         "update_viz.result",
     )
     assert updated["success"] is True
     assert updated["previous_file_id"] == previous_file_id
-    new_file_id = require_json_object(updated["file"], "update_viz.file")["file_id"]
-    assert isinstance(new_file_id, str)
-    assert new_file_id != previous_file_id
-    assert new_file_id in _file_ids(state)
-    document = await _assert_viz_on_s3(di, new_file_id)
+    updated_file_id = require_json_object(updated["file"], "update_viz.file")["file_id"]
+    assert isinstance(updated_file_id, str)
+    assert updated_file_id != previous_file_id
+    assert updated_file_id in _file_ids(state)
+    document = await _assert_viz_on_s3(di, updated_file_id)
     assert document.title == f"V2 {unique_id}"
-    assert document.spec.get("source") == new_source
-    old_body = await FilesClient().get_bytes(previous_file_id)
-    new_body = await FilesClient().get_bytes(new_file_id)
-    assert old_body != new_body
+    assert document.spec.get("source") == updated_source
+    previous_body = await FilesClient().get_bytes(previous_file_id)
+    updated_body = await FilesClient().get_bytes(updated_file_id)
+    assert previous_body != updated_body
 
 
 async def test_export_viz_svg_and_json(app, di, unique_id: str) -> None:

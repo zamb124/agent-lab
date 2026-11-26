@@ -78,11 +78,11 @@ def agent_skill_runtime_host_scope(
         _AGENT_SKILL_RUNTIME_HOST.reset(token)
 
 
-def merge_tools_by_name(existing: list[BaseTool], new_tools: list[BaseTool]) -> list[BaseTool]:
+def merge_tools_by_name(existing: list[BaseTool], incoming_tools: list[BaseTool]) -> list[BaseTool]:
     """Append tools whose names are not already present."""
     known = {tool.name for tool in existing}
     merged = list(existing)
-    for tool in new_tools:
+    for tool in incoming_tools:
         if tool.name in known:
             continue
         known.add(tool.name)

@@ -50,7 +50,6 @@ from apps.stock.models.common import (
     QTY_DB,
     STOCK_DB,
     STOCK_ZERO,
-    new_id,
     stock_company_lane,
     stock_ledger_cursor,
 )
@@ -66,11 +65,19 @@ from apps.stock.models.events import (
     StockValuationChangedPayload,
     company_event,
 )
+from apps.stock.models.valuation import (
+    classify_entry,
+    fifo_allocate,
+    fifo_cost_of,
+    inbound_unit_cost,
+    quantize,
+)
 from apps.stock.models.value_layer_consumption import StockValueLayerConsumption
 from core.errors.boundary import PlatformNotFoundError
 from core.lanes import LaneCursor, LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel
 from core.types import require_json_object
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 
@@ -345,8 +352,6 @@ class StockValueLayer(PlatformModel):
         нулевой стоимости), которая сериализуется строкой вида
         «0E+6» и ломает NUMERIC-привязку в Postgres.
         """
-        from apps.stock.models.valuation import quantize
-
         rows = await cls.objects.filter(
             company_id=company_id, move_id=origin_move_id
         ).all()
@@ -413,14 +418,6 @@ class StockValueLayer(PlatformModel):
           * возврат: цена себестоимости исходного move (_origin_unit_cost),
             чтобы деньги «откатились» ровно на ту же сумму.
         """
-        from apps.stock.models.valuation import (
-            classify_entry,
-            fifo_allocate,
-            fifo_cost_of,
-            inbound_unit_cost,
-            quantize,
-        )
-
         method = valuation_method
         if method == ValuationMethod.UNVALUED or done_qty <= STOCK_ZERO:
             return []
@@ -723,7 +720,7 @@ class StockValueLayer(PlatformModel):
                 description=description,
                 origin_layer_id=origin_layer_id,
                 valuation_method=valuation_method,
-                layer_id_factory=lambda: new_id("svl"),
+                layer_id_factory=lambda: generate_id("svl"),
             )
             event = company_event(
                 STOCK_VALUATION_CHANGED,

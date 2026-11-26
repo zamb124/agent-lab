@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import re
@@ -10,6 +11,8 @@ import tempfile
 import textwrap
 import traceback
 from pathlib import Path
+
+from opentelemetry.propagate import inject as otel_inject
 
 from core.capabilities import (
     CodeExecutionRequest,
@@ -20,14 +23,26 @@ from core.capabilities import (
     code_validation_failed_response,
     verify_execution_context,
 )
-from core.capabilities.runner_pool import code_runner_pool_size
+from core.capabilities.runner_pool import (
+    code_runner_build_timeout_seconds,
+    code_runner_max_concurrent,
+    code_runner_pool_size,
+    code_runner_queue_wait_timeout_seconds,
+)
 from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
 )
 from core.capabilities.sandbox_libraries import GO_FORBIDDEN_IMPORTS, is_allowed_go_import
+from core.capabilities.sandbox_os import (
+    build_rlimit_preexec,
+    is_cpu_rlimit_exit_code,
+    kill_process_group,
+    monitor_process_rss,
+)
 from core.config import get_settings
 from core.tracing.operation_span import traced_operation
+from core.utils.process_env import sandbox_process_env
 
 CAPABILITY_CALL_PATH = "/capability-gateway/api/v1/capabilities/call"
 RESPONSE_PREFIX = "__CODE_RUNNER_RESPONSE__"
@@ -44,6 +59,8 @@ class GoSandboxExecutor:
         self._build_locks_guard: asyncio.Lock = asyncio.Lock()
         self._compile_slots: asyncio.Semaphore | None = None
         self._compile_slots_guard: asyncio.Lock = asyncio.Lock()
+        self._execution_slots: asyncio.Semaphore | None = None
+        self._execution_slots_guard: asyncio.Lock = asyncio.Lock()
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
         security_error = self._verify_execution_request(request)
@@ -97,37 +114,52 @@ class GoSandboxExecutor:
                 "platform.code_runner.sandbox_network": request.sandbox.network.mode,
             },
         ):
-            artifact_key = self._artifact_key(request, entrypoint)
-            artifact_path = self._artifact_root / artifact_key
-            binary_path = artifact_path / "sandbox"
             try:
-                self._validate_user_source(request.code)
-                await self._ensure_artifact(
-                    request=request,
-                    go_bin=go_bin,
-                    entrypoint=entrypoint,
-                    artifact_path=artifact_path,
-                    binary_path=binary_path,
-                )
-            except Exception as exc:
+                await self._acquire_execution_slot()
+            except TimeoutError as exc:
                 return self._failed_response(
                     request=request,
-                    stage="compile",
+                    stage="overload",
                     message=str(exc),
                     exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
                 )
-            with tempfile.TemporaryDirectory(prefix="code-runner-go-call-") as tmp_dir:
-                tmp_path = Path(tmp_dir)
-                request_path = tmp_path / "request.json"
-                _ = request_path.write_text(request.model_dump_json(), encoding="utf-8")
-                completed = await self._run_go(
-                    request=request,
-                    binary_path=binary_path,
-                    request_path=request_path,
-                    gateway_url=gateway_url,
-                    wall_time_limit_seconds=request.wall_time_limit_seconds,
-                )
+            try:
+                artifact_key = self._artifact_key(request, entrypoint)
+                artifact_path = self._artifact_root / artifact_key
+                binary_path = artifact_path / "sandbox"
+                try:
+                    self._validate_user_source(request.code)
+                    await self._ensure_artifact(
+                        request=request,
+                        go_bin=go_bin,
+                        entrypoint=entrypoint,
+                        artifact_path=artifact_path,
+                        binary_path=binary_path,
+                    )
+                except Exception as exc:
+                    return self._failed_response(
+                        request=request,
+                        stage="compile",
+                        message=str(exc),
+                        exception_type=type(exc).__name__,
+                        traceback_text="".join(traceback.format_exception(exc)),
+                    )
+                with tempfile.TemporaryDirectory(prefix="code-runner-go-call-") as call_dir_name:
+                    call_dir = Path(call_dir_name)
+                    request_path = call_dir / "request.json"
+                    _ = request_path.write_text(
+                        self._request_payload_json(request),
+                        encoding="utf-8",
+                    )
+                    completed = await self._run_go(
+                        request=request,
+                        binary_path=binary_path,
+                        request_path=request_path,
+                        gateway_url=gateway_url,
+                        call_dir=call_dir,
+                    )
+            finally:
+                self._release_execution_slot()
         return completed
 
     async def validate(self, request: CodeValidationRequest) -> CodeValidationResponse:
@@ -209,9 +241,11 @@ class GoSandboxExecutor:
             "code": request.code,
             "entrypoint": entrypoint,
             "capability_manifest": request.capability_manifest.model_dump(mode="json"),
-            "runner_source": self._runner_source(),
+            "runtime_source": self._runtime_source(),
+            "main_source": self._main_source(),
             "entrypoint_source": self._entrypoint_source(entrypoint),
             "sdk_source": self._sdk_source(request),
+            "user_source": self._user_go_source(request.code),
         }
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -222,14 +256,142 @@ class GoSandboxExecutor:
                 raise PermissionError(f"go import is not allowed in code runner: {package}")
 
     def _go_imports(self, code: str) -> list[str]:
+        """Все import-спеки, включая `.`, алиасы и блоки. Строки и комментарии не считаются."""
         imports: list[str] = []
-        for match in re.finditer(r'import\s+"([^"]+)"', code):
-            imports.append(match.group(1))
-        for block_match in re.finditer(r"import\s*\((.*?)\)", code, flags=re.S):
-            block = block_match.group(1)
-            for item_match in re.finditer(r'"([^"]+)"', block):
-                imports.append(item_match.group(1))
+        index = 0
+        length = len(code)
+        while index < length:
+            index = self._skip_go_non_code(code, index)
+            if index >= length:
+                break
+            if self._go_keyword_at(code, index, "import"):
+                index += len("import")
+                index = self._skip_go_trivia(code, index)
+                if index < length and code[index] == "(":
+                    index += 1
+                    while index < length:
+                        index = self._skip_go_trivia(code, index)
+                        if index < length and code[index] == ")":
+                            index += 1
+                            break
+                        next_index = self._consume_go_import_spec(code, index, imports)
+                        if next_index == index:
+                            index += 1
+                        else:
+                            index = next_index
+                    continue
+                index = self._consume_go_import_spec(code, index, imports)
+                continue
+            index += 1
         return imports
+
+    def _go_keyword_at(self, code: str, index: int, word: str) -> bool:
+        end = index + len(word)
+        if not code.startswith(word, index):
+            return False
+        if index > 0 and (code[index - 1].isalnum() or code[index - 1] == "_"):
+            return False
+        if end < len(code) and (code[end].isalnum() or code[end] == "_"):
+            return False
+        return True
+
+    def _skip_go_non_code(self, code: str, index: int) -> int:
+        if index >= len(code):
+            return index
+        if code.startswith("//", index):
+            return self._skip_go_line_comment(code, index)
+        if code.startswith("/*", index):
+            return self._skip_go_block_comment(code, index)
+        if code[index] == '"':
+            return self._skip_go_interpreted_string(code, index)
+        if code[index] == "`":
+            return self._skip_go_raw_string(code, index)
+        if code[index] == "'":
+            return self._skip_go_rune(code, index)
+        return index
+
+    def _skip_go_trivia(self, code: str, index: int) -> int:
+        length = len(code)
+        while index < length:
+            if code[index] in " \t\r\n;":
+                index += 1
+                continue
+            if code.startswith("//", index) or code.startswith("/*", index):
+                index = self._skip_go_non_code(code, index)
+                continue
+            break
+        return index
+
+    def _skip_go_line_comment(self, code: str, index: int) -> int:
+        index += 2
+        while index < len(code) and code[index] != "\n":
+            index += 1
+        return index
+
+    def _skip_go_block_comment(self, code: str, index: int) -> int:
+        index += 2
+        length = len(code)
+        while index + 1 < length and not (code[index] == "*" and code[index + 1] == "/"):
+            index += 1
+        if index + 1 < length:
+            return index + 2
+        return length
+
+    def _skip_go_interpreted_string(self, code: str, index: int) -> int:
+        index += 1
+        length = len(code)
+        while index < length:
+            if code[index] == "\\":
+                index += 2
+                continue
+            if code[index] == '"':
+                return index + 1
+            index += 1
+        return length
+
+    def _skip_go_raw_string(self, code: str, index: int) -> int:
+        end = code.find("`", index + 1)
+        if end < 0:
+            return len(code)
+        return end + 1
+
+    def _skip_go_rune(self, code: str, index: int) -> int:
+        index += 1
+        length = len(code)
+        while index < length:
+            if code[index] == "\\":
+                index += 2
+                continue
+            if code[index] == "'":
+                return index + 1
+            index += 1
+        return length
+
+    def _consume_go_import_spec(self, code: str, index: int, imports: list[str]) -> int:
+        length = len(code)
+        index = self._skip_go_trivia(code, index)
+        if index >= length or code[index] == ")":
+            return index
+        if code[index] == ".":
+            index = self._skip_go_trivia(code, index + 1)
+        elif code[index].isalpha() or code[index] == "_":
+            index += 1
+            while index < length and (code[index].isalnum() or code[index] == "_"):
+                index += 1
+            index = self._skip_go_trivia(code, index)
+        if index >= length or code[index] != '"':
+            return index
+        index += 1
+        start = index
+        while index < length and code[index] != '"':
+            if code[index] == "\\":
+                index += 2
+                continue
+            index += 1
+        imports.append(code[start:index])
+        if index < length and code[index] == '"':
+            index += 1
+        return index
 
     def _verify_execution_request(
         self,
@@ -262,6 +424,56 @@ class GoSandboxExecutor:
                 traceback_text="".join(traceback.format_exception(exc)),
             )
         return None
+
+    def _request_payload_json(self, request: CodeExecutionRequest) -> str:
+        payload = request.model_dump(mode="json")
+        carrier: dict[str, str] = {}
+        otel_inject(carrier)
+        traceparent = carrier.get("traceparent")
+        if traceparent:
+            payload["traceparent"] = traceparent
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+    async def _execution_slots_semaphore(self) -> asyncio.Semaphore:
+        async with self._execution_slots_guard:
+            if self._execution_slots is None:
+                self._execution_slots = asyncio.Semaphore(code_runner_max_concurrent("go"))
+            return self._execution_slots
+
+    async def _acquire_execution_slot(self) -> None:
+        slots = await self._execution_slots_semaphore()
+        timeout = code_runner_queue_wait_timeout_seconds()
+        try:
+            _ = await asyncio.wait_for(slots.acquire(), timeout=timeout)
+        except TimeoutError as exc:
+            raise TimeoutError(
+                f"code-runner-go concurrency queue wait exceeded {timeout}s"
+            ) from exc
+
+    def _release_execution_slot(self) -> None:
+        if self._execution_slots is not None:
+            self._execution_slots.release()
+
+    def _toolchain_env(self, workspace: Path, *, memory_limit_mb: int | None) -> dict[str, str]:
+        gocache = self._artifact_root / "gocache"
+        gomodcache = self._artifact_root / "gomodcache"
+        gocache.mkdir(parents=True, exist_ok=True)
+        gomodcache.mkdir(parents=True, exist_ok=True)
+        extra = {
+            "GOCACHE": str(gocache),
+            "GOMODCACHE": str(gomodcache),
+            "GOFLAGS": "-mod=readonly",
+            "GOSUMDB": "off",
+            "GOPROXY": "off",
+            "CGO_ENABLED": "0",
+            "GOMAXPROCS": "1",
+            "GOTOOLCHAIN": "local",
+            "GOTELEMETRY": "off",
+            "GOTMPDIR": str(workspace),
+        }
+        if memory_limit_mb is not None:
+            extra["GOMEMLIMIT"] = f"{memory_limit_mb}MiB"
+        return sandbox_process_env(workspace, extra)
 
     async def _compile_slots_semaphore(self) -> asyncio.Semaphore:
         async with self._compile_slots_guard:
@@ -298,29 +510,47 @@ class GoSandboxExecutor:
             slots = await self._compile_slots_semaphore()
             async with slots:
                 artifact_path.mkdir(parents=True, exist_ok=True)
-                runner_path = artifact_path / "runner.go"
-                user_path = artifact_path / "user.go"
-                entrypoint_path = artifact_path / "entrypoint.go"
-                sdk_path = artifact_path / "sdk.go"
-                _ = runner_path.write_text(self._runner_source(), encoding="utf-8")
-                _ = user_path.write_text(request.code, encoding="utf-8")
-                _ = entrypoint_path.write_text(self._entrypoint_source(entrypoint), encoding="utf-8")
-                _ = sdk_path.write_text(self._sdk_source(request), encoding="utf-8")
+                runtime_dir = artifact_path / "internal" / "sandboxrt"
+                runtime_dir.mkdir(parents=True, exist_ok=True)
+                _ = (artifact_path / "go.mod").write_text(self._go_mod_source(), encoding="utf-8")
+                _ = (runtime_dir / "runtime.go").write_text(self._runtime_source(), encoding="utf-8")
+                _ = (artifact_path / "main.go").write_text(self._main_source(), encoding="utf-8")
+                _ = (artifact_path / "user.go").write_text(
+                    self._user_go_source(request.code),
+                    encoding="utf-8",
+                )
+                _ = (artifact_path / "entrypoint.go").write_text(
+                    self._entrypoint_source(entrypoint),
+                    encoding="utf-8",
+                )
+                _ = (artifact_path / "sdk.go").write_text(self._sdk_source(request), encoding="utf-8")
+                build_workspace = artifact_path / "toolchain"
+                build_workspace.mkdir(parents=True, exist_ok=True)
+                build_timeout = code_runner_build_timeout_seconds()
                 process = await asyncio.create_subprocess_exec(
                     go_bin,
                     "build",
                     "-o",
                     str(binary_path),
-                    str(runner_path),
-                    str(user_path),
-                    str(entrypoint_path),
-                    str(sdk_path),
+                    ".",
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=str(artifact_path),
+                    env=self._toolchain_env(build_workspace, memory_limit_mb=None),
+                    start_new_session=True,
                 )
-                stdout, stderr = await process.communicate()
+                try:
+                    stdout, stderr = await asyncio.wait_for(
+                        process.communicate(),
+                        timeout=build_timeout,
+                    )
+                except TimeoutError as exc:
+                    kill_process_group(process.pid or 0)
+                    _ = await process.wait()
+                    raise RuntimeError(
+                        f"go artifact build exceeded {build_timeout}s"
+                    ) from exc
                 if process.returncode != 0:
                     raise RuntimeError(
                         "go artifact build failed: "
@@ -335,8 +565,9 @@ class GoSandboxExecutor:
         binary_path: Path,
         request_path: Path,
         gateway_url: str,
-        wall_time_limit_seconds: int,
+        call_dir: Path,
     ) -> CodeExecutionResponse:
+        limits = request.sandbox.limits
         process = await asyncio.create_subprocess_exec(
             str(binary_path),
             str(request_path),
@@ -344,14 +575,30 @@ class GoSandboxExecutor:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=self._toolchain_env(call_dir, memory_limit_mb=limits.memory_limit_mb),
+            start_new_session=True,
+            preexec_fn=build_rlimit_preexec(
+                cpu_time_limit_seconds=limits.cpu_time_limit_seconds,
+                memory_limit_mb=limits.memory_limit_mb,
+                filesystem_limit_mb=limits.filesystem_limit_mb,
+                apply_address_space_limit=False,
+            ),
+        )
+        pid = process.pid or 0
+        rss_task = asyncio.create_task(
+            monitor_process_rss(
+                pid,
+                memory_limit_mb=limits.memory_limit_mb,
+                baseline_rss_bytes=32 * 1024 * 1024,
+            )
         )
         try:
             stdout, stderr = await asyncio.wait_for(
                 process.communicate(),
-                timeout=float(wall_time_limit_seconds),
+                timeout=float(request.wall_time_limit_seconds),
             )
         except TimeoutError as exc:
-            _ = process.kill()
+            kill_process_group(pid)
             _ = await process.wait()
             return self._failed_response(
                 request=request,
@@ -360,9 +607,33 @@ class GoSandboxExecutor:
                 exception_type=type(exc).__name__,
                 traceback_text="".join(traceback.format_exception(exc)),
             )
+        finally:
+            if not rss_task.done():
+                _ = rss_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    _ = await rss_task
+        memory_exceeded = rss_task.done() and not rss_task.cancelled() and rss_task.result()
         stdout_text = stdout.decode("utf-8", errors="replace")
         stderr_text = stderr.decode("utf-8", errors="replace")
+        if memory_exceeded:
+            return self._failed_response(
+                request=request,
+                stage="resource_limit",
+                message=f"go sandbox exceeded memory limit ({limits.memory_limit_mb} MB)",
+                exception_type="MemoryError",
+                stdout=stdout_text,
+                stderr=stderr_text,
+            )
         if process.returncode != 0:
+            if is_cpu_rlimit_exit_code(process.returncode):
+                return self._failed_response(
+                    request=request,
+                    stage="timeout",
+                    message="go sandbox exceeded CPU time limit",
+                    exception_type="SandboxCpuLimitExceededError",
+                    stdout=stdout_text,
+                    stderr=stderr_text,
+                )
             return self._failed_response(
                 request=request,
                 stage="process",
@@ -491,7 +762,14 @@ class GoSandboxExecutor:
             method = capability.sdk_method or default_method
             grouped.setdefault(namespace, {})[method] = capability.name
 
-        chunks = ["package main", ""]
+        chunks = [
+            "package main",
+            "",
+            'import "sandboxrunner/internal/sandboxrt"',
+            "",
+            "var _ = sandboxrt.Capability",
+            "",
+        ]
         for namespace in sorted(grouped):
             var_name = self._go_namespace_name(namespace)
             type_name = f"{var_name}Namespace"
@@ -502,14 +780,16 @@ class GoSandboxExecutor:
                 f"func ({type_name}) Call(method string, kwargs map[string]any) (any, error) {{"
             )
             if namespace == "tools":
-                chunks.append('    return Capability("tools." + method, kwargs)')
+                chunks.append('    return sandboxrt.Capability("tools." + method, kwargs)')
             else:
                 chunks.append("    switch method {")
                 for method, capability_name in sorted(grouped[namespace].items()):
                     chunks.append(f'    case "{method}":')
-                    chunks.append(f'        return Capability("{capability_name}", kwargs)')
+                    chunks.append(f'        return sandboxrt.Capability("{capability_name}", kwargs)')
                 chunks.append("    default:")
-                chunks.append(f'        return nil, undeclaredCapabilityMethod("{namespace}", method)')
+                chunks.append(
+                    f'        return nil, sandboxrt.UndeclaredCapabilityMethod("{namespace}", method)'
+                )
                 chunks.append("    }")
             chunks.append("}")
             chunks.append("")
@@ -518,19 +798,98 @@ class GoSandboxExecutor:
                 chunks.append(
                     f"func ({type_name}) {go_method}(kwargs map[string]any) (any, error) {{"
                 )
-                chunks.append(f'    return Capability("{capability_name}", kwargs)')
+                chunks.append(f'    return sandboxrt.Capability("{capability_name}", kwargs)')
                 chunks.append("}")
                 chunks.append("")
         return "\n".join(chunks).strip() + "\n"
 
-    def _runner_source(self) -> str:
+    def _go_mod_source(self) -> str:
+        return "module sandboxrunner\n\ngo 1.22\n"
+
+    def _user_go_source(self, code: str) -> str:
+        stripped = code.lstrip()
+        if stripped.startswith("package "):
+            body = code
+        else:
+            body = "package main\n\n" + code
+        if body.endswith("\n"):
+            return body
+        return body + "\n"
+
+    def _main_source(self) -> str:
+        return textwrap.dedent(
+            """
+            package main
+
+            import (
+                "os"
+
+                "sandboxrunner/internal/sandboxrt"
+            )
+
+            var variables = map[string]any{}
+
+            type FlowInterrupt struct {
+                Body map[string]any
+            }
+
+            func (e FlowInterrupt) Error() string {
+                if question, ok := e.Body["question"].(string); ok && question != "" {
+                    return question
+                }
+                return "flow interrupt"
+            }
+
+            func Interrupt(question string) error {
+                return FlowInterrupt{Body: map[string]any{
+                    "kind":     "user_message",
+                    "question": question,
+                }}
+            }
+
+            func Capability(name string, kwargs map[string]any) (any, error) {
+                return sandboxrt.Capability(name, kwargs)
+            }
+
+            func main() {
+                stage := "bootstrap"
+                defer func() {
+                    if recovered := recover(); recovered != nil {
+                        sandboxrt.EmitFailure(stage, recovered)
+                    }
+                }()
+                if len(os.Args) != 3 {
+                    panic("usage: runner <request.json> <gateway-url>")
+                }
+                sandboxrt.Boot(os.Args[1], os.Args[2])
+                variables = sandboxrt.Variables()
+                stage = "user"
+                result, err := callEntrypoint(sandboxrt.Args(), sandboxrt.State())
+                if err != nil {
+                    if sandboxrt.EmitIfCapabilityInterrupt(err) {
+                        return
+                    }
+                    if interrupt, ok := err.(FlowInterrupt); ok {
+                        sandboxrt.EmitFlowInterrupt(interrupt.Body)
+                        return
+                    }
+                    sandboxrt.EmitFailure(stage, err)
+                    return
+                }
+                sandboxrt.EmitCompleted(result)
+            }
+            """
+        ).strip() + "\n"
+
+    def _runtime_source(self) -> str:
         return textwrap.dedent(
             f"""
-            package main
+            package sandboxrt
 
             import (
                 "bytes"
                 "encoding/json"
+                "errors"
                 "fmt"
                 "io"
                 nethttp "net/http"
@@ -552,6 +911,7 @@ class GoSandboxExecutor:
                 State map[string]any `json:"state"`
                 Context map[string]any `json:"context"`
                 CapabilityManifest map[string]any `json:"capability_manifest"`
+                Traceparent string `json:"traceparent"`
                 PlatformEffects []any `json:"-"`
             }}
 
@@ -600,7 +960,45 @@ class GoSandboxExecutor:
                 return names
             }}
 
-            func undeclaredCapabilityMethod(namespace string, method string) error {{
+            func Boot(requestPath string, gateway string) {{
+                requestBytes, err := os.ReadFile(requestPath)
+                if err != nil {{
+                    panic(err)
+                }}
+                gatewayURL = gateway
+                if err := json.Unmarshal(requestBytes, &currentRequest); err != nil {{
+                    panic(err)
+                }}
+                if currentRequest.Args == nil {{
+                    currentRequest.Args = map[string]any{{}}
+                }}
+                if currentRequest.State == nil {{
+                    currentRequest.State = map[string]any{{}}
+                }}
+                if currentRequest.Context == nil {{
+                    currentRequest.Context = map[string]any{{}}
+                }}
+                if currentRequest.PlatformEffects == nil {{
+                    currentRequest.PlatformEffects = []any{{}}
+                }}
+            }}
+
+            func Args() map[string]any {{
+                return currentRequest.Args
+            }}
+
+            func State() map[string]any {{
+                return currentRequest.State
+            }}
+
+            func Variables() map[string]any {{
+                if raw, ok := currentRequest.State["variables"].(map[string]any); ok {{
+                    return raw
+                }}
+                return map[string]any{{}}
+            }}
+
+            func UndeclaredCapabilityMethod(namespace string, method string) error {{
                 return fmt.Errorf("capability method is not declared in manifest: %s.%s", namespace, method)
             }}
 
@@ -682,6 +1080,9 @@ class GoSandboxExecutor:
                 if traceID, ok := currentRequest.Context["trace_id"].(string); ok && traceID != "" {{
                     httpRequest.Header.Set("X-Trace-Id", traceID)
                 }}
+                if currentRequest.Traceparent != "" {{
+                    httpRequest.Header.Set("traceparent", currentRequest.Traceparent)
+                }}
                 response, err := nethttp.DefaultClient.Do(httpRequest)
                 if err != nil {{
                     return nil, err
@@ -723,37 +1124,44 @@ class GoSandboxExecutor:
                 return decoded["result"], nil
             }}
 
-            func main() {{
-                stage := "bootstrap"
-                defer func() {{
-                    if recovered := recover(); recovered != nil {{
-                        emitFailure(stage, recovered)
-                    }}
-                }}()
-                if len(os.Args) != 3 {{
-                    panic("usage: runner <request.json> <gateway-url>")
+            func EmitFailure(stage string, err any) {{
+                emitFailure(stage, err)
+            }}
+
+            func EmitIfCapabilityInterrupt(err error) bool {{
+                var interruptErr CapabilityInterruptError
+                if !errors.As(err, &interruptErr) {{
+                    return false
                 }}
-                requestBytes, err := os.ReadFile(os.Args[1])
-                if err != nil {{
-                    panic(err)
+                emitInterrupt(interruptErr.Payload)
+                return true
+            }}
+
+            func EmitFlowInterrupt(body map[string]any) {{
+                kind := "user_message"
+                if rawKind, ok := body["kind"].(string); ok && rawKind != "" {{
+                    kind = rawKind
                 }}
-                gatewayURL = os.Args[2]
-                if err := json.Unmarshal(requestBytes, &currentRequest); err != nil {{
-                    panic(err)
+                responsePayload := map[string]any{{
+                    "status": "interrupted",
+                    "result": nil,
+                    "state": currentRequest.State,
+                    "interrupt": map[string]any{{
+                        "kind": kind,
+                        "body": body,
+                    }},
+                    "logs": []any{{}},
+                    "platform_effects": platformEffectsPayload(),
                 }}
-                if currentRequest.PlatformEffects == nil {{
-                    currentRequest.PlatformEffects = []any{{}}
-                }}
-                stage = "user"
-                result, err := callEntrypoint(currentRequest.Args, currentRequest.State)
-                if err != nil {{
-                    if interruptErr, ok := err.(CapabilityInterruptError); ok {{
-                        emitInterrupt(interruptErr.Payload)
-                        return
-                    }}
-                    emitFailure(stage, err)
+                responseBytes, marshalErr := json.Marshal(responsePayload)
+                if marshalErr != nil {{
+                    emitFailure("interrupt_encode", marshalErr)
                     return
                 }}
+                fmt.Println(responsePrefix + string(responseBytes))
+            }}
+
+            func EmitCompleted(result any) {{
                 stateReturned := false
                 if resultMap, ok := result.(map[string]any); ok {{
                     stateReturned = reflect.ValueOf(resultMap).Pointer() == reflect.ValueOf(currentRequest.State).Pointer()

@@ -259,18 +259,18 @@ def _context_profile() -> LLMContextProfile:
 
 @contextmanager
 def _production_llm_env():
-    old_testing = os.environ.get("TESTING")
-    old_pytest_current = os.environ.pop("PYTEST_CURRENT_TEST", None)
+    saved_testing = os.environ.get("TESTING")
+    saved_pytest_current_test = os.environ.pop("PYTEST_CURRENT_TEST", None)
     os.environ["TESTING"] = "false"
     try:
         yield
     finally:
-        if old_testing is None:
+        if saved_testing is None:
             os.environ.pop("TESTING", None)
         else:
-            os.environ["TESTING"] = old_testing
-        if old_pytest_current is not None:
-            os.environ["PYTEST_CURRENT_TEST"] = old_pytest_current
+            os.environ["TESTING"] = saved_testing
+        if saved_pytest_current_test is not None:
+            os.environ["PYTEST_CURRENT_TEST"] = saved_pytest_current_test
 
 
 @pytest.mark.asyncio
@@ -756,7 +756,7 @@ async def test_invoke_uses_same_ordered_candidate_fallback() -> None:
 
 
 def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_real_settings() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -807,7 +807,7 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
         billing_service=make_test_billing_service(),
     )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client._candidate_resolver is None
@@ -835,7 +835,7 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
 
 
 def test_create_transport_llm_client_without_model_uses_platform_default_pool_in_same_client() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -866,7 +866,7 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
         with _production_llm_env():
             client = create_transport_llm_client(billing_service=make_test_billing_service())
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.model == "qwen/qwen-2.5-7b-instruct"
@@ -881,7 +881,7 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
 
 
 def test_create_transport_llm_client_default_pool_can_disable_paid_fallback_for_empty_balance() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -911,7 +911,7 @@ def test_create_transport_llm_client_default_pool_can_disable_paid_fallback_for_
             client = create_transport_llm_client(allow_platform_paid_fallback=False,
         billing_service=make_test_billing_service())
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.platform_default_free_pool is True
@@ -920,7 +920,7 @@ def test_create_transport_llm_client_default_pool_can_disable_paid_fallback_for_
 
 
 def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -962,7 +962,7 @@ def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy()
         billing_service=make_test_billing_service(),
     )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.platform_default_free_pool is True
@@ -972,7 +972,7 @@ def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy()
 
 
 def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_route() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -1002,7 +1002,7 @@ def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_ro
             client = create_transport_llm_client(allow_platform_paid_fallback=False,
         billing_service=make_test_billing_service())
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.platform_default_free_pool is True
@@ -1012,7 +1012,7 @@ def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_ro
 
 
 def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -1036,7 +1036,7 @@ def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
         billing_service=make_test_billing_service(),
     )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.llm_provider == "openrouter"
@@ -1047,7 +1047,7 @@ def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
 
 
 def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -1076,7 +1076,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
         billing_service=make_test_billing_service(),
     )
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.llm_provider == "openrouter"
@@ -1087,7 +1087,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
 def test_platform_free_pool_provider_is_configured_with_api_keys_only() -> None:
     from core.config.llm_openai_compat import provider_is_configured_for_free_pool
 
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -1103,13 +1103,13 @@ def test_platform_free_pool_provider_is_configured_with_api_keys_only() -> None:
         set_settings(settings)
         assert provider_is_configured_for_free_pool(settings.llm, "openrouter") is True
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
 
 def test_platform_free_pool_provider_not_configured_without_keys() -> None:
     from core.config.llm_openai_compat import provider_is_configured_for_free_pool
 
-    old_settings = get_settings()
+    original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
         llm=LLMConfig(
@@ -1124,7 +1124,7 @@ def test_platform_free_pool_provider_not_configured_without_keys() -> None:
         set_settings(settings)
         assert provider_is_configured_for_free_pool(settings.llm, "openrouter") is False
     finally:
-        set_settings(old_settings)
+        set_settings(original_settings)
 
 
 def _tools_payload() -> list[dict[str, object]]:

@@ -296,10 +296,10 @@ export class ShopCategoryTree extends PlatformElement {
         const byId = new Map(this.categories.map((c) => [c.shop_category_id, c]));
         const dragged = byId.get(draggedId);
         if (dragged === undefined) return;
-        const oldParent = dragged.parent_id !== null && byId.has(dragged.parent_id)
+        const sourceParent = dragged.parent_id !== null && byId.has(dragged.parent_id)
             ? dragged.parent_id
             : null;
-        const source = children.get(oldParent) ?? [];
+        const source = children.get(sourceParent) ?? [];
         const from = source.indexOf(draggedId);
         if (from === -1) return;
         source.splice(from, 1);

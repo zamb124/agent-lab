@@ -184,13 +184,13 @@ async def accept_invite(
             user=user,
             roles=roles_list,
         )
-        new_session_token, _ = await rebind_session_to_company(
+        rebound_session_token, _ = await rebind_session_to_company(
             user=user,
             company=company,
             roles=roles_list,
         )
 
-        attach_session_auth_cookie(response, request, new_session_token)
+        attach_session_auth_cookie(response, request, rebound_session_token)
         return AcceptInviteResponse(
             company_id=company.company_id,
             company_name=company.name,
@@ -234,13 +234,13 @@ async def accept_invite(
 
     _ = await PlatformShortLink.delete_by_id(code)
 
-    new_session_token, _ = await rebind_session_to_company(
+    rebound_session_token, _ = await rebind_session_to_company(
         user=user,
         company=company,
         roles=roles,
     )
 
-    attach_session_auth_cookie(response, request, new_session_token)
+    attach_session_auth_cookie(response, request, rebound_session_token)
     return AcceptInviteResponse(
         company_id=company.company_id,
         company_name=company.name,

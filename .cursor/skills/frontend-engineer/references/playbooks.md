@@ -70,13 +70,12 @@ Playbook устраняет класс находок целиком, а не о
 
 ## Wire-типы из Pydantic
 
-Признак: интерфейсы payload и результата написаны руками; формы данных переобъявлены в страницах.
+Признак: интерфейсы payload и результата написаны руками; формы данных переобъявлены в страницах; `*.gen.ts` отстал от Pydantic-модели.
 
-1. Генератор в `scripts/` читает `<SVC>_OPERATIONS` (payload и тип возврата `op_*`), каталог `register_platform_event` и `response_model` REST-зеркал; Pydantic JSON Schema → TS. Библиотека выбирается по документации (context7); зрелый генератор предпочтительнее самописного эмиттера.
-2. Выход — `apps/<svc>/ui/events/wire.gen.ts` и `core/frontend/static/lib/wire/<domain>.gen.ts`, карты `CommandMap` и `PlatformEventMap`.
-3. Режим `--check` в `make lint`; ручная правка `*.gen.ts` запрещена.
-4. Фабрики и страницы берут типы из wire-модуля; ручные интерфейсы удаляются.
-5. Норма — в `frontend.mdc` и `ui_factories.mdc`; прецедент механизма проверки дрейфа — `scripts/generate/flow_ui_schema_fixture.py --check`.
+1. Генератор — `scripts/build/wire_types.py` (`make wire-types`): `<SVC>_OPERATIONS` (payload и тип возврата `op_*`), каталог `register_platform_event` и OpenAPI `components.schemas` сервиса → `core/frontend/static/lib/events/wire/<svc>.gen.ts` с `<Svc>CommandMap` и `<Svc>EventMap`; `events/wire/index.ts` сводит `PlatformCommandMap` и `PlatformEventMap`. Сервис с UI вне `SERVICES` добавляется туда; события shared core-домена — `EXTRA_EVENT_PREFIXES`.
+2. Фабрики и страницы берут типы `import type` из `@platform/lib/events/wire/<svc>.gen.js`; ручные интерфейсы удаляются.
+3. Режим `--check` (сравнение с регенерацией) и строка `Gate(...)` в `scripts/gates/registry.py` — дрейф роняет `make lint`; прецедент — `scripts/generate/flow_ui_schema_fixture.py --check`. Ручная правка `*.gen.ts` запрещена.
+4. Норма — в `frontend.mdc` и `ui_factories.mdc`.
 
 Закрыт: смена поля Pydantic-модели без регенерации роняет `make lint`, после регенерации — `tsc` в местах использования.
 

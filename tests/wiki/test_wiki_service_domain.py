@@ -102,20 +102,20 @@ async def test_move_updates_depth_of_whole_subtree(
     root = await page_factory(f"Старый корень {unique_id}")
     middle = await page_factory(f"Середина {unique_id}", parent_page_id=root.wiki_page_id)
     leaf = await page_factory(f"Лист {unique_id}", parent_page_id=middle.wiki_page_id)
-    new_root = await page_factory(f"Новый корень {unique_id}")
+    target_root = await page_factory(f"Новый корень {unique_id}")
 
     _ = await wiki_service.move_page(
         company_id=COMPANY,
         namespace=wiki_namespace,
         user_id=OWNER,
         wiki_page_id=middle.wiki_page_id,
-        new_parent_page_id=new_root.wiki_page_id,
+        parent_page_id=target_root.wiki_page_id,
     )
 
     refreshed_leaf = await _stored_page(COMPANY, wiki_namespace, leaf.wiki_page_id)
     assert refreshed_leaf is not None
     assert refreshed_leaf.depth == 2
-    assert refreshed_leaf.root_page_id == new_root.wiki_page_id
+    assert refreshed_leaf.root_page_id == target_root.wiki_page_id
 
 
 async def test_subtree_listing_includes_all_descendants(

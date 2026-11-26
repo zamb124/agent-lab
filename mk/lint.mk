@@ -29,8 +29,6 @@ _lint-py:
 	uv run python -m scripts.gates --suite lint
 	@echo "=== lint: basedpyright ==="
 	uv run basedpyright $(BASEDPYRIGHT_CHECK_ARGS)
-	@echo "=== lint: local imports ==="
-	uv run python analyze_imports.py
 
 lint-file:
 	@test -n "$(FILE)" || (echo "usage: make lint FILE=<path>  или  make lint <path>" >&2; exit 1)

@@ -25,13 +25,13 @@ export class ShopHomePage extends PlatformPage {
     private _publishOp: OpController;
     private _autofillOp: OpController;
     private _demosOp: OpController;
-    declare _newName: string;
-    declare _newSlug: string;
+    declare _draftName: string;
+    declare _draftSlug: string;
     private _slugTouched = false;
 
     static override properties = {
-        _newName: { state: true },
-        _newSlug: { state: true },
+        _draftName: { state: true },
+        _draftSlug: { state: true },
     };
 
     static override styles = [
@@ -107,8 +107,8 @@ export class ShopHomePage extends PlatformPage {
 
     constructor() {
         super();
-        this._newName = '';
-        this._newSlug = '';
+        this._draftName = '';
+        this._draftSlug = '';
         this._shops = this.useResource('shop/shops', { autoload: true });
         this._createOp = this.useOp('shop/shop_create');
         this._publishOp = this.useOp('shop/shop_publish');
@@ -147,12 +147,12 @@ export class ShopHomePage extends PlatformPage {
     }
 
     private async _create() {
-        const slug = (this._newSlug || this._slugify(this._newName)).trim();
-        if (this._newName.trim() === '' || slug.length < 3) return;
-        const result = await this._createOp.run({ name: this._newName.trim(), slug });
+        const slug = (this._draftSlug || this._slugify(this._draftName)).trim();
+        if (this._draftName.trim() === '' || slug.length < 3) return;
+        const result = await this._createOp.run({ name: this._draftName.trim(), slug });
         if (result !== null) {
-            this._newName = '';
-            this._newSlug = '';
+            this._draftName = '';
+            this._draftSlug = '';
             this._slugTouched = false;
             await this._shops.load();
             const created = result as { shop_id?: string };
@@ -274,10 +274,10 @@ export class ShopHomePage extends PlatformPage {
                                     type="string"
                                     mode="edit" pill-density="compact"
                                     label=${this.t('home.field_name')}
-                                    .value=${this._newName}
+                                    .value=${this._draftName}
                                     @change=${(event: CustomEvent<{ value?: unknown }>) => {
-                                        this._newName = typeof event.detail.value === 'string' ? event.detail.value : '';
-                                        if (!this._slugTouched) this._newSlug = this._slugify(this._newName);
+                                        this._draftName = typeof event.detail.value === 'string' ? event.detail.value : '';
+                                        if (!this._slugTouched) this._draftSlug = this._slugify(this._draftName);
                                     }}
                                 ></platform-field>
                                 <platform-field
@@ -285,18 +285,18 @@ export class ShopHomePage extends PlatformPage {
                                     mode="edit" pill-density="compact"
                                     label=${this.t('home.field_slug')}
                                     hint=${this.t('home.field_slug_hint')}
-                                    .value=${this._newSlug}
+                                    .value=${this._draftSlug}
                                     @change=${(event: CustomEvent<{ value?: unknown }>) => {
                                         this._slugTouched = true;
                                         const raw = typeof event.detail.value === 'string' ? event.detail.value : '';
-                                        this._newSlug = this._slugInput(raw);
+                                        this._draftSlug = this._slugInput(raw);
                                     }}
                                 ></platform-field>
-                                <div class="hint">${this._newSlug || this._slugify(this._newName) || 'my-shop'}.linnex.io</div>
+                                <div class="hint">${this._draftSlug || this._slugify(this._draftName) || 'my-shop'}.linnex.io</div>
                                 <platform-button
                                     variant="primary"
                                     ?loading=${this._createOp.busy}
-                                    ?disabled=${this._newName.trim() === ''}
+                                    ?disabled=${this._draftName.trim() === ''}
                                     @click=${() => this._create()}
                                 >${this.t('home.create_button')}</platform-button>
                             </div>

@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import fnmatch
 import json
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Literal
-from urllib.parse import urlparse
 
-import httpx2
 from a2a.types import Message, Part, Role
 from pydantic import ValidationError
 
@@ -66,6 +66,8 @@ from apps.capability_gateway.services.worktracker_capabilities import (
 )
 from core.a2a import message_to_json_dict, struct_from_mapping
 from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
+from core.authz.models import AuthzObject
+from core.authz.service import AuthzService
 from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
 from core.billing.speech_usage import record_stt_usage_span, record_tts_usage_span
 from core.capabilities import (
@@ -90,13 +92,14 @@ from core.capabilities import (
 from core.capabilities.tokens import assert_capability_allowed
 from core.clients.image_gen import ImageGenClient, ImageGenReference, ImageGenSpec
 from core.clients.nano_banana import NanoBananaClient
+from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.speech_override import SpeechOverride, SpeechProviderName, SpeechResponseFormat
 from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VOICE_RESPONSE_FORMAT_IDS
 from core.config import get_settings
 from core.context import require_active_company
 from core.data_tables.service import DataTableService
-from core.errors.boundary import PlatformNotFoundError
+from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.audio_probe import probe_audio_duration_seconds_from_upload
 from core.files.create_spec import (
     RUNTIME_FLOW_ID,
@@ -114,7 +117,8 @@ from core.files.image_region import (
 )
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
-from core.files.object_store.principals import ExecutionPrincipal, SystemPrincipal
+from core.files.object_store.policy import authorize_file, principal_can_view_file
+from core.files.object_store.principals import ExecutionPrincipal
 from core.files.reader import FileReadError
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.models import ReadFileArgs, ReadFileEnvelope
@@ -123,6 +127,7 @@ from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.files.writer import ContentMode, FileWriteError, FileWriter
 from core.http.client import HttpRequestKwargs
+from core.http.ssrf import OutboundSsrfError, request_outbound_http
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company
@@ -278,8 +283,11 @@ def _files_read_output_schema() -> JsonObject:
     )
 
 
-def _array_schema(description: str) -> JsonObject:
-    return {"type": "array", "description": description, "items": {}}
+def _array_schema(description: str, items: JsonObject | None = None) -> JsonObject:
+    schema: JsonObject = {"type": "array", "description": description, "items": {}}
+    if items is not None:
+        schema["items"] = items
+    return schema
 
 
 def _json_schema(description: str) -> JsonObject:
@@ -443,6 +451,37 @@ def _fields_table(
             f"| `{field.path}` | {'yes' if field.required else 'no'} | `{field.type}` | {default_text} | {description or '—'} |"
         )
     return lines
+
+
+_FILES_LIST_DEFAULT_LIMIT = 50
+_FILES_LIST_MAX_LIMIT = 100
+_FILES_LIST_SCAN_LIMIT = 1000
+_FILES_GREP_MAX_BYTES = 1_000_000
+
+
+def _files_query_limit(value: JsonValue) -> int:
+    if value is None:
+        return _FILES_LIST_DEFAULT_LIMIT
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("limit must be an integer")
+    if value < 1 or value > _FILES_LIST_MAX_LIMIT:
+        raise ValueError("limit must be between 1 and 100")
+    return value
+
+
+def _glob_literal(pattern: str) -> str:
+    best = ""
+    current: list[str] = []
+    for char in pattern:
+        if char in "*?":
+            if len(current) > len(best):
+                best = "".join(current)
+            current = []
+            continue
+        current.append(char)
+    if len(current) > len(best):
+        best = "".join(current)
+    return best
 
 
 def _go_exported_name(raw: str) -> str:
@@ -615,6 +654,26 @@ def _message_dict(*, role: Role, content: str, task_id: str | None) -> JsonObjec
     return require_json_object(message_to_json_dict(message), "capability.message")
 
 
+_TOKEN_CALLS_INCR_SCRIPT = """
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+    redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
+end
+return current
+"""
+
+
+def _assert_external_platform_path(path: str) -> None:
+    if not path.startswith("/"):
+        raise ValueError("path must start with /")
+    clean_path = path.split("?", 1)[0].split("#", 1)[0]
+    segments = [segment for segment in clean_path.split("/") if segment]
+    if ".." in segments or "." in segments:
+        raise PermissionError("Path traversal segments are forbidden in platform.request")
+    if "internal" in segments:
+        raise PermissionError("Internal platform endpoints are forbidden in platform.request")
+
+
 class CapabilityRegistry:
     """Регистрирует и исполняет platform capabilities."""
 
@@ -627,6 +686,8 @@ class CapabilityRegistry:
         context_service: CapabilityContextService,
         text_transform_service: TextTransformService,
         billing_service: BillingService,
+        authz_service: AuthzService,
+        redis_client: RedisClient,
     ) -> None:
         self._service_client: ServiceClient = service_client
         self._data_table_service: DataTableService = data_table_service
@@ -634,9 +695,17 @@ class CapabilityRegistry:
         self._context_service: CapabilityContextService = context_service
         self._text_transform_service: TextTransformService = text_transform_service
         self._billing_service: BillingService = billing_service
+        self._authz_service: AuthzService = authz_service
+        self._redis_client: RedisClient = redis_client
         self._static_definitions: dict[str, CapabilityDefinition] = self._build_static_definitions()
         self._handlers: dict[str, CapabilityHandler] = {
             "files.create": self._files_create,
+            "files.replace": self._files_replace,
+            "files.edit": self._files_edit,
+            "files.delete": self._files_delete,
+            "files.list": self._files_list,
+            "files.glob": self._files_glob,
+            "files.grep": self._files_grep,
             "files.get_bytes": self._files_get_bytes,
             "files.get_metadata": self._files_get_metadata,
             "files.read": self._files_read,
@@ -1150,10 +1219,66 @@ class CapabilityRegistry:
             return "[]"
         return '"value"'
 
+    async def _enforce_token_max_calls(self, token: str, *, max_calls: int, exp: int) -> None:
+        if max_calls <= 0:
+            return
+        token_hash = sha256(token.encode("utf-8")).hexdigest()
+        key = f"capability_gateway:token_calls:{token_hash}"
+        ttl_seconds = max(1, exp - int(time.time()) + 5)
+        raw_count = await self._redis_client.eval(
+            _TOKEN_CALLS_INCR_SCRIPT,
+            1,
+            key,
+            str(ttl_seconds),
+        )
+        if not isinstance(raw_count, int) or isinstance(raw_count, bool):
+            raise RuntimeError(f"Unexpected Redis counter response: {raw_count!r}")
+        if raw_count > max_calls:
+            raise PermissionError(
+                f"Capability execution token max_calls ({max_calls}) exceeded"
+            )
+
+    def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
+        return ExecutionPrincipal(
+            company_id=request.context.company_id,
+            flow_id=request.context.flow_id,
+            user_id=request.context.user_id,
+        )
+
+    async def _require_authorized_file(
+        self,
+        request: CapabilityCallRequest,
+        file_id: str,
+    ) -> FileRecord:
+        record = await FileRecord.get(file_id)
+        if record is None:
+            user_id = request.context.user_id
+            if (
+                user_id is not None
+                and user_id.strip() != ""
+                and not user_id.strip().startswith("flow-ui-share-")
+            ):
+                await self._authz_service.require_can_view(
+                    AuthzObject.company(request.context.company_id),
+                    user_id=user_id.strip(),
+                )
+            raise PlatformNotFoundError(f"File not found: {file_id}")
+        await authorize_file(
+            record,
+            self._execution_file_principal(request),
+            self._authz_service,
+        )
+        return record
+
     async def call(self, request: CapabilityCallRequest) -> CapabilityCallResponse:
         verify_execution_context(request.context)
         claims = verify_execution_token(request.context.execution_token)
         assert_capability_allowed(claims, request.name)
+        await self._enforce_token_max_calls(
+            request.context.execution_token,
+            max_calls=claims.max_calls,
+            exp=claims.exp,
+        )
         self._reject_positional_args(request)
         handler = self._handlers.get(request.name)
         if handler is None and request.name.startswith("tools."):
@@ -1256,6 +1381,202 @@ class CapabilityRegistry:
                 tags=["files", "s3", "storage"],
                 sdk_namespace="files",
                 sdk_method="create",
+            ),
+            "files.replace": CapabilityDefinition(
+                name="files.replace",
+                title="Overwrite persisted platform file",
+                description=(
+                    "Заменяет байты существующего файла в S3, сохраняя file_id. "
+                    "Доступ есть только у компании и пользователя запуска."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                        "content": _string_schema("Новое содержимое: текст, Markdown или base64"),
+                        "content_mode": _string_schema("auto, markdown, base64 или raw"),
+                    },
+                    required=["file_id", "content"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("Тот же ID файла"),
+                        "url": _string_schema("Относительный URL скачивания"),
+                        "original_name": _string_schema("Оригинальное имя"),
+                        "content_type": _string_schema("MIME type"),
+                        "file_size": _integer_schema("Новый размер в байтах"),
+                    },
+                    required=["file_id", "url", "original_name", "content_type", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="replace",
+            ),
+            "files.edit": CapabilityDefinition(
+                name="files.edit",
+                title="Edit text inside a persisted file",
+                description=(
+                    "Заменяет точную подстроку в UTF-8 файле и записывает байты обратно в тот же file_id. "
+                    "Несколько вхождений без replace_all — ошибка. Доступ только у компании и пользователя запуска."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                        "old_string": _string_schema("Точный фрагмент, который нужно заменить"),
+                        "new_string": _string_schema("Новый фрагмент"),
+                        "replace_all": _boolean_schema("Заменить все вхождения. Иначе требуется ровно одно"),
+                    },
+                    required=["file_id", "old_string", "new_string"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("Тот же ID файла"),
+                        "replacements": _integer_schema("Сколько вхождений заменено"),
+                        "file_size": _integer_schema("Новый размер в байтах"),
+                    },
+                    required=["file_id", "replacements", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="edit",
+            ),
+            "files.delete": CapabilityDefinition(
+                name="files.delete",
+                title="Delete persisted platform file",
+                description=(
+                    "Удаляет файл из S3 и реестра. "
+                    "Чужая компания и пользователь без доступа к компании файла получают отказ."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                    },
+                    required=["file_id"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID удалённого файла"),
+                        "deleted": _boolean_schema("Файл удалён"),
+                    },
+                    required=["file_id", "deleted"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="delete",
+            ),
+            "files.list": CapabilityDefinition(
+                name="files.list",
+                title="List visible company files",
+                description=(
+                    "Возвращает живые файлы компании запуска, которые пользователь может читать. "
+                    "name — подстрока original_name без учёта регистра. limit от 1 до 100, по умолчанию 50. "
+                    "Чужие компании в список не входят."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "name": _string_schema("Подстрока имени. Пустая строка не фильтрует"),
+                        "limit": _integer_schema("Сколько файлов вернуть, от 1 до 100"),
+                    },
+                    required=[],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "items": _array_schema(
+                            "Файлы, которые пользователь может читать",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "content_type": _string_schema("MIME type"),
+                                    "file_size": _integer_schema("Размер в байтах"),
+                                },
+                                required=["file_id", "original_name", "content_type", "file_size"],
+                            ),
+                        ),
+                    },
+                    required=["items"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="list",
+            ),
+            "files.glob": CapabilityDefinition(
+                name="files.glob",
+                title="Glob visible company files by name",
+                description=(
+                    "Как files.list, но pattern — fnmatch по original_name (* и ?). "
+                    "Сравнение имени чувствительно к регистру."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "pattern": _string_schema("Шаблон fnmatch, например notes/*.md"),
+                        "limit": _integer_schema("Сколько файлов вернуть, от 1 до 100"),
+                    },
+                    required=["pattern"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "items": _array_schema(
+                            "Файлы, которые пользователь может читать",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "content_type": _string_schema("MIME type"),
+                                    "file_size": _integer_schema("Размер в байтах"),
+                                },
+                                required=["file_id", "original_name", "content_type", "file_size"],
+                            ),
+                        ),
+                    },
+                    required=["items"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="glob",
+            ),
+            "files.grep": CapabilityDefinition(
+                name="files.grep",
+                title="Search text in visible company files",
+                description=(
+                    "Ищет точную подстроку в UTF-8 файлах не больше 1 МБ из того же контура, что files.list. "
+                    "Бинарные и более крупные файлы не входят в результат. "
+                    "name — подстрока имени, glob — fnmatch по original_name, регистр шаблона важен."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "pattern": _string_schema("Подстрока, которую нужно найти в тексте"),
+                        "name": _string_schema("Подстрока имени. Пустая строка не фильтрует"),
+                        "glob": _string_schema("fnmatch по original_name. Регистр важен"),
+                        "limit": _integer_schema("Сколько совпадений вернуть, от 1 до 100"),
+                    },
+                    required=["pattern"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "matches": _array_schema(
+                            "Строки, где найдена подстрока",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "line": _integer_schema("Номер строки с 1"),
+                                    "text": _string_schema("Строка, в которой найдена подстрока"),
+                                },
+                                required=["file_id", "original_name", "line", "text"],
+                            ),
+                        ),
+                    },
+                    required=["matches"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="grep",
             ),
             "files.get_bytes": CapabilityDefinition(
                 name="files.get_bytes",
@@ -2157,7 +2478,7 @@ class CapabilityRegistry:
                     content=content,
                     original_name=original_name,
                     content_mode=content_mode,
-                    public=True,
+                    public=False,
                 )
             except FileWriteError as exc:
                 raise ValueError(str(exc)) from exc
@@ -2165,20 +2486,213 @@ class CapabilityRegistry:
         file_item = stored_file_ref(record)
         return require_json_object(file_item.model_dump(mode="json"), "files.create.response")
 
+    async def _require_mutable_file(
+        self,
+        request: CapabilityCallRequest,
+        file_id: str,
+    ) -> FileRecord:
+        record = await self._require_authorized_file(request, file_id)
+        if record.company_id != request.context.company_id:
+            raise PlatformAccessDeniedError("file belongs to another company")
+        return record
+
+    async def _files_replace(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        content = _required_string(request.kwargs.get("content"), "content")
+        content_mode = _content_mode(
+            _optional_string(request.kwargs.get("content_mode"), "content_mode") or "raw"
+        )
+        record = await self._require_mutable_file(request, file_id)
+        try:
+            built = FileWriter().build_bytes(
+                content,
+                record.original_name,
+                content_mode=content_mode,
+            )
+        except FileWriteError as exc:
+            raise ValueError(str(exc)) from exc
+        updated = await self._files_service.replace_content(
+            record,
+            built.data,
+            content_type=built.content_type,
+            expected_checksum=record.checksum,
+        )
+        return require_json_object(
+            stored_file_ref(updated).model_dump(mode="json"),
+            "files.replace.response",
+        )
+
+    async def _files_edit(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        old_string = _required_string(request.kwargs.get("old_string"), "old_string")
+        new_string_raw = request.kwargs.get("new_string")
+        if not isinstance(new_string_raw, str):
+            raise ValueError("new_string is required")
+        replace_all_raw = request.kwargs.get("replace_all", False)
+        if not isinstance(replace_all_raw, bool):
+            raise ValueError("replace_all must be a boolean")
+        record = await self._require_mutable_file(request, file_id)
+        handle = await FileGate(self._authz_service).open_record(
+            record,
+            self._execution_file_principal(request),
+        )
+        raw = await handle.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("files.edit supports UTF-8 text files") from exc
+        found = text.count(old_string)
+        if found == 0:
+            raise ValueError("old_string was not found in the file")
+        if found > 1 and not replace_all_raw:
+            raise ValueError(
+                f"old_string matched {found} times; pass replace_all=true to replace every match"
+            )
+        replacements = found if replace_all_raw else 1
+        edited = text.replace(old_string, new_string_raw, replacements)
+        updated = await self._files_service.replace_content(
+            record,
+            edited.encode("utf-8"),
+            content_type=record.content_type,
+            expected_checksum=record.checksum,
+        )
+        return {
+            "file_id": updated.file_id,
+            "replacements": replacements,
+            "file_size": updated.file_size,
+        }
+
+    async def _files_delete(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        _ = await self._require_mutable_file(request, file_id)
+        deleted = await self._files_service.delete(file_id)
+        if not deleted:
+            raise PlatformNotFoundError(f"File not found: {file_id}")
+        return {"file_id": file_id, "deleted": True}
+
+    def _file_list_item(self, record: FileRecord) -> JsonObject:
+        return {
+            "file_id": record.file_id,
+            "original_name": record.original_name,
+            "content_type": record.content_type,
+            "file_size": record.file_size,
+        }
+
+    def _optional_file_name(self, request: CapabilityCallRequest) -> str:
+        raw_name = request.kwargs.get("name")
+        if raw_name is None:
+            return ""
+        if not isinstance(raw_name, str):
+            raise ValueError("name must be a string")
+        return raw_name
+
+    async def _visible_company_files(
+        self,
+        request: CapabilityCallRequest,
+        *,
+        name_query: str,
+        limit: int,
+    ) -> list[FileRecord]:
+        company_id = request.context.company_id
+        if company_id == "":
+            raise ValueError("company_id is required")
+        scan_limit = min(_FILES_LIST_SCAN_LIMIT, max(limit * 20, limit))
+        rows = await FileRecord.list_alive_by_updated_at_desc(
+            company_id,
+            name_query=name_query,
+            limit=scan_limit,
+        )
+        principal = self._execution_file_principal(request)
+        visible: list[FileRecord] = []
+        for record in rows:
+            if not await principal_can_view_file(record, principal, self._authz_service):
+                continue
+            visible.append(record)
+            if len(visible) == limit:
+                break
+        return visible
+
+    async def _files_list(self, request: CapabilityCallRequest) -> JsonObject:
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        visible = await self._visible_company_files(
+            request,
+            name_query=self._optional_file_name(request),
+            limit=limit,
+        )
+        return {"items": [self._file_list_item(record) for record in visible]}
+
+    async def _files_glob(self, request: CapabilityCallRequest) -> JsonObject:
+        pattern = request.kwargs.get("pattern")
+        if not isinstance(pattern, str) or pattern == "":
+            raise ValueError("pattern must be a non-empty string")
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        visible = await self._visible_company_files(
+            request,
+            name_query=_glob_literal(pattern),
+            limit=_FILES_LIST_SCAN_LIMIT,
+        )
+        matched = [
+            record
+            for record in visible
+            if fnmatch.fnmatchcase(record.original_name, pattern)
+        ]
+        return {"items": [self._file_list_item(record) for record in matched[:limit]]}
+
+    async def _files_grep(self, request: CapabilityCallRequest) -> JsonObject:
+        pattern = request.kwargs.get("pattern")
+        if not isinstance(pattern, str) or pattern == "":
+            raise ValueError("pattern must be a non-empty string")
+        glob_raw = request.kwargs.get("glob")
+        glob_pattern: str | None = None
+        if glob_raw is not None:
+            if not isinstance(glob_raw, str) or glob_raw == "":
+                raise ValueError("glob must be a non-empty string")
+            glob_pattern = glob_raw
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        name_query = self._optional_file_name(request)
+        if glob_pattern is not None and name_query == "":
+            name_query = _glob_literal(glob_pattern)
+        visible = await self._visible_company_files(
+            request,
+            name_query=name_query,
+            limit=_FILES_LIST_SCAN_LIMIT,
+        )
+        principal = self._execution_file_principal(request)
+        matches: list[JsonObject] = []
+        for record in visible:
+            if glob_pattern is not None and not fnmatch.fnmatchcase(record.original_name, glob_pattern):
+                continue
+            if record.file_size > _FILES_GREP_MAX_BYTES:
+                continue
+            handle = await FileGate(self._authz_service).open_record(record, principal)
+            raw = await handle.read_bytes()
+            if len(raw) > _FILES_GREP_MAX_BYTES:
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            for line_number, line in enumerate(text.splitlines(), start=1):
+                if pattern not in line:
+                    continue
+                matches.append(
+                    {
+                        "file_id": record.file_id,
+                        "original_name": record.original_name,
+                        "line": line_number,
+                        "text": line,
+                    }
+                )
+                if len(matches) == limit:
+                    return {"matches": matches}
+        return {"matches": matches}
+
     async def _files_get_bytes(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        record = await FileRecord.get(file_id)
-        if record is None:
-            raise ValueError(f"File not found: {file_id}")
-
-        if record.company_id is None or record.company_id == "":
-            raise ValueError(f"File has no company_id: {file_id}")
-        handle = await FileGate().open_record(
+        record = await self._require_authorized_file(request, file_id)
+        handle = await FileGate(self._authz_service).open_record(
             record,
-            ExecutionPrincipal(
-                company_id=request.context.company_id,
-                flow_id=request.context.flow_id,
-            ),
+            self._execution_file_principal(request),
         )
         content = await handle.read_bytes()
 
@@ -2190,9 +2704,7 @@ class CapabilityRegistry:
 
     async def _files_get_metadata(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        record = await FileRecord.get(file_id)
-        if record is None:
-            raise ValueError(f"File not found: {file_id}")
+        record = await self._require_authorized_file(request, file_id)
         return require_json_object(
             stored_file_ref(record).model_dump(mode="json"),
             "files.get_metadata.response",
@@ -2222,9 +2734,8 @@ class CapabilityRegistry:
             file_refs: list[FileRef] = []
             for file_id in file_ids:
                 try:
-                    file_refs.append(
-                        await self._files_service.require_stored_file_ref(file_id)
-                    )
+                    record = await self._require_authorized_file(request, file_id)
+                    file_refs.append(stored_file_ref(record))
                 except PlatformNotFoundError as exc:
                     raise ValueError(str(exc)) from exc
             read_args = read_args.model_copy(
@@ -2234,7 +2745,7 @@ class CapabilityRegistry:
                 envelope = await read_files_to_envelope(
                     file_refs,
                     read_args,
-                    tool_name="read_file",
+                    tool_name="files.read",
                 )
             except FileReadError as exc:
                 raise ValueError(str(exc)) from exc
@@ -2292,6 +2803,8 @@ class CapabilityRegistry:
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
+            for attachment_file_id in attachment_file_ids:
+                _ = await self._require_authorized_file(request, attachment_file_id)
             materialized = await materialize_image_regions(
                 self._files_service,
                 sections=sections,
@@ -2402,6 +2915,11 @@ class CapabilityRegistry:
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
+            mask_file_id = spec_kwargs.get("mask_file_id")
+            if isinstance(mask_file_id, str) and mask_file_id.strip():
+                _ = await self._require_authorized_file(request, mask_file_id.strip())
+            for ref in refs:
+                _ = await self._require_authorized_file(request, ref.file_id)
             spec_kwargs["references"] = tuple(
                 await self._resolve_image_gen_reference_ids(refs)
             )
@@ -2436,7 +2954,8 @@ class CapabilityRegistry:
             ),
         )
         with self._context_service.activate(context):
-            file_ref = await self._files_service.require_stored_file_ref(file_id)
+            template_record = await self._require_authorized_file(request, file_id)
+            file_ref = stored_file_ref(template_record)
             try:
                 record = await DocxTemplater().fill_and_create(
                     file_ref=file_ref,
@@ -2464,9 +2983,6 @@ class CapabilityRegistry:
     async def _http_request(self, request: CapabilityCallRequest) -> JsonObject:
         method = _required_string(request.kwargs.get("method"), "method").upper()
         url = _required_string(request.kwargs.get("url"), "url")
-        parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("url must be an absolute http/https URL")
         if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}:
             raise ValueError(f"Unsupported HTTP method: {method}")
         headers = _optional_object(request.kwargs.get("headers"), "headers") or {}
@@ -2480,17 +2996,19 @@ class CapabilityRegistry:
             raise ValueError("timeout_seconds must be between 1 and 120")
         if json_body is not None and body is not None:
             raise ValueError("Pass either json or body, not both")
-        async with httpx2.AsyncClient(
-            timeout=float(timeout_seconds), follow_redirects=True
-        ) as client:
-            response = await client.request(
+        try:
+            response = await request_outbound_http(
                 method,
                 url,
                 headers=_http_headers(headers),
                 params=_http_query_params(params),
-                json=json_body,
-                content=body,
+                json_body=json_body,
+                body=body,
+                timeout_seconds=float(timeout_seconds),
+                allow_testing_gateway_loopback=True,
             )
+        except OutboundSsrfError as exc:
+            raise PlatformAccessDeniedError(str(exc)) from exc
         return {
             "status_code": response.status_code,
             "headers": dict(response.headers),
@@ -2501,8 +3019,7 @@ class CapabilityRegistry:
         service = _required_string(request.kwargs.get("service"), "service")
         method = _required_string(request.kwargs.get("method"), "method").upper()
         path = _required_string(request.kwargs.get("path"), "path")
-        if not path.startswith("/"):
-            raise ValueError("path must start with /")
+        _assert_external_platform_path(path)
         if method not in HTTP_METHODS:
             raise ValueError(f"Unsupported HTTP method: {method}")
         headers = _optional_object(request.kwargs.get("headers"), "headers")
@@ -2805,13 +3322,10 @@ class CapabilityRegistry:
         context = await self._context_service.build_context(request.context)
         company = _active_company(context)
         with self._context_service.activate(context):
-            record = await self._files_service.get(file_id)
-
-            if record.company_id is None or record.company_id == "":
-                raise ValueError(f"File has no company_id: {file_id}")
-            handle = await FileGate().open_record(
+            record = await self._require_authorized_file(request, file_id)
+            handle = await FileGate(self._authz_service).open_record(
                 record,
-                SystemPrincipal(company_id=record.company_id),
+                self._execution_file_principal(request),
             )
             audio_bytes = await handle.read_bytes()
 

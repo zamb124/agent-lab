@@ -115,7 +115,7 @@ def test_inspector_merges_observed_run_diff_and_llm_tool_writes():
         observed_runs={
             "llm_1": {
                 "diff": [
-                    {"path": "observed_answer", "old_value": None, "new_value": "ok", "change_type": "added"}
+                    {"path": "observed_answer", "value_before": None, "value_after": "ok", "change_type": "added"}
                 ],
                 "output_state": {"result": {"observed_answer": "ok"}},
                 "observed_at": "2026-05-17T00:00:00Z",

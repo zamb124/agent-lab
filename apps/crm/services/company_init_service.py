@@ -21,7 +21,6 @@ from apps.crm.constants_graph import (
     PLATFORM_COMPANY_ID_ATTR,
     PLATFORM_NAMESPACE_ATTR,
 )
-from apps.crm.db.company_init_lock import crm_company_init_lock
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import CRMEntity, entity_namespace, index_crm_entity
 from apps.crm.models.entity_type import EntityType
@@ -37,6 +36,8 @@ from apps.crm.system_templates import (
     SYSTEM_RELATIONSHIP_TYPE_TEMPLATES,
     EntityTypeTemplate,
 )
+from core.config.models import DatabaseConfig
+from core.db.advisory_lock import session_advisory_lock
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.namespace import NamespaceService, ensure_personal_namespace_for_user
@@ -45,7 +46,8 @@ from core.types import require_json_object
 
 logger = get_logger(__name__)
 
-RETIRED_NAMESPACE_TEMPLATE_IDS: frozenset[str] = frozenset({"amocrm"})
+_COMPANY_INIT_LOCK_KEY = "crm.company_init"
+_COMPANY_INIT_LOCK_WAIT_SECONDS = 120.0
 
 
 class CompanyInitService:
@@ -64,10 +66,12 @@ class CompanyInitService:
         rag: BaseRAGProvider,
         namespace_service: NamespaceService,
         entity_access: CrmEntityAccessService,
+        database: DatabaseConfig,
     ) -> None:
         self._rag: BaseRAGProvider = rag
         self._namespace_service: NamespaceService = namespace_service
         self._entity_access: CrmEntityAccessService = entity_access
+        self._crm_url: str | None = database.crm_url
 
     async def initialize_company(self, company_id: str, *, reseed: bool = False) -> dict[str, int | bool]:
         """
@@ -99,7 +103,9 @@ class CompanyInitService:
                     "personal_namespaces": 0,
                     "already_initialized": True,
                 }
-        async with crm_company_init_lock(company_id):
+        async with session_advisory_lock(
+            self._crm_url, _COMPANY_INIT_LOCK_KEY, company_id, wait_timeout=_COMPANY_INIT_LOCK_WAIT_SECONDS
+        ):
             return await self._initialize_company_locked(company_id, reseed=reseed)
 
     async def _initialize_company_locked(
@@ -353,13 +359,12 @@ class CompanyInitService:
                 )
 
         if reseed:
-            for retired_id in sorted(RETIRED_NAMESPACE_TEMPLATE_IDS):
-                retired_row = await NamespaceTemplate.by_template_id(
-                    company_id, retired_id
-                )
-                if retired_row is not None:
-                    _ = await NamespaceTemplateType.delete_by_template_key(retired_row.template_key)
-                    _ = await NamespaceTemplate.delete_by_id(retired_row.template_key)
+            seed_template_ids = {seed["template_id"] for seed in NAMESPACE_TEMPLATE_SEEDS}
+            for template in await NamespaceTemplate.list_system_for_company_by_template_id_asc(company_id):
+                if template.template_id in seed_template_ids:
+                    continue
+                _ = await NamespaceTemplateType.delete_by_template_key(template.template_key)
+                _ = await NamespaceTemplate.delete_by_id(template.template_key)
 
         return created_count
 

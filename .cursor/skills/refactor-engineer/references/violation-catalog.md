@@ -37,13 +37,9 @@ rg --files apps core | rg 'handlers\.py$'
 rg -c '^class \w+\(.*PlatformModel' apps core -g '*.py' | awk -F: '$2 > 1 || $1 !~ /\/models(\/|\.py)/'
 ```
 
-**M2. Каталог `apps/<svc>/db/`.** Норма: `main.mdc` § Стандарт сервиса. Цель: таблицы — `models/`, DB-примитивы — `core/db/`.
+**M2. Каталог `apps/<svc>/db/`.** Норма: `main.mdc` § Стандарт сервиса. Детектор: `uv run python -m scripts.gates.backend.forbidden_paths`. Цель: таблицы — `models/`, DB-примитивы — `core/db/`.
 
-```bash
-ls -d apps/*/db apps/flows/src/db 2>/dev/null
-```
-
-**M3. `*Repository`, `TableRepository`, `*_queries.py`, `db/repositories/`.** Норма: запрет 17. Цель: `@classmethod` на модели.
+**M3. `*Repository`, `TableRepository`, `*_queries.py`, `db/repositories/`.** Норма: запрет 17. Детектор файлов: `scripts/gates/backend/forbidden_paths.py`; классы `*Repository` — паттерн ниже. Цель: `@classmethod` на модели.
 
 ```bash
 rg -n 'class \w+Repository\b|TableRepository|db/repositories' apps core -g '*.py'
@@ -123,7 +119,7 @@ rg -n '^\s*return await (self|cls)\.\w+\(' apps core -g '*.py'
 
 ## C — границы сервисов
 
-**C1. Импорт `apps/<a>` → `apps/<b>`.** Норма: `main.mdc` § Границы core и apps. Детектор: `uv run python -m scripts.gates.backend.cross_service_imports`. Цель: общее — `core/`, владелец — `core/clients/` или его модель.
+**C1. Импорт `apps/<a>` → `apps/<b>` и `core/` → `apps/`.** Норма: `main.mdc` § Границы core и apps. Детектор: `uv run python -m scripts.gates.backend.cross_service_imports`. Цель: общее — `core/`, владелец — `core/clients/` или его модель.
 
 **C2. Клиент вне `core/clients/`, прямой `httpx2`.** Норма: `main.mdc` § Границы core и apps; `architecture.mdc` § Межсервисный доступ. Цель: typed клиент в `core/clients/` поверх `ServiceClient`.
 
@@ -160,11 +156,12 @@ rg -n '^(async )?def _(scope|require_\w+)\(' apps -g '*.py'
 
 ## S — строгость
 
-**S1. `cast`, `object`, `Any`, `# type: ignore`.** Норма: запрет 8; `main.mdc` § Типизация. Цель: тип в источнике → `references/playbooks.md` § Первопричина потери типа.
+**S1. `cast` (и алиас `type_cast`), `object` как тип и аргумент типа, `Any`, `# type: ignore`, `# pyright: ignore`.** Норма: запрет 8; `main.mdc` § Типизация. Детектор: ratchet `cast_calls`, `object_annotations`, `type_ignore`. Цель: тип в источнике → `references/playbooks.md` § Первопричина потери типа.
 
 ```bash
 uv run basedpyright --level warning --warnings apps core
 uv run python .cursor/skills/refactor-engineer/scripts/ratchet_list.py cast_calls
+uv run python .cursor/skills/refactor-engineer/scripts/ratchet_list.py type_ignore
 rg -n '\bAny\b' apps core -g '*.py'
 ```
 
@@ -183,7 +180,7 @@ uv run python .cursor/skills/refactor-engineer/scripts/ratchet_list.py except_pa
 rg -n 'except Exception' apps core -g '*.py'
 ```
 
-**S5. Локальный импорт.** Норма: запрет 4. Детектор: `uv run python analyze_imports.py` — нарушение, если `Total local imports` больше 0. Цель: импорт на уровне файла, цикл — перестройкой слоёв.
+**S5. Локальный импорт.** Норма: запрет 4. Детектор: `uv run python -m scripts.gates.backend.local_imports`. Цель: импорт на уровне файла, цикл — перестройкой слоёв.
 
 **S6. `os.environ`, `os.getenv`.** Норма: `configuration.mdc`. Детектор: `ratchet_list.py os_environ`. Цель: Pydantic Settings.
 
@@ -223,6 +220,8 @@ rg -n '^\s+(id|type): ' -g '**/models/**' -g '**/models.py' apps core
 ```bash
 rg -n '\b(tenant_id|workspace_id|org_id|space_id|attrs)\b' apps core -g '*.py'
 ```
+
+**N3. Имя `new_`/`old_`/`temp_`/`tmp_`.** Норма: `main.mdc` § Запреты 6. Детектор: `uv run python -m scripts.gates.repo.meaningless_names python` и `... ts`. Цель: имя по роли — `previous_`/`current_`, `_before`/`_after`, `draft`, `generate_`; поле контракта меняется сквозь модель, wire-типы, UI и тесты.
 
 ## Q — тесты
 

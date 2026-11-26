@@ -20,7 +20,6 @@ Namespace передаётся во все методы явно и уходит
 from __future__ import annotations
 
 import secrets
-import uuid
 from datetime import datetime
 
 from apps.wiki.content.markdown_file import (
@@ -78,13 +77,10 @@ from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.logging import get_logger
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:24]}"
 
 
 class WikiService:
@@ -238,7 +234,7 @@ class WikiService:
 
         document = normalize_document_in_serialization_order(content) if content is not None else empty_document()
         now = utcnow()
-        wiki_page_id = _new_id("wpg")
+        wiki_page_id = generate_id("wpg")
         position = await WikiPage.next_position(company_id, namespace, parent_page_id)
 
         page = WikiPage(
@@ -436,7 +432,7 @@ class WikiService:
         namespace: str,
         user_id: str,
         wiki_page_id: str,
-        new_parent_page_id: str | None,
+        parent_page_id: str | None,
         position: int | None = None,
     ) -> WikiPage:
         """Перенести страницу внутри пространства."""
@@ -444,40 +440,40 @@ class WikiService:
         subtree = await WikiPage.list_unordered_subtree(company_id, namespace, wiki_page_id)
         subtree_ids = {item.wiki_page_id for item in subtree}
 
-        if new_parent_page_id is not None:
-            if new_parent_page_id in subtree_ids:
+        if parent_page_id is not None:
+            if parent_page_id in subtree_ids:
                 raise ValueError("Cannot move a page into its own subtree")
             parent = await self.require_editable_page(
-                company_id, namespace, new_parent_page_id, user_id
+                company_id, namespace, parent_page_id, user_id
             )
-            new_root = parent.root_page_id
-            new_depth = parent.depth + 1
+            root_page_id = parent.root_page_id
+            depth = parent.depth + 1
         else:
             parent = None
-            new_root = wiki_page_id
-            new_depth = 0
+            root_page_id = wiki_page_id
+            depth = 0
 
         previous_parent = page.parent_page_id
         target_position = (
             position
             if position is not None
-            else await WikiPage.next_position(company_id, namespace, new_parent_page_id)
+            else await WikiPage.next_position(company_id, namespace, parent_page_id)
         )
 
         await WikiPage.update_location(
             company_id=company_id,
             namespace=namespace,
             wiki_page_id=wiki_page_id,
-            parent_page_id=new_parent_page_id,
-            root_page_id=new_root,
+            parent_page_id=parent_page_id,
+            root_page_id=root_page_id,
             position=target_position,
             updated_at=utcnow(),
         )
-        await self._apply_depths(company_id, namespace, subtree, wiki_page_id, new_depth, new_root)
+        await self._apply_depths(company_id, namespace, subtree, wiki_page_id, depth, root_page_id)
         await self._access.sync_page_moved(
             wiki_page_id,
-            old_parent_page_id=previous_parent,
-            new_parent_page_id=new_parent_page_id,
+            previous_parent_page_id=previous_parent,
+            parent_page_id=parent_page_id,
         )
         await self._recalculate_company_visible(company_id, namespace, wiki_page_id)
 
@@ -497,7 +493,7 @@ class WikiService:
         target_namespace: str,
         user_id: str,
         wiki_page_id: str,
-        new_parent_page_id: str | None,
+        parent_page_id: str | None,
     ) -> WikiPage:
         """Перенести страницу и всё поддерево в другое пространство.
 
@@ -513,13 +509,13 @@ class WikiService:
         subtree_ids = [item.wiki_page_id for item in subtree]
 
         target_parent: WikiPage | None = None
-        if new_parent_page_id is not None:
+        if parent_page_id is not None:
             target_parent = await self.require_editable_page(
-                company_id, target_namespace, new_parent_page_id, user_id
+                company_id, target_namespace, parent_page_id, user_id
             )
 
-        new_depth = target_parent.depth + 1 if target_parent is not None else 0
-        new_root = target_parent.root_page_id if target_parent is not None else wiki_page_id
+        depth = target_parent.depth + 1 if target_parent is not None else 0
+        root_page_id = target_parent.root_page_id if target_parent is not None else wiki_page_id
 
         for item in subtree:
             await self._rag.remove_page(item)
@@ -529,15 +525,15 @@ class WikiService:
             source_namespace=namespace,
             target_namespace=target_namespace,
             page_ids=subtree_ids,
-            root_page_id=new_root,
-            depth_shift=new_depth - page.depth,
-            new_parent_page_id=new_parent_page_id,
+            root_page_id=root_page_id,
+            depth_shift=depth - page.depth,
+            parent_page_id=parent_page_id,
             moved_page_id=wiki_page_id,
         )
         await self._access.sync_page_moved(
             wiki_page_id,
-            old_parent_page_id=page.parent_page_id,
-            new_parent_page_id=new_parent_page_id,
+            previous_parent_page_id=page.parent_page_id,
+            parent_page_id=parent_page_id,
         )
 
         moved_subtree = await WikiPage.list_unordered_subtree(company_id, target_namespace, wiki_page_id)
@@ -636,7 +632,7 @@ class WikiService:
 
     async def _store_revision(self, page: WikiPage) -> None:
         revision = WikiRevision(
-            wiki_revision_id=_new_id("wrv"),
+            wiki_revision_id=generate_id("wrv"),
             wiki_page_id=page.wiki_page_id,
             company_id=page.company_id,
             namespace=page.namespace,
@@ -899,7 +895,7 @@ class WikiService:
         subtree: list[WikiPage],
         root_id: str,
         root_depth: int,
-        new_root_page_id: str,
+        root_page_id: str,
     ) -> None:
         by_parent: dict[str | None, list[WikiPage]] = {}
         for item in subtree:
@@ -917,7 +913,7 @@ class WikiService:
             company_id=company_id,
             namespace=namespace,
             depths=depths,
-            root_page_id=new_root_page_id,
+            root_page_id=root_page_id,
         )
 
     # --- ссылки ---
@@ -927,7 +923,7 @@ class WikiService:
         now = utcnow()
         links = [
             WikiPageLink(
-                wiki_page_link_id=_new_id("wlk"),
+                wiki_page_link_id=generate_id("wlk"),
                 company_id=page.company_id,
                 namespace=page.namespace,
                 source_page_id=page.wiki_page_id,
@@ -1089,7 +1085,7 @@ class WikiService:
         _ = await self.require_viewable_page(company_id, namespace, wiki_page_id, user_id)
         now = utcnow()
         comment = WikiComment(
-            wiki_comment_id=_new_id("wcm"),
+            wiki_comment_id=generate_id("wcm"),
             wiki_page_id=wiki_page_id,
             company_id=company_id,
             namespace=namespace,

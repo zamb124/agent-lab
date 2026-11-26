@@ -50,7 +50,7 @@ interface PickedFile {
 const IMAGE_CATEGORY = 'image';
 const DATA_TABLE_CATEGORY = 'data_table';
 const DATA_TABLE_CONTENT_TYPE = 'application/vnd.sqlite3';
-const DATA_TABLE_CONTENT_TYPE_LEGACY = 'application/x-sqlite3';
+const DATA_TABLE_CONTENT_TYPE_ALIAS = 'application/x-sqlite3';
 
 function _asNonEmptyString(value: unknown): string {
     return typeof value === 'string' && value.length > 0 ? value : '';
@@ -89,7 +89,7 @@ function _fileMatchesAccept(item: FilePickerItem, acceptMimePrefix: unknown): bo
     if (acceptMimePrefix === DATA_TABLE_CONTENT_TYPE) {
         return item.file_category === DATA_TABLE_CATEGORY
             || item.content_type === DATA_TABLE_CONTENT_TYPE
-            || item.content_type === DATA_TABLE_CONTENT_TYPE_LEGACY;
+            || item.content_type === DATA_TABLE_CONTENT_TYPE_ALIAS;
     }
     if (typeof item.content_type === 'string' && item.content_type.startsWith(acceptMimePrefix)) {
         return true;
@@ -100,7 +100,7 @@ function _fileMatchesAccept(item: FilePickerItem, acceptMimePrefix: unknown): bo
 function _isSqliteLocalFile(file: File): boolean {
     const name = typeof file.name === 'string' ? file.name.toLowerCase() : '';
     return file.type === DATA_TABLE_CONTENT_TYPE
-        || file.type === DATA_TABLE_CONTENT_TYPE_LEGACY
+        || file.type === DATA_TABLE_CONTENT_TYPE_ALIAS
         || name.endsWith('.sqlite')
         || name.endsWith('.db');
 }
@@ -167,7 +167,7 @@ function _pickedFromUpload(result: Record<string, unknown> | null | undefined): 
         file_size: result.file_size,
         file_category: contentType.startsWith('image/')
             ? IMAGE_CATEGORY
-            : (contentType === DATA_TABLE_CONTENT_TYPE || contentType === DATA_TABLE_CONTENT_TYPE_LEGACY
+            : (contentType === DATA_TABLE_CONTENT_TYPE || contentType === DATA_TABLE_CONTENT_TYPE_ALIAS
                 ? DATA_TABLE_CATEGORY
                 : ''),
         is_public: result.is_public,

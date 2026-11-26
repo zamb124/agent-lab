@@ -1223,7 +1223,7 @@ def _observed_writes(node_id: str, observation: JsonValue) -> list[DataflowState
         if item_obj.get("change_type") == "removed":
             value = None
         else:
-            value = item_obj.get("new_value")
+            value = item_obj.get("value_after")
         writes.append(
             _descriptor(
                 path,

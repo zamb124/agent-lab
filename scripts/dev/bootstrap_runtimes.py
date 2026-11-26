@@ -179,13 +179,13 @@ def _install_node() -> None:
         raise RuntimeError(f"Node.js v{NODE_MAJOR} archive not found for {platform_id}")
 
     install_dir = RUNTIME_ROOT / f"node-v{NODE_MAJOR}"
-    with tempfile.TemporaryDirectory(prefix="node-install-", dir=RUNTIME_ROOT) as tmp:
-        tmp_path = Path(tmp)
-        archive_path = tmp_path / archive_name
+    with tempfile.TemporaryDirectory(prefix="node-install-", dir=RUNTIME_ROOT) as workdir_name:
+        workdir = Path(workdir_name)
+        archive_path = workdir / archive_name
         _download(f"{latest_root}/{archive_name}", archive_path)
         with tarfile.open(archive_path, "r:xz") as archive:
-            archive.extractall(tmp_path, filter="data")
-        extracted = tmp_path / archive_name.removesuffix(".tar.xz")
+            archive.extractall(workdir, filter="data")
+        extracted = workdir / archive_name.removesuffix(".tar.xz")
         if install_dir.exists():
             shutil.rmtree(install_dir)
         shutil.move(str(extracted), install_dir)
@@ -199,13 +199,13 @@ def _install_go() -> None:
     go_arch = _runtime_arch()
     archive_name = f"go{GO_VERSION}.{go_os}-{go_arch}.tar.gz"
     install_dir = RUNTIME_ROOT / f"go-{GO_VERSION}"
-    with tempfile.TemporaryDirectory(prefix="go-install-", dir=RUNTIME_ROOT) as tmp:
-        tmp_path = Path(tmp)
-        archive_path = tmp_path / archive_name
+    with tempfile.TemporaryDirectory(prefix="go-install-", dir=RUNTIME_ROOT) as workdir_name:
+        workdir = Path(workdir_name)
+        archive_path = workdir / archive_name
         _download(f"https://go.dev/dl/{archive_name}", archive_path)
         with tarfile.open(archive_path, "r:gz") as archive:
-            archive.extractall(tmp_path, filter="data")
-        extracted = tmp_path / "go"
+            archive.extractall(workdir, filter="data")
+        extracted = workdir / "go"
         if install_dir.exists():
             shutil.rmtree(install_dir)
         shutil.move(str(extracted), install_dir)

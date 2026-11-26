@@ -6649,10 +6649,10 @@
             "type": "string",
             "title": "Path"
           },
-          "old_value": {
+          "value_before": {
             "$ref": "#/components/schemas/JsonValue"
           },
-          "new_value": {
+          "value_after": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "change_type": {
@@ -6663,8 +6663,8 @@
         "type": "object",
         "required": [
           "path",
-          "old_value",
-          "new_value",
+          "value_before",
+          "value_after",
           "change_type"
         ],
         "title": "DiffItem",
@@ -14862,6 +14862,96 @@
         ],
         "title": "FilesUploadConfigResponse"
       },
+      "FlowContractSchema": {
+        "properties": {
+          "flow_create": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Flow Create"
+          },
+          "graph_node": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Graph Node"
+          },
+          "edge": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Edge"
+          },
+          "branch": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Branch"
+          },
+          "trigger": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Trigger"
+          },
+          "resource_reference": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Resource Reference"
+          },
+          "evaluation_case": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Evaluation Case"
+          },
+          "evaluation_check": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Evaluation Check"
+          },
+          "evaluation_suite": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Evaluation Suite"
+          },
+          "evaluation_rubric": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Evaluation Rubric"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_create",
+          "graph_node",
+          "edge",
+          "branch",
+          "trigger",
+          "resource_reference",
+          "evaluation_case",
+          "evaluation_check",
+          "evaluation_suite",
+          "evaluation_rubric"
+        ],
+        "title": "FlowContractSchema",
+        "description": "JSON Schema контракта, который CLI и IDE читают с сервера."
+      },
       "FlowCreateRequest": {
         "properties": {
           "flow_id": {
@@ -14969,6 +15059,17 @@
           },
           "employee": {
             "$ref": "#/components/schemas/FlowEmployeeConfig"
+          },
+          "base_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
           }
         },
         "type": "object",
@@ -29265,6 +29366,17 @@
             ],
             "title": "Message Id"
           },
+          "from_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Address"
+          },
           "in_reply_to": {
             "anyOf": [
               {
@@ -37567,14 +37679,6 @@
             "title": "Output Mapping",
             "description": "Маппинг payload path -> state path"
           },
-          "input_mapping": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Input Mapping",
-            "description": "DEPRECATED: используйте output_mapping"
-          },
           "output_actions": {
             "items": {
               "$ref": "#/components/schemas/OutputAction"
@@ -37685,14 +37789,6 @@
             "title": "Output Mapping",
             "description": "Маппинг payload -> state (state.path -> payload.path)"
           },
-          "input_mapping": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Input Mapping",
-            "description": "DEPRECATED: используйте output_mapping"
-          },
           "output_actions": {
             "items": {
               "$ref": "#/components/schemas/OutputAction"
@@ -37780,13 +37876,6 @@
             "type": "object",
             "title": "Output Mapping"
           },
-          "input_mapping": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Input Mapping"
-          },
           "output_actions": {
             "items": {
               "$ref": "#/components/schemas/OutputAction"
@@ -37837,7 +37926,6 @@
           "enabled",
           "config",
           "output_mapping",
-          "input_mapping",
           "output_actions",
           "post_flow_output_enabled",
           "branch_id",
@@ -38010,20 +38098,6 @@
               }
             ],
             "title": "Output Mapping"
-          },
-          "input_mapping": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Mapping"
           },
           "output_actions": {
             "anyOf": [

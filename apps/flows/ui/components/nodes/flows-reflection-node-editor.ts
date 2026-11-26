@@ -17,8 +17,8 @@ import {
     REFLECTION_POLICY_PRESET_IDS,
     getReflectionPolicyPreset,
     getDefaultPassFailExits,
-    newBlankCriterion,
-    newBlankExit,
+    blankCriterion,
+    blankExit,
 } from '../../_helpers/flows-reflection-defaults.js';
 
 function includesString(values: readonly string[], value: string) {
@@ -391,7 +391,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
     }
 
     _onAddCriterion() {
-        this._emitCriteria([...this._criteriaList(), newBlankCriterion()]);
+        this._emitCriteria([...this._criteriaList(), blankCriterion()]);
     }
 
     _onRemoveCriterion(index: number) {
@@ -449,7 +449,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
     }
 
     _onAddExit() {
-        this._emitExits([...this._exitsList(), newBlankExit()]);
+        this._emitExits([...this._exitsList(), blankExit()]);
     }
 
     _onRemoveExit(index: number) {

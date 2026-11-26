@@ -25,10 +25,16 @@ async def open_di(
     *,
     settings: BaseSettings,
     identity: ProcessIdentity,
-    database: MigrationDatabaseUrlKey,
+    database: MigrationDatabaseUrlKey | None,
     lifecycle: tuple[Recipe, ...] = (),
 ) -> AsyncGenerator[DiT]:
     """Держать базы процесса и собрать его DI; выход закрывает всё в обратном порядке."""
+    if database is None:
+        async with build_di(
+            di_class, roots=process_roots(settings, identity), lifecycle=lifecycle
+        ) as di:
+            yield di
+        return
     service_url = database_url_for_migration_key(settings.database, database)
     if service_url is None or service_url == "":
         raise DiError((f"{di_class.__qualname__}: database.{database} is not configured",))

@@ -505,17 +505,17 @@ class GuestFarmService:
             await self._trace_build_usage(body, started)
 
     async def _assert_company_budget(
-        self, company_id: str, new_bytes: int, new_digest: str
+        self, company_id: str, candidate_bytes: int, candidate_digest: str
     ) -> None:
         farm = self._farm_config
         used = 0
         runtimes = await GuestRuntime.company_guest_runtimes(company_id)
         for runtime in runtimes:
-            if runtime.image_digest == new_digest:
+            if runtime.image_digest == candidate_digest:
                 return
             if runtime.image_bytes is not None:
                 used += runtime.image_bytes
-        if used + new_bytes > farm.company_image_budget_bytes:
+        if used + candidate_bytes > farm.company_image_budget_bytes:
             raise ValueError(
                 f"company image budget {farm.company_image_budget_bytes} exceeded"
             )

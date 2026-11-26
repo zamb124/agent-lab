@@ -261,23 +261,23 @@ class FilesService:
         if record.company_id is None or record.company_id == "":
             raise ValueError("file has no company")
         digest = hashlib.sha256(data).hexdigest()
-        new_key = object_key(record.company_id, record.file_id, digest[:16], record.original_name)
+        replacement_key = object_key(record.company_id, record.file_id, digest[:16], record.original_name)
         s3 = await FileGate().client_for_storage_id(record.storage_id, record=record)
         _ = await s3.upload_bytes(
             data=data,
-            key=new_key,
+            key=replacement_key,
             content_type=content_type,
             public=record.is_public,
         )
         claimed = await FileRecord.claim_content_replace(
             record.file_id,
             expected_checksum=record.checksum,
-            s3_key=new_key,
+            s3_key=replacement_key,
             file_size=len(data),
             checksum=digest,
         )
         if not claimed:
-            _ = await s3.delete_file(new_key)
+            _ = await s3.delete_file(replacement_key)
             raise PlatformConflictError("file checksum mismatch")
         stale_variant_keys = variant_family_keys(record)
         if stale_variant_keys:
@@ -294,7 +294,7 @@ class FilesService:
             _ = await FileRecord.set(cleared)
             for key in stale_variant_keys:
                 _ = await s3.delete_file(key)
-        if new_key != record.s3_key:
+        if replacement_key != record.s3_key:
             _ = await s3.delete_file(record.s3_key)
         return await self.get(record.file_id)
 

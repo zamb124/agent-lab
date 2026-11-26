@@ -1,4 +1,4 @@
-"""E2E: единый graph workspace — редирект с /crm/mindmap."""
+"""E2E: единый graph workspace CRM — сценарий исследования графа и режимы вида в URL."""
 
 from __future__ import annotations
 
@@ -232,39 +232,6 @@ async def test_crm_graph_explore_scenario(
             "**Summary.** The graph is a live map of the card index: "
             "find a node — and you are already in the card."
         ),
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.e2e
-@pytest.mark.timeout(60)
-async def test_crm_mindmap_legacy_path_redirects_to_graph_workspace(
-    crm_ui: AppUI,
-    ui_page_system: Page,
-) -> None:
-    await crm_ui.open(ui_page_system)
-    await ui_page_system.goto(f"{crm_ui.origin}/crm/mindmap", wait_until="domcontentloaded")
-    await expect(ui_page_system).to_have_url(
-        re.compile(r'/crm/graph\?.*view=mindmap'),
-        timeout=60_000,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.e2e
-@pytest.mark.timeout(60)
-async def test_crm_mindmap_legacy_with_root_redirects(
-    crm_ui: AppUI,
-    ui_page_system: Page,
-) -> None:
-    await crm_ui.open(ui_page_system)
-    await ui_page_system.goto(
-        f"{crm_ui.origin}/crm/mindmap/entity_legacy_root_test",
-        wait_until="domcontentloaded",
-    )
-    await expect(ui_page_system).to_have_url(
-        re.compile(r'/crm/graph\?.*view=mindmap.*root=entity_legacy_root_test'),
-        timeout=60_000,
     )
 
 

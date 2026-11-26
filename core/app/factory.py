@@ -163,12 +163,11 @@ async def start_platform_process(
     # Лёгкие sandbox-сервисы пишут spans, но не поднимают billing/push.
     if tracing and settings.tracing.enabled:
         setup_tracing(settings.tracing)
-        if settings.tracing.postgres_enabled:
-            if not settings.database.tracing_url:
-                raise ValueError(
-                    "tracing.postgres_enabled requires database.tracing_url (DATABASE__TRACING_URL)"
-                )
-            set_tracing_service_name(service_name)
+        set_tracing_service_name(service_name)
+        if settings.tracing.postgres_enabled and not settings.database.tracing_url:
+            raise ValueError(
+                "tracing.postgres_enabled requires database.tracing_url (DATABASE__TRACING_URL)"
+            )
         logger.info("app.event")
 
     if not platform:
@@ -240,7 +239,7 @@ def create_service_app(
     settings_class: type[SettingsT],
     di_class: type[DiT],
     *,
-    database: MigrationDatabaseUrlKey,
+    database: MigrationDatabaseUrlKey | None,
     operations: Mapping[str, RegisteredOperation[DiT]] | None = None,
     lifecycle: tuple[Recipe, ...] = (),
     routers: list[APIRouter] | None = None,
@@ -317,6 +316,10 @@ def create_service_app(
         settings_class,
         documentation_gateway_prefix=documentation_gateway_prefix,
     )
+    if database is None and settings.tracing.postgres_enabled:
+        raise ValueError(
+            f"{service_name}: database=None requires tracing.postgres_enabled=false"
+        )
     identity = ProcessIdentity(service_name=service_name, files_route_segment=files_segment)
     if operations is not None:
         register_operations(operations, di_class)

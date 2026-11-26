@@ -136,10 +136,10 @@ test-crawl-strict-e2e:
 
 check-ui-canon:
 	@./scripts/gates/frontend/ui_canon.sh
-	@uv run python -m scripts.gates.flows.flow_ui_hard_cut
+	@uv run python -m scripts.gates.flows.flow_ui_canon
 
-check-flow-ui-hard-cut:
-	@uv run python -m scripts.gates.flows.flow_ui_hard_cut
+check-flow-ui-canon:
+	@uv run python -m scripts.gates.flows.flow_ui_canon
 
 # Field canon: запрет сырых <input>/<textarea>/<select> в apps/<svc>/ui/{pages,modals,components}/**
 # кроме whitelist type= и data-canon (см. scripts/gates/frontend/field_canon.sh). Не входит в check-events-canon.

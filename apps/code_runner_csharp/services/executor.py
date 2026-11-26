@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import re
@@ -10,6 +11,8 @@ import tempfile
 import textwrap
 import traceback
 from pathlib import Path
+
+from opentelemetry.propagate import inject as otel_inject
 
 from core.capabilities import (
     CodeExecutionRequest,
@@ -20,15 +23,26 @@ from core.capabilities import (
     code_validation_failed_response,
     verify_execution_context,
 )
-from core.capabilities.runner_pool import code_runner_pool_size
+from core.capabilities.runner_pool import (
+    code_runner_build_timeout_seconds,
+    code_runner_max_concurrent,
+    code_runner_pool_size,
+    code_runner_queue_wait_timeout_seconds,
+)
 from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
 )
 from core.capabilities.sandbox_libraries import CSHARP_ALLOWED_USINGS
+from core.capabilities.sandbox_os import (
+    build_rlimit_preexec,
+    is_cpu_rlimit_exit_code,
+    kill_process_group,
+    monitor_process_rss,
+)
 from core.config import get_settings
 from core.tracing.operation_span import traced_operation
-from core.utils.process_env import child_process_env
+from core.utils.process_env import sandbox_process_env
 
 CAPABILITY_CALL_PATH = "/capability-gateway/api/v1/capabilities/call"
 RESPONSE_PREFIX = "__CODE_RUNNER_RESPONSE__"
@@ -55,6 +69,10 @@ FORBIDDEN_CSHARP_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bType\.GetType\b"),
     re.compile(r"\bHttpClient\b"),
     re.compile(r"\bSocket\b"),
+    re.compile(r"\bSandboxRuntime\b"),
+    re.compile(r"\bSystem\.Xml(?!\.Linq)\b"),
+    re.compile(r"\bXDocument\.Load(Async)?\b"),
+    re.compile(r"\bXElement\.Load(Async)?\b"),
 )
 
 
@@ -67,6 +85,8 @@ class CsharpSandboxExecutor:
         self._build_locks_guard: asyncio.Lock = asyncio.Lock()
         self._compile_slots: asyncio.Semaphore | None = None
         self._compile_slots_guard: asyncio.Lock = asyncio.Lock()
+        self._execution_slots: asyncio.Semaphore | None = None
+        self._execution_slots_guard: asyncio.Lock = asyncio.Lock()
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
         security_error = self._verify_execution_request(request)
@@ -100,9 +120,21 @@ class CsharpSandboxExecutor:
             )
 
         gateway_url = get_settings().server.get_service_url("capability_gateway")
-        return await self._execute_with_slot(
-            request, dotnet_bin=dotnet_bin, gateway_url=gateway_url
-        )
+        try:
+            await self._acquire_execution_slot()
+        except TimeoutError as exc:
+            return self._failed_response(
+                request=request,
+                stage="overload",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+            )
+        try:
+            return await self._execute_with_slot(
+                request, dotnet_bin=dotnet_bin, gateway_url=gateway_url
+            )
+        finally:
+            self._release_execution_slot()
 
     async def _execute_with_slot(
         self,
@@ -147,17 +179,17 @@ class CsharpSandboxExecutor:
                     exception_type=type(exc).__name__,
                     traceback_text="".join(traceback.format_exception(exc)),
                 )
-            with tempfile.TemporaryDirectory(prefix="code-runner-csharp-call-") as tmp_dir:
-                tmp_path = Path(tmp_dir)
-                request_path = tmp_path / "request.json"
-                _ = request_path.write_text(request.model_dump_json(), encoding="utf-8")
+            with tempfile.TemporaryDirectory(prefix="code-runner-csharp-call-") as call_dir_name:
+                call_dir = Path(call_dir_name)
+                request_path = call_dir / "request.json"
+                _ = request_path.write_text(self._request_payload_json(request), encoding="utf-8")
                 completed = await self._run_dotnet(
                     request=request,
                     dotnet_bin=dotnet_bin,
                     dll_path=dll_path,
                     request_path=request_path,
                     gateway_url=gateway_url,
-                    wall_time_limit_seconds=request.wall_time_limit_seconds,
+                    call_dir=call_dir,
                 )
         return completed
 
@@ -319,7 +351,7 @@ class CsharpSandboxExecutor:
                     _ = entrypoint_check_path.write_text(
                         self._entrypoint_check_source(entrypoint), encoding="utf-8"
                     )
-                env = self._dotnet_env()
+                build_timeout = code_runner_build_timeout_seconds()
                 process = await asyncio.create_subprocess_exec(
                     dotnet_bin,
                     "build",
@@ -332,9 +364,20 @@ class CsharpSandboxExecutor:
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
-                    env=env,
+                    env=self._dotnet_env(artifact_path, dotnet_bin=dotnet_bin, memory_limit_mb=None),
+                    start_new_session=True,
                 )
-                stdout, stderr = await process.communicate()
+                try:
+                    stdout, stderr = await asyncio.wait_for(
+                        process.communicate(),
+                        timeout=build_timeout,
+                    )
+                except TimeoutError as exc:
+                    kill_process_group(process.pid or 0)
+                    _ = await process.wait()
+                    raise RuntimeError(
+                        f"csharp artifact build exceeded {build_timeout}s"
+                    ) from exc
                 if process.returncode != 0:
                     raise RuntimeError(
                         "csharp artifact build failed: "
@@ -352,9 +395,9 @@ class CsharpSandboxExecutor:
         dll_path: Path,
         request_path: Path,
         gateway_url: str,
-        wall_time_limit_seconds: int,
+        call_dir: Path,
     ) -> CodeExecutionResponse:
-        env = self._dotnet_env()
+        limits = request.sandbox.limits
         process = await asyncio.create_subprocess_exec(
             dotnet_bin,
             str(dll_path),
@@ -363,15 +406,34 @@ class CsharpSandboxExecutor:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=env,
+            env=self._dotnet_env(
+                call_dir,
+                dotnet_bin=dotnet_bin,
+                memory_limit_mb=limits.memory_limit_mb,
+            ),
+            start_new_session=True,
+            preexec_fn=build_rlimit_preexec(
+                cpu_time_limit_seconds=limits.cpu_time_limit_seconds,
+                memory_limit_mb=limits.memory_limit_mb,
+                filesystem_limit_mb=limits.filesystem_limit_mb,
+                apply_address_space_limit=False,
+            ),
+        )
+        pid = process.pid or 0
+        rss_task = asyncio.create_task(
+            monitor_process_rss(
+                pid,
+                memory_limit_mb=limits.memory_limit_mb,
+                baseline_rss_bytes=96 * 1024 * 1024,
+            )
         )
         try:
             stdout, stderr = await asyncio.wait_for(
                 process.communicate(),
-                timeout=float(wall_time_limit_seconds),
+                timeout=float(request.wall_time_limit_seconds),
             )
         except TimeoutError as exc:
-            _ = process.kill()
+            kill_process_group(pid)
             _ = await process.wait()
             return self._failed_response(
                 request=request,
@@ -380,8 +442,32 @@ class CsharpSandboxExecutor:
                 exception_type=type(exc).__name__,
                 traceback_text="".join(traceback.format_exception(exc)),
             )
+        finally:
+            if not rss_task.done():
+                _ = rss_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    _ = await rss_task
+        memory_exceeded = rss_task.done() and not rss_task.cancelled() and rss_task.result()
         stdout_text = stdout.decode("utf-8", errors="replace")
         stderr_text = stderr.decode("utf-8", errors="replace")
+        if memory_exceeded:
+            return self._failed_response(
+                request=request,
+                stage="resource_limit",
+                message=f"csharp sandbox exceeded memory limit ({limits.memory_limit_mb} MB)",
+                exception_type="MemoryError",
+                stdout=stdout_text,
+                stderr=stderr_text,
+            )
+        if is_cpu_rlimit_exit_code(process.returncode):
+            return self._failed_response(
+                request=request,
+                stage="timeout",
+                message="csharp sandbox exceeded CPU time limit",
+                exception_type="SandboxCpuLimitExceededError",
+                stdout=stdout_text,
+                stderr=stderr_text,
+            )
         if process.returncode != 0:
             return self._failed_response(
                 request=request,
@@ -410,14 +496,56 @@ class CsharpSandboxExecutor:
             response.error.stderr = stderr_text
         return response
 
-    def _dotnet_env(self) -> dict[str, str]:
-        return child_process_env(
-            {
-                "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-                "DOTNET_NOLOGO": "1",
-                "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
-            }
-        )
+    def _request_payload_json(self, request: CodeExecutionRequest) -> str:
+        payload = request.model_dump(mode="json")
+        carrier: dict[str, str] = {}
+        otel_inject(carrier)
+        traceparent = carrier.get("traceparent")
+        if traceparent:
+            payload["traceparent"] = traceparent
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+    async def _execution_slots_semaphore(self) -> asyncio.Semaphore:
+        async with self._execution_slots_guard:
+            if self._execution_slots is None:
+                self._execution_slots = asyncio.Semaphore(code_runner_max_concurrent("csharp"))
+            return self._execution_slots
+
+    async def _acquire_execution_slot(self) -> None:
+        slots = await self._execution_slots_semaphore()
+        timeout = code_runner_queue_wait_timeout_seconds()
+        try:
+            _ = await asyncio.wait_for(slots.acquire(), timeout=timeout)
+        except TimeoutError as exc:
+            raise TimeoutError(
+                f"code-runner-csharp concurrency queue wait exceeded {timeout}s"
+            ) from exc
+
+    def _release_execution_slot(self) -> None:
+        if self._execution_slots is not None:
+            self._execution_slots.release()
+
+    def _dotnet_env(
+        self,
+        workspace: Path,
+        *,
+        dotnet_bin: str,
+        memory_limit_mb: int | None,
+    ) -> dict[str, str]:
+        nuget_packages = self._artifact_root / "nuget"
+        nuget_packages.mkdir(parents=True, exist_ok=True)
+        extra = {
+            "DOTNET_ROOT": str(Path(dotnet_bin).resolve().parent),
+            "DOTNET_CLI_HOME": str(workspace),
+            "NUGET_PACKAGES": str(nuget_packages),
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_NOLOGO": "1",
+            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+            "DOTNET_EnableWriteXorExecute": "0",
+        }
+        if memory_limit_mb is not None:
+            extra["DOTNET_GCHeapHardLimit"] = format(memory_limit_mb * 1024 * 1024, "X")
+        return sandbox_process_env(workspace, extra)
 
     def _extract_response_line(self, stdout_text: str) -> str:
         for line in reversed(stdout_text.splitlines()):
@@ -502,15 +630,99 @@ class CsharpSandboxExecutor:
         return None
 
     def _validate_user_source(self, code: str) -> None:
-        for match in re.finditer(r"(?m)^\s*using\s+([^;]+);", code):
+        scanned = re.sub(r"\s*\.\s*", ".", self._csharp_code_for_static_check(code))
+        for match in re.finditer(r"(?m)^\s*using\s+([^;]+);", scanned):
             namespace = match.group(1).strip()
             if namespace not in ALLOWED_CSHARP_USINGS:
                 raise PermissionError(f"csharp using is not allowed in code runner: {namespace}")
         for pattern in FORBIDDEN_CSHARP_PATTERNS:
-            if pattern.search(code):
+            if pattern.search(scanned):
                 raise PermissionError(
                     f"csharp API is not allowed in code runner: {pattern.pattern}"
                 )
+
+    def _csharp_code_for_static_check(self, code: str) -> str:
+        """Убирает комментарии и строковые литералы перед статическим запретом API."""
+        pieces: list[str] = []
+        index = 0
+        length = len(code)
+        while index < length:
+            if code.startswith("//", index):
+                index += 2
+                while index < length and code[index] != "\n":
+                    index += 1
+                continue
+            if code.startswith("/*", index):
+                index += 2
+                while index + 1 < length and not (
+                    code[index] == "*" and code[index + 1] == "/"
+                ):
+                    index += 1
+                index = length if index + 1 >= length else index + 2
+                continue
+            if code.startswith('$"""', index) or code.startswith('@"""', index) or code.startswith('$@"""', index):
+                index = self._skip_csharp_raw_string(code, index + 1)
+                pieces.append('""')
+                continue
+            if code.startswith('"""', index):
+                index = self._skip_csharp_raw_string(code, index)
+                pieces.append('""')
+                continue
+            if code.startswith('$"', index) or code.startswith('$@"', index) or code.startswith('@"$', index):
+                index = self._skip_csharp_quoted_string(code, code.find('"', index))
+                pieces.append('""')
+                continue
+            if code.startswith('@"', index):
+                index = self._skip_csharp_verbatim_string(code, index + 1)
+                pieces.append('""')
+                continue
+            if code[index] == '"':
+                index = self._skip_csharp_quoted_string(code, index)
+                pieces.append('""')
+                continue
+            if code[index] == "'":
+                index = self._skip_csharp_quoted_string(code, index)
+                pieces.append("''")
+                continue
+            pieces.append(code[index])
+            index += 1
+        return "".join(pieces)
+
+    def _skip_csharp_raw_string(self, code: str, index: int) -> int:
+        start = code.find('"""', index)
+        if start < 0:
+            return len(code)
+        end = code.find('"""', start + 3)
+        if end < 0:
+            return len(code)
+        return end + 3
+
+    def _skip_csharp_verbatim_string(self, code: str, index: int) -> int:
+        length = len(code)
+        index += 1
+        while index < length:
+            if code.startswith('""', index):
+                index += 2
+                continue
+            if code[index] == '"':
+                return index + 1
+            index += 1
+        return length
+
+    def _skip_csharp_quoted_string(self, code: str, index: int) -> int:
+        if index < 0:
+            return len(code)
+        quote = code[index]
+        index += 1
+        length = len(code)
+        while index < length:
+            if code[index] == "\\":
+                index += 2
+                continue
+            if code[index] == quote:
+                return index + 1
+            index += 1
+        return length
 
     def _infer_entrypoint(self, code: str) -> str | None:
         match = CSHARP_METHOD_RE.search(code)
@@ -703,6 +915,9 @@ class CsharpSandboxExecutor:
                 [JsonPropertyName("capability_manifest")]
                 public Dictionary<string, object?> CapabilityManifest {{ get; set; }} = new();
 
+                [JsonPropertyName("traceparent")]
+                public string? Traceparent {{ get; set; }}
+
                 [JsonIgnore]
                 public List<object?> PlatformEffects {{ get; set; }} = new();
             }}
@@ -717,42 +932,81 @@ class CsharpSandboxExecutor:
                 public Dictionary<string, object?> Payload {{ get; }}
             }}
 
-            public sealed partial class UserCode
+            public sealed class FlowInterrupt : Exception
+            {{
+                public FlowInterrupt(string question) : base(question)
+                {{
+                    if (string.IsNullOrWhiteSpace(question))
+                    {{
+                        throw new ArgumentException("FlowInterrupt.question must be a non-empty string");
+                    }}
+                    Body = new Dictionary<string, object?>
+                    {{
+                        ["kind"] = "user_message",
+                        ["question"] = question.Trim(),
+                    }};
+                }}
+
+                public Dictionary<string, object?> Body {{ get; }}
+            }}
+
+            internal static class SandboxRuntime
             {{
                 private static readonly HttpClient Http = new();
-                public static ExecutionRequest CurrentRequest {{ get; set; }} = new();
-                public static string GatewayUrl {{ get; set; }} = "";
+                private static ExecutionRequest currentRequest = new();
+                private static string gatewayUrl = "";
 
-                public static async Task<object?> Capability(string name, Dictionary<string, object?> kwargs)
+                internal static void Boot(ExecutionRequest request, string gateway)
                 {{
-                    if (!Program.ManifestCapabilityNames(CurrentRequest).Contains(name))
+                    currentRequest = request;
+                    gatewayUrl = gateway;
+                }}
+
+                internal static ExecutionRequest CurrentRequest => currentRequest;
+
+                internal static Dictionary<string, object?> Variables()
+                {{
+                    if (currentRequest.State.TryGetValue("variables", out var raw) && raw is Dictionary<string, object?> variables)
+                    {{
+                        return variables;
+                    }}
+                    return new Dictionary<string, object?>();
+                }}
+
+                public static async Task<object?> Call(string name, Dictionary<string, object?> kwargs)
+                {{
+                    if (!Program.ManifestCapabilityNames(currentRequest).Contains(name))
                     {{
                         throw new InvalidOperationException($"Capability is not declared in manifest: {{name}}");
                     }}
                     var payload = new Dictionary<string, object?>
                     {{
-                        ["context"] = CurrentRequest.Context,
+                        ["context"] = currentRequest.Context,
                         ["name"] = name,
                         ["args"] = new List<object?>(),
                         ["kwargs"] = kwargs,
-                        ["state"] = CurrentRequest.State,
+                        ["state"] = currentRequest.State,
                     }};
                     using var content = new StringContent(
                         JsonSerializer.Serialize(payload, Program.JsonOptions),
                         Encoding.UTF8,
                         "application/json"
                     );
-                    using var httpRequest = new HttpRequestMessage(HttpMethod.Post, GatewayUrl + "{CAPABILITY_CALL_PATH}")
+                    using var httpRequest = new HttpRequestMessage(HttpMethod.Post, gatewayUrl + "{CAPABILITY_CALL_PATH}")
                     {{
                         Content = content,
                     }};
-                    if (CurrentRequest.Context.TryGetValue("request_id", out var requestId) && requestId is string requestIdValue && requestIdValue.Length > 0)
+                    if (currentRequest.Context.TryGetValue("request_id", out var requestId) && requestId is string requestIdValue && requestIdValue.Length > 0)
                     {{
                         httpRequest.Headers.TryAddWithoutValidation("X-Request-Id", requestIdValue);
                     }}
-                    if (CurrentRequest.Context.TryGetValue("trace_id", out var traceId) && traceId is string traceIdValue && traceIdValue.Length > 0)
+                    if (currentRequest.Context.TryGetValue("trace_id", out var traceId) && traceId is string traceIdValue && traceIdValue.Length > 0)
                     {{
                         httpRequest.Headers.TryAddWithoutValidation("X-Trace-Id", traceIdValue);
+                    }}
+                    if (!string.IsNullOrEmpty(currentRequest.Traceparent))
+                    {{
+                        httpRequest.Headers.TryAddWithoutValidation("traceparent", currentRequest.Traceparent);
                     }}
                     using var response = await Http.SendAsync(httpRequest);
                     var responseBody = await response.Content.ReadAsStringAsync();
@@ -765,10 +1019,10 @@ class CsharpSandboxExecutor:
                     );
                     if (decoded.TryGetValue("state", out var returnedState) && returnedState is Dictionary<string, object?> returnedStateDict)
                     {{
-                        CurrentRequest.State.Clear();
+                        currentRequest.State.Clear();
                         foreach (var pair in returnedStateDict)
                         {{
-                            CurrentRequest.State[pair.Key] = pair.Value;
+                            currentRequest.State[pair.Key] = pair.Value;
                         }}
                     }}
                     if (decoded.TryGetValue("platform_effects", out var rawEffects))
@@ -777,7 +1031,7 @@ class CsharpSandboxExecutor:
                         {{
                             throw new InvalidOperationException($"Capability {{name}} returned invalid platform_effects");
                         }}
-                        CurrentRequest.PlatformEffects.AddRange(effects);
+                        currentRequest.PlatformEffects.AddRange(effects);
                     }}
                     if (decoded.TryGetValue("status", out var status) && status is string statusValue && statusValue == "interrupt")
                     {{
@@ -785,6 +1039,14 @@ class CsharpSandboxExecutor:
                     }}
                     return decoded.TryGetValue("result", out var result) ? result : null;
                 }}
+            }}
+
+            public sealed partial class UserCode
+            {{
+                public static Dictionary<string, object?> variables {{ get; set; }} = new();
+
+                public static Task<object?> Capability(string name, Dictionary<string, object?> kwargs)
+                    => SandboxRuntime.Call(name, kwargs);
             }}
 
             public static class Program
@@ -838,8 +1100,8 @@ class CsharpSandboxExecutor:
                         request.State = NormalizeDictionary(request.State);
                         request.Context = NormalizeDictionary(request.Context);
                         request.CapabilityManifest = NormalizeDictionary(request.CapabilityManifest);
-                        UserCode.CurrentRequest = request;
-                        UserCode.GatewayUrl = args[1];
+                        SandboxRuntime.Boot(request, args[1]);
+                        UserCode.variables = SandboxRuntime.Variables();
 
                         stage = "user";
                         var result = await InvokeEntrypoint(request);
@@ -850,6 +1112,25 @@ class CsharpSandboxExecutor:
                             ["result"] = stateReturned ? null : result,
                             ["state"] = request.State,
                             ["state_returned"] = stateReturned,
+                            ["logs"] = new List<object?>(),
+                            ["platform_effects"] = request.PlatformEffects,
+                        }});
+                    }}
+                    catch (FlowInterrupt flowInterrupt)
+                    {{
+                        var kind = flowInterrupt.Body.TryGetValue("kind", out var rawKind) && rawKind is string kindValue && kindValue.Length > 0
+                            ? kindValue
+                            : "user_message";
+                        Emit(new Dictionary<string, object?>
+                        {{
+                            ["status"] = "interrupted",
+                            ["result"] = null,
+                            ["state"] = request.State,
+                            ["interrupt"] = new Dictionary<string, object?>
+                            {{
+                                ["kind"] = kind,
+                                ["body"] = flowInterrupt.Body,
+                            }},
                             ["logs"] = new List<object?>(),
                             ["platform_effects"] = request.PlatformEffects,
                         }});

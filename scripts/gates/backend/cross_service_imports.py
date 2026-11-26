@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """
-CI-gate: сервисы не импортируют друг друга.
+CI-gate: сервисы не импортируют друг друга, `core/` не импортирует `apps/`.
 
-Разрешено всегда:
+Ребро `apps/<a> → apps/<b>` разрешено только для:
 - `apps.<x>.tasks.task_names` из любого сервиса
   (declare_task + enqueue — единственный контракт постановки задачи);
-- `apps.worker_manifest` из воркеров и scheduler (модуль без HTTP-процесса);
-- репозитории и доменные модели владельца (`apps.<svc>.db.*`, `apps.<svc>.models.*`,
-  `apps.flows.src.db.*`, `apps.flows.src.models.*`) — канон межсервисного доступа к данным
-  при доступной БД peer-домена (architecture.mdc);
-- библиотечный домен без HTTP-процесса (`apps.worker_manifest`): его можно
-  импортировать из хостов, сами они не импортируют ни один сервис.
+- доменных моделей владельца (`apps.<svc>.models.*`, `apps.flows.src.models.*`) — канон
+  межсервисного доступа к данным при доступной БД peer-домена (architecture.mdc);
+- библиотечного домена без HTTP-процесса (`apps.worker_manifest`): его можно
+  импортировать из хостов, сам он не импортирует ни один сервис.
 
-Любое другое ребро `apps/<a> → apps/<b>` (services, config, dependencies, api,
-runtime) — FAIL: общий код уезжает в `core/`, владелец подключается через `core/clients`.
+Любое другое ребро `apps/<a> → apps/<b>` (services, config, db, api, runtime) — FAIL: общий код
+уезжает в `core/`, владелец подключается через `core/clients`. Любой импорт `apps.*` из `core/` — FAIL.
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ def _service_of(path: Path) -> str:
     return path.relative_to(APPS_ROOT).parts[0]
 
 
-def _imported_apps_modules(tree: ast.AST) -> list[str]:
+def imported_apps_modules(tree: ast.AST) -> list[str]:
     modules: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("apps."):
@@ -43,19 +41,19 @@ def _imported_apps_modules(tree: ast.AST) -> list[str]:
     return modules
 
 
-def _is_peer_data_module(module: str) -> bool:
+def _is_peer_model_module(module: str) -> bool:
     parts = module.split(".")
     layer_index = 3 if len(parts) > 3 and parts[2] == "src" else 2
-    return len(parts) > layer_index and parts[layer_index] in {"db", "models"}
+    return len(parts) > layer_index and parts[layer_index] == "models"
 
 
-def _always_allowed(module: str) -> bool:
+def peer_import_allowed(module: str) -> bool:
     target_service = module.split(".")[1]
     if module.endswith(".tasks.task_names"):
         return True
     if target_service in LIBRARY_DOMAINS:
         return True
-    return _is_peer_data_module(module)
+    return _is_peer_model_module(module)
 
 
 def collect_edges() -> set[str]:
@@ -65,21 +63,39 @@ def collect_edges() -> set[str]:
             continue
         source_service = _service_of(path)
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for module in _imported_apps_modules(tree):
+        for module in imported_apps_modules(tree):
             target_service = module.split(".")[1]
-            if target_service == source_service or _always_allowed(module):
+            if target_service == source_service or peer_import_allowed(module):
                 continue
             edges.add(f"{path.relative_to(REPO_ROOT).as_posix()} -> {module}")
     return edges
 
 
+def collect_core_app_imports(root: Path) -> list[str]:
+    errors: list[str] = []
+    for path in sorted((root / "core").rglob("*.py")):
+        if SKIP_DIR_NAMES & set(path.parts):
+            continue
+        relative = path.relative_to(root).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        errors.extend(f"{relative} -> {module}" for module in imported_apps_modules(tree))
+    return errors
+
+
 def main() -> int:
     edges = sorted(collect_edges())
+    core_errors = collect_core_app_imports(REPO_ROOT)
     if edges:
         print("check_cross_service_imports: FAIL — импорты между сервисами:")
         for edge in edges:
             print(f"  {edge}")
         print("Вынеси общий код в core/ или подключай владельца через core/clients (architecture.mdc).")
+    if core_errors:
+        print("check_cross_service_imports: FAIL — core/ импортирует apps/:")
+        for error in core_errors:
+            print(f"  {error}")
+        print("Код, нужный core, живёт в core/ (main.mdc § Границы core и apps).")
+    if edges or core_errors:
         return 1
     print("check_cross_service_imports: OK")
     return 0

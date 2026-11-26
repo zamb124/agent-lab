@@ -121,7 +121,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 - лишний `GET /.well-known/agent-card.json`: `A2AClient.send_task` AgentCard не запрашивает (→ `a2a.mdc`);
 - `GET /flows/` не делает Check всего каталога: окна `page_viewable_flow_ids` и BatchCheck OpenFGA порциями; полный Check каталога под `-n10` занимает store, note-analyze висит до poll;
 - `MockLLM` не режет stream на 2–5 символов: каждый чанк — durable emit, мелкие чанки держат CRM analyze `llm_node` около 80 с;
-- CRM lifespan N granian: `crm_company_init_lock` (`pg_advisory_lock` на отдельном соединении) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
+- CRM lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
 - knowledge-import e2e не применяет seed `sales`: минимальный шаблон + `note`/`meeting`/`task`.
 
 Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (capability_gateway + code-runner на 9016–9020); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).

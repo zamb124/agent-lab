@@ -73,13 +73,13 @@ alwaysApply: false
 
 ## Запреты
 
-1. Второй PDP: `PermissionChecker`, `permissions_enabled`, Check по roster, JWT или SQL-грантам, Python bypass Check через флаг платформенного админа.
-2. `openfga_sdk`/`OpenFgaClient` вне `core/authz`; `except AuthzDenied: pass`, тихий skip, coerce неверного permission в `viewer`, `enabled_object_types`.
+1. Второй PDP: свой checker прав, флаг выключения авторизации, Check по roster, JWT или SQL-грантам, Python bypass Check через флаг платформенного админа.
+2. `openfga_sdk`/`OpenFgaClient` вне `core/authz`; `except AuthzDenied: pass`, тихий skip, coerce неверного permission в `viewer`, OpenFGA только для части типов объектов.
 3. `admin from platform` на типе `company`; глобальный ключ `flow:{flow_id}` без компании.
 4. «SQL сейчас, FGA потом»; `list_users` для списка участников company-visible ресурса.
 
 ## Гейты
 
-- `scripts/gates/authz/canon.py` (`make lint`) — SDK вне `core/authz`, запрещённые символы второго PDP, `except AuthzDenied: pass`, roster-admin PDP, UI JWT admin gate, wire `viewer|editor`, неканонические `AuthzRelation`, группы без `company_id`.
+- `scripts/gates/authz/canon.py` (`make lint`) — SDK вне `core/authz`, `except AuthzDenied: pass`, roster-admin PDP, UI JWT admin gate, wire `viewer|editor`, неканонические `AuthzRelation`, группы без `company_id`, список каналов sync через `filter_visible`, re-export `require_authz`.
 - `scripts/gates/authz/dual_write.py`, `scripts/gates/authz/backfill_completeness.py` (`make lint`) — dual-write и backfill каждого типа.
 - `scripts/gates/authz/model.py` (`make lint`) — drift `model.json` ↔ `model.fga` и `fga model test`.

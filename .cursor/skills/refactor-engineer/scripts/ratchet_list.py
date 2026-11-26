@@ -24,7 +24,7 @@ BASELINE = REPO / "scripts" / "gates" / "backend" / "ratchet_baseline.json"
 
 
 def load_gate():
-    spec = importlib.util.spec_from_file_location("check_ratchet_counts", GATE)
+    spec = importlib.util.spec_from_file_location("ratchet_counts", GATE)
     if spec is None or spec.loader is None:
         raise SystemExit(f"не загружается {GATE}")
     module = importlib.util.module_from_spec(spec)

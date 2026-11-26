@@ -431,8 +431,8 @@ async def test_list_across_companies_by_ids_ignores_input_order(unique_id: str) 
 async def test_update_source_entity_id_counts_company_rows(unique_id: str) -> None:
     company_id = f"ent-src-{unique_id}"
     other_company_id = f"ent-src-other-{unique_id}"
-    old_source_id = f"ent-src-old-{unique_id}"
-    new_source_id = f"ent-src-new-{unique_id}"
+    from_source_id = f"ent-src-old-{unique_id}"
+    to_source_id = f"ent-src-new-{unique_id}"
     child_id = f"ent-src-child-{unique_id}"
     other_child_id = f"ent-src-keep-{unique_id}"
     foreign_child_id = f"ent-src-foreign-{unique_id}"
@@ -443,7 +443,7 @@ async def test_update_source_entity_id_counts_company_rows(unique_id: str) -> No
             entity_type="note",
             name=f"Child {unique_id}",
             user_id=f"user-{unique_id}",
-            source_entity_id=old_source_id,
+            source_entity_id=from_source_id,
         )
     )
     _ = await CRMEntity.create(
@@ -463,23 +463,23 @@ async def test_update_source_entity_id_counts_company_rows(unique_id: str) -> No
             entity_type="note",
             name=f"Foreign {unique_id}",
             user_id=f"user-{unique_id}",
-            source_entity_id=old_source_id,
+            source_entity_id=from_source_id,
         )
     )
-    with pytest.raises(ValueError, match="old_entity_id and new_entity_id must differ"):
-        _ = await CRMEntity.update_source_entity_id(company_id, old_source_id, old_source_id)
-    updated = await CRMEntity.update_source_entity_id(company_id, old_source_id, new_source_id)
+    with pytest.raises(ValueError, match="from_entity_id and to_entity_id must differ"):
+        _ = await CRMEntity.update_source_entity_id(company_id, from_source_id, from_source_id)
+    updated = await CRMEntity.update_source_entity_id(company_id, from_source_id, to_source_id)
     assert updated == 1
     child = await CRMEntity.get(child_id)
     assert child is not None
-    assert child.source_entity_id == new_source_id
+    assert child.source_entity_id == to_source_id
     kept = await CRMEntity.get(other_child_id)
     assert kept is not None
     assert kept.source_entity_id == f"other-{unique_id}"
     foreign = await CRMEntity.get(foreign_child_id)
     assert foreign is not None
-    assert foreign.source_entity_id == old_source_id
-    assert await CRMEntity.update_source_entity_id(company_id, old_source_id, new_source_id) == 0
+    assert foreign.source_entity_id == from_source_id
+    assert await CRMEntity.update_source_entity_id(company_id, from_source_id, to_source_id) == 0
     for entity_id in (child_id, other_child_id, foreign_child_id):
         removed = await CRMEntity.delete_returning(entity_id)
         assert removed is not None

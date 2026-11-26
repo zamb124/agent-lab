@@ -513,6 +513,23 @@ def _typescript_sdk(
         lines.append("")
     lines.extend(
         [
+            "declare class FlowInterrupt extends Error {",
+            "  readonly body: JsonObject;",
+            "  constructor(question: string);",
+            "}",
+            "",
+            "interface SandboxBuffer {",
+            "  from(data: string | Uint8Array, encoding?: string): Uint8Array;",
+            "  alloc(size: number, fill?: number): Uint8Array;",
+            "  allocUnsafe(size: number): Uint8Array;",
+            "  allocUnsafeSlow(size: number): Uint8Array;",
+            "  concat(list: Uint8Array[]): Uint8Array;",
+            "  byteLength(value: string, encoding?: string): number;",
+            "  isBuffer(value: unknown): boolean;",
+            "}",
+            "declare const Buffer: SandboxBuffer;",
+            "",
+            "declare function capability(name: string, kwargs?: JsonObject): Promise<unknown>;",
             "declare const args: Args;",
             "declare const state: State;",
             "declare const variables: Variables;",
@@ -581,6 +598,18 @@ def _go_sdk(documentation: CapabilityDocumentation) -> str:
             lines.append("")
     lines.extend(
         [
+            "func Capability(name string, kwargs kwargs) (any, error) {",
+            "    return nil, nil",
+            "}",
+            "",
+            "type FlowInterrupt struct{ Body map[string]any }",
+            "",
+            "func (e FlowInterrupt) Error() string { return \"flow interrupt\" }",
+            "",
+            "func Interrupt(question string) error {",
+            '    return FlowInterrupt{Body: map[string]any{"kind": "user_message", "question": question}}',
+            "}",
+            "",
             "var args = map[string]any{}",
             "var state = map[string]any{}",
             "var variables = map[string]any{}",
@@ -660,6 +689,22 @@ def _csharp_sdk(documentation: CapabilityDocumentation) -> str:
             )
         lines.append("}")
         lines.append("")
+    lines.extend(
+        [
+            "public sealed class FlowInterrupt : System.Exception",
+            "{",
+            "    public FlowInterrupt(string question) : base(question) {}",
+            "    public System.Collections.Generic.Dictionary<string, object?> Body { get; } = new();",
+            "}",
+            "",
+            "public sealed partial class UserCode",
+            "{",
+            "    public static System.Collections.Generic.Dictionary<string, object?> variables { get; set; } = new();",
+            "    public static System.Threading.Tasks.Task<object?> Capability(string name, System.Collections.Generic.Dictionary<string, object?> kwargs) => System.Threading.Tasks.Task.FromResult<object?>(null);",
+            "}",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 

@@ -74,8 +74,12 @@ def _execute_payload(
     state: JsonObject | None = None,
     manifest: CapabilityManifest | None = None,
     wall_time_limit_seconds: int = 30,
+    cpu_time_limit_seconds: int | None = None,
     memory_limit_mb: int = 256,
 ) -> dict[str, object]:
+    cpu_limit = (
+        wall_time_limit_seconds if cpu_time_limit_seconds is None else cpu_time_limit_seconds
+    )
     request = CodeExecutionRequest(
         kind=kind,
         language=language,
@@ -84,7 +88,7 @@ def _execute_payload(
         wall_time_limit_seconds=wall_time_limit_seconds,
         sandbox=locked_down_code_sandbox_policy(
             wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=wall_time_limit_seconds,
+            cpu_time_limit_seconds=cpu_limit,
             memory_limit_mb=memory_limit_mb,
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
@@ -457,3 +461,145 @@ async def test_go_execute_encoding_xml(sandbox_services) -> None:
     result = body["result"]
     assert isinstance(result, dict)
     assert "<name>ok</name>" in str(result.get("xml"))
+
+
+@pytest.mark.asyncio
+async def test_python_native_classes_and_extended_libraries(sandbox_services) -> None:
+    code = (
+        "from pydantic import BaseModel\n"
+        "from jinja2 import Template\n"
+        "from rapidfuzz import fuzz\n"
+        "\n"
+        "class Row(BaseModel):\n"
+        "    name: str\n"
+        "    count: int\n"
+        "\n"
+        "class Child(Row):\n"
+        "    def label(self) -> str:\n"
+        "        return super().name\n"
+        "\n"
+        "async def run(args, state):\n"
+        "    row = Child(name='alpha', count=2)\n"
+        "    rendered = Template('{{ row.label }}-{{ row.count }}').render(row=row)\n"
+        "    score = fuzz.ratio('alpha', 'alfa')\n"
+        "    return {'rendered': rendered, 'score': score, 'via_getattr': getattr(row, 'count')}\n"
+    )
+    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    assert body["status"] == "completed", body
+    result = body["result"]
+    assert isinstance(result, dict)
+    assert result["rendered"] == "alpha-2"
+    assert result["via_getattr"] == 2
+    assert isinstance(result["score"], int)
+    assert result["score"] > 0
+
+
+@pytest.mark.asyncio
+async def test_python_blocks_system_file_and_cpu_spin(sandbox_services) -> None:
+    blocked = await _post_execute(
+        sandbox_services,
+        "python",
+        _execute_payload(
+            "python",
+            "import io\n\nasync def run(args, state):\n    return io.FileIO('/etc/hosts').read()\n",
+        ),
+    )
+    assert blocked["status"] == "failed", blocked
+    error = blocked["error"]
+    assert isinstance(error, dict)
+    assert "SandboxPolicyViolation" in str(error["exception_type"]) or "Permission" in str(
+        error["exception_type"]
+    )
+
+    spun = await _post_execute(
+        sandbox_services,
+        "python",
+        _execute_payload(
+            "python",
+            "async def run(args, state):\n    while True:\n        pass\n",
+            wall_time_limit_seconds=15,
+            cpu_time_limit_seconds=1,
+        ),
+        timeout=30.0,
+    )
+    assert spun["status"] == "failed", spun
+    spun_error = spun["error"]
+    assert isinstance(spun_error, dict)
+    assert spun_error["stage"] == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_typescript_enum_libraries_and_string_process(sandbox_services) -> None:
+    code = """
+import { z } from "zod";
+enum Status { Ready = "ready" }
+export async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const note = "process this fetch(url) payload";
+  const parsed = z.object({ status: z.nativeEnum(Status) }).parse({ status: Status.Ready });
+  return { note, parsed, env: variables.api_env ?? null };
+}
+"""
+    body = await _post_execute(
+        sandbox_services,
+        "typescript",
+        _execute_payload(
+            "typescript",
+            code,
+            state={"variables": {"api_env": "prod"}},
+        ),
+    )
+    assert body["status"] == "completed", body
+    result = body["result"]
+    assert isinstance(result, dict)
+    assert result["note"] == "process this fetch(url) payload"
+    assert result["env"] == "prod"
+
+
+@pytest.mark.asyncio
+async def test_python_files_roundtrip_and_missing_delete(sandbox_services) -> None:
+    import base64
+
+    manifest_raw = await fetch_manifest(sandbox_services)
+    manifest = CapabilityManifest.model_validate(manifest_raw)
+    code = """
+async def run(args, state):
+    created = await files.create(content="alpha", original_name="note.txt", content_mode="raw")
+    read_back = await files.get_bytes(file_id=created["file_id"])
+    replaced = await files.replace(file_id=created["file_id"], content="beta", content_mode="raw")
+    replaced_bytes = await files.get_bytes(file_id=replaced["file_id"])
+    deleted = await files.delete(file_id=created["file_id"])
+    missing = None
+    try:
+        missing = await files.get_bytes(file_id=created["file_id"])
+    except Exception as exc:
+        missing = str(exc)
+    blocked = None
+    try:
+        blocked = await http.request(method="GET", url="http://169.254.169.254/latest/meta-data/")
+    except Exception as exc:
+        blocked = str(exc)
+    return {
+        "file_id": created["file_id"],
+        "same_id": replaced["file_id"],
+        "created": read_back["content_base64"],
+        "replaced": replaced_bytes["content_base64"],
+        "deleted": deleted["deleted"],
+        "after_delete": missing,
+        "ssrf_error": blocked,
+    }
+"""
+    body = await _post_execute(
+        sandbox_services,
+        "python",
+        _execute_payload("python", code, manifest=manifest),
+        timeout=90.0,
+    )
+    assert body["status"] == "completed", body
+    result = body["result"]
+    assert isinstance(result, dict)
+    assert result["file_id"] == result["same_id"]
+    assert base64.b64decode(str(result["created"])) == b"alpha"
+    assert base64.b64decode(str(result["replaced"])) == b"beta"
+    assert result["deleted"] is True
+    assert "not found" in str(result["after_delete"]).lower() or "File not found" in str(result["after_delete"])
+    assert "blocked" in str(result["ssrf_error"]).lower()

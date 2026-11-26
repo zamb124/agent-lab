@@ -437,11 +437,11 @@ class TestBranchValidationAndPersistence:
         assert branch_var.public
         assert branch_var.title == "Updated Title"
         assert branch_var.description == "Updated description"
-        new_var = branch.variables["new_var"]
-        assert new_var.value == "new_value"
-        assert new_var.public
-        assert new_var.title == "New Variable"
-        assert new_var.description == "Newly added variable"
+        added_var = branch.variables["new_var"]
+        assert added_var.value == "new_value"
+        assert added_var.public
+        assert added_var.title == "New Variable"
+        assert added_var.description == "Newly added variable"
 
     async def test_create_branch_validates_graph_structure(self, client, unique_id):
         """Создание branch валидирует структуру графа."""

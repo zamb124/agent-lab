@@ -84,10 +84,10 @@ def frozen_snapshot(state: ExecutionState) -> dict[str, object]:
 
 
 def assert_frozen_identical(before: dict[str, object], after: ExecutionState) -> None:
-    for field_name, old_val in before.items():
-        new_val = after[field_name]
-        if new_val != old_val:
-            raise AssertionError(f"frozen field {field_name!r} changed: {old_val!r} -> {new_val!r}")
+    for field_name, value_before in before.items():
+        value_after = after[field_name]
+        if value_after != value_before:
+            raise AssertionError(f"frozen field {field_name!r} changed: {value_before!r} -> {value_after!r}")
 
 
 def assert_identity_frozen_unchanged(
@@ -95,10 +95,10 @@ def assert_identity_frozen_unchanged(
 ) -> None:
     """Поля идентичности/лимитов: не должны меняться из structured output и т.п."""
     for name in field_names:
-        old_val = before[name]
-        new_val = after[name]
-        if new_val != old_val:
-            raise AssertionError(f"field {name!r} changed: {old_val!r} -> {new_val!r}")
+        value_before = before[name]
+        value_after = after[name]
+        if value_after != value_before:
+            raise AssertionError(f"field {name!r} changed: {value_before!r} -> {value_after!r}")
 
 
 def make_state(unique_id: str, **extra: object) -> ExecutionState:

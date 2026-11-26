@@ -203,14 +203,14 @@ def get_settings() -> BaseSettings:
         _settings_instance = BaseSettings()
     return _settings_instance
 
-def set_settings(new_settings: BaseSettings) -> None:
+def set_settings(settings: BaseSettings) -> None:
     """Устанавливает глобальный settings instance"""
     global _settings_instance
-    _settings_instance = new_settings
+    _settings_instance = settings
     logger.info(
         "settings.updated",
-        env=new_settings.server.env,
-        port=new_settings.server.port,
+        env=settings.server.env,
+        port=settings.server.port,
     )
 
 class _SettingsProxy:
@@ -363,6 +363,10 @@ class _SettingsProxy:
     @property
     def transcribe_audio_redis_lock_ttl_seconds(self) -> int:
         return get_settings().transcribe_audio_redis_lock_ttl_seconds
+
+    @property
+    def code_runner(self) -> CodeRunnerSettings:
+        return get_settings().code_runner
 
     @override
     def __repr__(self) -> str:

@@ -343,11 +343,11 @@ def create_google_api_emulator_app(store: EmulatorStore) -> FastAPI:
                     props = upd.get("properties") if isinstance(upd, dict) else None
                     if isinstance(props, dict):
                         sheet_id = props.get("sheetId")
-                        new_title = props.get("title")
-                        if isinstance(sheet_id, int) and isinstance(new_title, str):
+                        requested_title = props.get("title")
+                        if isinstance(sheet_id, int) and isinstance(requested_title, str):
                             for sheet in record.sheets:
                                 if sheet.sheet_id == sheet_id:
-                                    sheet.title = new_title
+                                    sheet.title = requested_title
                                     break
                     replies.append({"updateSheetProperties": {}})
                 elif "deleteSheet" in req:

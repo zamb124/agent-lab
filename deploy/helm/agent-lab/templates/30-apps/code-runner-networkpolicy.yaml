@@ -1,0 +1,72 @@
+{{- range $name, $app := .Values.applications }}
+{{- if and $app.enabled (eq (include "agentlab.isCodeRunner" $name) "true") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app.serviceName }}-isolation
+  namespace: {{ $.Values.namespace }}
+  labels:
+    app: {{ $app.serviceName }}
+    app.kubernetes.io/component: application
+    app.kubernetes.io/part-of: agent-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $app.serviceName }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ $.Values.applications.flows.serviceName }}
+        - podSelector:
+            matchLabels:
+              app: flows-worker
+        {{- $capabilityGateway := index $.Values.applications "capability-gateway" }}
+        {{- if and $capabilityGateway $capabilityGateway.enabled }}
+        - podSelector:
+            matchLabels:
+              app: {{ $capabilityGateway.serviceName }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $app.port }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+  egress:
+    {{- $capabilityGateway := index $.Values.applications "capability-gateway" }}
+    {{- if and $capabilityGateway $capabilityGateway.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app: {{ $capabilityGateway.serviceName }}
+      ports:
+        - protocol: TCP
+          port: {{ $capabilityGateway.port }}
+    {{- end }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app: alloy
+      ports:
+        - protocol: TCP
+          port: 4317
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}
+{{- end }}

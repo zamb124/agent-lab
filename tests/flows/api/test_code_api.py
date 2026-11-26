@@ -221,11 +221,11 @@ class TestCodeExecute:
         assert len(diff_by_path) == 2
         assert "new_field" in diff_by_path
         assert diff_by_path["new_field"]["change_type"] == "added"
-        assert diff_by_path["new_field"]["new_value"] == "added"
+        assert diff_by_path["new_field"]["value_after"] == "added"
         assert "existing" in diff_by_path
         assert diff_by_path["existing"]["change_type"] == "changed"
-        assert diff_by_path["existing"]["old_value"] == "original"
-        assert diff_by_path["existing"]["new_value"] == "modified"
+        assert diff_by_path["existing"]["value_before"] == "original"
+        assert diff_by_path["existing"]["value_after"] == "modified"
 
     @pytest.mark.asyncio
     async def test_execute_no_changes(self, client, app):

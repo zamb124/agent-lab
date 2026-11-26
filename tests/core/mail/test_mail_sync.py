@@ -77,7 +77,7 @@ async def test_sync_user_inbox_bootstrap_then_incremental_notify_payload(
 
     first = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert first.bootstrap is True
-    assert first.new_messages == []
+    assert first.received_messages == []
     cursor = await MailboxSyncCursor.by_binding_folder(binding.mailbox_binding_id)
     assert cursor is not None
     assert cursor.uidvalidity == 42
@@ -98,9 +98,9 @@ async def test_sync_user_inbox_bootstrap_then_incremental_notify_payload(
     )
     second = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert second.bootstrap is False
-    assert len(second.new_messages) == 1
-    assert second.new_messages[0].uid == "12"
-    assert second.new_messages[0].subject == "New mail"
+    assert len(second.received_messages) == 1
+    assert second.received_messages[0].uid == "12"
+    assert second.received_messages[0].subject == "New mail"
 
     cursor2 = await MailboxSyncCursor.by_binding_folder(binding.mailbox_binding_id)
     assert cursor2 is not None
@@ -168,7 +168,7 @@ async def test_sync_user_inbox_uidvalidity_reset_no_notify(
     ]
     result = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert result.bootstrap is True
-    assert result.new_messages == []
+    assert result.received_messages == []
     cursor = await MailboxSyncCursor.by_binding_folder(binding.mailbox_binding_id)
     assert cursor is not None
     assert cursor.uidvalidity == 99
@@ -258,7 +258,7 @@ async def test_sync_sent_folder_incremental_does_not_notify(
     )
     second = await mail_service.sync_user_inbox(binding, max_new_messages=20)
     assert second.bootstrap is False
-    assert second.new_messages == []
+    assert second.received_messages == []
     sent_cursor2 = await MailboxSyncCursor.by_binding_folder(
         binding.mailbox_binding_id, folder="Sent"
     )

@@ -6,7 +6,7 @@
 
 def validate_trigger_state_mapping_keys(mapping: dict[str, str], label: str) -> None:
     """
-    Проверяет левую часть output_mapping / input_mapping триггера.
+    Проверяет левую часть output_mapping триггера.
     Запрещены variables.* — только content и context.*.
     """
     for key in mapping:

@@ -533,9 +533,9 @@ class OAuthService:
         if isinstance(expires_in, int) and expires_in > 0:
             expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
-        new_refresh = token_payload.get("refresh_token")
-        if not isinstance(new_refresh, str) or new_refresh == "":
-            new_refresh = credential.refresh_token
+        next_refresh_token = token_payload.get("refresh_token")
+        if not isinstance(next_refresh_token, str) or next_refresh_token == "":
+            next_refresh_token = credential.refresh_token
 
         token_type = token_payload.get("token_type")
         scope = token_payload.get("scope")
@@ -543,7 +543,7 @@ class OAuthService:
         refreshed = credential.model_copy(
             update={
                 "access_token": access_token,
-                "refresh_token": new_refresh,
+                "refresh_token": next_refresh_token,
                 "expires_at": expires_at,
                 "token_type": token_type if isinstance(token_type, str) else credential.token_type,
                 "scope": scope if isinstance(scope, str) else credential.scope,

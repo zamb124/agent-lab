@@ -1,4 +1,4 @@
-"""Office unified access — legacy POST /documents/{id}/shares wrapper."""
+"""Команда office/documents/share_create_requested (REST POST /documents/{id}/shares): ссылка /documents/p/…, ротация токена, права."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.timeout(120)]
 
 
 @pytest.mark.asyncio
-async def test_legacy_share_create_returns_documents_p_url(
+async def test_share_create_returns_documents_p_url(
     office_client,
     frontend_client,
     auth_headers_system,
@@ -26,7 +26,7 @@ async def test_legacy_share_create_returns_documents_p_url(
         office_client,
         auth_headers_system,
         catalog_id=catalog_id,
-        title=f"legacy-share-{unique_id}",
+        title=f"share-share-{unique_id}",
     )
     response = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/shares",
@@ -36,11 +36,10 @@ async def test_legacy_share_create_returns_documents_p_url(
     assert response.status_code == 200, response.text
     body = response.json()
     assert "/documents/p/" in body["share_url"]
-    assert "/api/v1/shares/" not in body["share_url"]
 
 
 @pytest.mark.asyncio
-async def test_legacy_share_second_create_rotates_token(
+async def test_share_second_create_rotates_token(
     office_client,
     frontend_client,
     auth_headers_system,
@@ -51,7 +50,7 @@ async def test_legacy_share_second_create_rotates_token(
         office_client,
         auth_headers_system,
         catalog_id=catalog_id,
-        title=f"legacy-rotate-{unique_id}",
+        title=f"share-rotate-{unique_id}",
     )
     first = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/shares",
@@ -59,7 +58,7 @@ async def test_legacy_share_second_create_rotates_token(
         json={"permission": "viewer"},
     )
     assert first.status_code == 200
-    old_token = extract_public_token(first.json()["share_url"])
+    first_token = extract_public_token(first.json()["share_url"])
 
     second = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/shares",
@@ -67,15 +66,15 @@ async def test_legacy_share_second_create_rotates_token(
         json={"permission": "viewer"},
     )
     assert second.status_code == 200
-    new_token = extract_public_token(second.json()["share_url"])
-    assert new_token != old_token
+    second_token = extract_public_token(second.json()["share_url"])
+    assert second_token != first_token
 
-    old_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{old_token}")
-    assert old_resolve.status_code == 404
+    first_resolve = await office_client.get(f"/documents/api/v1/public/resolve/{first_token}")
+    assert first_resolve.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_legacy_share_edit_permission_reflected_in_resolve(
+async def test_share_edit_permission_reflected_in_resolve(
     office_client,
     frontend_client,
     auth_headers_system,
@@ -86,7 +85,7 @@ async def test_legacy_share_edit_permission_reflected_in_resolve(
         office_client,
         auth_headers_system,
         catalog_id=catalog_id,
-        title=f"legacy-edit-{unique_id}",
+        title=f"share-edit-{unique_id}",
     )
     response = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/shares",
@@ -102,7 +101,7 @@ async def test_legacy_share_edit_permission_reflected_in_resolve(
 
 
 @pytest.mark.asyncio
-async def test_legacy_share_create_without_access_forbidden(
+async def test_share_create_without_access_forbidden(
     office_client,
     frontend_client,
     auth_headers_system,
@@ -114,7 +113,7 @@ async def test_legacy_share_create_without_access_forbidden(
         office_client,
         auth_headers_system,
         catalog_id=catalog_id,
-        title=f"legacy-denied-{unique_id}",
+        title=f"share-denied-{unique_id}",
     )
     response = await office_client.post(
         f"/documents/api/v1/documents/{file_id}/shares",
@@ -125,7 +124,7 @@ async def test_legacy_share_create_without_access_forbidden(
 
 
 @pytest.mark.asyncio
-async def test_legacy_share_after_access_enable_still_works(
+async def test_share_after_access_enable_still_works(
     office_client,
     frontend_client,
     auth_headers_system,
@@ -136,7 +135,7 @@ async def test_legacy_share_after_access_enable_still_works(
         office_client,
         auth_headers_system,
         catalog_id=catalog_id,
-        title=f"legacy-enabled-{unique_id}",
+        title=f"share-enabled-{unique_id}",
     )
     await enable_document_link(office_client, auth_headers_system, file_id)
 

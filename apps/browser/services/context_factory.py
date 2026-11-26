@@ -78,12 +78,11 @@ class ContextFactory:
     - `_lock`: защита от гонок при конкурентном создании/закрытии контекстов.
 
     Инварианты:
-    - `new_context()` создаёт новый BrowserContext.
+    - `create_context()` создаёт новый BrowserContext.
     - Закрытие (`close_page/close_context`) не должно падать на "transport gone".
 
     Переиспользование:
     - Стоит: когда нужна строгая изоляция выполнения.
-    - Возможно: реюз контекстов можно вернуть позже как отдельный слой оптимизации.
     """
     def __init__(self) -> None:
         self._lock: asyncio.Lock = asyncio.Lock()
@@ -100,7 +99,7 @@ class ContextFactory:
             return {"server": proxy_policy}
         return None
 
-    async def new_context(
+    async def create_context(
         self,
         browser: BrowserHandle,
         endpoint_key: str,
@@ -120,7 +119,7 @@ class ContextFactory:
             await apply_stealth_to_context(context, signature)
             return context
 
-    async def new_page(self, context: BrowserContextHandle) -> BrowserPage:
+    async def create_page(self, context: BrowserContextHandle) -> BrowserPage:
         async with self._lock:
             try:
                 page = await context.new_page()

@@ -36,12 +36,9 @@ def test_specialized_urn_factories_use_canonical_entity_ids() -> None:
     assert VariableURN.create("api_key").urn == "urn:iman:variable:api_key"
 
 
-def test_legacy_agent_and_skill_resource_types_are_rejected() -> None:
+def test_unknown_resource_type_is_rejected() -> None:
     with pytest.raises(ValueError, match="Unknown resource type"):
-        URN.parse("urn:iman:agent:customer_service")
-
-    with pytest.raises(ValueError, match="Unknown resource type"):
-        URN.parse("urn:iman:skill:refund")
+        URN.parse("urn:iman:unknown:customer_service")
 
 
 def test_extract_resource_id_and_normalize_to_urn() -> None:

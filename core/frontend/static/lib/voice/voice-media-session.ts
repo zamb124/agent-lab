@@ -21,7 +21,7 @@
  * `apps/voice/services/voice_client_channel.py`.
  */
 
-import { getUserMediaCompat, hasGetUserMediaApi } from '../utils/voice-recording.js';
+import { hasGetUserMediaApi } from '../utils/voice-recording.js';
 
 declare global {
     interface Window {
@@ -795,7 +795,7 @@ export class VoiceMediaSession extends EventTarget {
          *  duplex-tap, и аудио ответа TTS возвращается через микрофон — STT транскрибирует «свой»
          *  голос как запрос пользователя. Браузер без поддержки `exact` отказывает, отказ уходит
          *  в `voice/client/microphone_denied`. */
-        const stream = await getUserMediaCompat({
+        const stream = await navigator.mediaDevices.getUserMedia({
             audio: {
                 channelCount: { exact: 1 },
                 sampleRate: { ideal: VOICE_CAPTURE_SAMPLE_RATE },

@@ -360,10 +360,10 @@ async def locate_image_regions(
         if not isinstance(items_raw, list):
             out_sections.append(section)
             continue
-        new_items: JsonArray = []
+        cropped_items: JsonArray = []
         for item_raw in items_raw:
             item = require_json_object(item_raw, "menu.item")
-            new_items.append(
+            cropped_items.append(
                 await _crop_item_photo(
                     image_edit=image_edit,
                     files_service=files_service,
@@ -376,7 +376,7 @@ async def locate_image_regions(
                     page_ref_cache=page_ref_cache,
                 )
             )
-        out_sections.append({**section, "items": new_items})
+        out_sections.append({**section, "items": cropped_items})
     return out_sections
 
 
@@ -539,10 +539,10 @@ async def materialize_image_regions(
         if not isinstance(items_raw, list):
             out_sections.append(section)
             continue
-        new_items: JsonArray = []
+        materialized_items: JsonArray = []
         for item_raw in items_raw:
             item = require_json_object(item_raw, "menu.item")
-            new_items.append(
+            materialized_items.append(
                 await _materialize_item_photo(
                     files_service=files_service,
                     company_id=company_id,
@@ -553,7 +553,7 @@ async def materialize_image_regions(
                     include_bytes_b64=include_bytes_b64,
                 )
             )
-        out_sections.append({**section, "items": new_items})
+        out_sections.append({**section, "items": materialized_items})
     return out_sections
 
 

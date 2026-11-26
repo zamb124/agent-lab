@@ -28,7 +28,7 @@ from core.models.payment_models import (
     PaymentSyncOperation,
     Transaction,
 )
-from core.payments.service import new_payment_transaction_id, payment_browser_return_url
+from core.payments.service import generate_payment_transaction_id, payment_browser_return_url
 from core.payments.sync_service import PaymentSyncService
 from core.short_links.service import require_platform_public_base_url
 from tests.fixtures.auth import set_test_company_member_roles
@@ -224,7 +224,7 @@ class TestPaymentModels:
         assert txn.completed_at is None
 
     def test_new_payment_transaction_id_fits_tinkoff(self, unique_id: str) -> None:
-        transaction_id = new_payment_transaction_id(f"co{unique_id}")
+        transaction_id = generate_payment_transaction_id(f"co{unique_id}")
         assert ":" in transaction_id
         assert len(transaction_id) <= 50
 
@@ -366,7 +366,7 @@ class TestPaymentSyncApply:
             balance=10.0,
         )
         payment_service = frontend_di.payment_service
-        txn_id = new_payment_transaction_id(cid)
+        txn_id = generate_payment_transaction_id(cid)
         txn = Transaction(
             transaction_id=txn_id,
             company_id=cid,
@@ -412,7 +412,7 @@ class TestPaymentSyncApply:
             balance=10.0,
         )
         payment_service = frontend_di.payment_service
-        txn_id = new_payment_transaction_id(cid)
+        txn_id = generate_payment_transaction_id(cid)
         txn = Transaction(
             transaction_id=txn_id,
             company_id=cid,
@@ -521,7 +521,7 @@ class TestTinkoffWebhookCredits:
             balance=10.0,
         )
         payment_service = frontend_di.payment_service
-        txn_id = new_payment_transaction_id(cid)
+        txn_id = generate_payment_transaction_id(cid)
         txn = Transaction(
             transaction_id=txn_id,
             company_id=cid,
@@ -642,8 +642,8 @@ class TestPaymentSyncPendingOnly:
             balance=10.0,
         )
         payment_service = frontend_di.payment_service
-        stale_id = new_payment_transaction_id(cid)
-        fresh_id = new_payment_transaction_id(cid)
+        stale_id = generate_payment_transaction_id(cid)
+        fresh_id = generate_payment_transaction_id(cid)
         stale = Transaction(
             transaction_id=stale_id,
             company_id=cid,

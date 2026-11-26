@@ -186,13 +186,13 @@ class CDPConnectionPool:
         """
         dead = list(self._browsers)
         self._browsers.clear()
-        old = self._playwright
+        dead_driver = self._playwright
         self._playwright = None
         logger.warning("browser.cdp.driver_dead_restart", dead_endpoints=len(dead))
-        if old is not None:
+        if dead_driver is not None:
             # драйвер уже мёртв — cleanup только best-effort
             with contextlib.suppress(Exception):
-                await asyncio.wait_for(old.stop(), timeout=_DRIVER_STOP_TIMEOUT_SEC)
+                await asyncio.wait_for(dead_driver.stop(), timeout=_DRIVER_STOP_TIMEOUT_SEC)
         await self._start_locked()
         return dead
 

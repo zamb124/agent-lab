@@ -290,9 +290,9 @@ async def test_crm_relationship_types_scenario(
     )
     await expect(submit).to_be_enabled(timeout=10_000)
     await submit.click()
-    new_card = types_page.locator(".type-card", has_text=type_name)
-    await expect(new_card).to_be_visible(timeout=60_000)
-    await new_card.scroll_into_view_if_needed()
+    created_card = types_page.locator(".type-card", has_text=type_name)
+    await expect(created_card).to_be_visible(timeout=60_000)
+    await created_card.scroll_into_view_if_needed()
     await scenario.step(
         "Тип в каталоге",
         page,

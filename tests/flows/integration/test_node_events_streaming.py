@@ -257,10 +257,10 @@ class TestNodeEventsStreaming:
             assert isinstance(diff_items, list)
             assert len(diff_items) > 8
             by_path = {item["path"]: item for item in diff_items}
-            assert by_path["response"]["new_value"] == "ok"
-            assert by_path["big"]["new_value"] == long_text
+            assert by_path["response"]["value_after"] == "ok"
+            assert by_path["big"]["value_after"] == long_text
             for index in range(9):
-                assert by_path[f"field_{index}"]["new_value"] == index
+                assert by_path[f"field_{index}"]["value_after"] == index
                 assert by_path[f"field_{index}"]["change_type"] == "added"
         finally:
             await redis_client.close()

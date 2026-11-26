@@ -18,7 +18,9 @@ from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
-from core.context import Context, User, clear_context, set_context
+from core.context import clear_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import User
 
 
 @pytest.fixture

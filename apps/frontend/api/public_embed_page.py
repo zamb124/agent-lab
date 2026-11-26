@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    new_embed_session_id,
+    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
@@ -103,7 +103,7 @@ async def issue_embed_page_session(
     )
 
     guest_id = f"embed_page_guest_{uuid.uuid4().hex}"
-    embed_session_id = new_embed_session_id()
+    embed_session_id = generate_embed_session_id()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
     _ = await ensure_persisted_runtime_user(
         di.authz_service,

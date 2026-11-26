@@ -32,7 +32,7 @@ from apps.stock.models import (
     StockTransferState,
     ValuationMethod,
 )
-from apps.stock.models.common import STOCK_ZERO, StockMoveSpec, new_id
+from apps.stock.models.common import STOCK_ZERO, StockMoveSpec
 from apps.stock.models.enums import (
     StockLayoutPreset,
     StockLocationUsage,
@@ -60,6 +60,7 @@ from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
+from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
 from .test_stock_domain import StockEnv, _make_env, _receipt
@@ -885,7 +886,7 @@ class TestScanCountCommit:
         # Задание пересчёта консигнационного остатка.
         move = await StockMove.create(
             StockMove(
-                move_id=new_id("mov"),
+                move_id=generate_id("mov"),
                 company_id=env.company_id,
                 transfer_id=None,
                 warehouse_id=env.warehouse.warehouse_id,
@@ -905,7 +906,7 @@ class TestScanCountCommit:
         )
         count_line = await StockMoveLine.create(
             StockMoveLine(
-                move_line_id=new_id("mli"),
+                move_line_id=generate_id("mli"),
                 company_id=env.company_id,
                 move_id=move.move_id,
                 transfer_id=None,

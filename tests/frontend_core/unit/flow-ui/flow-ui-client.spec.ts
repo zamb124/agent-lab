@@ -534,7 +534,7 @@ describe('FlowUIClient tail, cancel, context and share', () => {
         client.dispose();
     });
 
-    it('newContext aborts the stream, drops tasks and edits, and issues a different context id', async () => {
+    it('resetContext aborts the stream, drops tasks and edits, and issues a different context id', async () => {
         const server = fakeServer();
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
             statusFrame('t1', 'TASK_STATE_WORKING', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
@@ -546,7 +546,7 @@ describe('FlowUIClient tail, cancel, context and share', () => {
         const turn = client.send({ text: 'x' });
         await flush();
         client.store.setEdit('name', 'draft');
-        const second = client.newContext();
+        const second = client.resetContext();
         await turn;
         expect(second).not.toBe(first);
         expect(client.contextId).toBe(second);

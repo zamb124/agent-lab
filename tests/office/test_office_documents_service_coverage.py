@@ -209,14 +209,14 @@ async def test_catalogs_crud_and_list_contains_file_count(
     assert gr.status_code == 200
     assert gr.json()["catalog_id"] == catalog_id
 
-    new_title = f"CatRenamed {unique_id}"
+    renamed_title = f"CatRenamed {unique_id}"
     pr = await office_client.patch(
         f"/documents/api/v1/catalogs/{catalog_id}",
         headers=auth_headers_system,
-        json={"title": new_title},
+        json={"title": renamed_title},
     )
     assert pr.status_code == 200
-    assert pr.json()["title"] == new_title
+    assert pr.json()["title"] == renamed_title
 
     pr_vis = await office_client.patch(
         f"/documents/api/v1/catalogs/{catalog_id}",
@@ -229,7 +229,7 @@ async def test_catalogs_crud_and_list_contains_file_count(
     pr_back = await office_client.patch(
         f"/documents/api/v1/catalogs/{catalog_id}",
         headers=auth_headers_system,
-        json={"company_visible": True, "title": new_title},
+        json={"company_visible": True, "title": renamed_title},
     )
     assert pr_back.status_code == 200
     assert pr_back.json()["company_visible"] is True

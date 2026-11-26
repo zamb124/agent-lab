@@ -400,7 +400,7 @@ export class FlowUIClient {
     }
 
     /** Новый contextId для того же интерфейса; все Tasks и локальные правки сбрасываются. */
-    newContext() {
+    resetContext() {
         this.abortStream();
         this.stopTail();
         this.store.resetContext(createProtocolId('context'));

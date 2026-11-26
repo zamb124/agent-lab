@@ -1,8 +1,7 @@
-"""Общие константы, идентификаторы и полосы таблиц склада."""
+"""Общие константы и полосы таблиц склада."""
 
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from decimal import Decimal
 
@@ -17,10 +16,6 @@ QTY_DB = "NUMERIC(20,6)"
 MONEY_DB = "NUMERIC(24,6)"
 STOCK_ZERO = Decimal("0")
 STOCK_ONE = Decimal("1")
-
-
-def new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:24]}"
 
 
 def stock_warehouse_lane(company_id: str, warehouse_id: str) -> str:

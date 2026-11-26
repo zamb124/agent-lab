@@ -15,7 +15,7 @@ app = create_service_app(
     "code_runner_csharp",
     CodeRunnerCsharpSettings,
     CodeRunnerCsharpDi,
-    database="shared_url",
+    database=None,
     routers=[execute_router, validate_router, analyze_router, lsp_router],
     cors_origins=["*"],
     title="Platform C# Code Runner",

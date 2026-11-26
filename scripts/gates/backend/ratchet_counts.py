@@ -44,19 +44,35 @@ class RatchetMetric:
 
 
 METRICS: tuple[RatchetMetric, ...] = (
-    RatchetMetric("cast_calls", ("apps", "core"), r"\bcast\(", "main.mdc: Any/cast запрещены — лечить источник потери типа"),
-    RatchetMetric("type_ignore", ("apps", "core"), r"#\s*type:\s*ignore", "main.mdc: type: ignore не лечит потерю типа"),
+    RatchetMetric(
+        "cast_calls",
+        ("apps", "core"),
+        r"\b(?:type_)?cast\(|\bimport\s+cast\s+as\s+(?!type_cast\b)\w+",
+        "main.mdc: Any/cast запрещены — лечить источник потери типа",
+    ),
+    RatchetMetric(
+        "type_ignore",
+        ("apps", "core"),
+        r"#\s*(?:type|pyright):\s*ignore",
+        "main.mdc: type: ignore и pyright: ignore не лечат потерю типа",
+    ),
     RatchetMetric(
         "object_annotations",
         ("apps", "core"),
-        r":[^\S\n]*object\b|\[object\]|->[^\S\n]*object\b",
-        "main.mdc: голый object как тип запрещён",
+        r":[^\S\n]*object\b|\[object[^\S\n]*[\],]|,[^\S\n]*object[^\S\n]*[\],]|->[^\S\n]*object\b",
+        "main.mdc: object как тип и аргумент типа запрещён",
     ),
     RatchetMetric("os_environ", ("apps", "core"), r"\bos\.(environ|getenv)\b", "configuration.mdc: только Pydantic Settings"),
     RatchetMetric("except_pass", ("apps", "core"), r"except[^\n]*:\n\s+pass\b", "main.mdc: проглоченное исключение"),
     RatchetMetric("force_global", ("apps", "core"), r"force_global\s*=\s*True", "database.mdc: модель берёт company_id из контекста"),
     RatchetMetric("raw_storage_in_services", ("apps",), r"^\s*(?!.*repositories).*\bStorage\(db_url", "database.mdc: Storage — приватный слой модели"),
     RatchetMetric("http_exception_in_services", ("apps",), r"raise HTTPException\(", "architecture.mdc: HTTPException в apps/ запрещён — raise_* или Platform*Error"),
+    RatchetMetric(
+        "bare_list_response_model",
+        ("apps", "core"),
+        r"response_model\s*=\s*(list|List)\[",
+        "architecture.mdc: коллекция — CursorPage/OffsetPage/ListResponse, не голый list[T]",
+    ),
     RatchetMetric("logger_fstring", ("apps", "core"), r"logger\.(debug|info|warning|error|exception|critical)\(\s*f[\"']", "logging.mdc: event-id + kwargs вместо f-строк"),
     RatchetMetric("logger_percent", ("apps", "core"), r"logger\.(debug|info|warning|error|exception|critical)\(\s*[\"'][^\"'\n]*%", "logging.mdc: event-id + kwargs вместо %-format"),
     RatchetMetric("logger_sentence", ("apps", "core"), r"logger\.(debug|info|warning|error|exception|critical)\(\s*[\"'][^\"'\n]*\s", "logging.mdc: event-id + kwargs вместо предложения"),

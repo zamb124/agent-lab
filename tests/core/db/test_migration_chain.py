@@ -19,6 +19,7 @@ from core.db.service_registry import ServiceDBConfig
 from core.types import JsonObject
 from scripts.gates.backend.migration_files import migration_chain_errors
 
+_COMMAND_TIMEOUT_SECONDS = 120.0
 _CREATE_TABLE: JsonObject = {
     "type": "create_table",
     "table": {
@@ -82,7 +83,7 @@ async def chain_database(unique_id: str) -> AsyncIterator[ChainDatabase]:
     shared_url = settings.database.shared_url
     if shared_url is None or shared_url == "":
         raise RuntimeError("database.shared_url is not set")
-    admin = await open_postgres_connection(shared_url)
+    admin = await open_postgres_connection(shared_url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         _ = await admin.execute(f"CREATE DATABASE {name}")
     finally:
@@ -110,7 +111,7 @@ async def chain_database(unique_id: str) -> AsyncIterator[ChainDatabase]:
         yield ChainDatabase(name=name, url=url, service=service, pool=pool)
     finally:
         await pool.disconnect()
-        admin = await open_postgres_connection(shared_url)
+        admin = await open_postgres_connection(shared_url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
         try:
             _ = await admin.execute(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
@@ -177,7 +178,7 @@ async def test_upgrade_applies_only_pending_files(chain_database: ChainDatabase,
     await apply_service_migrations(chain_database.service, chain_database.url, str(directory))
     await apply_service_migrations(chain_database.service, chain_database.url, str(directory))
 
-    connection = await open_postgres_connection(chain_database.url)
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         rows = await connection.fetch("SELECT probe_id, label, extra FROM chain_probe ORDER BY probe_id")
         applied = await connection.fetch("SELECT name FROM oxyde_migrations ORDER BY name")
@@ -194,7 +195,7 @@ async def test_upgrade_rejects_database_with_tables_and_without_initial(
     tmp_path: Path,
 ) -> None:
     """Таблицы без записи 0001_initial не накатываются, чужая таблица остаётся."""
-    connection = await open_postgres_connection(chain_database.url)
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         _ = await connection.execute("CREATE TABLE leftover (leftover_id text PRIMARY KEY)")
     finally:
@@ -211,7 +212,7 @@ async def test_upgrade_rejects_database_with_tables_and_without_initial(
             wait_attempts=1,
         )
 
-    connection = await open_postgres_connection(chain_database.url)
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         leftover = await connection.fetchval(
             "SELECT to_regclass('public.leftover')::text",

@@ -366,22 +366,22 @@ class SyncCallLinkService:
         raw_end = body.scheduled_end_at if body.scheduled_end_at is not None else link.scheduled_end_at
         if raw_start is None or raw_end is None:
             raise WsCommandError("ws_invalid_payload", "Link must have schedule bounds.", error_code='ws_invalid_payload')
-        new_start = _as_utc(raw_start)
-        new_end = _as_utc(raw_end)
-        if new_start >= new_end:
+        scheduled_start = _as_utc(raw_start)
+        scheduled_end = _as_utc(raw_end)
+        if scheduled_start >= scheduled_end:
             raise WsCommandError("ws_invalid_payload", "Invalid meeting interval.", error_code='ws_invalid_payload')
 
-        new_title = body.scheduled_title if body.scheduled_title is not None else link.title
+        scheduled_title = body.scheduled_title if body.scheduled_title is not None else link.title
         now = datetime.now(UTC)
-        new_expires = now + timedelta(hours=_ttl_hours_from_schedule(new_end, now))
+        expires_at = now + timedelta(hours=_ttl_hours_from_schedule(scheduled_end, now))
 
         await SyncCallLink.update_calendar_call_link(
             payload.link_token,
             company_id,
-            title=new_title,
-            scheduled_start_at=new_start,
-            scheduled_end_at=new_end,
-            expires_at=new_expires,
+            title=scheduled_title,
+            scheduled_start_at=scheduled_start,
+            scheduled_end_at=scheduled_end,
+            expires_at=expires_at,
         )
         if body.scheduled_title is not None:
             ch = await SyncChannel.get(link.channel_id)
@@ -515,7 +515,7 @@ class SyncCallLinkService:
                     company_id=link.company_id,
                     user_id=participant_identity,
                 )
-                new_call = SyncCall(
+                started_call = SyncCall(
                     call_id=uuid4().hex,
                     company_id=link.company_id,
                     channel_id=link.channel_id,
@@ -526,9 +526,9 @@ class SyncCallLinkService:
                     started_at=datetime.now(UTC),
                     created_by_user_id=link.created_by_user_id,
                 )
-                _ = await SyncCall.set(new_call)
-                await SyncCallLink.attach_call(payload.link_token, new_call.call_id)
-                call = new_call
+                _ = await SyncCall.set(started_call)
+                await SyncCallLink.attach_call(payload.link_token, started_call.call_id)
+                call = started_call
         else:
             livekit_room_name = f"link-{payload.link_token[:16]}"
             await livekit_client(settings, self._billing_service).create_room(

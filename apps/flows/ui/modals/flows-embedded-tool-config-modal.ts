@@ -319,21 +319,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         if (!isPlainObject(node)) {
             return;
         }
-        const normalizedPatch: Record<string, unknown> = { ...patch };
-        if (Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm_override')) {
-            if (!Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm')) {
-                normalizedPatch.llm = normalizedPatch.llm_override;
-            }
-            delete normalizedPatch.llm_override;
-        }
-        const nextNode: Record<string, unknown> = { ...node, ...normalizedPatch };
-        if (
-            !Object.prototype.hasOwnProperty.call(normalizedPatch, 'llm')
-            && isPlainObject(nextNode.llm_override)
-        ) {
-            nextNode.llm = { ...nextNode.llm_override };
-        }
-        delete nextNode.llm_override;
+        const nextNode: Record<string, unknown> = { ...node, ...patch };
         this._node = nextNode;
         this.isDirty = true;
     }
@@ -349,7 +335,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         }
         const persist = { ...node };
         delete persist.node_id;
-        delete persist.llm_override;
         return persist;
     }
 

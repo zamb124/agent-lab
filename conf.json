@@ -1030,6 +1030,9 @@
         "host": "0.0.0.0",
         "port": 8017,
         "debug": true
+      },
+      "tracing": {
+        "postgres_enabled": false
       }
     },
     "code_runner_node": {
@@ -1038,6 +1041,9 @@
         "host": "0.0.0.0",
         "port": 8018,
         "debug": true
+      },
+      "tracing": {
+        "postgres_enabled": false
       }
     },
     "code_runner_go": {
@@ -1046,6 +1052,9 @@
         "host": "0.0.0.0",
         "port": 8019,
         "debug": true
+      },
+      "tracing": {
+        "postgres_enabled": false
       }
     },
     "code_runner_csharp": {
@@ -1054,6 +1063,9 @@
         "host": "0.0.0.0",
         "port": 8020,
         "debug": true
+      },
+      "tracing": {
+        "postgres_enabled": false
       }
     }
   },

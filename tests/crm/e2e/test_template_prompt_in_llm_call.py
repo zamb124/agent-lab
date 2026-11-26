@@ -249,14 +249,14 @@ class TestTemplatePromptReachesLLM:
         )
 
         marker = f"CAMPAIGN-LLM-MARKER-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nИзвлекай только performance-кампании с подтверждённым "
             "бюджетом > 0 и валютой. Игнорируй brand-awareness без бюджета."
         )
         update_resp = await crm_client.put(
             "/crm/api/v1/entity-types/campaign",
             params={"namespace": ns_name},
-            json={"prompt": new_prompt},
+            json={"prompt": updated_prompt},
             headers=auth_headers_system,
         )
         assert update_resp.status_code == 200, update_resp.text
@@ -402,7 +402,7 @@ class TestTemplatePromptReachesLLM:
         )
 
         marker = f"REL-LLM-MARKER-{unique_id}"
-        new_prompt = (
+        updated_prompt = (
             f"{marker}\nКОГДА ИСПОЛЬЗОВАТЬ: только для явного «упомянул». "
             "ПРИМЕР: «Иван упомянул проект X» → mentions от note к проекту. "
             "КОГДА НЕ ИСПОЛЬЗОВАТЬ: для блокировок и владения."
@@ -416,7 +416,7 @@ class TestTemplatePromptReachesLLM:
         assert mentions_row is not None, "у компании system должен быть тип mentions"
         original_prompt = mentions_row.prompt
         try:
-            mentions_row.prompt = new_prompt
+            mentions_row.prompt = updated_prompt
             _ = await RelationshipType.update_loaded_by_company_and_type_id(mentions_row)
 
             note_title = f"Звонок probe {unique_id}"
