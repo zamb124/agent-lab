@@ -19,11 +19,12 @@ from core.capabilities import (
     CapabilityManifest,
     CodeExecutionKind,
     CodeExecutionRequest,
+    CodeExecutionResponse,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
 
 pytestmark = pytest.mark.timeout(180)
@@ -121,14 +122,12 @@ async def _post_execute(
     payload: dict[str, object],
     *,
     timeout: float = 150.0,
-) -> dict[str, object]:
+) -> CodeExecutionResponse:
     service_name, path = RUNNER_EXECUTE[language]
     async with AsyncClient(timeout=timeout) as client:
         response = await client.post(f"{sandbox_services[service_name]}{path}", json=payload)
-    response.raise_for_status()
-    body = response.json()
-    assert isinstance(body, dict)
-    return body
+    _ = response.raise_for_status()
+    return CodeExecutionResponse.model_validate(response.json())
 
 
 def _python_code() -> str:
@@ -309,9 +308,8 @@ _LANGUAGE_CODE = {
 }
 
 
-def _assert_cases_blocked(result: dict[str, object], language: str) -> None:
-    cases = result["cases"]
-    assert isinstance(cases, dict)
+def _assert_cases_blocked(result: JsonObject, language: str) -> None:
+    cases = require_json_object(result["cases"], "cases")
     assert set(cases) == set(SSRF_CASES), f"{language}: cases mismatch {set(cases) ^ set(SSRF_CASES)}"
     for case_id, (_url, token) in SSRF_CASES.items():
         message = cases[case_id]
@@ -321,9 +319,8 @@ def _assert_cases_blocked(result: dict[str, object], language: str) -> None:
             assert token in message.lower(), f"{language}/{case_id}: нет токена {token!r} в {message!r}"
 
 
-def _assert_positives(result: dict[str, object], language: str) -> None:
-    positives = result["positives"]
-    assert isinstance(positives, dict)
+def _assert_positives(result: JsonObject, language: str) -> None:
+    positives = require_json_object(result["positives"], "positives")
     assert positives["get_manifest"] == 200, f"{language}: {positives}"
     assert positives["manifest_has_capabilities"] is True, f"{language}: {positives}"
     assert positives["redirect_followed"] == 200, f"{language}: redirect не прошёл — {positives}"
@@ -351,8 +348,7 @@ async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
         language,
         _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=manifest),
     )
-    assert body["status"] == "completed", body
-    result = body["result"]
-    assert isinstance(result, dict)
+    assert body.status == "completed", body.error.message if body.error is not None else body
+    result = require_json_object(body.result, "result")
     _assert_cases_blocked(result, language)
     _assert_positives(result, language)
