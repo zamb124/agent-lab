@@ -68,6 +68,7 @@ alwaysApply: false
 - Запись — LiveKit egress прямо в S3 (`sync-recordings/{company_id}/{call_id}/{recording_id}.mp4`); `provider_job_id` обязателен для stop и finalize; файл регистрируется `FileRecord` и `SyncFile`, результат — сообщение `file/video` с `call_id`. `hangup` инициатора записи останавливает запись, выход других — нет. `[без гейта]`
 - Механизмы речи независимы: запись встречи (`SyncCallRecording`), речь в ленту (`speech_to_chat_enabled`: сегменты микрофона segmented egress → сообщения `file/audio` с `source_speech_to_chat`) и STT голосовых (`transcribe_voice_messages` или ручной `transcribe_audio`). `[без гейта]`
 - Сегмент речи в ленту публикуется при существующем звонке того же канала (`call.channel_id == channel_id`) без требования `joined` и FGA-членства; любое другое сообщение гостя требует активный звонок и `joined`. `[без гейта]`
+- `guest:*` не является OpenFGA user: durable файл сегмента создаётся под создателем встречи (`SyncCall.created_by_user_id`), а сообщение остаётся от `participant_identity` гостя. `[без гейта]`
 - STT сообщения — `transcribe_audio_with_chunking` (`core/files/media/chunked_stt.py`) с клиентом речи → `voice.mdc § Инварианты`. Успех пишет в то же сообщение `text/plain` с `origin=speech` над `file/audio`; пустой текст — только плеер со статусом `done`; сбой — `transcription_error` = `STT_FAILED_ERROR_CODE` (`core/files/models.py`). `[без гейта]`
 - `transcribe_call` пишет агрегат по сообщениям звонка новым текстовым сообщением; пустой агрегат — текст ключа `call_aggregate_empty_body` i18n `sync`. `[без гейта]`
 

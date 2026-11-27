@@ -25,19 +25,11 @@ import asyncio
 import httpx2
 import pytest
 
-from core.utils.tokens import get_token_service
 from tests.sync.api._helpers import seed_namespace_via_repo
 from tests.sync.api._realtime_helpers import (
     http_owner,
 )
 from tests.sync.conftest import require_sync_di
-
-
-def _user_id_from_token(token: str) -> str:
-    data = get_token_service().validate_token(token)
-    if data is None:
-        raise AssertionError("invalid token")
-    return data.user_id
 
 
 @pytest.mark.asyncio
@@ -81,15 +73,12 @@ async def test_speech_to_chat_posts_audio_segment_to_channel_feed(
         fresh = gr.json()
         assert fresh["status"] == "active"
 
-    # Identity publisher'a должен совпадать с user_id владельца канала:
-    # speech-to-chat workflow публикует `file/audio` сообщение от лица
-    # `participant_identity`, а `_send_message` требует, чтобы sender был
-    # участником канала. С чужим identity получили бы PermissionError.
-    owner_user_id = _user_id_from_token(sync_auth_token)
+    # Identity гостя не является OpenFGA user: regression на публикацию
+    # сегмента без FGA-членства и без joined-строки участника звонка.
     pub_identity = await livekit_demo_publisher(
         room_name=call["livekit_room_name"],
         settle_seconds=5.0,
-        identity=owner_user_id,
+        identity=f"guest:deadbeef:{unique_id}",
     )
 
     deadline = asyncio.get_event_loop().time() + 90.0
@@ -165,9 +154,7 @@ async def test_speech_to_chat_posts_audio_segment_to_channel_feed(
         headers={"Authorization": f"Bearer {sync_auth_token}"},
     ) as stt_http:
         while asyncio.get_event_loop().time() < stt_deadline:
-            listed = await stt_http.get(
-                f"/sync/api/v1/channels/{channel_id}/messages?limit=50"
-            )
+            listed = await stt_http.get(f"/sync/api/v1/channels/{channel_id}/messages?limit=50")
             if listed.status_code != 200:
                 await asyncio.sleep(1.0)
                 continue

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from apps.sync.di import SyncDi
 from apps.sync.models.channels import ChannelCreate, ChannelType
 from apps.sync.realtime.operations import op_channels_create
 from core.context import require_active_company
@@ -14,14 +15,14 @@ from core.models.identity_models import User
 
 async def seed_test_namespace(
     op_user: User,
-    sync_di,
+    sync_di: SyncDi,
     unique_id: str,
     *,
     suffix: str = "",
 ) -> str:
     """Создаёт namespace через NamespaceService (SQL + OpenFGA tuples) и возвращает имя."""
     company_id = op_user.active_company_id
-    if not isinstance(company_id, str) or company_id == "":
+    if company_id == "":
         raise ValueError("op_user.active_company_id обязателен для seed_test_namespace.")
     active_company_id = require_active_company().company_id
     if active_company_id != company_id:
@@ -38,7 +39,7 @@ async def seed_test_namespace(
 
 async def create_test_topic_channel(
     op_user: User,
-    sync_di,
+    sync_di: SyncDi,
     unique_id: str,
     *,
     name_suffix: str = "",

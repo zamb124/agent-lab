@@ -36,6 +36,7 @@ from apps.sync.realtime.livekit_sdk_boundary import (
 from apps.sync.services.livekit_client import LiveKitClient
 from apps.sync.services.livekit_usage_spans import trace_livekit_egress_segmented_usage
 from apps.sync.services.message_service import SyncMessageService
+from core.authz.ids import is_openfga_user_subject_id
 from core.billing.service import BillingService
 from core.clients.redis_from_url import redis_client_from_url
 from core.config import get_settings
@@ -413,17 +414,26 @@ async def _post_segment_file_as_message(
             name=row.participant_identity,
             active_company_id=row.company_id,
         )
-    previous = get_context()
-    _ = set_context(
-        Context(
-            user=participant,
+    file_owner = participant
+    if not is_openfga_user_subject_id(participant.user_id):
+        call = await SyncCall.require_company_call(call_id, row.company_id)
+        owner = await User.get(call.created_by_user_id)
+        if owner is None:
+            raise ValueError(f"call creator not found: {call.created_by_user_id}")
+        file_owner = owner
+
+    def speech_context(user: User) -> Context:
+        return Context(
+            user=user,
             host="sync-worker.local",
             session_id=f"speech_to_chat:{call_id}",
             channel="sync_speech_to_chat",
             active_company=company,
             trace_id=f"speech_to_chat:{call_id}",
         )
-    )
+
+    previous = get_context()
+    _ = set_context(speech_context(file_owner))
     try:
         file_record = await files_service.create(
             FileCreateSpec(
@@ -437,6 +447,7 @@ async def _post_segment_file_as_message(
             content_type=upload_mime,
             content_sha256_hex=checksum,
         )
+        _ = set_context(speech_context(participant))
         body = MessageCreate(
             thread_id=None,
             parent_message_id=None,
