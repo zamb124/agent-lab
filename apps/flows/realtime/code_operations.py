@@ -32,6 +32,7 @@ from apps.flows.src.durable_execution import (
     create_initial_state,
 )
 from apps.flows.src.flow_ui.templates import default_chat_document
+from apps.flows.src.code_templates import starter_templates
 from apps.flows.src.models.code_api import (
     CodeDocumentationPayload,
     CodeDocumentationResponse,
@@ -444,13 +445,23 @@ async def op_flows_code_templates(
     _ = user
     _ = await require_company_member(di)
     capability_language = _require_capability_language(payload.language)
-    _ = payload.category, payload.node_type, payload.tags
-    return TemplatesResponse(
-        templates=[
-            *_capability_templates(capability_language),
-            *_platform_tool_templates(di, capability_language),
+    templates = [
+        *starter_templates(capability_language),
+        *_capability_templates(capability_language),
+        *_platform_tool_templates(di, capability_language),
+    ]
+    if payload.category:
+        templates = [template for template in templates if template.category == payload.category]
+    if payload.node_type:
+        templates = [template for template in templates if template.node_type == payload.node_type]
+    if payload.tags:
+        required = {tag.strip() for tag in payload.tags.split(",") if tag.strip()}
+        templates = [
+            template
+            for template in templates
+            if required.issubset(set(template.tags or []))
         ]
-    )
+    return TemplatesResponse(templates=templates)
 
 
 async def op_flows_code_editor_state(

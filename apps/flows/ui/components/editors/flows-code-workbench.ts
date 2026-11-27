@@ -25,6 +25,11 @@ import {
     normalizeFlowCodeLanguage,
     starterCodeForLanguage,
 } from '../../_helpers/flows-code-languages.js';
+import {
+    backendStarterForLanguage,
+    isBackendStarterCode,
+    isBackendStarterSchema,
+} from '../../_helpers/flows-code-starters.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -473,8 +478,22 @@ export class FlowsCodeWorkbench extends PlatformElement {
         const normalized = normalizeFlowCodeLanguage(language);
         const currentCode = typeof this.code === 'string' ? this.code : '';
         const detail: any = { type: 'language', language: normalized };
-        if (currentCode.trim().length === 0 || isKnownStarterCode(currentCode)) {
-            detail.code = starterCodeForLanguage(normalized);
+        if (
+            currentCode.trim().length === 0
+            || isKnownStarterCode(currentCode)
+            || isBackendStarterCode(currentCode)
+        ) {
+            const backendStarter = backendStarterForLanguage(normalized);
+            detail.code = backendStarter !== null ? backendStarter.code : starterCodeForLanguage(normalized);
+            if (backendStarter !== null) {
+                const schema = this._parametersSchemaObject();
+                const properties = isPlainObject(schema) && isPlainObject(schema.properties)
+                    ? schema.properties
+                    : {};
+                if (Object.keys(properties).length === 0 || isBackendStarterSchema(schema)) {
+                    detail.parameters_schema = backendStarter.parametersSchema;
+                }
+            }
         }
         this._emitWorkbench(detail);
     }
