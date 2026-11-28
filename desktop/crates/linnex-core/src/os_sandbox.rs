@@ -74,7 +74,7 @@ pub fn resolve_shell(kind: ShellKind) -> (PathBuf, Vec<String>) {
                         return (p, vec!["-c".into()]);
                     }
                 }
-                return resolve_shell(ShellKind::Powershell);
+                resolve_shell(ShellKind::Powershell)
             }
             #[cfg(not(windows))]
             {
@@ -267,7 +267,7 @@ fn decode_console_output(bytes: &[u8]) -> String {
             #[cfg(windows)]
             {
                 let (cow, _, _) = encoding_rs::WINDOWS_1251.decode(bytes);
-                return cow.into_owned();
+                cow.into_owned()
             }
             #[cfg(not(windows))]
             {
@@ -395,7 +395,7 @@ fn spawn_with_job(mut cmd: Command) -> Result<Child, SandboxError> {
     }
     // job handle намеренно не закрывается до выхода процесса-ребёнка:
     // KILL_ON_JOB_CLOSE сработает при закрытии handle на завершении.
-    std::mem::forget(job);
+    // HANDLE — Copy raw-значение без RAII: отсутствие CloseHandle и есть утечка.
     Ok(child)
 }
 
