@@ -237,6 +237,39 @@ async def test_flows_code_examples_library_scenario(
         ),
     )
 
+    search_input = modal.locator("platform-modal-search-field input").first
+    await expect(search_input).to_be_visible(timeout=15_000)
+    await search_input.click()
+    await search_input.press_sequentially("json", delay=40)
+    json_card = modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first
+    await expect(json_card).to_be_visible(timeout=15_000)
+    # фильтрация честная: карточка без json в тексте/тегах/коде скрыта
+    await expect(
+        modal.locator(".examples-card", has_text="Накопление в state").first
+    ).to_be_hidden(timeout=15_000)
+    await scenario.step(
+        "Найдите нужный пример живым поиском",
+        page,
+        label_en="Find the example you need with live search",
+        screenshot_name="examples-search-live-filter",
+        details=(
+            "Введите в поиск слово из задачи — например «json»: список мгновенно сужается "
+            "до подходящих примеров из всех категорий сразу. Поиск понимает названия, "
+            "описания, теги и даже код примеров — не нужно помнить, где лежит сценарий. "
+            "Очистите поле, чтобы вернуться к витрине."
+        ),
+        details_en=(
+            "Type a word from your task — for example «json»: the list instantly narrows "
+            "down to matching examples across all categories at once. Search understands "
+            "names, descriptions, tags and even the example code — no need to remember "
+            "where a scenario lives. Clear the field to return to the showcase."
+        ),
+    )
+    await search_input.fill("")
+    await expect(
+        modal.locator(".examples-card", has_text="Накопление в state").first
+    ).to_be_visible(timeout=15_000)
+
     card = modal.locator(".examples-card", has_text=_STARTER_CARD_TITLE).first
     await expect(card).to_be_visible(timeout=15_000)
     await card.click()

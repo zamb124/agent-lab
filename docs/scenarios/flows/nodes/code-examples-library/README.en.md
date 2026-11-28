@@ -18,14 +18,20 @@ The modal opens on the «All examples» showcase: the best verified scenarios co
 
 ![Pick a category or search examples](code-examples-library--02-examples-modal-three-columns.png)
 
-## Step 3. Review the example in the detailed preview
+## Step 3. Find the example you need with live search
+
+Type a word from your task — for example «json»: the list instantly narrows down to matching examples across all categories at once. Search understands names, descriptions, tags and even the example code — no need to remember where a scenario lives. Clear the field to return to the showcase.
+
+![Find the example you need with live search](code-examples-library--03-examples-search-live-filter.png)
+
+## Step 4. Review the example in the detailed preview
 
 Click an example card: the right panel shows its description, tags, the «Inputs» section with the parameters the node will accept, and the full syntax-highlighted code — so you can calmly read what the example does before inserting it. For instance, «HTTP GET and JSON parsing» queries an external API through the platform http namespace with SSRF protection.
 
-![Review the example in the detailed preview](code-examples-library--03-example-detail-with-code-preview.png)
+![Review the example in the detailed preview](code-examples-library--04-example-detail-with-code-preview.png)
 
-## Step 4. Code inserted at the cursor position
+## Step 5. Code inserted at the cursor position
 
 The example is inserted exactly where the cursor was — your surrounding code is preserved, and the example inputs are automatically added to the node schema (the «Schema» tab). From here the example can be edited like any regular code: platform method completion and args/state typing work immediately, no restart needed. The «Validate» button in the toolbar checks the result on a live runner.
 
-![Code inserted at the cursor position](code-examples-library--04-example-inserted-at-cursor.png)
+![Code inserted at the cursor position](code-examples-library--05-example-inserted-at-cursor.png)
