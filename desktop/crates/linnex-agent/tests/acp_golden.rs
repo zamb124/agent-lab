@@ -14,8 +14,22 @@ struct AcpHarness {
 
 impl AcpHarness {
     fn spawn() -> Self {
+        Self::spawn_with_env(&[])
+    }
+
+    fn spawn_with_env(extra_env: &[(&str, String)]) -> Self {
         let bin = env!("CARGO_BIN_EXE_linnex-agent");
-        let mut child = Command::new(bin)
+        // Изоляция от keychain машины разработчика: file-fallback в несуществующий
+        // путь — кредов гарантированно нет, залогиненный компаньон не влияет на тесты.
+        let isolated_creds = std::env::temp_dir()
+            .join(format!("linnex-golden-no-creds-{}", std::process::id()))
+            .join("credentials.json");
+        let mut cmd = Command::new(bin);
+        cmd.env("LINNEX_CREDENTIALS_FILE", isolated_creds.to_string_lossy().to_string());
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -93,7 +107,24 @@ fn golden_initialize_handshake() {
 }
 
 #[test]
-fn golden_session_new_and_prompt_roundtrip() {
+fn golden_initialize_advertises_auth_methods() {
+    let mut h = AcpHarness::spawn();
+    h.send(&initialize_frame(1));
+    let (resp, _) = h.read_response(1);
+    let methods = resp["result"]["authMethods"]
+        .as_array()
+        .expect("authMethods array must be present");
+    assert!(
+        methods.iter().any(|m| m["id"] == "browser"),
+        "browser login method must be advertised, got: {methods:?}"
+    );
+}
+
+#[test]
+fn golden_prompt_without_credentials_returns_auth_required() {
+    // Без кредов prompt обязан вернуть protocol-level ошибку -32000 — IDE показывает
+    // нативную кнопку входа и вызывает authenticate. Текстовые заглушки в потоке —
+    // нарушение контракта: клиент не сможет отличить их от ответа агента.
     let mut h = AcpHarness::spawn();
     h.send(&initialize_frame(1));
     h.read_response(1);
@@ -110,7 +141,6 @@ fn golden_session_new_and_prompt_roundtrip() {
         .as_str()
         .expect("sessionId string")
         .to_string();
-    assert!(!session_id.is_empty());
 
     h.send(&serde_json::json!({
         "jsonrpc": "2.0",
@@ -121,16 +151,11 @@ fn golden_session_new_and_prompt_roundtrip() {
             "prompt": [{ "type": "text", "text": "ping" }]
         }
     }));
-    let (resp, notifications) = h.read_response(3);
-    assert_eq!(resp["result"]["stopReason"], "end_turn");
-    // Потоковые чанки ответа должны прийти как нотификации до финального ответа.
-    let chunks: Vec<_> = notifications
-        .iter()
-        .filter(|f| f["method"] == "session/update")
-        .collect();
-    assert!(
-        !chunks.is_empty(),
-        "agent must stream session/update notifications"
+    let (resp, _) = h.read_response(3);
+    assert_eq!(
+        resp["error"]["code"].as_i64(),
+        Some(-32000),
+        "unauthenticated prompt must yield auth_required -32000, got: {resp}"
     );
 }
 

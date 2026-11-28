@@ -278,7 +278,6 @@ pub fn file_id_from_url_or_id(input: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
     use std::sync::{Arc, Mutex};
 
     #[test]

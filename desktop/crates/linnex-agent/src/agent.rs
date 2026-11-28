@@ -145,7 +145,12 @@ impl acp::Agent for LinnexAcpAgent {
                     acp::AgentCapabilities::new()
                         .load_session(false)
                         .prompt_capabilities(acp::PromptCapabilities::new().embedded_context(true)),
-                ),
+                )
+                .auth_methods(vec![acp::AuthMethod::Agent(
+                    acp::AuthMethodAgent::new("browser", "Вход через браузер").description(
+                        "Один клик в браузере — ключ устройства сохраняется в системном хранилище                          и разделяется с Linnex Desktop. Пароль в терминале не нужен.",
+                    ),
+                )]),
         )
     }
 
@@ -154,7 +159,54 @@ impl acp::Agent for LinnexAcpAgent {
         args: acp::AuthenticateRequest,
     ) -> Result<acp::AuthenticateResponse, acp::Error> {
         log::info!("authenticate: method={:?}", args.method_id);
-        Ok(acp::AuthenticateResponse::default())
+
+        // Компаньон уже залогинен — креды разделяются через общее хранилище,
+        // пользователь не делает ничего вообще.
+        if let Ok(Some((profile, key))) = linnex_core::auth_store::load_credentials() {
+            let mut state = self.state.borrow_mut();
+            state.host = Some(profile.host.clone());
+            state.api_key = Some(key);
+            log::info!("authenticate: credentials adopted from shared store");
+            return Ok(acp::AuthenticateResponse::default());
+        }
+
+        // Terminal login: loopback listener + браузер + PKCE exchange в том же
+        // серверном контракте, что у компаньона. Env-конфигурация хоста в приоритете
+        // (CI, on-prem), иначе продовый дефолт — тот же, что у компаньона.
+        let host = {
+            let state = self.state.borrow();
+            state.host.clone()
+        }
+        .or_else(|| std::env::var("LINNEX_HOST").ok().filter(|v| !v.is_empty()))
+        .unwrap_or_else(|| "https://linnex.ru".to_string());
+
+        let device = crate::client_tools::device_name();
+        match linnex_core::terminal_login::terminal_login(
+            &host,
+            &device,
+            std::time::Duration::from_secs(180),
+        )
+        .await
+        {
+            Ok(profile) => {
+                if let Ok(Some((profile, key))) = linnex_core::auth_store::load_credentials() {
+                    let mut state = self.state.borrow_mut();
+                    state.host = Some(profile.host);
+                    state.api_key = Some(key);
+                } else {
+                    // Креды только что сохранены внутри terminal_login — fallback чтения.
+                    let mut state = self.state.borrow_mut();
+                    state.host = Some(profile.host);
+                }
+                log::info!("authenticate: terminal login completed");
+                Ok(acp::AuthenticateResponse::default())
+            }
+            Err(err) => {
+                log::warn!("authenticate: terminal login failed: {err}");
+                Err(acp::Error::internal_error()
+                    .data(serde_json::json!({ "reason": format!("terminal login failed: {err}") })))
+            }
+        }
     }
 
     async fn new_session(
@@ -188,6 +240,21 @@ impl acp::Agent for LinnexAcpAgent {
         log::info!("prompt session={:?} len={}", args.session_id, text.len());
 
         // Ключ и хост платформы — без них честная ошибка аутентификации.
+        // Креды перечитываются каждый turn: вход в компаньон после старта IDE
+        // подхватывается без перезапуска агента.
+        {
+            let needs_reload = {
+                let state = self.state.borrow();
+                state.api_key.is_none()
+            };
+            if needs_reload {
+                if let Ok(Some((profile, key))) = linnex_core::auth_store::load_credentials() {
+                    let mut state = self.state.borrow_mut();
+                    state.host = Some(profile.host);
+                    state.api_key = Some(key);
+                }
+            }
+        }
         let (host, api_key) = {
             let state = self.state.borrow();
             (state.host.clone(), state.api_key.clone())
@@ -195,12 +262,10 @@ impl acp::Agent for LinnexAcpAgent {
         let (host, api_key) = match (host, api_key) {
             (Some(h), Some(k)) => (h, k),
             _ => {
-                self.emit_text(
-                    &args.session_id,
-                    "Ключ платформы не найден. Выполните вход через Linnex Desktop — тогда я подключусь автоматически.".to_string(),
-                )
-                .await?;
-                return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
+                log::info!("prompt rejected: auth_required");
+                return Err(acp::Error::auth_required().data(serde_json::json!({
+                    "hint": "Вызовите authenticate — вход выполняется одним кликом в браузере"
+                })));
             }
         };
 

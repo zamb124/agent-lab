@@ -912,7 +912,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let task = tokio::spawn(async move {
 
-            let (mut socket, peer) = listener.accept().await.unwrap();
+            let (mut socket, _peer) = listener.accept().await.unwrap();
 
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = Vec::new();

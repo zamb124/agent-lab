@@ -14,6 +14,8 @@ pub enum AuthStoreError {
     Keyring(#[from] keyring::Error),
     #[error("serde: {0}")]
     Serde(#[from] serde_json::Error),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,7 +28,37 @@ pub struct AuthProfile {
     pub user_name: String,
 }
 
+/// Путь file-fallback хранилища: env `LINNEX_CREDENTIALS_FILE`. Единый механизм
+/// для headless Linux (нет Secret Service), CI-раннеров и golden-тестов — те же
+/// креды, тот же формат, ноль расхождения поведения. Права файла 0600.
+fn credentials_file_path() -> Option<std::path::PathBuf> {
+    std::env::var("LINNEX_CREDENTIALS_FILE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CredentialsFile {
+    api_key: String,
+    profile: AuthProfile,
+}
+
 pub fn save_credentials(profile: &AuthProfile, api_key: &str) -> Result<(), AuthStoreError> {
+    if let Some(path) = credentials_file_path() {
+        let payload = CredentialsFile {
+            api_key: api_key.to_string(),
+            profile: profile.clone(),
+        };
+        let raw = serde_json::to_string_pretty(&payload)?;
+        std::fs::write(&path, raw)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+        return Ok(());
+    }
     let key_entry = keyring::Entry::new(SERVICE_NAME, KEY_ACCOUNT)?;
     key_entry.set_password(api_key)?;
     let profile_entry = keyring::Entry::new(SERVICE_NAME, PROFILE_ACCOUNT)?;
@@ -35,6 +67,14 @@ pub fn save_credentials(profile: &AuthProfile, api_key: &str) -> Result<(), Auth
 }
 
 pub fn load_credentials() -> Result<Option<(AuthProfile, String)>, AuthStoreError> {
+    if let Some(path) = credentials_file_path() {
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(r) => r,
+            Err(_) => return Ok(None),
+        };
+        let payload: CredentialsFile = serde_json::from_str(&raw)?;
+        return Ok(Some((payload.profile, payload.api_key)));
+    }
     let key_entry = keyring::Entry::new(SERVICE_NAME, KEY_ACCOUNT)?;
     let profile_entry = keyring::Entry::new(SERVICE_NAME, PROFILE_ACCOUNT)?;
     let key = match key_entry.get_password() {
@@ -60,6 +100,10 @@ pub fn load_api_key() -> Result<Option<String>, AuthStoreError> {
 }
 
 pub fn clear_credentials() -> Result<(), AuthStoreError> {
+    if let Some(path) = credentials_file_path() {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
     for account in [KEY_ACCOUNT, PROFILE_ACCOUNT] {
         let entry = keyring::Entry::new(SERVICE_NAME, account)?;
         match entry.delete_credential() {
@@ -68,6 +112,19 @@ pub fn clear_credentials() -> Result<(), AuthStoreError> {
         }
     }
     Ok(())
+}
+
+/// RAII-guard для тестов: переключает хранилище на temp file и чистит при drop.
+/// Тесты, использующие его, обязаны идти серийно относительно друг друга
+/// (env process-wide) — в одном тестовом бинаре они объединены общим мьютексом.
+#[cfg(test)]
+pub fn test_credentials_file_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("linnex-creds-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).ok();
+    std::env::set_var("LINNEX_CREDENTIALS_FILE", dir.join("credentials.json"));
+    guard
 }
 
 // ---------- PKCE ----------

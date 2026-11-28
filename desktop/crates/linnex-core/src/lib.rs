@@ -8,6 +8,7 @@
 //! тулы живут на сервере платформы — ядро ходит в него через platform_client.
 
 pub mod auth_store;
+pub mod terminal_login;
 pub mod dispatch;
 pub mod file_transfer;
 pub mod local_tools;
