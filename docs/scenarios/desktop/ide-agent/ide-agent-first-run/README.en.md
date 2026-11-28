@@ -12,6 +12,8 @@ Open the Agent product page on the platform site — the download button automat
 
 ![Download page](ide-agent-first-run--01-01-download-page.png)
 
+> **macOS says "the developer cannot be verified"?** This is the standard system reaction to programs downloaded outside the App Store. In the terminal run `xattr -d com.apple.quarantine linnex-agent` — or open "Settings → Privacy & Security" and allow the launch. Windows SmartScreen warns the same way: "More info → Run anyway". The agent is not signed with an Apple certificate yet — signing will come in one of the next releases.
+
 ## Step 2. One-command sign-in
 
 Unpack the archive and run `linnex-agent login` in a terminal. A browser opens with a confirmation page — one click, and the key is stored in your computer's system vault: macOS Keychain, Windows Credential Manager or the Linux kernel keyring. Passwords and keys never sit in plain-text files.
