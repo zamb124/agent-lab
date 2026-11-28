@@ -4,6 +4,7 @@
 //! и платформы. Не содержит логики исполнения — она вся в core и на сервере.
 
 pub mod agent;
+pub mod client_tools;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ pub struct SessionState {
     /// сквозь IDE/браузер/компаньон — уникальная кросс-поверхностная семантика.
     pub context_id: Option<String>,
     pub task_id: Option<String>,
+    /// Режим подтверждений сессии — разделяет семантику ядра с компаньоном.
+    pub permission_mode: linnex_core::permission::PermissionMode,
 }
 
 /// Разделяемое состояние агента между вызовами протокола.

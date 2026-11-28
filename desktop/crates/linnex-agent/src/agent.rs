@@ -15,7 +15,13 @@ pub struct LinnexAcpAgent {
     state: SharedState,
     session_update_tx: NotificationTx,
     next_acp_session: Cell<u64>,
+    /// Слот соединения: main заполняет после создания AgentSideConnection —
+    /// агент зовёт клиентские методы (request_permission) через него.
+    conn_slot: ConnSlot,
 }
+
+/// Разделяемый слот соединения с клиентом IDE.
+pub type ConnSlot = Rc<std::cell::RefCell<Option<Rc<acp::AgentSideConnection>>>>;
 
 impl LinnexAcpAgent {
     pub fn new() -> (Self, NotificationRx) {
@@ -24,12 +30,18 @@ impl LinnexAcpAgent {
 
     /// Точка инъекции состояния для тестов: разделяемое состояние видно снаружи.
     pub fn with_state(state: SharedState) -> (Self, NotificationRx) {
+        Self::with_conn_slot(state, Rc::new(std::cell::RefCell::new(None)))
+    }
+
+    /// Полное конструирование со слотом соединения — main передаёт свой слот.
+    pub fn with_conn_slot(state: SharedState, conn_slot: ConnSlot) -> (Self, NotificationRx) {
         let (tx, rx) = mpsc::unbounded_channel();
         (
             Self {
                 state: Rc::clone(&state),
                 session_update_tx: tx,
                 next_acp_session: Cell::new(0),
+                conn_slot,
             },
             rx,
         )
@@ -52,6 +64,48 @@ impl LinnexAcpAgent {
             ))
             .map_err(|_| acp::Error::internal_error())?;
         rx.await.map_err(|_| acp::Error::internal_error())
+    }
+}
+
+/// Пересылка событий платформы в поток IDE: единая для первичного промпта
+/// и продолжений волн после исполнения инструментов — без дублирования.
+struct EventForwarder {
+    tx: NotificationTx,
+    session_id: acp::SessionId,
+    acks: std::rc::Rc<std::cell::RefCell<Vec<tokio::sync::oneshot::Receiver<()>>>>,
+    bound_ctx: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    bound_task: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    stream_error: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+}
+
+impl EventForwarder {
+    fn forward(&mut self, event: linnex_core::platform_client::PromptEvent) {
+        use linnex_core::platform_client::PromptEvent;
+        match event {
+            PromptEvent::Text(chunk) => {
+                let (ack, rx) = tokio::sync::oneshot::channel();
+                let _ = self.tx.send((
+                    acp::SessionNotification::new(
+                        self.session_id.clone(),
+                        acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(chunk.into())),
+                    ),
+                    ack,
+                ));
+                self.acks.borrow_mut().push(rx);
+            }
+            PromptEvent::ContextBound { context_id, task_id } => {
+                *self.bound_ctx.borrow_mut() = Some(context_id);
+                *self.bound_task.borrow_mut() = Some(task_id);
+            }
+            PromptEvent::Finished(state) => {
+                log::info!("turn finished: {state}");
+            }
+            PromptEvent::StateChanged(state) => {
+                if let Some(err) = state.strip_prefix("error: ") {
+                    *self.stream_error.borrow_mut() = Some(err.to_string());
+                }
+            }
+        }
     }
 }
 
@@ -121,6 +175,7 @@ impl acp::Agent for LinnexAcpAgent {
                     flow_id: None,
                     context_id: None,
                     task_id: None,
+                    permission_mode: linnex_core::permission::PermissionMode::Ask,
                 },
             );
         }
@@ -207,43 +262,91 @@ impl acp::Agent for LinnexAcpAgent {
         let stream_error = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
         let acks = std::rc::Rc::new(std::cell::RefCell::new(Vec::<tokio::sync::oneshot::Receiver<()>>::new()));
 
+        let forwarder_state = (bound_ctx.clone(), bound_task.clone(), stream_error.clone(), acks.clone());
+        let make_forwarder = |tx: NotificationTx, sid: acp::SessionId| EventForwarder {
+            tx,
+            session_id: sid,
+            acks: forwarder_state.3.clone(),
+            bound_ctx: forwarder_state.0.clone(),
+            bound_task: forwarder_state.1.clone(),
+            stream_error: forwarder_state.2.clone(),
+        };
+
         let result = {
-            let bound_ctx = std::rc::Rc::clone(&bound_ctx);
-            let bound_task = std::rc::Rc::clone(&bound_task);
-            let stream_error = std::rc::Rc::clone(&stream_error);
-            let acks_sink = std::rc::Rc::clone(&acks);
-            let tx = &self.session_update_tx;
+            let mut forwarder = make_forwarder(self.session_update_tx.clone(), args.session_id.clone());
             client
                 .send_text(&text, context_id.as_deref(), task_id.as_deref(), |event| {
-                    use linnex_core::platform_client::PromptEvent;
-                    match event {
-                        PromptEvent::Text(chunk) => {
-                            let (ack, rx) = tokio::sync::oneshot::channel();
-                            let _ = tx.send((
-                                acp::SessionNotification::new(
-                                    args.session_id.clone(),
-                                    acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(chunk.into())),
-                                ),
-                                ack,
-                            ));
-                            acks_sink.borrow_mut().push(rx);
-                        }
-                        PromptEvent::ContextBound { context_id, task_id } => {
-                            *bound_ctx.borrow_mut() = Some(context_id);
-                            *bound_task.borrow_mut() = Some(task_id);
-                        }
-                        PromptEvent::Finished(state) => {
-                            log::info!("prompt finished: {state}");
-                        }
-                        PromptEvent::StateChanged(state) => {
-                            if let Some(err) = state.strip_prefix("error: ") {
-                                *stream_error.borrow_mut() = Some(err.to_string());
-                            }
-                        }
-                    }
+                    forwarder.forward(event);
                 })
                 .await
         };
+
+        // Цикл client-tools волн: платформа припарковала вызовы → исполняем в jail
+        // с разрешениями IDE → коммит → волна продолжается. Граница — защита от бесконечных цепочек.
+        if result.is_ok() {
+            let jail_root = {
+                let state = self.state.borrow();
+                state.sessions.get(&session_key).map(|s| s.cwd.clone())
+            };
+            if let Some(root) = jail_root {
+                if let Ok(jail) = linnex_core::WorkspaceJail::new(&root) {
+                    let mut mode = {
+                        let state = self.state.borrow();
+                        state
+                            .sessions
+                            .get(&session_key)
+                            .map(|s| s.permission_mode)
+                            .unwrap_or(linnex_core::permission::PermissionMode::Ask)
+                    };
+                    let device = crate::client_tools::device_name();
+                    let mut executed_tasks = std::collections::HashSet::new();
+                    for _wave in 0..32 {
+                        // ctx привязки мог обновиться в первичном стриме
+                        let ctx = bound_ctx.borrow().clone().or(context_id.clone());
+                        let Some(ctx) = ctx else { break };
+                        let wave = crate::client_tools::claim_and_execute_wave(
+                            &self.conn_slot,
+                            &client,
+                            &args.session_id,
+                            &jail,
+                            mode,
+                            &ctx,
+                            &device,
+                            &executed_tasks,
+                        )
+                        .await;
+                        match wave {
+                            Ok(Some((results, wave_ctx, wave_task, new_mode))) => {
+                                mode = new_mode;
+                                executed_tasks.insert(wave_task.clone());
+                                // Стриминг-коммит: продолжение волны уходит в IDE вживую —
+                                // пользователь видит ответ агента после исполнения на его машине.
+                                let mut forwarder = make_forwarder(self.session_update_tx.clone(), args.session_id.clone());
+                                if let Err(err) = client
+                                    .send_tool_results_streaming(&wave_ctx, &wave_task, &results, |event| {
+                                        forwarder.forward(event);
+                                    })
+                                    .await
+                                {
+                                    log::warn!("tool results commit failed: {err}");
+                                    break;
+                                }
+                            }
+                            Ok(None) => break,
+                            Err(err) => {
+                                log::warn!("client tools wave failed: {err}");
+                                break;
+                            }
+                        }
+                    }
+                    // Сохраняем режим сессии (allow_always переживает волны внутри turn'а).
+                    let mut state = self.state.borrow_mut();
+                    if let Some(session) = state.sessions.get_mut(&session_key) {
+                        session.permission_mode = mode;
+                    }
+                }
+            }
+        }
 
         // Барьер порядка: прежде чем ответить на prompt, дожидаемся доставки всех
         // стрим-чанков в IDE — нотификации протокола не должны обгонять финальный ответ.

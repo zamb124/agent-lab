@@ -280,3 +280,177 @@ fn golden_live_platform_roundtrip_streams_to_ide() {
     assert!(saw_platform_text, "IDE must receive platform response text as stream");
 }
 
+
+// ---------- Capstone фазы 3: client-tools wave → permission → исполнение в jail ----------
+
+/// Mock-платформа с припаркованной client-tools волной: первый prompt отвечает
+/// input-required, pending отдаёт волну с local_write, после результатов — completed.
+fn spawn_wave_mock_platform(wave_path: &std::path::Path) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let target = wave_path.join("wave-created.txt");
+    let claimed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    std::thread::spawn(move || {
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let target = target.clone();
+                let claimed = claimed.clone();
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut buf = vec![0u8; 32768];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 { return; }
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let first_line = head.lines().next().unwrap_or("").to_string();
+                    let write_args = serde_json::json!({
+                        "path": target.file_name().unwrap().to_string_lossy(),
+                        "content": "wave-executed"
+                    });
+                    let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(std::sync::atomic::Ordering::SeqCst) {
+                        ("200 OK", serde_json::json!({"items": []}).to_string())
+                    } else if first_line.contains("/client-tools/pending") {
+                        let record = serde_json::json!({
+                            "items": [{
+                                "record": {
+                                    "task_id": "task-1", "context_id": "ctx-1",
+                                    "session_id": "s-1", "flow_id": "lara-flow",
+                                    "calls": [{ "tool_call_id": "tc-1", "name": "local_write", "arguments": write_args }],
+                                    "created_at": "2026-01-01T00:00:00Z"
+                                },
+                                "claimed_by": null
+                            }]
+                        });
+                        ("200 OK", record.to_string())
+                    } else if first_line.contains("/client-tools/claim") {
+                        claimed.store(true, std::sync::atomic::Ordering::SeqCst);
+                        ("200 OK", serde_json::json!({"granted": true}).to_string())
+                    } else if first_line.contains("/flows/api/v1/flows") {
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                    } else if first_line.contains("/flows/api/v1/lara-flow") {
+                        let frames = if head.contains("client-tool-results") {
+                            // Результаты прибыли — волна завершается.
+                            vec![
+                                serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"artifactUpdate":{"taskId":"task-1","contextId":"ctx-1","artifact":{"parts":[{"kind":"text","text":"Файл создан на вашем компьютере"}]}}}}),
+                                serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","final":true,"status":{"state":"completed"}}}}),
+                            ]
+                        } else {
+                            vec![
+                                serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"working"}}}}),
+                                serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","final":true,"status":{"state":"input-required"}}}}),
+                            ]
+                        };
+                        let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
+                        ("200 OK", sse)
+                    } else {
+                        ("404 Not Found", "not found".to_string())
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        status, body.len(), body
+                    );
+                    socket.write_all(response.as_bytes()).await.ok();
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                });
+            }
+        });
+    });
+    port
+}
+
+#[test]
+fn golden_client_tools_wave_executed_in_jail_with_permission() {
+    let workspace = tempfile::tempdir().unwrap();
+    let port = spawn_wave_mock_platform(workspace.path());
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let mut permission_requested = false;
+    let mut continuation_streamed = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    let mut frames_read = 0;
+    let cwd = workspace.path().to_string_lossy().to_string();
+    let mut session_id = String::new();
+
+    send(initialize_frame(1));
+    while frames_read < 120 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+
+        // Отвечаем на permission-запросы как IDE: разрешаем однократно.
+        if frame["method"] == "session/request_permission" {
+            permission_requested = true;
+            let id = frame["id"].clone();
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": id,
+                "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            sent_session = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": { "cwd": cwd, "mcpServers": [] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "создай файл" }] }
+            }));
+            continue;
+        }
+        if frame["method"] == "session/update" {
+            let update = serde_json::to_string(&frame).unwrap_or_default();
+            if update.contains("Файл создан") {
+                continuation_streamed = true;
+            }
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+            prompt_done = true;
+        }
+    }
+    let _ = child.kill();
+
+    assert!(prompt_done, "prompt must complete, frames={frames_read}");
+    assert!(permission_requested, "IDE must receive session/request_permission for local_write");
+    assert!(
+        workspace.path().join("wave-created.txt").exists(),
+        "wave must execute in jail: file created in workspace cwd"
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("wave-created.txt")).unwrap(),
+        "wave-executed"
+    );
+    assert!(continuation_streamed, "wave continuation must stream into IDE");
+}

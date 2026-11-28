@@ -24,11 +24,16 @@ async fn main() -> acp::Result<()> {
     local_set
         .run_until(async move {
             use agent_impl_entry::LinnexAcpAgent;
-            let (agent, tx) = LinnexAcpAgent::new();
+            let conn_slot: linnex_agent::agent::ConnSlot =
+                std::rc::Rc::new(std::cell::RefCell::new(None));
+            let (agent, tx) =
+                LinnexAcpAgent::with_conn_slot(linnex_agent::new_shared_state(), std::rc::Rc::clone(&conn_slot));
             let (conn, handle_io) =
                 acp::AgentSideConnection::new(agent, outgoing, incoming, |fut| {
                     tokio::task::spawn_local(fut);
                 });
+            let conn = std::rc::Rc::new(conn);
+            *conn_slot.borrow_mut() = Some(std::rc::Rc::clone(&conn));
             tokio::task::spawn_local(async move {
                 let mut rx = tx;
                 while let Some((notification, ack)) = rx.recv().await {

@@ -625,15 +625,61 @@ impl A2aClient {
     }
 
     /// Коммит результатов клиентских инструментов — resume волны в durable runtime.
+    /// Ответ стримится молча: поверхности, которым нужен стрим resume, зовут
+    /// send_tool_results_streaming.
     pub async fn send_tool_results(
         &self,
         context_id: &str,
         task_id: &str,
         results: &[LocalToolResultWire],
     ) -> Result<(), String> {
+        self.send_tool_results_streaming(context_id, task_id, results, |_| {}).await
+    }
+
+    /// Коммит результатов со стримингом событий продолжения волны — поверхность
+    /// показывает ответ агента после исполнения инструментов вживую.
+    pub async fn send_tool_results_streaming(
+        &self,
+        context_id: &str,
+        task_id: &str,
+        results: &[LocalToolResultWire],
+        mut on_event: impl FnMut(PromptEvent),
+    ) -> Result<(), String> {
         let body = build_client_tool_results_body(context_id, task_id, results);
-        // Стрим дочитываем до конца — волна живёт в durable runtime, но коммит обязан уехать.
-        self.post_streaming(&body, |_| {}).await
+        self.post_streaming(&body, |frame| {
+            let frame = match frame {
+                Ok(f) => f,
+                Err(err) => {
+                    on_event(PromptEvent::StateChanged(format!("error: {err}")));
+                    return;
+                }
+            };
+            if let (Some(ctx), Some(task)) = (frame.context_id(), frame.task_id()) {
+                if !ctx.is_empty() && !task.is_empty() {
+                    on_event(PromptEvent::ContextBound {
+                        context_id: ctx.to_string(),
+                        task_id: task.to_string(),
+                    });
+                }
+            }
+            match &frame {
+                A2aFrame::ArtifactUpdate { text: Some(t), .. } => on_event(PromptEvent::Text(t.clone())),
+                A2aFrame::Message { text: Some(t), .. } => on_event(PromptEvent::Text(t.clone())),
+                A2aFrame::StatusUpdate { state: Some(s), text, .. } => {
+                    if let Some(t) = text {
+                        on_event(PromptEvent::Text(t.clone()));
+                    }
+                    if is_terminal_state(s) {
+                        on_event(PromptEvent::Finished(s.clone()));
+                    } else {
+                        on_event(PromptEvent::StateChanged(s.clone()));
+                    }
+                }
+                A2aFrame::Task { state: Some(s), .. } => on_event(PromptEvent::StateChanged(s.clone())),
+                _ => {}
+            }
+        })
+        .await
     }
 }
 
