@@ -655,3 +655,60 @@ async def test_data_markdown_report_example_executes(
     assert output_state.get("positive") == 2, (
         f"{language}: ожидались 2 позитивных тренда — {str(output_state)[:300]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_files_roundtrip_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Файловый roundtrip: create → get_bytes → decode — содержимое совпадает байт-в-байт."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "files-roundtrip"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("roundtrip_ok") is True, (
+        f"{language}: roundtrip не сошёлся — {str(output_state)[:400]}"
+    )
+    assert output_state.get("rows") == 3, (
+        f"{language}: ожидались 3 строки csv — {str(output_state)[:300]}"
+    )
+    assert output_state.get("total_qty") == 10, (
+        f"{language}: total_qty должен быть 10 — {str(output_state)[:300]}"
+    )
+    assert output_state.get("file_id"), (
+        f"{language}: file_id не записан — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_json_transform_nested_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Вложенный JSON: 2 заказа разворачиваются в 3 плоские строки, сумма 950."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "json-transform-nested"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("row_count") == 3, (
+        f"{language}: ожидались 3 строки — {str(output_state)[:400]}"
+    )
+    assert abs(float(output_state.get("grand_total") or 0) - 950.0) < 0.01, (
+        f"{language}: grand_total должен быть 950 — {str(output_state)[:300]}"
+    )
+    rows = output_state.get("rows")
+    assert isinstance(rows, list) and len(rows) == 3, (
+        f"{language}: rows не список из 3 — {str(rows)[:300]}"
+    )
+    first = require_json_object(rows[0], "rows[0]")
+    assert first.get("order_id") == "ORD-1" and first.get("sku") == "A-1", (
+        f"{language}: первая строка должна быть ORD-1/A-1 — {str(first)[:200]}"
+    )
+    assert abs(float(first.get("line_total") or 0) - 200.0) < 0.01, (
+        f"{language}: line_total первой строки должен быть 200 — {str(first)[:200]}"
+    )

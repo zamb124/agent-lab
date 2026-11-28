@@ -2794,6 +2794,455 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_FILES_ROUNDTRIP_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Файловый roundtrip: создание файла, чтение байтов обратно через
+# files.get_bytes, декодирование base64 и разбор содержимого.
+# Паттерн обмена данными между нодами через файловое хранилище.
+import base64
+
+
+async def run(args, state):
+    content = args.get("content") or "sku,name,qty\\nA-1,apple,3\\nB-2,banana,5\\nC-3,carrot,2\\n"
+    created = await files.create(content=content, original_name="stock.csv", content_mode="raw")
+    file_id = created["file_id"]
+    loaded = await files.get_bytes(file_id=file_id)
+    raw = base64.b64decode(loaded["content_base64"]).decode("utf-8")
+    lines = [line for line in raw.strip().split("\\n") if line]
+    rows = [line.split(",") for line in lines[1:]]
+    total_qty = sum(int(row[2]) for row in rows if len(row) >= 3 and row[2].isdigit())
+    state["roundtrip_file_id"] = file_id
+    return {
+        "file_id": file_id,
+        "file_name": loaded["file_name"],
+        "rows": len(rows),
+        "total_qty": total_qty,
+        "roundtrip_ok": raw == content,
+    }
+""",
+    "javascript": """// Файловый roundtrip: создание файла, чтение байтов обратно через
+// files.get_bytes, декодирование base64 и разбор содержимого.
+// Паттерн обмена данными между нодами через файловое хранилище.
+async function run(args, state) {
+  const content = args.content || "sku,name,qty\\nA-1,apple,3\\nB-2,banana,5\\nC-3,carrot,2\\n";
+  const created = await files.create({ content, original_name: "stock.csv", content_mode: "raw" });
+  const fileId = created.file_id;
+  const loaded = await files.get_bytes({ file_id: fileId });
+  // atob отдаёт бинарную строку — для корректного UTF-8 прогоняем через Uint8Array + TextDecoder
+  const binary = atob(loaded.content_base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const raw = new TextDecoder().decode(bytes);
+  const lines = raw.trim().split("\\n").filter((line) => line.length > 0);
+  const rows = lines.slice(1).map((line) => line.split(","));
+  const totalQty = rows.reduce((sum, row) => sum + (parseInt(row[2], 10) || 0), 0);
+  state.roundtrip_file_id = fileId;
+  return {
+    file_id: fileId,
+    file_name: loaded.file_name,
+    rows: rows.length,
+    total_qty: totalQty,
+    roundtrip_ok: raw === content,
+  };
+}
+""",
+    "typescript": """// Файловый roundtrip: создание файла, чтение байтов обратно через
+// files.get_bytes, декодирование base64 и разбор содержимого.
+// Паттерн обмена данными между нодами через файловое хранилище.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const content = (args.content as string) || "sku,name,qty\\nA-1,apple,3\\nB-2,banana,5\\nC-3,carrot,2\\n";
+  const created = await files.create({ content, original_name: "stock.csv", content_mode: "raw" });
+  const fileId = (created as { file_id?: string }).file_id as string;
+  const loaded = await files.get_bytes({ file_id: fileId }) as { content_base64: string; file_name: string };
+  // atob отдаёт бинарную строку — для корректного UTF-8 прогоняем через Uint8Array + TextDecoder
+  const binary = atob(loaded.content_base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const raw = new TextDecoder().decode(bytes);
+  const lines = raw.trim().split("\\n").filter((line) => line.length > 0);
+  const rows = lines.slice(1).map((line) => line.split(","));
+  const totalQty = rows.reduce((sum, row) => sum + (parseInt(row[2], 10) || 0), 0);
+  state.roundtrip_file_id = fileId;
+  return {
+    file_id: fileId,
+    file_name: loaded.file_name,
+    rows: rows.length,
+    total_qty: totalQty,
+    roundtrip_ok: raw === content,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/base64"
+    "strconv"
+    "strings"
+)
+
+// Файловый roundtrip: создание файла, чтение байтов обратно, разбор содержимого.
+func run(args map[string]any, state map[string]any) (any, error) {
+    content, _ := args["content"].(string)
+    if content == "" {
+        content = "sku,name,qty\\nA-1,apple,3\\nB-2,banana,5\\nC-3,carrot,2\\n"
+    }
+    created, err := files.Create(map[string]any{
+        "content":       content,
+        "original_name": "stock.csv",
+        "content_mode":  "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    fileID, _ := createdObj["file_id"].(string)
+    loaded, err := files.GetBytes(map[string]any{"file_id": fileID})
+    if err != nil {
+        return nil, err
+    }
+    loadedObj, _ := loaded.(map[string]any)
+    encoded, _ := loadedObj["content_base64"].(string)
+    rawBytes, err := base64.StdEncoding.DecodeString(encoded)
+    if err != nil {
+        return nil, err
+    }
+    raw := string(rawBytes)
+    lines := strings.Split(strings.TrimSpace(raw), "\\n")
+    rows := 0
+    totalQty := 0
+    for i, line := range lines {
+        if i == 0 || line == "" {
+            continue
+        }
+        cells := strings.Split(line, ",")
+        if len(cells) >= 3 {
+            qty, _ := strconv.Atoi(cells[2])
+            totalQty += qty
+        }
+        rows++
+    }
+    state["roundtrip_file_id"] = fileID
+    return map[string]any{
+        "file_id":      fileID,
+        "file_name":    loadedObj["file_name"],
+        "rows":         rows,
+        "total_qty":    totalQty,
+        "roundtrip_ok": raw == content,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+// Файловый roundtrip: создание файла, чтение байтов обратно, разбор содержимого.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var content = args.TryGetValue("content", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "sku,name,qty\\nA-1,apple,3\\nB-2,banana,5\\nC-3,carrot,2\\n";
+    var created = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+    {
+        ["content"] = content,
+        ["original_name"] = "stock.csv",
+        ["content_mode"] = "raw",
+    }))!;
+    var fileId = created["file_id"]?.ToString() ?? "";
+    var loaded = (Dictionary<string, object?>)(await files.GetBytes(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+    }))!;
+    var bytes = Convert.FromBase64String(loaded["content_base64"]?.ToString() ?? "");
+    var text = Encoding.UTF8.GetString(bytes);
+    var lines = text.Trim().Split('\\n');
+    var rows = 0;
+    var totalQty = 0;
+    foreach (var line in lines.Skip(1))
+    {
+        if (line.Length == 0) continue;
+        var cells = line.Split(',');
+        if (cells.Length >= 3 && int.TryParse(cells[2], out var qty)) totalQty += qty;
+        rows++;
+    }
+    state["roundtrip_file_id"] = fileId;
+    return new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["file_name"] = loaded["file_name"],
+        ["rows"] = rows,
+        ["total_qty"] = totalQty,
+        ["roundtrip_ok"] = text == content,
+    };
+}
+""",
+}
+
+_JSON_TRANSFORM_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Трансформация вложенного JSON в плоские строки: заказы с позициями
+# разворачиваются в табличный вид — паттерн подготовки данных для таблиц,
+# csv-экспорта и внешних систем, не понимающих вложенность.
+async def run(args, state):
+    orders = args.get("orders") or [
+        {
+            "order_id": "ORD-1",
+            "customer": "ann@example.com",
+            "items": [
+                {"sku": "A-1", "qty": 2, "price": 100.0},
+                {"sku": "B-2", "qty": 1, "price": 250.0},
+            ],
+        },
+        {
+            "order_id": "ORD-2",
+            "customer": "bob@example.com",
+            "items": [{"sku": "A-1", "qty": 5, "price": 100.0}],
+        },
+    ]
+    rows = []
+    for order in orders:
+        order_id = str(order.get("order_id") or "")
+        customer = str(order.get("customer") or "")
+        for item in order.get("items") or []:
+            qty = item.get("qty") or 0
+            price = item.get("price") or 0
+            rows.append(
+                {
+                    "order_id": order_id,
+                    "customer": customer,
+                    "sku": item.get("sku"),
+                    "qty": qty,
+                    "price": price,
+                    "line_total": round(qty * price, 2),
+                }
+            )
+    grand_total = round(sum(row["line_total"] for row in rows), 2)
+    state["flat_rows"] = len(rows)
+    return {"rows": rows, "row_count": len(rows), "grand_total": grand_total}
+""",
+    "javascript": """// Трансформация вложенного JSON в плоские строки: заказы с позициями
+// разворачиваются в табличный вид — паттерн подготовки данных для таблиц,
+// csv-экспорта и внешних систем, не понимающих вложенность.
+async function run(args, state) {
+  const orders = args.orders || [
+    {
+      order_id: "ORD-1",
+      customer: "ann@example.com",
+      items: [
+        { sku: "A-1", qty: 2, price: 100.0 },
+        { sku: "B-2", qty: 1, price: 250.0 },
+      ],
+    },
+    {
+      order_id: "ORD-2",
+      customer: "bob@example.com",
+      items: [{ sku: "A-1", qty: 5, price: 100.0 }],
+    },
+  ];
+  const rows = [];
+  for (const order of orders) {
+    for (const item of order.items || []) {
+      const qty = item.qty || 0;
+      const price = item.price || 0;
+      rows.push({
+        order_id: String(order.order_id || ""),
+        customer: String(order.customer || ""),
+        sku: item.sku,
+        qty,
+        price,
+        line_total: Math.round(qty * price * 100) / 100,
+      });
+    }
+  }
+  const grandTotal = Math.round(rows.reduce((sum, row) => sum + row.line_total, 0) * 100) / 100;
+  state.flat_rows = rows.length;
+  return { rows, row_count: rows.length, grand_total: grandTotal };
+}
+""",
+    "typescript": """// Трансформация вложенного JSON в плоские строки: заказы с позициями
+// разворачиваются в табличный вид — паттерн подготовки данных для таблиц,
+// csv-экспорта и внешних систем, не понимающих вложенность.
+interface OrderItem {
+  sku?: string;
+  qty?: number;
+  price?: number;
+}
+interface Order {
+  order_id?: string;
+  customer?: string;
+  items?: OrderItem[];
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const orders = (args.orders as Order[]) || [
+    {
+      order_id: "ORD-1",
+      customer: "ann@example.com",
+      items: [
+        { sku: "A-1", qty: 2, price: 100.0 },
+        { sku: "B-2", qty: 1, price: 250.0 },
+      ],
+    },
+    {
+      order_id: "ORD-2",
+      customer: "bob@example.com",
+      items: [{ sku: "A-1", qty: 5, price: 100.0 }],
+    },
+  ];
+  const rows: Array<Record<string, unknown>> = [];
+  for (const order of orders) {
+    for (const item of order.items || []) {
+      const qty = item.qty || 0;
+      const price = item.price || 0;
+      rows.push({
+        order_id: String(order.order_id || ""),
+        customer: String(order.customer || ""),
+        sku: item.sku,
+        qty,
+        price,
+        line_total: Math.round(qty * price * 100) / 100,
+      });
+    }
+  }
+  const grandTotal = Math.round(rows.reduce((sum, row) => sum + (row.line_total as number), 0) * 100) / 100;
+  state.flat_rows = rows.length;
+  return { rows, row_count: rows.length, grand_total: grandTotal };
+}
+""",
+    "go": """package main
+
+// Трансформация вложенного JSON в плоские строки: заказы разворачиваются
+// в табличный вид для таблиц, csv-экспорта и внешних систем.
+func run(args map[string]any, state map[string]any) (any, error) {
+    orders, ok := args["orders"].([]any)
+    if !ok || len(orders) == 0 {
+        orders = []any{
+            map[string]any{
+                "order_id": "ORD-1",
+                "customer": "ann@example.com",
+                "items": []any{
+                    map[string]any{"sku": "A-1", "qty": 2.0, "price": 100.0},
+                    map[string]any{"sku": "B-2", "qty": 1.0, "price": 250.0},
+                },
+            },
+            map[string]any{
+                "order_id": "ORD-2",
+                "customer": "bob@example.com",
+                "items": []any{
+                    map[string]any{"sku": "A-1", "qty": 5.0, "price": 100.0},
+                },
+            },
+        }
+    }
+    rows := []any{}
+    grandTotal := 0.0
+    for _, rawOrder := range orders {
+        order, _ := rawOrder.(map[string]any)
+        if order == nil {
+            continue
+        }
+        orderID, _ := order["order_id"].(string)
+        customer, _ := order["customer"].(string)
+        items, _ := order["items"].([]any)
+        for _, rawItem := range items {
+            item, _ := rawItem.(map[string]any)
+            if item == nil {
+                continue
+            }
+            qty, _ := item["qty"].(float64)
+            price, _ := item["price"].(float64)
+            lineTotal := qty * price
+            grandTotal += lineTotal
+            rows = append(rows, map[string]any{
+                "order_id":   orderID,
+                "customer":   customer,
+                "sku":        item["sku"],
+                "qty":        qty,
+                "price":      price,
+                "line_total": lineTotal,
+            })
+        }
+    }
+    state["flat_rows"] = len(rows)
+    return map[string]any{"rows": rows, "row_count": len(rows), "grand_total": grandTotal}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Трансформация вложенного JSON в плоские строки: заказы разворачиваются
+// в табличный вид для таблиц, csv-экспорта и внешних систем.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> orders;
+    if (args.TryGetValue("orders", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        orders = typed;
+    }
+    else
+    {
+        orders = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["order_id"] = "ORD-1",
+                ["customer"] = "ann@example.com",
+                ["items"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["sku"] = "A-1", ["qty"] = 2.0, ["price"] = 100.0 },
+                    new Dictionary<string, object?> { ["sku"] = "B-2", ["qty"] = 1.0, ["price"] = 250.0 },
+                },
+            },
+            new Dictionary<string, object?>
+            {
+                ["order_id"] = "ORD-2",
+                ["customer"] = "bob@example.com",
+                ["items"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["sku"] = "A-1", ["qty"] = 5.0, ["price"] = 100.0 },
+                },
+            },
+        };
+    }
+    var rows = new List<Dictionary<string, object?>>();
+    var grandTotal = 0.0;
+    foreach (var rawOrder in orders)
+    {
+        if (rawOrder is not Dictionary<string, object?> order) continue;
+        var orderId = order.TryGetValue("order_id", out var oid) ? oid?.ToString() ?? "" : "";
+        var customer = order.TryGetValue("customer", out var c) ? c?.ToString() ?? "" : "";
+        if (!order.TryGetValue("items", out var rawItems) || rawItems is not List<object?> items) continue;
+        foreach (var rawItem in items)
+        {
+            if (rawItem is not Dictionary<string, object?> item) continue;
+            var qty = item.TryGetValue("qty", out var q) && q is not null ? Convert.ToDouble(q) : 0.0;
+            var price = item.TryGetValue("price", out var p) && p is not null ? Convert.ToDouble(p) : 0.0;
+            var lineTotal = Math.Round(qty * price, 2);
+            grandTotal += lineTotal;
+            rows.Add(new Dictionary<string, object?>
+            {
+                ["order_id"] = orderId,
+                ["customer"] = customer,
+                ["sku"] = item.TryGetValue("sku", out var sku) ? sku : null,
+                ["qty"] = qty,
+                ["price"] = price,
+                ["line_total"] = lineTotal,
+            });
+        }
+    }
+    state["flat_rows"] = rows.Count;
+    return new Dictionary<string, object?>
+    {
+        ["rows"] = rows,
+        ["row_count"] = rows.Count,
+        ["grand_total"] = Math.Round(grandTotal, 2),
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -3195,6 +3644,54 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "array",
                         "title": "Метрики",
                         "description": "Список {name, value, delta}; без входа используется демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-files-roundtrip",
+            name="Файловый roundtrip",
+            description=(
+                "Полный цикл файлового хранилища: создание файла, чтение байтов "
+                "через files.get_bytes, декодирование base64 и разбор содержимого."
+            ),
+            code=_FILES_ROUNDTRIP_CODE[language],
+            category="files",
+            node_type="code",
+            tags=["files", "base64", "roundtrip", "storage", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "content": {
+                        "type": "string",
+                        "title": "Содержимое файла",
+                        "description": "Текст для записи; без входа используется демо-csv.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-json-transform-nested",
+            name="Вложенный JSON в плоские строки",
+            description=(
+                "Разворачивание заказов с позициями в табличный вид — подготовка "
+                "данных для таблиц, csv-экспорта и систем без вложенности."
+            ),
+            code=_JSON_TRANSFORM_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "json", "transform", "flatten", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "orders": {
+                        "type": "array",
+                        "title": "Заказы",
+                        "description": "Список {order_id, customer, items[]}; без входа демо-набор.",
                     }
                 },
                 "required": [],
