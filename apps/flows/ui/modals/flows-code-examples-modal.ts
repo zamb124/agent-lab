@@ -323,6 +323,47 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 padding: 0 var(--space-2);
                 line-height: 1.7;
             }
+            .examples-detail-inputs {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                margin-bottom: 12px;
+            }
+            .examples-inputs-list {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .examples-input-row {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                gap: 6px;
+                padding: 6px 10px;
+                border-radius: 8px;
+                background: var(--color-surface-secondary, rgba(127, 127, 127, 0.08));
+                font-size: 12px;
+                line-height: 1.4;
+            }
+            .examples-input-name {
+                font-family: var(--font-mono);
+                font-weight: 600;
+                color: var(--color-accent, #6c5ce7);
+            }
+            .examples-input-type {
+                font-size: 10px;
+                padding: 1px 6px;
+                border-radius: 999px;
+                background: var(--color-accent-soft, rgba(108, 92, 231, 0.14));
+                color: var(--color-accent, #6c5ce7);
+            }
+            .examples-input-title {
+                font-weight: 500;
+            }
+            .examples-input-description {
+                flex-basis: 100%;
+                color: var(--color-text-secondary, rgba(127, 127, 127, 0.9));
+            }
             .examples-detail-code {
                 flex: 1;
                 min-height: 0;
@@ -594,6 +635,50 @@ export class FlowsCodeExamplesModal extends PlatformModal {
         `;
     }
 
+    /**
+     * Входы примера из parameters_schema: пользователь видит контракт args
+     * до вставки — какие ключи читает код и зачем.
+     */
+    _renderInputs(template: ExampleTemplate): TemplateResult | typeof nothing {
+        const schema = template.parametersSchema;
+        if (schema === null || typeof schema !== 'object') {
+            return nothing;
+        }
+        const properties = (schema as Record<string, unknown>).properties;
+        if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
+            return nothing;
+        }
+        const entries = Object.entries(properties as Record<string, unknown>).filter(
+            (entry): entry is [string, Record<string, unknown>] =>
+                typeof entry[1] === 'object' && entry[1] !== null && !Array.isArray(entry[1]),
+        );
+        if (entries.length === 0) {
+            return nothing;
+        }
+        return html`
+            <div class="examples-detail-inputs">
+                <span class="examples-code-label">${this.t('code_examples_modal.inputs_label')}</span>
+                <div class="examples-inputs-list">
+                    ${entries.map(([name, spec]) => {
+                        const title = typeof spec.title === 'string' && spec.title.length > 0 ? spec.title : name;
+                        const description = typeof spec.description === 'string' ? spec.description : '';
+                        const type = typeof spec.type === 'string' ? spec.type : 'any';
+                        return html`
+                            <div class="examples-input-row">
+                                <code class="examples-input-name">${name}</code>
+                                <span class="examples-input-type">${type}</span>
+                                <span class="examples-input-title">${title}</span>
+                                ${description.length > 0
+                                    ? html`<span class="examples-input-description">${description}</span>`
+                                    : nothing}
+                            </div>
+                        `;
+                    })}
+                </div>
+            </div>
+        `;
+    }
+
     _renderDetail(): TemplateResult {
         const selected = this._selectedTemplate();
         if (selected === null) {
@@ -631,6 +716,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                         </div>`
                         : nothing}
                 </div>
+                ${this._renderInputs(selected)}
                 <div class="examples-detail-code">
                     <span class="examples-code-label">${this.t('code_examples_modal.code_label')}</span>
                     <div class="examples-code-preview">

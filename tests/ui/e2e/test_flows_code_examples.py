@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import cast
 
@@ -10,6 +11,7 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
+    flows_api_get_flow,
     flows_code_echo_payload,
     flows_code_wait_editor_mounted,
     flows_doc_flow_id,
@@ -29,6 +31,41 @@ _MARKED_SOURCE = (
 )
 _STARTER_CARD_TITLE = "HTTP GET и разбор JSON"
 _STARTER_CODE_TOKEN = "https://api.github.com/users/octocat"
+
+
+async def _wait_server_code_converged(
+    origin: str,
+    auth_token: str,
+    flow_id: str,
+    needle: str,
+    timeout_ms: int = 20_000,
+) -> None:
+    """Ждёт, пока patch редактора сконвергирует в сохранённый node_config на сервере.
+
+    Вставка примера до конвергенции — нечестный сценарий: реальный пользователь
+    не набирает код и не жмёт «вставить» в одну миллисекунду. Без ожидания
+    roundtrip со старым конфигом приходит в середине вставки и затирает документ
+    (echo-guard — долг WS4 мегаплана).
+    """
+    import time as _time
+
+    deadline = _time.monotonic() + timeout_ms / 1000
+    while True:
+        flow = await flows_api_get_flow(origin, auth_token, flow_id)
+        nodes = flow.get("nodes") or {}
+        codes = []
+        node_list = nodes.values() if isinstance(nodes, dict) else nodes
+        for node in node_list:
+            if isinstance(node, dict) and isinstance(node.get("code"), str):
+                codes.append(node["code"])
+        if any(needle in code for code in codes):
+            return
+        if _time.monotonic() > deadline:
+            raise AssertionError(
+                f"server node_config не сконвергировал с маркером за {timeout_ms}ms: "
+                f"{[code[:80] for code in codes]}"
+            )
+        await asyncio.sleep(0.5)
 
 
 async def _read_doc_stable(page: Page, timeout_ms: int = 15_000) -> str:
@@ -190,6 +227,9 @@ async def test_flows_code_examples_library_scenario(
     await flows_code_wait_editor_mounted(page)
     await flows_set_code_node_source(page, _MARKED_SOURCE)
     await _wait_editor_converged(page, "# вставка-примеров-метка")
+    await _wait_server_code_converged(
+        flows_ui.origin, auth_token_system, flow_id, "# вставка-примеров-метка"
+    )
     await _place_caret_stable(page, "# вставка-примеров-метка\n")
 
     await expect(workbench.locator("platform-button", has_text="Примеры").first).to_be_visible(

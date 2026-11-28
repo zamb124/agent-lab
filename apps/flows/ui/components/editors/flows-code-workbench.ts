@@ -457,16 +457,25 @@ export class FlowsCodeWorkbench extends PlatformElement {
         if (editor !== null && !(editor instanceof FlowsCodeEditor)) {
             throw new Error('flows-code-workbench: flows-code-editor element type mismatch');
         }
-        if (editor !== null) {
-            editor.insertAtCursor(code);
-        } else {
-            const current = typeof this.code === 'string' ? this.code : '';
-            const separator = current.length > 0 ? '\n' : '';
-            this._emitWorkbench({ type: 'code', value: `${code}${separator}${current}` });
+        // Атомарный patch целиком: вставка и schema входов уходят одним изменением
+        // конфига. Раздельные emit'ы гонялись — roundtrip со старым кодом затирал
+        // вставку; мутация редактора в обход patch-пайплайна создавала два источника
+        // правды. Roundtrip вернёт документ уже со вставкой — editor применит его
+        // штатным value-sync, без гонок по построению.
+        const mergedSchema = this._mergedExampleParametersSchema(parametersSchema);
+        const nextCode = editor !== null
+            ? editor.computeInsertionAtCursor(code)
+            : (() => {
+                const current = typeof this.code === 'string' ? this.code : '';
+                return current.length > 0 ? `${code}\n${current}` : code;
+            })();
+        const detail: Record<string, unknown> = { type: 'code', value: nextCode };
+        if (mergedSchema !== null) {
+            detail.parameters_schema = mergedSchema;
         }
-        const schemaMerged = this._mergeExampleParametersSchema(parametersSchema);
+        this._emitWorkbench(detail);
         this.closeModal('flows.code_examples');
-        this.toast(schemaMerged ? 'code_workbench.example_inserted_with_schema' : 'code_workbench.example_inserted', { type: 'success' });
+        this.toast(mergedSchema !== null ? 'code_workbench.example_inserted_with_schema' : 'code_workbench.example_inserted', { type: 'success' });
     }
 
     /**
@@ -474,13 +483,13 @@ export class FlowsCodeWorkbench extends PlatformElement {
      * args пуст и пример работает только на дефолтах. Пользовательские ключи
      * не перезаписываются — только недостающие.
      */
-    _mergeExampleParametersSchema(exampleSchema: Record<string, unknown> | null): boolean {
+    _mergedExampleParametersSchema(exampleSchema: Record<string, unknown> | null): Record<string, unknown> | null {
         if (!isPlainObject(exampleSchema)) {
-            return false;
+            return null;
         }
         const exampleProperties = isPlainObject(exampleSchema.properties) ? exampleSchema.properties : null;
         if (exampleProperties === null || Object.keys(exampleProperties).length === 0) {
-            return false;
+            return null;
         }
         const current = this._parametersSchemaObject();
         const currentProperties = isPlainObject(current) && isPlainObject(current.properties)
@@ -488,19 +497,18 @@ export class FlowsCodeWorkbench extends PlatformElement {
             : {};
         const missing = Object.keys(exampleProperties).filter((key) => !(key in currentProperties));
         if (missing.length === 0) {
-            return false;
+            return null;
         }
         for (const key of missing) {
             currentProperties[key] = exampleProperties[key];
         }
-        const base = isPlainObject(current) ? { ...current } : {};
+        const base: Record<string, unknown> = isPlainObject(current) ? { ...current } : {};
         base.type = 'object';
         base.properties = currentProperties;
         if (!Array.isArray(base.required)) {
             base.required = [];
         }
-        this._emitWorkbench({ type: 'parameters_schema', parameters_schema: base });
-        return true;
+        return base;
     }
 
     _emitWorkbench(detail: any) {

@@ -43,9 +43,14 @@ interface CodeMirrorDoc {
     length: number;
 }
 
+interface CodeMirrorEditorSelection {
+    main: { from: number; to: number };
+}
+
 interface CodeMirrorEditorStateView {
     doc: CodeMirrorDoc;
     readOnly: boolean;
+    selection: CodeMirrorEditorSelection;
     replaceSelection(text: string): unknown;
 }
 
@@ -916,6 +921,24 @@ export class FlowsCodeEditor extends PlatformElement {
      * в редактор. Если редактор ещё не смонтирован — в начало документа.
      * Путь через dispatch сам генерирует 'change' из updateListener.
      */
+    /**
+     * Текст вставки в позицию курсора/выделения БЕЗ мутации документа:
+     * для атомарного patch целиком — единственный race-free путь, когда
+     * вставка должна нести сопутствующие изменения конфига (schema входов).
+     */
+    computeInsertionAtCursor(code: string): string {
+        if (this._editorView) {
+            const state = this._editorView.state;
+            const doc = state.doc.toString();
+            const selection = state.selection.main;
+            const from = Math.min(selection.from, doc.length);
+            const to = Math.min(selection.to, doc.length);
+            return doc.slice(0, from) + code + doc.slice(to);
+        }
+        const current = typeof this.value === 'string' ? this.value : '';
+        return current.length > 0 ? `${code}\n${current}` : code;
+    }
+
     insertAtCursor(text: string): void {
         if (typeof text !== 'string' || text.length === 0) {
             throw new Error('flows-code-editor: insertAtCursor text required');

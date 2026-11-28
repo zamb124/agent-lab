@@ -1027,7 +1027,8 @@
       "insert_hint": "The example will replace the current code in the editor",
       "list_aria": "Examples list",
       "popular": "Popular",
-      "code_label": "Code"
+      "code_label": "Code",
+      "inputs_label": "Inputs"
   },
   "code_workbench": {
       "examples": "Examples",

@@ -236,7 +236,11 @@ export class FlowsCodeNodeEditor extends PlatformElement {
             throw new Error('flows-code-node-editor: code-workbench-change detail');
         }
         if (d.type === 'code') {
-            this._emitPatch({ code: asString(d.value), tool_id: null });
+            const patch: Record<string, unknown> = { code: asString(d.value), tool_id: null };
+            if (isPlainObject(d.parameters_schema)) {
+                patch.parameters_schema = d.parameters_schema;
+            }
+            this._emitPatch(patch);
             return;
         }
         if (d.type === 'parameters_schema') {

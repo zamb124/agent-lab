@@ -1027,7 +1027,8 @@
       "insert_hint": "Пример заменит текущий код в редакторе",
       "list_aria": "Список примеров",
       "popular": "Популярное",
-      "code_label": "Код"
+      "code_label": "Код",
+      "inputs_label": "Входы"
   },
   "code_workbench": {
       "examples": "Примеры",
