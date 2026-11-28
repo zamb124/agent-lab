@@ -184,7 +184,6 @@ pub fn run_shell(
 ) -> Result<ShellOutcome, SandboxError> {
     let started = Instant::now();
     let mut cmd = build_command(command, workspace, kind)?;
-    cmd.current_dir(workspace);
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
@@ -328,6 +327,7 @@ fn build_command(
                 cmd.arg(a);
             }
             cmd.arg(command);
+            cmd.current_dir(workspace);
             return Ok(cmd);
         }
     }
@@ -337,6 +337,7 @@ fn build_command(
     for a in args {
         cmd.arg(a);
     }
+    cmd.current_dir(workspace);
     Ok(cmd)
 }
 
@@ -359,7 +360,7 @@ fn spawn_with_job(mut cmd: Command) -> Result<Child, SandboxError> {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_COUNT,
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
 
     let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
@@ -368,7 +369,7 @@ fn spawn_with_job(mut cmd: Command) -> Result<Child, SandboxError> {
     }
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
     info.BasicLimitInformation.LimitFlags =
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_COUNT;
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
     info.BasicLimitInformation.ActiveProcessLimit = 64;
     let ok = unsafe {
         SetInformationJobObject(

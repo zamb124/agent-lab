@@ -157,5 +157,6 @@ jobs:
         run: |
           test -f core/a2a/client_tools.py
           test -f apps/flows/tools/workspace/local_tools.py
-          test -f desktop/src-tauri/src/file_transfer.rs
+          test -f desktop/crates/linnex-core/src/platform_client.rs
+          test -f desktop/crates/linnex-core/src/os_sandbox.rs
           echo "contract files OK"
