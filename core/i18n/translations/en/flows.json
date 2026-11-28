@@ -1024,7 +1024,7 @@
       "detail_aria": "Example preview",
       "error_title": "Failed to load examples",
       "insert": "Insert",
-      "insert_hint": "The example will replace the current code in the editor",
+      "insert_hint": "The example will be inserted at the cursor position, inputs added to the node schema",
       "list_aria": "Examples list",
       "popular": "Popular",
       "code_label": "Code",

@@ -83,6 +83,93 @@ describe('flows/editor extraReducer', () => {
         expect(dig(s, 'dataflowObservations', 'a', 'output_state', 'content')).toBe('x');
     });
 
+    it('flow_loaded: dirty-guard сохраняет несохранённые правки при повторной загрузке', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        // пользователь редактирует код ноды — правка только локальная, до save
+        bus.dispatch('flows/editor/branch_data_updated', {
+            data: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+        bus.dispatch('flows/editor/history_pushed', {
+            snapshot: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
+        });
+
+        // push/refetch ресурса привозит серверную версию без правки
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        const s = getState().flowsEditor;
+        expect(dig(s, 'branchData', 'nodes', 'a', 'code')).toBe('user edit');
+        expect(s.isDirty).toBe(true);
+        expect((s.historyStack ?? []).length).toBe(1);
+    });
+
+    it('flow_loaded: чистый редактор применяет серверные данные при повторной загрузке', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        // без правок (isDirty=false) серверное обновление применяется — например правка из другой вкладки
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'server update' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        const s = getState().flowsEditor;
+        expect(dig(s, 'branchData', 'nodes', 'a', 'code')).toBe('server update');
+        expect(s.isDirty).toBe(false);
+    });
+
+    it('flow_loaded: dirty-guard не мешает загрузке другого flow', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'other', name: 'Other', nodes: { b: { node_type: 'code', code: 'other code' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        const s = getState().flowsEditor;
+        expect(s.flowId).toBe('other');
+        expect(dig(s, 'branchData', 'nodes', 'b', 'code')).toBe('other code');
+        expect(s.isDirty).toBe(false);
+    });
+
+    it('flow_loaded: после save (dirty сброшен) refresh применяет серверную версию', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        bus.dispatch('flows/editor/branch_data_updated', {
+            data: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+        // save завершился — dirty сброшен, сервер хранит правку
+        bus.dispatch('flows/editor/dirty_set', { dirty: false });
+
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        const s = getState().flowsEditor;
+        expect(dig(s, 'branchData', 'nodes', 'a', 'code')).toBe('user edit');
+        expect(s.isDirty).toBe(false);
+    });
+
     it('flow_loaded: авто-раскладка нод 0,0 (>=2) ставит isDirty', () => {
         const { bus, getState } = build();
         bus.dispatch('flows/editor/flow_loaded', {
