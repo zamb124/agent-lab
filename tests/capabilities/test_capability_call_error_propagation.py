@@ -15,6 +15,13 @@ from core.capabilities import (
 )
 from core.clients.service_client import ServiceClientError
 from core.websocket import WsCommandError
+from starlette.requests import Request
+
+
+def _http_request() -> Request:
+    """Минимальный ASGI Request для прямого вызова endpoint'а: endpoint читает
+    только traceparent-заголовки для OTEL-контекста."""
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": []})
 
 
 def _signed_context(
@@ -77,6 +84,7 @@ async def test_call_capability_propagates_invalid_tool_arguments(
         await call_capability(
             capability_gateway_di,
             _request(context, name="tools.ask_user", kwargs={}),
+            _http_request(),
         )
 
     assert raised.value.code == "ws_invalid_payload"
@@ -106,6 +114,7 @@ async def test_call_capability_keeps_peer_500_as_exception(
                     "assignee_queue": "ops",
                 },
             ),
+            _http_request(),
         )
 
     assert raised.value.status_code == 500
