@@ -14,8 +14,12 @@ use agent_client_protocol as acp;
 /// Состояние одной ACP-сессии: рабочая папка из `session/new` (cwd проекта IDE).
 pub struct SessionState {
     pub cwd: std::path::PathBuf,
-    /// durable-сессия платформы (flow session id) — связывает IDE с браузером/компаньоном.
-    pub platform_session_id: Option<String>,
+    /// Агент платформы, выбранный для сессии (Lara по умолчанию).
+    pub flow_id: Option<String>,
+    /// durable-привязка сессии платформы: context+task продолжают один разговор
+    /// сквозь IDE/браузер/компаньон — уникальная кросс-поверхностная семантика.
+    pub context_id: Option<String>,
+    pub task_id: Option<String>,
 }
 
 /// Разделяемое состояние агента между вызовами протокола.
@@ -25,6 +29,8 @@ pub struct AgentState {
     /// Ключ платформы из keychain (компаньон уже залогинен → ноль сложности).
     pub api_key: Option<String>,
     pub host: Option<String>,
+    /// Кэш discovery агентов компании (flow_id выбранного по умолчанию).
+    pub default_flow_id: Option<String>,
 }
 
 pub type SharedState = Rc<RefCell<AgentState>>;
@@ -35,6 +41,7 @@ pub fn new_shared_state() -> SharedState {
         next_session_seq: 0,
         api_key: None,
         host: None,
+        default_flow_id: None,
     }))
 }
 

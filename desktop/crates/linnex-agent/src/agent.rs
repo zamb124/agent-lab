@@ -64,10 +64,22 @@ impl acp::Agent for LinnexAcpAgent {
         log::info!("initialize: client={:?}", args.client_info);
         // Аутентификация: ключ платформы из общего с компаньоном keychain (ноль сложности)
         // либо terminal-auth — наполняется в фазе 2 мегаплана.
-        if let Ok(Some(profile)) = linnex_core::auth_store::load_profile() {
-            let mut state = self.state.borrow_mut();
-            state.host = Some(profile.host.clone());
-            state.api_key = linnex_core::auth_store::load_api_key().ok().flatten();
+        // Приоритет: явная env-конфигурация (CI, headless Linux, golden-тесты),
+        // затем keychain — разделяемый с компаньоном вход без действий пользователя.
+        let env_host = std::env::var("LINNEX_HOST").ok().filter(|v| !v.is_empty());
+        let env_key = std::env::var("LINNEX_API_KEY").ok().filter(|v| !v.is_empty());
+        let mut state = self.state.borrow_mut();
+        match (env_host, env_key) {
+            (Some(h), Some(k)) => {
+                state.host = Some(h);
+                state.api_key = Some(k);
+            }
+            _ => {
+                if let Ok(Some(profile)) = linnex_core::auth_store::load_profile() {
+                    state.host = Some(profile.host.clone());
+                    state.api_key = linnex_core::auth_store::load_api_key().ok().flatten();
+                }
+            }
         }
         Ok(
             acp::InitializeResponse::new(acp::ProtocolVersion::V1)
@@ -106,7 +118,9 @@ impl acp::Agent for LinnexAcpAgent {
                 session_id.clone(),
                 SessionState {
                     cwd: args.cwd.clone(),
-                    platform_session_id: None,
+                    flow_id: None,
+                    context_id: None,
+                    task_id: None,
                 },
             );
         }
@@ -117,18 +131,146 @@ impl acp::Agent for LinnexAcpAgent {
     async fn prompt(&self, args: acp::PromptRequest) -> Result<acp::PromptResponse, acp::Error> {
         let text = prompt_text(&args.prompt);
         log::info!("prompt session={:?} len={}", args.session_id, text.len());
-        // Фаза 1: wire-скелет. Мост в платформу (A2A SSE через linnex-core platform_client)
-        // подключается здесь следующим шагом; честный ответ о состоянии — в поток.
-        let connected = {
+
+        // Ключ и хост платформы — без них честная ошибка аутентификации.
+        let (host, api_key) = {
             let state = self.state.borrow();
-            state.api_key.is_some()
+            (state.host.clone(), state.api_key.clone())
         };
-        let reply = if connected {
-            format!("Linnex Agent: сессия связана с платформой. Мост A2A активируется в фазе 1.2. Ваш запрос: {text}")
-        } else {
-            "Linnex Agent: ключ платформы не найден. Выполните вход (компаньон Linnex Desktop либо authenticate) — тогда я подключусь к платформе.".to_string()
+        let (host, api_key) = match (host, api_key) {
+            (Some(h), Some(k)) => (h, k),
+            _ => {
+                self.emit_text(
+                    &args.session_id,
+                    "Ключ платформы не найден. Выполните вход через Linnex Desktop — тогда я подключусь автоматически.".to_string(),
+                )
+                .await?;
+                return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
+            }
         };
-        self.emit_text(&args.session_id, reply).await?;
+
+        let conn = linnex_core::platform_client::PlatformConnection::new(host, api_key);
+
+        // Агент по умолчанию: discovery первого подходящего flow (Lara либо первый доступный).
+        // Пользовательская смена агента — config options (фаза 4 мегаплана).
+        let flow_id = {
+            let cached = self.state.borrow().default_flow_id.clone();
+            match cached {
+                Some(id) => Some(id),
+                None => {
+                    let probe = linnex_core::platform_client::A2aClient::new(conn.clone(), "probe");
+                    match probe.list_flows().await {
+                        Ok(flows) => {
+                            let lara = flows
+                                .iter()
+                                .find(|f| f.name.to_lowercase().contains("lara") || f.name.to_lowercase().contains("лара"));
+                            let chosen = lara.or_else(|| flows.first()).map(|f| f.flow_id.clone());
+                            if let Some(id) = &chosen {
+                                self.state.borrow_mut().default_flow_id = Some(id.clone());
+                            }
+                            chosen
+                        }
+                        Err(err) => {
+                            log::warn!("flow discovery failed: {err}");
+                            None
+                        }
+                    }
+                }
+            }
+        };
+        let flow_id = match flow_id {
+            Some(id) => id,
+            None => {
+                self.emit_text(
+                    &args.session_id,
+                    "Не удалось найти агента платформы. Проверьте подключение и права.".to_string(),
+                )
+                .await?;
+                return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
+            }
+        };
+
+        // Привязка durable-сессии: context+task продолжают один разговор сквозь поверхности.
+        let session_key = args.session_id.to_string();
+        let (context_id, task_id) = {
+            let state = self.state.borrow();
+            match state.sessions.get(&session_key) {
+                Some(s) => (s.context_id.clone(), s.task_id.clone()),
+                None => (None, None),
+            }
+        };
+
+        let client = linnex_core::platform_client::A2aClient::new(conn, flow_id);
+        // Стримим чанки в IDE по мере прихода; порядок сохраняет очередь уведомлений.
+        let bound_ctx = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let bound_task = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let stream_error = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let acks = std::rc::Rc::new(std::cell::RefCell::new(Vec::<tokio::sync::oneshot::Receiver<()>>::new()));
+
+        let result = {
+            let bound_ctx = std::rc::Rc::clone(&bound_ctx);
+            let bound_task = std::rc::Rc::clone(&bound_task);
+            let stream_error = std::rc::Rc::clone(&stream_error);
+            let acks_sink = std::rc::Rc::clone(&acks);
+            let tx = &self.session_update_tx;
+            client
+                .send_text(&text, context_id.as_deref(), task_id.as_deref(), |event| {
+                    use linnex_core::platform_client::PromptEvent;
+                    match event {
+                        PromptEvent::Text(chunk) => {
+                            let (ack, rx) = tokio::sync::oneshot::channel();
+                            let _ = tx.send((
+                                acp::SessionNotification::new(
+                                    args.session_id.clone(),
+                                    acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(chunk.into())),
+                                ),
+                                ack,
+                            ));
+                            acks_sink.borrow_mut().push(rx);
+                        }
+                        PromptEvent::ContextBound { context_id, task_id } => {
+                            *bound_ctx.borrow_mut() = Some(context_id);
+                            *bound_task.borrow_mut() = Some(task_id);
+                        }
+                        PromptEvent::Finished(state) => {
+                            log::info!("prompt finished: {state}");
+                        }
+                        PromptEvent::StateChanged(state) => {
+                            if let Some(err) = state.strip_prefix("error: ") {
+                                *stream_error.borrow_mut() = Some(err.to_string());
+                            }
+                        }
+                    }
+                })
+                .await
+        };
+
+        // Барьер порядка: прежде чем ответить на prompt, дожидаемся доставки всех
+        // стрим-чанков в IDE — нотификации протокола не должны обгонять финальный ответ.
+        for rx in acks.borrow_mut().drain(..) {
+            let _ = rx.await;
+        }
+
+        // Сохраняем durable-привязку в состоянии сессии.
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(session) = state.sessions.get_mut(&session_key) {
+                if let Some(ctx) = bound_ctx.borrow().clone() {
+                    session.context_id = Some(ctx);
+                }
+                if let Some(task) = bound_task.borrow().clone() {
+                    session.task_id = Some(task);
+                }
+            }
+        }
+
+        if let Err(err) = result {
+            self.emit_text(&args.session_id, format!("Ошибка связи с платформой: {err}"))
+                .await?;
+        } else if let Some(err) = stream_error.borrow().clone() {
+            self.emit_text(&args.session_id, format!("Ошибка протокола платформы: {err}"))
+                .await?;
+        }
         Ok(acp::PromptResponse::new(acp::StopReason::EndTurn))
     }
 

@@ -26,6 +26,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "linux-
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"], default-features = false }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
+futures-util = { version = "0.3", default-features = false }
 percent-encoding = "2"
 urlencoding = "2"
 

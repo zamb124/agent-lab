@@ -151,3 +151,132 @@ fn golden_malformed_method_returns_error_not_crash() {
         "unknown method must yield JSON-RPC error, got: {resp}"
     );
 }
+// ---------- Capstone: живая цепочка prompt → платформа → стрим ----------
+
+/// Mock-платформа на tokio: discovery flows + A2A SSE стриминг.
+/// Принимает несколько соединений (discovery, затем prompt).
+fn spawn_full_mock_platform() -> (u16, std::sync::mpsc::Receiver<String>) {
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    std::thread::spawn(move || {
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut buf = vec![0u8; 16384];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 { return; }
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let _ = tx.send(head.clone());
+                    let first_line = head.lines().next().unwrap_or("").to_string();
+                    let (status, body) = if first_line.contains("/flows/api/v1/flows") {
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                    } else if first_line.contains("/flows/api/v1/lara-flow") {
+                        let frames = [
+                            serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"working"}}}}),
+                            serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"artifactUpdate":{"taskId":"task-1","contextId":"ctx-1","artifact":{"parts":[{"kind":"text","text":"Ответ платформы"}]}}}}),
+                            serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","final":true,"status":{"state":"completed"}}}}),
+                        ];
+                        let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
+                        ("200 OK", sse)
+                    } else {
+                        ("404 Not Found", "not found".to_string())
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {}\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        status, body.len(), body
+                    );
+                    socket.write_all(response.as_bytes()).await.ok();
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                });
+            }
+        });
+    });
+    (port, rx)
+}
+
+#[test]
+fn golden_live_platform_roundtrip_streams_to_ide() {
+    // ВАЖНО: proxy не должен уводить loopback — в тесте имитируем честное prod-поведение
+    // (клиент агента env-proxy-aware, но loopback-мок требует прямого соединения).
+    let (port, _rx) = spawn_full_mock_platform();
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    send(initialize_frame(1));
+    // initialize → discovery → session → prompt — читаем до финального prompt-ответа
+    use std::io::BufRead;
+    let mut session_id = String::new();
+    let mut saw_platform_text = false;
+    let mut prompt_answered = false;
+    let mut frames_read = 0;
+    // Фаза session/new после initialize
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    while frames_read < 60 && !prompt_answered {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            sent_session = true;
+            let dir = tempfile::tempdir().unwrap();
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": { "cwd": dir.path().to_string_lossy(), "mcpServers": [] }
+            }));
+            std::mem::forget(dir);
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "расскажи статус" }] }
+            }));
+            continue;
+        }
+        if frame["method"] == "session/update" {
+            let update = serde_json::to_string(&frame).unwrap_or_default();
+            if update.contains("Ответ платформы") {
+                saw_platform_text = true;
+            }
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+            prompt_answered = true;
+            assert_eq!(frame["result"]["stopReason"], "end_turn");
+        }
+    }
+    let _ = child.kill();
+    assert!(prompt_answered, "prompt must complete within frame budget");
+    assert!(saw_platform_text, "IDE must receive platform response text as stream");
+}
+
