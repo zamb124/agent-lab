@@ -16,10 +16,9 @@ from core.ai.provider_error import (
     classify_ai_provider_http,
 )
 from core.clients.llm.candidate_cooldown import (
-    candidate_cooldown_state_map,
+    CandidateCooldownStore,
     cooldown_redis_key,
     parse_candidate_cooldown_payload,
-    set_candidate_cooldown,
 )
 from core.clients.llm.candidates import candidate_key
 from core.clients.llm.errors import LLMStreamIdleTimeoutError
@@ -117,12 +116,12 @@ async def test_candidate_cooldown_json_roundtrip(unique_id: str) -> None:
     candidate = _candidate(unique_id)
     redis = RedisClient(get_settings().database.redis_url)
     try:
-        await set_candidate_cooldown(
+        await CandidateCooldownStore(redis).set_cooldown(
             candidate,
             35,
             error=_http_status_error(429, "slow down"),
         )
-        states = await candidate_cooldown_state_map([candidate])
+        states = await CandidateCooldownStore(redis).state_map([candidate])
         state = states[candidate_key(candidate)]
         assert state.record.error_class == AIProviderErrorClass.RATE_LIMITED
         assert state.record.http_status == 429
@@ -146,7 +145,7 @@ async def test_candidate_cooldown_legacy_redis_value_raises(unique_id: str) -> N
         wrote = await redis.set(key, "1", ttl=20)
         assert wrote is True
         with pytest.raises(ValidationError):
-            await candidate_cooldown_state_map([candidate])
+            await CandidateCooldownStore(redis).state_map([candidate])
     finally:
         _ = await redis.delete(key)
 
@@ -160,6 +159,6 @@ async def test_candidate_cooldown_broken_redis_json_raises(unique_id: str) -> No
         wrote = await redis.set(key, "{broken", ttl=20)
         assert wrote is True
         with pytest.raises(ValidationError):
-            await candidate_cooldown_state_map([candidate])
+            await CandidateCooldownStore(redis).state_map([candidate])
     finally:
         _ = await redis.delete(key)

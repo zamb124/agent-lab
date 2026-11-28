@@ -28,5 +28,5 @@ async def file_reader_billing_service(setup_database_before_tests, di) -> AsyncI
     Применяется явно через @pytest.mark.usefixtures("file_reader_billing_service").
     """
     _ = setup_database_before_tests
-    FileReader.configure_text_transform(TextTransformService(di.billing_service))
+    FileReader.configure_text_transform(TextTransformService(di.llm_runtime))
     yield

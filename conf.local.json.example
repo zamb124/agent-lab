@@ -151,9 +151,6 @@
       }
     }
   },
-  "nano_banana": {
-    "api_key": "YOUR_NANO_BANANA_API_KEY"
-  },
   "payment_providers": {
     "providers": {
       "yoomoney_main": {

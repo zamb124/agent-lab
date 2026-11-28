@@ -499,7 +499,9 @@ async def test_get_search_defaults_matches_resolver(
     )
     assert response.status_code == 200
     payload = response.json()
-    expected = resolve_platform_search_options(settings=get_settings())
+    expected = resolve_platform_search_options(
+        document_indexing=get_settings().rag.document_indexing
+    )
     assert payload["rrf_k"] == expected.rrf_k
     assert payload["per_channel_top_k"] == expected.per_channel_top_k
     assert payload["rerank"] == expected.rerank

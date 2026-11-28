@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timezone
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
-from core.ai.free_pool import read_linnex_llms_model_options
+from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
@@ -16,9 +16,8 @@ from core.ai.providers import (
     platform_provider_specs_for_capability,
 )
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
-from core.clients.redis_client import RedisClient
 from core.clients.scheduler_client import SchedulerClient
-from core.config import get_settings
+from core.config.base import BaseSettings
 from core.logging import get_logger
 from core.scheduler.models import (
     PlatformScheduleCreateRequest,
@@ -43,21 +42,21 @@ class LLMModelsService:
     def __init__(
         self,
         scheduler_client: SchedulerClient,
-        redis_client: RedisClient,
-    ):
+        free_models: PlatformFreeModelsCache,
+        settings: BaseSettings,
+    ) -> None:
         self._scheduler_client: SchedulerClient = scheduler_client
-        self._redis_client: RedisClient = redis_client
+        self._free_models: PlatformFreeModelsCache = free_models
+        self._settings: BaseSettings = settings
         self._sync_schedule_task_id: str | None = None
         self._platform_free_schedule_task_id: str | None = None
         self._sync_interval_seconds: int = 60
 
-    @staticmethod
-    def _registry():
-        return create_model_catalog_adapter_registry(get_settings())
+    def _registry(self):
+        return create_model_catalog_adapter_registry(self._settings)
 
-    @staticmethod
-    def _provider_is_configured(provider: str) -> bool:
-        registry = LLMModelsService._registry()
+    def _provider_is_configured(self, provider: str) -> bool:
+        registry = self._registry()
         if not registry.has(provider):
             return False
         return registry.get(provider).is_configured()
@@ -86,20 +85,18 @@ class LLMModelsService:
         """Public live probe for verified embedding model metadata."""
         return await self._adapter(provider).probe_embedding_dimension(model_id)
 
-    @staticmethod
-    def storage_dimension_for_embedding(native_dimension: int | None) -> int | None:
+    def storage_dimension_for_embedding(self, native_dimension: int | None) -> int | None:
         """Project native embedding dimension to the current pgvector storage dimension."""
         if native_dimension is None:
             return None
-        storage_dimension = get_settings().rag.embedding.api.dimension
+        storage_dimension = self._settings.rag.embedding.api.dimension
         if native_dimension == storage_dimension:
             return storage_dimension
         return None
 
     async def fetch_models(self) -> list[str]:
         """Fetch models from the configured default provider."""
-        settings = get_settings()
-        return await self.fetch_models_by_provider(settings.llm.provider)
+        return await self.fetch_models_by_provider(self._settings.llm.provider)
 
     async def sync_models_by_provider(self, provider: str) -> int:
         """Sync model records from one provider into the single catalog storage."""
@@ -124,8 +121,7 @@ class LLMModelsService:
 
     async def sync_models(self) -> int:
         """Sync models from the configured default provider."""
-        settings = get_settings()
-        return await self.sync_models_by_provider(settings.llm.provider)
+        return await self.sync_models_by_provider(self._settings.llm.provider)
 
     async def sync_all_providers(self) -> dict[str, int]:
         """Sync models from every configured provider adapter.
@@ -160,8 +156,7 @@ class LLMModelsService:
         capability: AICapability,
     ) -> list[str | JsonObject]:
         """Read model ids for the configured default provider and capability."""
-        settings = get_settings()
-        return await self.get_model_ids_by_provider_capability(settings.llm.provider, capability)
+        return await self.get_model_ids_by_provider_capability(self._settings.llm.provider, capability)
 
     async def get_model_ids_by_provider_capability(
         self,
@@ -178,7 +173,7 @@ class LLMModelsService:
                 AICapability.LLM_VISION,
             }:
                 return []
-            options = await read_linnex_llms_model_options(self._redis_client)
+            options = await self._free_models.read_linnex_llms_model_options()
             linnex_models: list[str | JsonObject] = []
             linnex_models.extend(options)
             return linnex_models
@@ -187,15 +182,14 @@ class LLMModelsService:
         provider_models.extend(m.model_id for m in models)
         return provider_models
 
-    @staticmethod
-    def get_configured_providers() -> list[str]:
+    def get_configured_providers(self) -> list[str]:
         """Configured providers from the canonical adapter registry.
 
         Linnex LLMs is shown when the free-pool feature is enabled and at
         least one configured free-candidate provider is active.
         """
-        settings = get_settings()
-        registry = LLMModelsService._registry()
+        settings = self._settings
+        registry = self._registry()
         configured_providers = [
             provider
             for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
@@ -216,11 +210,10 @@ class LLMModelsService:
             providers.append(PROVIDER_LITSERVE)
         return providers
 
-    @staticmethod
-    def get_configured_providers_by_capability(capability: AICapability) -> list[str]:
+    def get_configured_providers_by_capability(self, capability: AICapability) -> list[str]:
         """Configured providers that support exactly one AI capability."""
-        settings = get_settings()
-        registry = LLMModelsService._registry()
+        settings = self._settings
+        registry = self._registry()
         configured_free_candidates = {
             provider
             for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER

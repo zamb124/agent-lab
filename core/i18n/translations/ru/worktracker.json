@@ -12,6 +12,7 @@
     "board": "Доска",
     "profile": "Профиль"
   },
+  "board_move_pending": "Переносится...",
   "sidebar": {
     "title": "Задачи",
     "nav": {

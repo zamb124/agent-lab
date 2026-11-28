@@ -20,14 +20,13 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { mobileStickyHeaderPageHeaderShellStyles } from '../../styles/shared/mobile-sticky-header.styles.js';
+import { pageTitleStyles } from '../../styles/shared/page-title.styles.js';
 import '../platform-icon.js';
 
 export class PageHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
         title: { type: String },
         subtitle: { type: String },
-        /** Компактный отступ снизу и чуть меньший заголовок (строчка с actions). */
-        dense: { type: Boolean, reflect: true },
         /** На mobile: "title" — только заголовок; "search" — слот toolbar-search */
         mobileToolbarMode: { type: String },
         /**
@@ -47,7 +46,6 @@ export class PageHeader extends PlatformElement {
     };
     declare title: string;
     declare subtitle: string;
-    declare dense: boolean;
     declare mobileToolbarMode: string;
     declare actionsOverflow: string;
     declare hideMobileMenu: boolean;
@@ -59,23 +57,11 @@ export class PageHeader extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         mobileStickyHeaderPageHeaderShellStyles,
+        pageTitleStyles,
         css`
             :host {
                 display: block;
                 margin-bottom: var(--space-6);
-            }
-
-            :host([dense]) {
-                margin-bottom: var(--space-2);
-            }
-
-            :host([dense]) .title {
-                font-size: var(--text-2xl);
-            }
-
-            :host([dense]) .subtitle {
-                font-size: var(--text-sm);
-                margin-top: 2px;
             }
 
             .header {
@@ -126,14 +112,6 @@ export class PageHeader extends PlatformElement {
                 align-items: center;
             }
 
-            .title {
-                font-size: var(--text-3xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                margin: 0;
-                letter-spacing: var(--tracking-tight);
-            }
-
             .subtitle {
                 font-size: var(--text-base);
                 color: var(--text-secondary);
@@ -168,7 +146,6 @@ export class PageHeader extends PlatformElement {
             }
 
             :host([narrow]) .title {
-                font-size: var(--text-xl);
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -211,7 +188,6 @@ export class PageHeader extends PlatformElement {
                 }
 
                 .title {
-                    font-size: var(--text-xl);
                     white-space: nowrap;
                     overflow: hidden;
                     text-overflow: ellipsis;
@@ -265,7 +241,6 @@ export class PageHeader extends PlatformElement {
         super();
         this.title = '';
         this.subtitle = '';
-        this.dense = false;
         this.mobileToolbarMode = 'title';
         this.actionsOverflow = 'auto';
         this.hideMobileMenu = false;
@@ -276,7 +251,12 @@ export class PageHeader extends PlatformElement {
     override connectedCallback(): void {
         super.connectedCallback();
         this._checkMobile();
-        this._resizeObserver = new ResizeObserver(() => this._checkMobile());
+        this._resizeObserver = new ResizeObserver(() => {
+            requestAnimationFrame(() => {
+                if (!this.isConnected) return;
+                this._checkMobile();
+            });
+        });
         this._resizeObserver.observe(this);
     }
 

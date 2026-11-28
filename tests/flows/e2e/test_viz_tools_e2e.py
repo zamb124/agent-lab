@@ -35,7 +35,7 @@ async def _create_flow(flows_client_http, headers: dict[str, str], flow_id: str)
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Use viz tools to create and export visualizations.",
                     "tools": ["create_viz", "viz_open_file", "export_viz"],
                 }

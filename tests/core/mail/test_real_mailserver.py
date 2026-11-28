@@ -18,6 +18,7 @@ import pytest
 import pytest_asyncio
 
 from core.clients.mail_client import MailClient
+from core.config import get_settings
 from core.config.models import MailConfig, MailTlsConfig
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
@@ -69,6 +70,7 @@ async def real_mail_env(di, unique_id: str) -> AsyncIterator[
             )
         ),
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
     _ = await service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
@@ -158,7 +160,10 @@ async def test_real_inbound_sync_read_flags_move(real_mail_env, unique_id: str) 
     assert sync.skipped_reason is None, f"sync skipped: {sync.skipped_reason}"
 
     # Folders — реальный LIST + CREATE стандартных папок на сервере.
-    ensured = await service.ensure_standard_folders(binding.mailbox_binding_id)
+    ensured = await service.ensure_standard_folders(
+        binding.mailbox_binding_id,
+        company_id=binding.company_id,
+    )
     names = {f.name for f in ensured.folders}
     assert "INBOX" in names
     assert "Sent" in names, "ensure_standard_folders должен создать Sent на сервере"

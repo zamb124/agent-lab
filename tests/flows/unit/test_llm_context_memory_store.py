@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import uuid
 
 import pytest
@@ -12,6 +11,8 @@ from apps.flows.src.runtime.llm_context_memory_store import (
     _parse_datetime,
     llm_context_memory_namespace_id,
 )
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.context import clear_context, get_context, set_context
 from core.llm_context.memory import (
     LLMContextMemoryEpisode,
@@ -22,6 +23,7 @@ from core.models.identity_models import Namespace, NamespaceKind
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.billing import make_test_billing_service
 
 
 class FakeRagProvider:
@@ -87,7 +89,7 @@ async def test_rag_memory_store_writes_and_recalls_scoped_episode(
     marker = f"MEMORY_STORE_MARKER_{uuid.uuid4().hex[:10]}"
     store = RAGLLMContextMemoryStore(
         rag_provider=get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=make_test_billing_service()),
-
+        rag_client=RagClient(ServiceClient()),
         namespace_service=di.namespace_service,
         namespace_id=namespace_id,
     )

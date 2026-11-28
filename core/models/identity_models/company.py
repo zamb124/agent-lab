@@ -13,6 +13,7 @@ from pydantic import Field
 from core.models.billing_models import TariffPlan
 from core.models.identity_models.contracts import SYSTEM_COMPANY_ID
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject
 
 
@@ -126,7 +127,7 @@ class Company(PlatformModel):
     @classmethod
     async def page_named_after_system_by_name_and_company_id_asc(
         cls, *, limit: int, offset: int
-    ) -> tuple[list[Self], bool]:
+    ) -> OffsetPage[Company]:
         """Окно компаний: при offset 0 первой идёт system, дальше ORDER BY name ASC, company_id ASC. limit < 1, offset < 0 и отсутствие system — ValueError."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
@@ -135,6 +136,7 @@ class Company(PlatformModel):
         system = await cls.get(SYSTEM_COMPANY_ID)
         if system is None:
             raise ValueError("system company is required")
+        total = await cls.count_all()
         if offset == 0:
             head = [system]
             rest_offset = 0
@@ -143,15 +145,19 @@ class Company(PlatformModel):
             head = []
             rest_offset = offset - 1
             rest_limit = limit
-        rest = await (
-            cls.objects.exclude(company_id=SYSTEM_COMPANY_ID)
-            .order_by("name", "company_id")
-            .limit(rest_limit + 1)
-            .offset(rest_offset)
-            .all()
-        )
-        has_more = len(rest) > rest_limit
-        return [*head, *rest[:rest_limit]], has_more
+        rest: list[Company] = []
+        if rest_limit > 0:
+            fetched = await (
+                cls.objects.exclude(company_id=SYSTEM_COMPANY_ID)
+                .order_by("name", "company_id")
+                .limit(rest_limit)
+                .offset(rest_offset)
+                .all()
+            )
+            rest = [Company.model_validate(row) for row in fetched]
+        items = [Company.model_validate(row) for row in head]
+        items.extend(rest)
+        return OffsetPage[Company](items=items, total=total, limit=limit, offset=offset)
 
     @classmethod
     async def by_subdomain(cls, subdomain: str) -> Self | None:

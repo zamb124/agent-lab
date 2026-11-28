@@ -198,7 +198,7 @@ async def _create_flow(ctx: LiveCtx) -> str:
         "entry": "echo",
         "nodes": {
             "echo": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    state['answer'] = '42'\n    return state\n",
             }
         },
@@ -441,7 +441,7 @@ async def _seed_catalog_model(ctx: LiveCtx) -> str:
             supported_parameters=("tools",),
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Live identity model"},
+            payload={"name": "Live identity model"},
         )
     )
     return model_id

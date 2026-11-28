@@ -107,15 +107,8 @@ class DailySummaryArtifactService:
         return parse_json_object(raw, label)
 
     async def _rows(self, company_id: str, original_name: str) -> list[FileRecord]:
-        return await (
-            FileRecord.objects.filter(
-                company_id=company_id,
-                original_name=original_name,
-                deleted_at__isnull=True,
-            )
-            .order_by("-created_at")
-            .limit(20)
-            .all()
+        return await FileRecord.list_alive_by_original_name_by_created_at_desc(
+            company_id, original_name, limit=20
         )
 
     def _require_same_company(self, company_id: str) -> None:

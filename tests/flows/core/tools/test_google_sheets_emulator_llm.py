@@ -110,7 +110,7 @@ async def _run_single_tool_flow(
         entry="agent",
         nodes={
             "agent": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Ты агент для Google Sheets.",
                 "tools": [{"tool_id": tid} for tid in tool_ids],
                 "llm": {"provider": "mock", "model": "mock-gpt-4"},

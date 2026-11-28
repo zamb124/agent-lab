@@ -4,6 +4,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { pageTitleStyles } from '../styles/shared/page-title.styles.js';
 import './platform-button.js';
 
 export class PlatformShellPage extends PlatformElement {
@@ -17,6 +18,7 @@ export class PlatformShellPage extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex;
@@ -51,18 +53,15 @@ export class PlatformShellPage extends PlatformElement {
                 font-family: var(--font-sans);
                 letter-spacing: var(--tracking-tight);
                 font-size: 4rem;
-                font-weight: 700;
+                font-weight: var(--font-bold);
                 line-height: 1;
                 margin: 0 0 var(--space-4);
                 color: var(--accent);
                 text-shadow: 0 0 40px rgba(153, 166, 249, 0.35);
             }
 
-            h1 {
-                margin: 0 0 var(--space-3);
-                font-size: var(--text-xl);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
+            h1.title {
+                margin: 0 0 var(--space-6);
             }
 
             p {
@@ -98,7 +97,7 @@ export class PlatformShellPage extends PlatformElement {
         return html`
             <div class="panel">
                 <div class="code">${code}</div>
-                <h1>${title}</h1>
+                <h1 class="title">${title}</h1>
                 <p>${text}</p>
                 <div class="actions">
                     <platform-button variant="primary" @click=${() => this._goHome()}>

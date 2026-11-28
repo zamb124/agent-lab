@@ -308,7 +308,7 @@ async def test_lara_flows_branch_load_then_read_context(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "name": "Main",
                     "prompt": f"Initial prompt {unique_id}",
                     "tools": ["ask_user"],

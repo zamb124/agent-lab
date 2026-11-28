@@ -8,6 +8,7 @@ from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
+from core.worktracker.models import WorkItem
 
 
 class HitlClient:
@@ -36,3 +37,12 @@ class HitlClient:
             handoff_mode=handoff_mode,
             command=command,
         )
+
+    async def consume_completed_handoff(
+        self,
+        state: ExecutionState,
+        *,
+        node_id: str,
+    ) -> WorkItem | None:
+        """Exactly-once consumption resume-сигнала; см. HitlWorkItemService."""
+        return await self._service.consume_completed_handoff(state, node_id=node_id)

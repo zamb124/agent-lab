@@ -143,6 +143,7 @@ async def read_agent_skill_reference(
     original_name: str | None = None,
     *,
     state: "ExecutionState",
+    files_client: FilesClient,
 ) -> JsonObject:
     _ = state
     host = require_agent_skill_runtime_host()
@@ -162,10 +163,8 @@ async def read_agent_skill_reference(
         original_name=original_name.strip() if original_name else None,
     )
     if matched.file_id is None or not matched.file_id.strip():
-        raise ValueError(
-            f"AgentSkill {skill_id} file {matched.original_name!r} has no file_id"
-        )
-    raw = await FilesClient().get_bytes(matched.file_id)
+        raise ValueError(f"AgentSkill {skill_id} file {matched.original_name!r} has no file_id")
+    raw = await files_client.get_bytes(matched.file_id)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -226,9 +225,7 @@ def _match_file_ref(
             return ref
         if original_name is not None and ref.original_name == original_name:
             return ref
-    raise ValueError(
-        f"No skill file matched file_id={file_id!r} original_name={original_name!r}"
-    )
+    raise ValueError(f"No skill file matched file_id={file_id!r} original_name={original_name!r}")
 
 
 def _file_ref_brief(ref: FileRef) -> JsonObject:

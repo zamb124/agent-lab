@@ -37,7 +37,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 
 1. Оркестратор детерминирован: читает projection, вычисляет следующую волну, пишет события; LLM, tools, external API, MCP, channel, inline code с эффектами, code edge condition, remote flow, wall-clock и random исполняются только как activities, результат возвращается событиями.
 2. `activity_id` = `{session_id}:{execution_branch_id}:node:{node_id}:{activity_type}:schedule:{NodeScheduled.sequence}:input:{input_hash}`; ключ по `node_history`, счётчику вызовов, времени или случайности запрещён; `idempotency_key` включает session, branch и command scope.
-3. Completed activity с тем же ключом и `input_hash` не исполняется повторно; non-idempotent activity при replay не повторяется без journal и approve policy.
+3. Completed activity с тем же ключом и `input_hash` не исполняется повторно; non-idempotent activity при replay не повторяется без journal и approve policy. Во время `invoke` нода публикует durable invocation context (`ActiveToolCallContext`: `node_id`, `tool_call_id = activity_id`, state) — capability execution token обязан переносить его в `source_node_id/source_tool_call_id`, чтобы control-plane tools (HITL/handoff) имели корреляцию и вне LLM tool-call.
 4. Параллельная волна: `SuperstepStarted` → `NodeScheduled` → activities → `NodeWriteRecorded` (pending delta, projection не меняется) → `SuperstepCommitted` (детерминированный merge pending writes). Projection меняют только boundary-события (`SuperstepCommitted`, `InterruptRaised`, `RetryScheduled`, …); runner и нода не пишут checkpoint напрямую.
 5. `NodeFailed.payload` содержит `recover_sequence` и `preserved_node_writes`; retry после `raise` — через `RetryScheduled` на recoverable boundary, успешные writes волны не повторяются.
 6. `FlowNode` — отдельная durable сессия: parent пишет `ChildWorkflowStarted` и `ChildWorkflowSuspended`/`Completed`/`Failed`; `child_session_id` детерминирован (parent session, branch, `NodeScheduled.sequence`, node, child flow/branch, input hash); resume берёт его из `interrupt_path`/`child_workflows`, а не копию child state.
@@ -73,6 +73,8 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 1. Операции `DurableWorkflowRuntime`: `get_state_history`, `load_state_at_sequence`, `fork_state_at_sequence`, `rewind_to_sequence`, `patch_state_at_sequence`, `retry_from_failure`; изменяющие создают новую `execution_branch` (reason `fork`/`rewind`/`manual_patch`/`retry`) и не переписывают историю; по умолчанию — fork.
 2. Ответ branch-команды (`WorkflowBranchResult`) содержит `effect: TimeTravelEffect` (`activates_head`, якорь, `source_events_after_base`, `instance_status`, `auto_resumes_run = false`).
 3. Публичный метод, читающий прошлый state, принимает `execution_branch_id` или явно использует активную ветку.
+
+- `InterruptKind.CLIENT_TOOLS` паркует волну локальных инструментов клиента батчем; текст пользователя вместо результатов закрывает вызовы синтетикой cancel → `desktop.mdc`.
 
 ## Запреты
 

@@ -24,7 +24,7 @@ async def test_speech_egress_crud_and_list(
         channel_id=f"ch_{unique_id}",
         company_id=company_id,
         namespace=f"ns_{unique_id}_egress",
-        type=ChannelType.TOPIC.value,
+        channel_type=ChannelType.TOPIC.value,
         name="c",
         is_private=False,
         created_at=datetime.now(tz=UTC),

@@ -97,6 +97,27 @@ export class SyncMessageList extends PlatformElement {
             font-weight: var(--font-medium);
         }
         platform-empty-state { margin: auto; }
+        .initial-error {
+            margin: auto;
+            max-width: 28rem;
+            padding: var(--space-4);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: var(--space-2);
+            text-align: center;
+            color: var(--error);
+            font-size: var(--text-sm);
+            line-height: 1.4;
+        }
+        .initial-error platform-icon { color: var(--error); }
+        .older-error {
+            color: var(--error);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+            text-align: center;
+            padding: 0 var(--space-3);
+        }
         .loading-banner {
             text-align: center;
             padding: var(--space-2);
@@ -291,7 +312,14 @@ export class SyncMessageList extends PlatformElement {
             direction: 'older',
         });
         const result = this._loadOlder.lastResult;
-        if (!isPlainRecord(result) || !Array.isArray(result.items)) return;
+        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
+            const error = this._loadOlder.error;
+            if (error === null || error === '') {
+                throw new Error('sync list: older page failure message required');
+            }
+            this._store.failOlder({ channelId: this.channelId, message: error });
+            return;
+        }
         const hasOlderValue = result.has_older;
         const prevCursor = result.prev_cursor;
         const oldestCursorValue = result.oldest_cursor;
@@ -400,11 +428,25 @@ export class SyncMessageList extends PlatformElement {
         const items = this._items();
         if (!channelData || (channelData.loading && items.length === 0)) {
             return html`
-                <div class="skeleton">
+                <div class="skeleton" role="status">
+                    <p class="loading-banner">${this.t('message_list.loading_messages')}</p>
                     <div class="skeleton-row"></div>
                     <div class="skeleton-row own"></div>
                     <div class="skeleton-row short"></div>
                     <div class="skeleton-row own"></div>
+                </div>
+            `;
+        }
+        const initialError = typeof channelData.error === 'string' && channelData.error !== ''
+            ? channelData.error
+            : null;
+        if (items.length === 0 && initialError !== null) {
+            return html`
+                <div class="scroll">
+                    <div class="initial-error" role="alert">
+                        <platform-icon name="alert-circle" size="28"></platform-icon>
+                        <p>${this.t('message_list.load_failed', { error: initialError })}</p>
+                    </div>
                 </div>
             `;
         }
@@ -415,11 +457,15 @@ export class SyncMessageList extends PlatformElement {
         const pinnedSet = this._pinnedIdsSet();
         const hasOlder = channelData.pagination && channelData.pagination.hasOlder === true;
         const loadingOlder = channelData.loadingOlder === true;
+        const olderError = typeof channelData.olderError === 'string' && channelData.olderError !== ''
+            ? channelData.olderError
+            : null;
         const unread = this._channelUnread();
         const showJump = unread > 0 && !this._stickToBottom;
         return html`
             <div class="scroll">
-                ${loadingOlder ? html`<div class="loading-banner"><platform-spinner size="xs"></platform-spinner></div>` : ''}
+                ${loadingOlder ? html`<div class="loading-banner" role="status"><platform-spinner size="xs"></platform-spinner><span>${this.t('message_list.loading_history')}</span></div>` : ''}
+                ${olderError !== null ? html`<div class="older-error" role="alert">${this.t('message_list.older_failed', { error: olderError })}</div>` : ''}
                 ${!hasOlder && items.length > 0 ? '' : ''}
                 ${grouped.map((entry) => entry.kind === 'day'
                     ? html`<div class="day" data-day-key=${entry.key}><span class="day-pill">${entry.label}</span></div>`

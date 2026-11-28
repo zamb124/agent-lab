@@ -9,6 +9,7 @@ import pytest
 from apps.search.models import CrawlDomain, CrawlFetchResult
 from apps.search.services.crawl.ingest_service import CrawlIngestService
 from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.search.index_models import SearchIndexDefinition
 from tests.search.unit.crawl_enrichment_fixtures import sample_enriched_page
 
@@ -77,7 +78,7 @@ async def test_reingest_replaces_document_and_survives_missing_delete(
     _ = rag_service
     namespace_id = f"reingest_{unique_id}"
     document_id = f"doc_{unique_id}"
-    client = RagClient()
+    client = RagClient(ServiceClient())
     _ = await client.create_namespace(namespace_id, "crawl reingest")
     service = CrawlIngestService(client)
     search_index = _search_index(unique_id, namespace_id)

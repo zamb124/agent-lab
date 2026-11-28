@@ -41,11 +41,11 @@ class TestCancellationBetweenNodes:
             entry="node_a",
             nodes={
                 "node_a": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['executed_a'] = True\n    return state\n",
                 },
                 "node_b": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['executed_b'] = True\n    return state\n",
                 },
             },
@@ -89,11 +89,11 @@ class TestCancellationBetweenNodes:
             entry="node_a",
             nodes={
                 "node_a": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['executed_a'] = True\n    return state\n",
                 },
                 "node_b": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['executed_b'] = True\n    return state\n",
                 },
             },
@@ -169,7 +169,7 @@ class TestCancellationInReactLoop:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You are an assistant.",
                     "tools": [
                         {
@@ -222,7 +222,7 @@ class TestCancellationStateRestoration:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    counter = state.get('counter', 0)\n    state['counter'] = counter + 1\n    state['response'] = f'counter={counter + 1}'\n    return state\n",
                 }
             },

@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
+from core.clients.service_client import ServiceClient
 from core.clients.wiki_client import WikiClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -49,7 +50,7 @@ async def test_wiki_client_create_page_and_get_markdown(
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        client = WikiClient()
+        client = WikiClient(ServiceClient())
         created = await client.create_page(
             title="Client page",
             markdown="# Hello wiki client",

@@ -40,6 +40,7 @@ from core.types import JsonValue
 _EVENT_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\/[a-z][a-z0-9_]*){2,}$")
 
 PLATFORM_EVENTS_STREAM = "platform:events"
+PLATFORM_EVENTS_DLQ = "platform:events:dlq"
 
 
 def assert_platform_event_type(event_type: str) -> str:

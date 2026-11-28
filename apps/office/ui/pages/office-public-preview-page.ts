@@ -4,6 +4,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/platform-document-viewer-host.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -82,6 +83,7 @@ export class OfficePublicPreviewPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex;
@@ -89,20 +91,22 @@ export class OfficePublicPreviewPage extends PlatformPage {
                 width: 100%;
                 height: 100%;
                 min-height: 0;
-                background: var(--bg-gradient);
+                background: transparent;
             }
             .head {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
+                padding: var(--island-page-inset);
                 border-bottom: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
             }
-            .title {
-                font-size: var(--text-sm);
-                font-weight: 600;
-                color: var(--text-primary);
+            .head platform-icon { flex-shrink: 0; }
+            h1.title {
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .body {
                 flex: 1;
@@ -114,7 +118,7 @@ export class OfficePublicPreviewPage extends PlatformPage {
                 display: grid;
                 grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
                 gap: var(--space-3);
-                padding: var(--space-4);
+                padding: var(--island-page-inset);
             }
             .catalog-item {
                 display: flex;
@@ -135,12 +139,20 @@ export class OfficePublicPreviewPage extends PlatformPage {
                 min-height: 0;
             }
             .status {
-                padding: var(--space-4);
+                padding: var(--island-page-inset);
                 color: var(--text-secondary);
             }
             .error {
-                padding: var(--space-4);
+                padding: var(--island-page-inset);
                 color: var(--error);
+            }
+            @media (max-width: 767px) {
+                .head,
+                .catalog-grid,
+                .status,
+                .error {
+                    padding: var(--island-page-inset-compact);
+                }
             }
         `,
     ];
@@ -213,8 +225,8 @@ export class OfficePublicPreviewPage extends PlatformPage {
             : this.t('public_preview.title');
         return html`
             <div class="head">
-                <platform-icon name="doc-detail" size="20"></platform-icon>
-                <span class="title">${title}</span>
+                <platform-icon name="doc-detail" size="32"></platform-icon>
+                <h1 class="title">${title}</h1>
             </div>
             <div class="body">
                 ${this._loading ? html`<platform-empty-state loading></platform-empty-state>` : ''}

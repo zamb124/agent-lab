@@ -96,7 +96,7 @@ def test_node_config_rejects_unknown_llm_extra_field() -> None:
         NodeConfig.model_validate(
             {
                 "node_id": "main",
-                "type": NodeType.LLM_NODE,
+                "node_type": NodeType.LLM_NODE,
                 "name": "Main",
                 "description": "",
                 "llm": {"provider": "openrouter", "model": "old-model"},

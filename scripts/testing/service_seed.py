@@ -10,8 +10,8 @@
   спаде старта они недоступны, сид не завершается и маркер не пишется, поэтому
   каждый воркер пересиживал каталог под локом. После readiness peers живы.
 
-Сид бежит через тот же ``open_di`` + lifecycle-рецепты, что и ASGI-lifespan
-сервиса: одинаковый код пути, без дублирования шагов.
+Сид каталога flows — ``scripts.testing.flows_bundle_seed``. Он бежит через тот же
+``open_di`` + lifecycle-рецепты, что и ASGI-lifespan сервиса.
 """
 
 import asyncio
@@ -21,12 +21,18 @@ from apps.crm.config import CRMSettings
 from apps.crm.di import CrmDi
 from apps.crm.main import crm_test_stack_reconcile, crm_test_stack_seed
 from apps.flows.config import FlowSettings
-from apps.flows.di import FlowsDi
-from apps.flows.main import seed_testing_bundle
+from apps.flows.di import FlowsDi, bind_browser_preview_sessions
 from core.app.factory import prepare_service_settings
 from core.di import recipe
 from core.di.kit import ProcessIdentity, Recipe
+from core.di.platform_ai import bind_ai_platform
+from core.di.platform_brand import bind_brand_resolver
+from core.di.platform_push import bind_push_channels
+from core.di.platform_redis import bind_platform_redis_stores
+from core.di.platform_tokens import bind_token_services
+from core.di.platform_voice import bind_voice_resolver
 from core.di.process import open_di
+from scripts.testing.flows_bundle_seed import seed_testing_bundle
 
 
 async def _seed_flows_bundle() -> None:
@@ -40,7 +46,16 @@ async def _seed_flows_bundle() -> None:
             service_name="flows", files_route_segment=files_segment
         ),
         database="flows_url",
-        lifecycle=(recipe(seed_testing_bundle),),
+        lifecycle=(
+            bind_platform_redis_stores,
+            bind_voice_resolver,
+            bind_brand_resolver,
+            bind_ai_platform,
+            bind_token_services,
+            bind_push_channels,
+            bind_browser_preview_sessions,
+            recipe(seed_testing_bundle),
+        ),
     ):
         pass
 
@@ -54,7 +69,15 @@ async def _run_crm(lifecycle: tuple[Recipe, ...]) -> None:
         settings=settings,
         identity=ProcessIdentity(service_name="crm", files_route_segment=files_segment),
         database="crm_url",
-        lifecycle=lifecycle,
+        lifecycle=(
+            bind_platform_redis_stores,
+            bind_voice_resolver,
+            bind_brand_resolver,
+            bind_ai_platform,
+            bind_token_services,
+            bind_push_channels,
+            *lifecycle,
+        ),
     ):
         pass
 

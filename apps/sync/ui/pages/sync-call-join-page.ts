@@ -14,6 +14,7 @@ import { platformFileImageVariantUrl } from '@platform/lib/utils/platform-files-
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-button.js';
@@ -31,7 +32,10 @@ export class SyncCallJoinPage extends PlatformPage {
     declare _guestName: string;
     declare _alignCompanySkipped: unknown;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [
+        PlatformPage.styles,
+        pageTitleStyles,
+        css`
         :host {
             display: flex;
             flex: 1;
@@ -52,12 +56,9 @@ export class SyncCallJoinPage extends PlatformPage {
             flex-direction: column;
             gap: var(--space-4);
         }
-        h2 {
+        h2.title {
             margin: 0;
-            font-size: var(--text-xl);
-            font-weight: 600;
-            color: var(--text-primary);
-            line-height: 1.3;
+            line-height: 1.12;
         }
         .meta {
             display: flex;
@@ -128,7 +129,8 @@ export class SyncCallJoinPage extends PlatformPage {
             height: 1px;
             background: var(--glass-border-subtle);
         }
-    `;
+    `,
+    ];
     private _infoOp: OpController;
     private _acceptOp: OpController;
     private _authSel: SelectController<AuthState>;
@@ -424,7 +426,7 @@ export class SyncCallJoinPage extends PlatformPage {
             return html`
                 <glass-card class="card">
                     <div class="card-inner">
-                        <h2>${this.t('call_join.title')}</h2>
+                        <h2 class="title">${this.t('call_join.title')}</h2>
                         <p class="error-text">${this.t('call_join.err_load_failed')}</p>
                         <platform-button variant="secondary" @click=${() => this._retryInfo()}>
                             ${this.t('call_join.retry')}
@@ -469,7 +471,7 @@ export class SyncCallJoinPage extends PlatformPage {
         return html`
             <glass-card class="card">
                 <div class="card-inner">
-                    <h2>${title}</h2>
+                    <h2 class="title">${title}</h2>
                     ${this._renderInfoBody(info, auth)}
                 </div>
             </glass-card>

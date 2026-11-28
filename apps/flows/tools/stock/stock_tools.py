@@ -45,10 +45,10 @@ _PERM = list(STANDARD_USER_TOOL_GROUPS)
     effects=["read"],
 )
 async def stock_warehouse_pulse(
-    *, state: ExecutionState, warehouse_id: str
+    *, state: ExecutionState, warehouse_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().warehouse_pulse(warehouse_id)
+    return await stock_client.warehouse_pulse(warehouse_id)
 
 
 @tool(
@@ -69,9 +69,10 @@ async def stock_quants_list(
     product_id: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().list_quants(
+    return await stock_client.list_quants(
         StockQuantsListArgs(
             location_id=location_id,
             product_id=product_id,
@@ -90,10 +91,10 @@ async def stock_quants_list(
     effects=["read"],
 )
 async def stock_products_list(
-    *, state: ExecutionState, limit: int = 100, offset: int = 0
+    *, state: ExecutionState, limit: int = 100, offset: int = 0, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().list_products(limit=limit, offset=offset)
+    return await stock_client.list_products(limit=limit, offset=offset)
 
 
 @tool(
@@ -118,9 +119,10 @@ async def stock_products_create(
     tracking: str = "none",
     category: str = "",
     barcodes: list[str] | None = None,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().create_product(
+    return await stock_client.create_product(
         StockProductCreateArgs(
             name=name,
             sku=sku,
@@ -146,17 +148,16 @@ async def stock_products_create(
     effects=["read"],
 )
 async def stock_locations_list(
-    *, state: ExecutionState, warehouse_id: str | None = None
+    *, state: ExecutionState, warehouse_id: str | None = None, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().list_locations(warehouse_id)
+    return await stock_client.list_locations(warehouse_id)
 
 
 @tool(
     name="stock_transfers_list",
     description=(
-        "Lists stock transfers (documents grouping moves). Filter by "
-        "warehouse_id and/or state."
+        "Lists stock transfers (documents grouping moves). Filter by warehouse_id and/or state."
     ),
     tags=_TAGS,
     permission=_PERM,
@@ -170,9 +171,10 @@ async def stock_transfers_list(
     transfer_state: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().list_transfers(
+    return await stock_client.list_transfers(
         StockTransfersListArgs(
             warehouse_id=warehouse_id,
             transfer_state=transfer_state,
@@ -205,9 +207,10 @@ async def stock_transfers_create(
     origin_document_type: str | None = None,
     origin_document_id: str | None = None,
     barcode: str | None = None,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().create_transfer(
+    return await stock_client.create_transfer(
         StockTransferCreateArgs(
             warehouse_id=warehouse_id,
             operation_type_id=operation_type_id,
@@ -231,17 +234,16 @@ async def stock_transfers_create(
     effects=["write"],
 )
 async def stock_transfers_confirm(
-    *, state: ExecutionState, transfer_id: str
+    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().confirm_transfer(transfer_id)
+    return await stock_client.confirm_transfer(transfer_id)
 
 
 @tool(
     name="stock_transfers_assign",
     description=(
-        "Runs reservation/putaway for a confirmed transfer (moves -> assigned/"
-        "partially_available)."
+        "Runs reservation/putaway for a confirmed transfer (moves -> assigned/partially_available)."
     ),
     tags=_TAGS,
     permission=_PERM,
@@ -249,10 +251,10 @@ async def stock_transfers_confirm(
     effects=["write"],
 )
 async def stock_transfers_assign(
-    *, state: ExecutionState, transfer_id: str
+    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().assign_transfer(transfer_id)
+    return await stock_client.assign_transfer(transfer_id)
 
 
 @tool(
@@ -267,10 +269,10 @@ async def stock_transfers_assign(
     effects=["write"],
 )
 async def stock_transfers_validate(
-    *, state: ExecutionState, transfer_id: str
+    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().validate_transfer(transfer_id)
+    return await stock_client.validate_transfer(transfer_id)
 
 
 @tool(
@@ -282,10 +284,10 @@ async def stock_transfers_validate(
     effects=["write"],
 )
 async def stock_transfers_cancel(
-    *, state: ExecutionState, transfer_id: str
+    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().cancel_transfer(transfer_id)
+    return await stock_client.cancel_transfer(transfer_id)
 
 
 @tool(
@@ -301,10 +303,10 @@ async def stock_transfers_cancel(
     effects=["read"],
 )
 async def stock_barcode_resolve(
-    *, state: ExecutionState, barcode: str
+    *, state: ExecutionState, barcode: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().barcode_resolve(barcode)
+    return await stock_client.barcode_resolve(barcode)
 
 
 @tool(
@@ -319,10 +321,10 @@ async def stock_barcode_resolve(
     effects=["write"],
 )
 async def stock_move_apply_decision(
-    *, state: ExecutionState, move_id: str, location_id: str
+    *, state: ExecutionState, move_id: str, location_id: str, stock_client: StockClient
 ) -> JsonObject:
     _ = state
-    return await StockClient().move_apply_decision(
+    return await stock_client.move_apply_decision(
         StockMoveApplyDecisionArgs(move_id=move_id, location_id=location_id)
     )
 
@@ -330,8 +332,7 @@ async def stock_move_apply_decision(
 @tool(
     name="stock_valuation_product_value",
     description=(
-        "Current stock value for a product: quantity, value, avg_cost "
-        "(optionally per warehouse)."
+        "Current stock value for a product: quantity, value, avg_cost (optionally per warehouse)."
     ),
     tags=_TAGS,
     permission=_PERM,
@@ -343,12 +344,11 @@ async def stock_valuation_product_value(
     state: ExecutionState,
     product_id: str,
     warehouse_id: str | None = None,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().valuation_product_value(
-        StockValuationProductValueArgs(
-            product_id=product_id, warehouse_id=warehouse_id
-        )
+    return await stock_client.valuation_product_value(
+        StockValuationProductValueArgs(product_id=product_id, warehouse_id=warehouse_id)
     )
 
 
@@ -370,9 +370,10 @@ async def stock_valuation_layers_list(
     warehouse_id: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    stock_client: StockClient,
 ) -> JsonObject:
     _ = state
-    return await StockClient().valuation_layers(
+    return await stock_client.valuation_layers(
         StockValuationLayersListArgs(
             product_id=product_id,
             warehouse_id=warehouse_id,

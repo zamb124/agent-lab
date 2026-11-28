@@ -33,7 +33,7 @@ def _create_body(flow_id: str, name: str, prompt: str) -> dict[str, object]:
         "description": "catalog command",
         "entry": "main",
         "nodes": {
-            "main": {"type": "llm_node", "prompt": prompt, "tools": []},
+            "main": {"node_type": "llm_node", "prompt": prompt, "tools": []},
         },
         "edges": [{"from_node": "main", "to_node": None}],
     }
@@ -152,7 +152,7 @@ async def test_catalog_create_unknown_tool_is_invalid_payload(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "x",
                     "tools": ["nonexistent_tool_catalog_cmd"],
                 }

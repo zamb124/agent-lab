@@ -26,9 +26,7 @@ from core.namespace import ensure_personal_namespace_for_user
 from core.short_links.models import PlatformShortLink
 from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_session_to_company
 from core.utils.invite_tokens import (
-    burn_invite_token,
     get_invite_token_service,
-    invite_jti_already_used,
 )
 from core.websocket import WsCommandError
 
@@ -116,7 +114,7 @@ async def preview_invite(
     except (jwt.InvalidTokenError, ValueError):
         raise WsCommandError("forbidden", "Invalid invite link", error_code="forbidden")
 
-    if await invite_jti_already_used(invite.jti):
+    if await svc.jti_already_used(invite.jti):
         raise WsCommandError("gone", "Invite link has already been used", error_code="gone")
 
     company = await Company.get(invite.company_id)
@@ -204,7 +202,7 @@ async def accept_invite(
         1,
         int((invite.exp - datetime.now(timezone.utc)).total_seconds()),
     )
-    burned = await burn_invite_token(invite.jti, ttl_seconds=remaining_seconds)
+    burned = await svc.burn(invite.jti, ttl_seconds=remaining_seconds)
     if not burned:
         raise WsCommandError("gone", "Invite link has already been used", error_code="gone")
 

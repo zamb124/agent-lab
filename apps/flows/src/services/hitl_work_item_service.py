@@ -41,6 +41,7 @@ from core.worktracker.models import (
     WorkItemInteractionSpec,
     WorkItemKind,
     WorkItemResolution,
+    WorkItemState,
 )
 from core.worktracker.service import WorkItemService
 
@@ -48,6 +49,17 @@ logger = get_logger(__name__)
 
 WORK_ITEM_COMPLETED_BINDING_PATH = "platform:events"
 HANDOFF_PREVIEW_MAX_LEN = 200
+
+
+def hitl_interrupt_snapshot_from_work_item(work_item: WorkItem) -> HitlInterruptSnapshot:
+    """Snapshot interrupt'а из hook.binding HITL WorkItem."""
+    for hook in work_item.hooks:
+        snapshot_raw = hook.binding.get("interrupt_snapshot")
+        if isinstance(snapshot_raw, dict):
+            return HitlInterruptSnapshot.model_validate(snapshot_raw)
+    raise ValueError(
+        f"WorkItem {work_item.work_item_id!r} without interrupt_snapshot in hook.binding"
+    )
 
 _HANDOFF_MODE_TO_INTERACTION: dict[HandoffMode, WorkItemInteractionMode] = {
     HandoffMode.SINGLE_REPLY: WorkItemInteractionMode.SINGLE_REPLY,
@@ -162,6 +174,56 @@ class HitlWorkItemService:
             work_item_id=work_item.work_item_id,
         )
         return cid, work_item.work_item_id
+
+    async def consume_completed_handoff(
+        self,
+        state: ExecutionState,
+        *,
+        node_id: str,
+    ) -> WorkItem | None:
+        """Exactly-once consumption resume-сигнала operator handoff.
+
+        `hitl_handoff_correlation_id` — per-generation сигнал: платформа ставит его
+        только в первой генерации после resume из operator_task interrupt. Первый
+        consumer (hitl_node / hitl_operator_task / LLM resume-path) валидирует
+        завершение WorkItem, очищает сигнал и возвращает WorkItem; дальнейшие вызовы
+        в той же генерации уже видят None и регистрируют новые handoff'ы.
+
+        Возвращает завершённый WorkItem при consumed-сигнале, иначе None.
+        """
+        cid = state.hitl_handoff_correlation_id
+        if not isinstance(cid, str) or not cid.strip():
+            return None
+        ctx = get_context()
+        if ctx is None or ctx.active_company is None:
+            raise ValueError("consume_completed_handoff: Context with active_company is required")
+        company_id = ctx.active_company.company_id
+        cid_str = cid.strip()
+        item = await WorkItem.any_by_correlation_id(company_id, cid_str)
+        if item is None:
+            raise ValueError(
+                f"HITL resume with correlation_id={cid_str!r}: operator task not found"
+            )
+        if item.state is not WorkItemState.DONE:
+            raise ValueError(
+                "HITL resume: operator task is not completed yet "
+                + f"(state={item.state.value!r}, correlation_id={cid_str!r})"
+            )
+        snapshot = hitl_interrupt_snapshot_from_work_item(item)
+        if snapshot.node_id != node_id:
+            raise ValueError(
+                "HITL resume node mismatch: "
+                + f"snapshot node={snapshot.node_id!r}, consuming node={node_id!r}"
+            )
+        state.hitl_handoff_correlation_id = None
+        logger.info(
+            "hitl.work_item.consumed",
+            work_item_id=item.work_item_id,
+            correlation_id=cid_str,
+            node_id=node_id,
+            session_id=state.session_id,
+        )
+        return item
 
     async def resume_from_completion(
         self,

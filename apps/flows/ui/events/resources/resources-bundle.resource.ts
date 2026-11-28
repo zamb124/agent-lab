@@ -30,8 +30,8 @@ export const resourcesBundleResource = createResourceCollection({
     },
     listQuery: (payload) => {
         const query: any = { limit: 200, offset: 0 };
-        if (payload && typeof payload === 'object' && typeof payload.type === 'string') {
-            query.type = payload.type;
+        if (payload && typeof payload === 'object' && typeof payload.resource_type === 'string') {
+            query.resource_type = payload.resource_type;
         }
         return query;
     },

@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from typing import ParamSpec, TypeVar
 
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
+from core.clients.process_store import ProcessStore
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_TASK_LOCK_ACQUIRED,
@@ -65,73 +65,73 @@ class SessionLockTimeoutError(RuntimeError):
         self.session_id: str = session_id
 
 
-_redis_client: RedisClient | None = None
+class SessionLockStore:
+    """Мьютекс session_id в Redis процесса."""
+
+    def __init__(self, redis_client: RedisClient) -> None:
+        self._redis: RedisClient = redis_client
+
+    async def try_acquire(self, session_id: str, token: str) -> bool:
+        acquired = await self._redis.set_nx(_lock_key(session_id), token, LOCK_TTL_SECONDS)
+        if acquired:
+            logger.debug("session_lock.acquired", session_id=session_id)
+        return acquired
+
+    async def wait_acquire(self, session_id: str, token: str) -> None:
+        """Ждать и захватить lock; при таймауте — SessionLockTimeoutError."""
+        delay_ms = LOCK_WAIT_INITIAL_MS
+        total_waited = 0.0
+
+        while total_waited < LOCK_WAIT_TIMEOUT_SECONDS:
+            if await self.try_acquire(session_id, token):
+                return
+
+            await asyncio.sleep(delay_ms / 1000)
+            total_waited += delay_ms / 1000
+            delay_ms = min(delay_ms * 2, LOCK_WAIT_MAX_MS)
+
+        logger.error("session_lock.acquire_failed", session_id=session_id)
+        raise SessionLockTimeoutError(session_id, LOCK_WAIT_TIMEOUT_SECONDS)
+
+    async def release(self, session_id: str, token: str) -> None:
+        """Освободить lock сессии, если владелец — этот токен."""
+        released = await self._redis.eval(_RELEASE_IF_OWNER, 1, _lock_key(session_id), token)
+        if released != 1:
+            logger.warning(
+                "session_lock.release_not_owner",
+                session_id=session_id,
+                reason="lock expired or reacquired by another worker",
+            )
+        else:
+            logger.debug("session_lock.released", session_id=session_id)
 
 
-async def _redis() -> RedisClient:
-    """Redis для session-lock: один lazy-клиент на процесс воркера."""
-    global _redis_client
-    if _redis_client is None:
-        client = RedisClient(get_settings().database.redis_url)
-        await client.connect()
-        _redis_client = client
-    return _redis_client
+_installed: ProcessStore[SessionLockStore] = ProcessStore("SessionLockStore")
+
+
+def install_session_lock(store: SessionLockStore) -> None:
+    _installed.install(store)
+
+
+def reset_session_lock() -> None:
+    _installed.reset()
+
+
+def require_session_lock() -> SessionLockStore:
+    return _installed.require()
 
 
 def _lock_key(session_id: str) -> str:
     return f"session_lock:{session_id}"
 
 
-async def _try_acquire_lock(session_id: str, token: str) -> bool:
-    redis_client = await _redis()
-    acquired = await redis_client.set_nx(
-        _lock_key(session_id), token, LOCK_TTL_SECONDS
-    )
-    if acquired:
-        logger.debug("session_lock.acquired", session_id=session_id)
-    return acquired
-
-
-async def _wait_for_lock(session_id: str, token: str) -> None:
-    """Ждать и захватить lock; при таймауте — SessionLockTimeoutError."""
-    delay_ms = LOCK_WAIT_INITIAL_MS
-    total_waited = 0.0
-
-    while total_waited < LOCK_WAIT_TIMEOUT_SECONDS:
-        if await _try_acquire_lock(session_id, token):
-            return
-
-        # Ждем с экспоненциальной задержкой
-        await asyncio.sleep(delay_ms / 1000)
-        total_waited += delay_ms / 1000
-        delay_ms = min(delay_ms * 2, LOCK_WAIT_MAX_MS)
-
-    logger.error("session_lock.acquire_failed", session_id=session_id)
-    raise SessionLockTimeoutError(session_id, LOCK_WAIT_TIMEOUT_SECONDS)
-
-
-async def _release_lock(session_id: str, token: str) -> None:
-    """Освободить lock сессии, если владелец — этот токен."""
-    redis_client = await _redis()
-    released = await redis_client.eval(
-        _RELEASE_IF_OWNER, 1, _lock_key(session_id), token
-    )
-    if released != 1:
-        logger.warning(
-            "session_lock.release_not_owner",
-            session_id=session_id,
-            reason="lock expired or reacquired by another worker",
-        )
-    else:
-        logger.debug("session_lock.released", session_id=session_id)
-
-
 @asynccontextmanager
 async def session_lock(session_id: str) -> AsyncGenerator[None]:
     """Держать session-lock на время исполнения тела задачи."""
+    store = require_session_lock()
     token = uuid.uuid4().hex
     lock_wait_start = time.perf_counter()
-    await _wait_for_lock(session_id, token)
+    await store.wait_acquire(session_id, token)
     lock_wait_ms = round((time.perf_counter() - lock_wait_start) * 1000.0, 3)
     # task_id/task_name/task_queue подставляет скоуп LoggingMiddleware.
     logger.info(
@@ -144,7 +144,7 @@ async def session_lock(session_id: str) -> AsyncGenerator[None]:
     try:
         yield
     finally:
-        await _release_lock(session_id, token)
+        await store.release(session_id, token)
 
 
 def wrap_with_session_lock(

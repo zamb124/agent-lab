@@ -19,18 +19,85 @@ export const flowUIDrawerStyles = css`
             inset: auto auto calc(22px + var(--drawer-bottom-inset, 0px)) 22px;
         }
         .launcher {
-            width: 58px; height: 58px; padding: 0; border: 1px solid var(--flow-ui-logo-disc-border, rgba(255, 255, 255, 0.14));
+            position: relative;
+            width: 58px; height: 58px; padding: 0; border: 1px solid var(--flow-ui-logo-disc-border, rgba(255, 255, 255, 0.18));
             border-radius: 50%; cursor: pointer; display: grid; place-items: center;
-            background: var(--flow-ui-logo-disc-bg, #0c0c0f);
+            background: var(--flow-ui-logo-disc-bg, linear-gradient(145deg, rgba(32, 32, 42, 0.92) 0%, rgba(12, 12, 15, 0.94) 100%));
+            backdrop-filter: blur(12px) saturate(1.4);
+            -webkit-backdrop-filter: blur(12px) saturate(1.4);
             box-shadow: var(
                 --flow-ui-logo-disc-shadow,
-                0 1px 0 rgba(255, 255, 255, 0.1) inset,
-                0 14px 36px rgba(0, 0, 0, 0.45),
-                0 4px 12px rgba(0, 0, 0, 0.3)
+                0 1px 0 rgba(255, 255, 255, 0.12) inset,
+                0 14px 36px rgba(0, 0, 0, 0.42),
+                0 4px 12px rgba(0, 0, 0, 0.28),
+                0 0 28px color-mix(in srgb, var(--flow-ui-accent, #8b8cf5) 22%, transparent)
             );
             overflow: visible;
             touch-action: none;
             pointer-events: auto;
+            transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+            animation: flowUILauncherPopIn 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 350ms backwards;
+        }
+        @keyframes flowUILauncherPopIn {
+            from { opacity: 0; transform: scale(0); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        @media (hover: hover) {
+                .launcher:hover {
+                    transform: scale(1.08);
+                    border-color: var(--flow-ui-logo-disc-border-hover, rgba(255, 255, 255, 0.3));
+                    box-shadow: var(
+                        --flow-ui-logo-disc-shadow-hover,
+                        0 1px 0 rgba(255, 255, 255, 0.14) inset,
+                        0 18px 44px rgba(0, 0, 0, 0.46),
+                        0 6px 16px rgba(0, 0, 0, 0.3),
+                        0 0 40px color-mix(in srgb, var(--flow-ui-accent, #8b8cf5) 38%, transparent)
+                    );
+                }
+        }
+        .launcher:active {
+            transform: scale(0.88);
+            transition-duration: 90ms;
+        }
+        .launcher:focus-visible {
+            outline: 2px solid var(--flow-ui-accent, #8b8cf5);
+            outline-offset: 3px;
+        }
+        .launcher__close {
+            position: absolute;
+            left: 50%; top: 50%;
+            margin: -10px 0 0 -10px;
+            width: 20px; height: 20px;
+            opacity: 0;
+            transform: scale(0.5) rotate(-90deg);
+            transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+        .launcher__close::before,
+        .launcher__close::after {
+            content: '';
+            position: absolute;
+            left: 50%; top: 50%;
+            width: 18px; height: 2.5px;
+            border-radius: 2px;
+            background: var(--flow-ui-logo-disc-fg, #ffffff);
+            transform: translate(-50%, -50%) rotate(45deg);
+        }
+        .launcher__close::after {
+            transform: translate(-50%, -50%) rotate(-45deg);
+        }
+        .launcher img {
+            transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        :host([open]) .launcher img {
+            opacity: 0;
+            transform: scale(0.5) rotate(90deg);
+        }
+        :host([open]) .launcher .launcher__close {
+            opacity: 1;
+            transform: scale(1) rotate(0deg);
         }
         :host([data-drawer-gestures='on']) .launcher {
             position: absolute;
@@ -41,11 +108,12 @@ export const flowUIDrawerStyles = css`
         }
         .launcher img {
             width: 34px; height: 34px; object-fit: contain; display: block; pointer-events: none;
+            filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
         }
         .panel {
             position: absolute; right: 0; bottom: 70px; width: min(430px, calc(100vw - 24px));
             height: min(720px, calc(100vh - 110px)); transform-origin: bottom right;
-            transition: opacity .18s ease, transform .18s ease;
+            transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1), transform .26s cubic-bezier(0.22, 1.2, 0.36, 1);
             display: flex;
             flex-direction: column;
             min-height: 0;
@@ -63,12 +131,12 @@ export const flowUIDrawerStyles = css`
             right: auto; left: 0; transform-origin: bottom left;
         }
         :host(:not([open])) .panel {
-            opacity: 0; transform: translateY(12px) scale(.98); pointer-events: none;
+            opacity: 0; transform: translateY(16px) scale(.96); pointer-events: none;
             /* visibility — единственный способ выключить hit-testing поддерева:
                потомки с pointer-events:auto (topbar, кнопки) переоткрывают его
                внутри pointer-events:none родителя, visibility им не перебить. */
             visibility: hidden;
-            transition: opacity .18s ease, transform .18s ease, visibility 0s linear .18s;
+            transition: opacity .16s cubic-bezier(0.4, 0, 1, 1), transform .16s cubic-bezier(0.4, 0, 1, 1), visibility 0s linear .16s;
         }
         :host([expanded][open]) {
             inset: 0;
@@ -152,5 +220,13 @@ export const flowUIDrawerStyles = css`
             }
             .resize-handle { display: none; }
         }
-        @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+        @media (prefers-reduced-motion: reduce) {
+            .panel { transition: none; }
+            .launcher {
+                transition: none;
+                animation: none;
+            }
+            .launcher img,
+            .launcher__close { transition: none; }
+        }
     `;

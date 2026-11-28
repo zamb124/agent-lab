@@ -219,7 +219,7 @@ class ShopService:
 
     async def _check_badge_references(self, shop: Shop) -> None:
         keys = {b["key"] for b in shop.badges}
-        products = await ShopProduct.objects.filter(shop_id=shop.shop_id).all()
+        products = await ShopProduct.list_by_shop_by_sort_asc(shop.shop_id)
         orphans = [p.product_id for p in products if any(b not in keys for b in p.badges)]
         if orphans:
             raise PlatformConflictError(
@@ -768,9 +768,7 @@ class ShopService:
         if not groups:
             return []
         group_ids = [g.shop_modifier_group_id for g in groups]
-        options = (
-            await ShopModifierOption.objects.filter(group_id__in=group_ids).order_by("sort").all()
-        )
+        options = await ShopModifierOption.list_for_groups_by_sort_asc(group_ids)
         by_group: dict[str, list[ShopModifierOption]] = {}
         for o in options:
             by_group.setdefault(o.group_id, []).append(o)
@@ -830,7 +828,7 @@ class ShopService:
     async def delete_modifier_group(self, company_id: str, shop_id: str, group_id: str) -> None:
         _ = await self.get_shop(company_id, shop_id)
         group = await self._get_modifier_group(shop_id, group_id)
-        links = await ShopProductModifierGroup.objects.filter(group_id=group_id).all()
+        links = await ShopProductModifierGroup.list_by_groups([group_id])
         for link in links:
             _ = await link.delete()
         options = await ShopModifierOption.list_by_group_by_sort_asc(group_id)
@@ -981,7 +979,7 @@ class ShopService:
             sort=sort,
             priority=payload.priority,
             stacking=PromoStacking(payload.stacking),
-            window=payload.window,
+            active_window=payload.window,
             condition=payload.condition,
             action=payload.action,
             created_at=now,
@@ -1003,6 +1001,8 @@ class ShopService:
         _ = patch.pop("shop_promo_id", None)
         if "stacking" in patch and patch["stacking"] is not None:
             patch["stacking"] = PromoStacking(patch["stacking"])
+        if "window" in patch:
+            patch["active_window"] = patch.pop("window")
         for field, value in patch.items():
             setattr(promo, field, value)
         promo.updated_at = utcnow()
@@ -1048,7 +1048,7 @@ class ShopService:
 
     async def remove_domain(self, company_id: str, shop_id: str, domain_id: str) -> None:
         _ = await self.get_shop(company_id, shop_id)
-        record = await ShopDomain.objects.filter(shop_domain_id=domain_id).get_or_none()
+        record = await ShopDomain.get_by_id(domain_id)
         if record is None or record.shop_id != shop_id:
             raise PlatformNotFoundError("Domain not found", error_code="domain_not_found")
         _ = await record.delete()

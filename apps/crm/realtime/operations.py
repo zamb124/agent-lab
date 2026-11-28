@@ -761,26 +761,24 @@ async def _list_entity_types_page(
     offset: int,
 ) -> OffsetPage[EntityTypeResponse]:
     company_id = _company_scope().company_id
-    listed = (
-        EntityType.query_by_namespace_in_company(company_id, namespace=namespace)
-        .order_by("-is_system", "type_id")
-        .limit(limit)
-        .offset(offset)
+    page = await EntityType.page_by_is_system_desc_and_type_id_asc(
+        company_id, namespace=namespace, limit=limit, offset=offset
     )
-    total_rows = EntityType.query_by_namespace_in_company(company_id, namespace=namespace)
-    page, total = await asyncio.gather(listed.all(), total_rows.count())
-    if len(page) == 0:
+    if len(page.items) == 0:
         return OffsetPage[EntityTypeResponse](
             items=[],
-            total=total,
+            total=page.total,
             limit=limit,
             offset=offset,
         )
-    parent_maps = await _parent_maps_for_types(page)
-    await _backfill_missing_colors(page)
+    parent_maps = await _parent_maps_for_types(page.items)
+    await _backfill_missing_colors(page.items)
     return OffsetPage[EntityTypeResponse](
-        items=[_entity_type_to_response(item, parent_maps[item.namespace]) for item in page],
-        total=total,
+        items=[
+            _entity_type_to_response(item, parent_maps[item.namespace])
+            for item in page.items
+        ],
+        total=page.total,
         limit=limit,
         offset=offset,
     )
@@ -791,11 +789,11 @@ async def _require_entity_type(
     type_id: str,
     namespace: str,
 ) -> EntityType:
-    entity_type = await EntityType.query_by_company_namespace_and_type_id(
+    entity_type = await EntityType.by_company_namespace_and_type_id(
         company_id=_company_scope().company_id,
         namespace=namespace,
         type_id=type_id,
-    ).get_or_none()
+    )
     if entity_type is None:
         raise_not_found(PlatformNotFoundError("EntityType not found"))
     return entity_type
@@ -863,11 +861,11 @@ async def op_entity_types_create(
     scope = _company_scope()
     _ = di
     namespace = _normalize_namespace(payload.namespace)
-    existing = await EntityType.query_by_company_namespace_and_type_id(
+    existing = await EntityType.by_company_namespace_and_type_id(
         company_id=scope.company_id,
         namespace=namespace,
         type_id=payload.type_id,
-    ).get_or_none()
+    )
     if existing is not None:
         raise_conflict(
             PlatformConflictError(
@@ -1290,7 +1288,7 @@ async def op_entities_query(
             filters=filters_dict,
         )
         if payload.query is None or payload.query.strip() == "":
-            entities, next_cursor, has_more = await di.entity_service.list_entities(
+            listed = await di.entity_service.list_entities(
                 entity_type=payload.entity_type,
                 entity_subtype=payload.entity_subtype,
                 namespace=payload.namespace,
@@ -1301,13 +1299,13 @@ async def op_entities_query(
             )
             items = await build_entity_responses_with_semantic_index(
                 di.crm_rag_provider,
-                entities,
+                listed.items,
                 crm_work_item_service=di.crm_work_item_service,
             )
             return CursorPage[EntityResponse](
                 items=items,
-                next_cursor=next_cursor,
-                has_more=has_more,
+                next_cursor=listed.next_cursor,
+                has_more=listed.has_more,
             )
         if payload.cursor is not None:
             raise_invalid(ValueError("cursor is not supported for search query mode"))
@@ -1947,10 +1945,10 @@ async def op_entities_relationships(
         )
     except AuthzDenied as exc:
         raise_forbidden(exc)
-    rows = await Relationship.query_touching_in_company(
+    rows = await Relationship.list_touching_in_company_unordered(
         payload.entity_id,
         scope.company_id,
-    ).all()
+    )
     return CrmEntityRelationshipsResponse(relationships=rows)
 
 
@@ -2022,10 +2020,10 @@ async def op_relationships_list(
     if payload.namespace is not None and payload.namespace.strip() == "":
         raise_invalid(ValueError("namespace must not be empty"))
     if payload.entity_id is not None and payload.entity_id != "":
-        relationships = await Relationship.query_touching_in_company(
+        relationships = await Relationship.list_touching_in_company_unordered(
             payload.entity_id,
             _company_scope().company_id,
-        ).all()
+        )
         if payload.namespace is not None:
             relationships = [row for row in relationships if row.namespace == payload.namespace]
         return CursorPage[Relationship](
@@ -2071,10 +2069,10 @@ async def op_relationships_create(
     _ = user
     _ = di
     scope = _company_scope()
-    all_types = await RelationshipType.query_by_system_in_company(
+    all_types = await RelationshipType.list_unordered(
         scope.company_id,
         include_system=True,
-    ).all()
+    )
     valid_type_ids = {row.type_id for row in all_types}
     if payload.relationship_type not in valid_type_ids:
         raise_invalid(ValueError(f"Unknown relationship_type: {payload.relationship_type}"))

@@ -49,11 +49,11 @@ class RAGResource:
         search_options: RAGSearchOptions | None = None,
         filters: RAGMetadataFilter | None = None,
         index_profile_config: JsonObject | None = None,
-        rag_client: RagClient | None = None,
+        rag_client: RagClient,
     ) -> None:
         self._namespace_service: NamespaceService = namespace_service
         self._billing_service: BillingService = billing_service
-        self._rag_client: RagClient = rag_client if rag_client is not None else RagClient()
+        self._rag_client: RagClient = rag_client
         self._bind: RagResourceBindParams = RagResourceBindParams(
             namespace=namespace,
             provider=provider,

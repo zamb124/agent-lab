@@ -8,7 +8,7 @@ from tests.flows.fixtures.dataflow_graphs import graph_issue_assert, inspect, is
 def test_issue_missing_variable():
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "input_mapping": {"key": "@var:undeclared"}}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "input_mapping": {"key": "@var:undeclared"}}},
     )
     issue_assert(result.nodes["llm_1"], "missing_variable", target="key")
 
@@ -18,7 +18,7 @@ def test_issue_missing_state_path_in_config_url():
         entry="api_1",
         nodes_payload={
             "api_1": {
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "https://example.test/@state:missing_token",
                 "method": "GET",
             },
@@ -32,7 +32,7 @@ def test_issue_missing_var_path_in_headers():
         entry="api_1",
         nodes_payload={
             "api_1": {
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "https://example.test",
                 "method": "GET",
                 "headers": {"Authorization": "@var:secret_key"},
@@ -48,7 +48,7 @@ def test_issue_frozen_state_write_via_output_mapping():
         entry="code_1",
         nodes_payload={
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s): return {}",
                 "output_mapping": {"x": "session_id"},
@@ -62,8 +62,8 @@ def test_issue_unreachable_node():
     result = inspect(
         entry="a",
         nodes_payload={
-            "a": {"type": "llm_node", "prompt": "ok"},
-            "orphan": {"type": "llm_node", "prompt": "lost"},
+            "a": {"node_type": "llm_node", "prompt": "ok"},
+            "orphan": {"node_type": "llm_node", "prompt": "lost"},
         },
         edges_payload=[{"from_node": "a", "to_node": None}],
     )
@@ -73,14 +73,14 @@ def test_issue_unreachable_node():
 def test_issue_missing_entry_graph_level():
     from apps.flows.src.services.flow_dataflow_inspector import _graph_issues
 
-    issues = _graph_issues(None, {"a": {"type": "llm_node"}})
+    issues = _graph_issues(None, {"a": {"node_type": "llm_node"}})
     assert any(issue.code == "missing_entry" for issue in issues)
 
 
 def test_issue_entry_not_found_graph_level():
     result = inspect(
         entry="missing",
-        nodes_payload={"a": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"a": {"node_type": "llm_node", "prompt": "ok"}},
         edges_payload=[],
     )
     graph_issue_assert(result, "entry_not_found")
@@ -91,9 +91,9 @@ def test_issue_llm_tools_dynamic_state():
         entry="llm_1",
         nodes_payload={
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "ok",
-                "tools": [{"tool_id": "tool_1", "type": "code", "language": "python", "code": "async def run(a,s): return {}"}],
+                "tools": [{"tool_id": "tool_1", "node_type": "code", "language": "python", "code": "async def run(a,s): return {}"}],
             },
         },
     )
@@ -105,9 +105,9 @@ def test_issue_llm_tool_dynamic_state_for_flow_tool():
         entry="llm_1",
         nodes_payload={
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "ok",
-                "tools": [{"tool_id": "nested", "type": "flow", "flow_id": "child_flow"}],
+                "tools": [{"tool_id": "nested", "node_type": "flow", "flow_id": "child_flow"}],
             },
         },
     )
@@ -119,7 +119,7 @@ def test_issue_code_return_dynamic():
         entry="code_1",
         nodes_payload={
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    return some_dynamic()",
             },
@@ -132,7 +132,7 @@ def test_issue_external_api_response_dynamic():
     result = inspect(
         entry="api_1",
         nodes_payload={
-            "api_1": {"type": "external_api", "url": "https://example.test", "method": "GET"},
+            "api_1": {"node_type": "external_api", "url": "https://example.test", "method": "GET"},
         },
     )
     issue_assert(result.nodes["api_1"], "external_api_response_dynamic")
@@ -141,7 +141,7 @@ def test_issue_external_api_response_dynamic():
 def test_issue_channel_result_dynamic():
     result = inspect(
         entry="ch_1",
-        nodes_payload={"ch_1": {"type": "channel", "channel": "telegram", "action": "send"}},
+        nodes_payload={"ch_1": {"node_type": "channel", "channel": "telegram", "action": "send"}},
     )
     issue_assert(result.nodes["ch_1"], "channel_result_dynamic")
 
@@ -151,7 +151,7 @@ def test_issue_nested_flow_static_expanded():
         entry="flow_1",
         nodes_payload={
             "flow_1": {
-                "type": "flow",
+                "node_type": "flow",
                 "flow_id": "nested",
                 "__dataflow_nested": {
                     "nodes": {
@@ -169,7 +169,7 @@ def test_issue_nested_flow_static_expanded():
 def test_issue_nested_flow_state_dynamic():
     result = inspect(
         entry="flow_1",
-        nodes_payload={"flow_1": {"type": "flow", "flow_id": "nested"}},
+        nodes_payload={"flow_1": {"node_type": "flow", "flow_id": "nested"}},
     )
     issue_assert(result.nodes["flow_1"], "nested_flow_state_dynamic")
 
@@ -177,7 +177,7 @@ def test_issue_nested_flow_state_dynamic():
 def test_issue_hitl_interrupt():
     result = inspect(
         entry="hitl_1",
-        nodes_payload={"hitl_1": {"type": "hitl_node", "work_queue_slug": "ops"}},
+        nodes_payload={"hitl_1": {"node_type": "hitl_node", "work_queue_slug": "ops"}},
     )
     issue_assert(result.nodes["hitl_1"], "hitl_interrupt")
 

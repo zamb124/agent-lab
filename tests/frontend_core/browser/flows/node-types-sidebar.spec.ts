@@ -15,7 +15,7 @@ import {q, qs, shadow, type TestEl} from '../helpers/dom.js';
 const NODE_TYPE_ITEMS = [
     {
         category: 'sources',
-        type: 'datasource',
+        node_type: 'datasource',
         connector_id: 'postgres',
         name: 'PostgreSQL',
         icon: 'postgres',
@@ -26,7 +26,7 @@ const NODE_TYPE_ITEMS = [
     },
     {
         category: 'sources',
-        type: 'datasource',
+        node_type: 'datasource',
         connector_id: 'mysql',
         name: 'MySQL',
         icon: 'mysql',
@@ -37,7 +37,7 @@ const NODE_TYPE_ITEMS = [
     },
     {
         category: 'sources',
-        type: 'datasource',
+        node_type: 'datasource',
         connector_id: 'clickhouse',
         name: 'ClickHouse',
         icon: 'clickhouse',

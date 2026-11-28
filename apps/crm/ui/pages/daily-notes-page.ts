@@ -1071,7 +1071,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             if (typeof task.status !== 'string' || !ACTIVE_ANALYZE_TASK_STATUSES.has(task.status)) {
                 continue;
             }
-            const data = isPlainRecord(task.data) ? task.data : null;
+            const data = isPlainRecord(task.payload) ? task.payload : null;
             const noteId = data !== null && typeof data.note_id === 'string' ? data.note_id : '';
             if (noteId.length === 0) {
                 continue;

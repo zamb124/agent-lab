@@ -1,6 +1,8 @@
 """HTTP API capability-gateway."""
 
 from fastapi import APIRouter, Request
+
+from core.config.testing import is_testing
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract as otel_extract
 
@@ -14,7 +16,7 @@ from core.capabilities import (
 )
 from core.clients.service_client import ServiceClientError
 from core.types import JsonObject
-from core.websocket import WsCommandError
+from core.websocket import WsCommandError, raise_not_found
 
 router = APIRouter(prefix="/capabilities", tags=["capabilities"])
 
@@ -93,3 +95,14 @@ async def call_capability(
         raise
     finally:
         otel_context.detach(otel_token)
+@router.post("/echo")
+async def post_testing_echo(payload: JsonObject) -> JsonObject:
+    """Echo-endpoint тестового контура: единственный POST-positive target в sandbox.
+
+    Внешний интернет в тестах недоступен, а SSRF пропускает только origin самого
+    gateway: без echo-endpoint ни один тест (и ни один пример библиотеки) не может
+    исполнить POST с JSON-телом успешно. В production — not_found.
+    """
+    if not is_testing():
+        raise_not_found(ValueError("testing echo endpoint is not available outside the testing environment"))
+    return {"method": "POST", "echo": payload}

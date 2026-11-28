@@ -67,6 +67,7 @@ from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -193,6 +194,38 @@ class StockTransfer(PlatformModel):
         if state is not None:
             query = query.filter(state=state)
         return await query.count()
+
+    @classmethod
+    async def page_by_created_at_desc(
+        cls,
+        company_id: str,
+        *,
+        warehouse_id: str | None,
+        state: StockTransferState | None,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[StockTransfer]:
+        """Окно накладных компании, ORDER BY created_at DESC. total — число накладных фильтра. warehouse_id и state равные None не фильтруют. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_by_created_at_desc(
+            company_id,
+            warehouse_id=warehouse_id,
+            state=state,
+            limit=limit,
+            offset=offset,
+        )
+        total = await cls.count_by_warehouse_and_state(
+            company_id, warehouse_id=warehouse_id, state=state
+        )
+        return OffsetPage[StockTransfer](
+            items=[StockTransfer.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def _seq_name(cls, scope: LaneScope, prefix: str) -> str:

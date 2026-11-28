@@ -10,7 +10,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "llm_node_class": "apps.flows.bundles.example_custom_class.custom_flow.CustomFlowWithLogging",
       "prompt": "Ты полезный ассистент компании {company_name}. Отвечай кратко и по делу. Используй ask_user если нужна дополнительная информация.",
       "tools": [
@@ -20,10 +19,10 @@
         "model": "auto",
         "temperature": 0.3,
         "provider": "linnex_llm"
-      }
+      },
+      "node_type": "llm_node"
     },
     "preprocessor": {
-      "type": "llm_node",
       "llm_node_class": "apps.flows.bundles.example_custom_class.custom_flow.CustomFlowWithPreprocessing",
       "prompt": "Ты ассистент с предобработкой. Учитывай время суток в ответах.",
       "tools": [
@@ -33,7 +32,8 @@
         "model": "auto",
         "temperature": 0.5,
         "provider": "linnex_llm"
-      }
+      },
+      "node_type": "llm_node"
     }
   },
   "variables": {

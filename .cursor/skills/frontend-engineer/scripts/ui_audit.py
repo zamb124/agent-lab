@@ -10,6 +10,9 @@
                    наборы суффиксов с `.js` без `.ts`: такой гейт TS-файлы не видит.
   6. Мосты       — переходные резолверы, shim, import map, vendored-копии npm-пакетов.
   7. Без гейта   — нормы `[без гейта]` в UI-правилах.
+  8. Намерение   — честность состояния мутаций (`ui_factories.mdc` § Намерение и исход): reducer пишет
+                   итог мутации на `_requested`, мутация `silent: true` без показа `op.error`, намерение
+                   в полях компонента, возможности kit (предупреждение при уходе, затянувшееся ожидание).
 
 Отчёт, не гейт: выход 0. Ожидаемый файл или блок отсутствует — исключение: скрипт чинится вместе с кодом.
 
@@ -26,7 +29,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from scripts.gates.frontend.ui_canon_rules import RULES, iter_findings
+from scripts.gates.frontend.ui_canon_rules import RULES, blank_string_literals, iter_findings
 from scripts.tools.report_ui_kostyli import scope_of
 
 REPO = Path(__file__).resolve().parents[4]
@@ -85,6 +88,61 @@ BRIDGE_SCOPE: tuple[tuple[Path, tuple[str, ...]], ...] = (
 BRIDGE_FILES = (REPO / "vitest.config.ts", REPO / "web-test-runner.config.ts", REPO / "package.json")
 
 UI_RULES = ("frontend", "ui_factories", "ui_components", "ui_fields", "flow_ui")
+
+INTENT_REDUCER_ROOTS = (
+    REPO / "core/frontend/static/lib/events/reducers",
+    REPO / "core/frontend/static/lib/events/factories",
+    REPO / "core/frontend/static/lib/events/resources",
+    *sorted((REPO / "apps").glob("*/ui/events/resources")),
+)
+INTENT_VIEW_ROOTS = (
+    REPO / "core/frontend/static/lib/components",
+    *sorted((REPO / "apps").glob("*/ui/pages")),
+    *sorted((REPO / "apps").glob("*/ui/modals")),
+    *sorted((REPO / "apps").glob("*/ui/components")),
+)
+WS_EFFECT = REPO / "core/frontend/static/lib/events/effects/ws.effect.ts"
+# Ключи slice, которые reducer мутации пишет на `_requested`: ожидание, ошибка, последний запрос, запись намерения.
+INTENT_KEY = re.compile(
+    r"^(?:(?:busy|pending|loading|saving|submitting)\w*|\w*(?:Busy|Pending|Loading|Saving|InFlight|InProgress|LockEventId)\w*"
+    r"|refreshing|sending|syncing|uploading|deleting|moving|importing|exporting|generating|processing"
+    r"|error\w*|moveErrors|failureStatus|lastRequest\w*|lastListQuery)$"
+)
+# Значение ключа — сброс (`null`) или статус ожидания (`'validating'`, `{ status: 'pending' }`), а не итог.
+PENDING_VALUE = re.compile(r"^\s*null\s*$|^\s*'(?:pending|\w+ing)'\s*$|\b(?:status|state)\s*:\s*'(?:pending|\w+ing)'")
+# Локальные команды клиента исполняются без сервера: их итог применяется сразу.
+LOCAL_EVENT_PREFIXES = ("UI_", "I18N_", "WS_", "PWA_", "ROUTER_", "THEME_", "STORAGE_")
+READ_VERBS = frozenset({
+    "list", "load", "get", "search", "fetch", "query", "read", "preview", "stats", "count", "suggest", "lookup",
+    "resolve", "facets", "history", "status", "detail", "details", "info", "calculate", "matrix", "isochrone",
+    "export", "page", "feed", "summary", "poll", "check", "validate", "estimate", "probe", "tree", "graph", "browse",
+    "open", "select", "focus", "watch", "view", "expand", "collapse", "show", "hide",
+})
+READ_FACTORIES = frozenset({"CursorList", "Facets"})
+MUTATION_VERBS = frozenset({
+    "create", "update", "remove", "delete", "move", "reorder", "set", "add", "archive", "trash", "send", "assign",
+    "claim", "close", "approve", "reject", "toggle", "pin", "unpin", "star", "unstar", "rename", "save", "publish",
+    "unpublish", "invite", "revoke", "mark", "seen", "edit", "patch", "transition", "complete", "cancel", "restore",
+    "attach", "detach", "link", "unlink", "react", "reaction", "vote", "rank", "submit", "confirm", "accept",
+    "decline", "enable", "disable", "grant", "upsert", "clear", "reset", "rotate", "import", "bind", "unbind",
+    "join", "leave", "start", "stop", "pause", "resume", "retry", "resend", "apply", "merge", "duplicate", "copy",
+    "clone", "write", "change", "switch", "activate", "deactivate", "schedule", "snooze", "subscribe",
+    "unsubscribe", "follow", "unfollow", "mute", "unmute", "block", "unblock", "escalate", "release", "lock",
+    "unlock", "revert", "undo", "upload", "take", "favorite", "like",
+})
+EVENT_LABEL = re.compile(r"^[ \t]*case\s+([^:\n]+?)\s*:|\bevent\.type\s*===\s*([\w.]+|'[^'\n]+')", re.M)
+DEFAULT_LABEL = re.compile(r"^[ \t]*default\s*:", re.M)
+SPREAD_STATE = re.compile(r"\.\.\.state\b")
+OBJECT_KEY = re.compile(r"([A-Za-z_]\w*)\s*(?=[:,}])")
+FACTORY_CALL = re.compile(r"\bcreate(AsyncOp|CursorList|ResourceCollection|Form|Facets|Slice)\s*(?:<.*?>)?\s*\(")
+USE_OP_FIELD = re.compile(r"\b(_\w+)\s*(?::[^=;(]+)?=\s*this\.useOp\(\s*'([^']+)'")
+# Оптимистичное применение в компоненте: карта намерения в поле и сразу за ней — отправка мутации.
+COMPONENT_INTENT = re.compile(
+    r"this\._\w*(?:[Pp]ending|[Oo]ptimistic)\w*\s*=\s*(?:Object\.freeze\()?\{\s*\.\.\.this\._\w*(?:[Pp]ending|[Oo]ptimistic)"
+)
+COMPONENT_MUTATION_CALL = re.compile(r"\.(?:run|create|update|remove)\(")
+LINE_COMMENT = re.compile(r"(^|[ \t])//[^\n]*", re.M)
+BLOCK_COMMENT = re.compile(r"^[ \t]*/\*.*?\*/", re.M | re.S)
 
 Findings = dict[str, list[str]]
 
@@ -285,6 +343,236 @@ def section_ungated() -> dict[str, int]:
     return {f"{name}.mdc": require_file(REPO / ".cursor/rules" / f"{name}.mdc").count("[без гейта]") for name in UI_RULES}
 
 
+def blank_comments(text: str) -> str:
+    """Гасит комментарии пробелами той же длины: апостроф в комментарии не открывает строку."""
+    text = BLOCK_COMMENT.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+    return LINE_COMMENT.sub(lambda match: match.group(1) + " " * (len(match.group(0)) - len(match.group(1))), text)
+
+
+def line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def requested_tokens(label: str) -> tuple[str, ...] | None:
+    """Токены глагола команды из метки ветки reducer; `None` — метка не серверная команда `_requested`."""
+    literal = label.strip().strip("'\"`")
+    if literal.endswith("_requested"):
+        return tuple(literal.rsplit("/", 1)[-1].removesuffix("_requested").split("_"))
+    name = literal.rsplit(".", 1)[-1]
+    if name.startswith(LOCAL_EVENT_PREFIXES):
+        return None
+    if name == "REQUESTED":
+        return ()
+    if name.endswith("_REQUESTED"):
+        return tuple(name.removesuffix("_REQUESTED").lower().split("_"))
+    return None
+
+
+@dataclass(frozen=True)
+class FactoryCall:
+    kind: str
+    start: int
+    end: int
+    name: str | None
+    tokens: tuple[str, ...]
+    silent: bool
+    reports_error: bool
+
+
+def call_end(code: str, open_paren: int) -> int:
+    depth = 0
+    for i in range(open_paren, len(code)):
+        if code[i] in "([{":
+            depth += 1
+        elif code[i] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i
+    raise ValueError(f"ui_audit: нет закрывающей скобки вызова с позиции {open_paren}")
+
+
+def factory_calls(source: str, code: str) -> list[FactoryCall]:
+    """Вызовы `create*` фабрик: имя, токены глагола команды (`commandType`, иначе entity из `name`), `silent`."""
+    calls: list[FactoryCall] = []
+    for call in FACTORY_CALL.finditer(code):
+        open_paren = call.end() - 1
+        close = call_end(code, open_paren)
+        options = source[open_paren:close]
+        name = re.search(r"\bname:\s*'([^']+)'", options)
+        command = re.search(r"\bcommandType:\s*'([^']+)'", options)
+        if command is not None:
+            tokens = tuple(command.group(1).rsplit("/", 1)[-1].removesuffix("_requested").split("_"))
+        elif name is not None:
+            tokens = tuple(name.group(1).rsplit("/", 1)[-1].split("_"))
+        else:
+            tokens = ()
+        silent = re.search(r"\bsilent:\s*true\b", options) is not None
+        calls.append(
+            FactoryCall(
+                call.group(1),
+                call.start(),
+                close,
+                name.group(1) if name else None,
+                tokens,
+                silent,
+                _reports_error(source, options),
+            )
+        )
+    return calls
+
+
+def _reports_error(source: str, options: str) -> bool:
+    """Отказ показан тостом фабрики или текстом на локальном сообщении."""
+    if re.search(r"\berrorToastKey\s*:", options):
+        return True
+    if re.search(r"UI_TOAST_SHOW[\s\S]{0,400}type:\s*'error'", options):
+        return True
+    if "_toastOnActiveTaskConflict" in options and re.search(
+        r"function _toastOnActiveTaskConflict\b[\s\S]{0,1600}type:\s*'error'",
+        source,
+    ):
+        return True
+    handler = re.search(r"\bonFailure\s*:\s*([A-Za-z_][A-Za-z0-9_]*)", options)
+    if handler is None:
+        return False
+    name = handler.group(1)
+    if re.search(rf"function {name}\b[\s\S]{{0,800}}UI_TOAST_SHOW[\s\S]{{0,300}}type:\s*'error'", source):
+        return True
+    return (
+        re.search(rf"function {name}\b[\s\S]{{0,1500}}optimistic_failed", source) is not None
+    )
+
+
+def written_entries(code: str, start: int, end: int) -> list[tuple[str, int, int]]:
+    """Ключ верхнего уровня литерала `{ ...state, key: value }` и границы значения на участке кода без строк."""
+    entries: list[tuple[str, int, int]] = []
+    for spread in SPREAD_STATE.finditer(code, start, end):
+        depth = 0
+        expect_key = False
+        current: tuple[str, int] | None = None
+        i = spread.end()
+        while i < end:
+            ch = code[i]
+            if expect_key and not ch.isspace():
+                expect_key = False
+                match = OBJECT_KEY.match(code, i)
+                if match is not None:
+                    value_start = match.end() + 1 if code.startswith(":", match.end()) else match.end()
+                    current = (match.group(1), value_start)
+                    i = match.end()
+                    continue
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                if current is not None:
+                    entries.append((current[0], current[1], i))
+                    current = None
+                expect_key = True
+            i += 1
+        if current is not None:
+            entries.append((current[0], current[1], i))
+    return entries
+
+
+def intent_reducer_findings() -> list[str]:
+    found: list[str] = []
+    for root in INTENT_REDUCER_ROOTS:
+        for path in iter_files(root, (".ts",)):
+            source = blank_comments(path.read_text(encoding="utf-8"))
+            code = blank_string_literals(source)
+            calls = factory_calls(source, code)
+            labels = [(m.start(), m.group(1) or m.group(2)) for m in EVENT_LABEL.finditer(source)]
+            bounds = sorted([pos for pos, _ in labels] + [m.start() for m in DEFAULT_LABEL.finditer(source)] + [len(code)])
+            for pos, label in labels:
+                tokens = requested_tokens(label)
+                if tokens is None:
+                    continue
+                owner = min((c for c in calls if c.start < pos < c.end), key=lambda c: c.end - c.start, default=None)
+                if not tokens and owner is not None:
+                    if owner.kind in READ_FACTORIES:
+                        continue
+                    tokens = owner.tokens
+                if READ_VERBS.intersection(tokens):
+                    continue
+                end = next(bound for bound in bounds if bound > pos)
+                domain = [
+                    key for key, value_start, value_end in written_entries(code, pos, end)
+                    if not INTENT_KEY.match(key) and not PENDING_VALUE.search(source[value_start:value_end])
+                ]
+                if domain:
+                    found.append(f"{rel(path)}:{line_of(source, pos)}: {label.strip()} → {', '.join(dict.fromkeys(domain))}")
+    return found
+
+
+def silent_mutation_findings() -> list[str]:
+    consumers: dict[str, list[tuple[str, bool]]] = defaultdict(list)
+    for root in INTENT_VIEW_ROOTS:
+        for path in iter_files(root, (".ts",)):
+            text = path.read_text(encoding="utf-8")
+            for match in USE_OP_FIELD.finditer(text):
+                shows_error = (
+                    re.search(rf"this\.{re.escape(match.group(1))}\.error\b", text) is not None
+                    or "requireWorkItemMoveRecords" in text
+                )
+                consumers[match.group(2)].append((rel(path), shows_error))
+    found: list[str] = []
+    for root in INTENT_REDUCER_ROOTS:
+        for path in iter_files(root, (".ts",)):
+            source = blank_comments(path.read_text(encoding="utf-8"))
+            for call in factory_calls(source, blank_string_literals(source)):
+                if call.kind != "AsyncOp" or call.name is None or not call.silent:
+                    continue
+                if call.reports_error:
+                    continue
+                if not MUTATION_VERBS.intersection(call.tokens):
+                    continue
+                silent_views = [view for view, shows_error in consumers[call.name] if not shows_error]
+                if silent_views or not consumers[call.name]:
+                    where = ", ".join(silent_views) if silent_views else "потребитель не найден"
+                    found.append(f"{rel(path)}:{line_of(source, call.start)}: {call.name} — op.error не показан: {where}")
+    return found
+
+
+def component_intent_findings() -> list[str]:
+    found: list[str] = []
+    for root in INTENT_VIEW_ROOTS:
+        for path in iter_files(root, (".ts",)):
+            source = blank_comments(path.read_text(encoding="utf-8"))
+            found.extend(
+                f"{rel(path)}:{line_of(source, m.start())}"
+                for m in COMPONENT_INTENT.finditer(source)
+                if COMPONENT_MUTATION_CALL.search(source, m.end(), m.end() + 400)
+            )
+    return found
+
+
+def missing_intent_capabilities() -> list[str]:
+    lib = REPO / "core/frontend/static/lib"
+    missing: list[str] = []
+    if not any("beforeunload" in path.read_text(encoding="utf-8") for path in iter_files(lib, (".ts",))):
+        missing.append(f"предупреждение при уходе с неподтверждённой мутацией: beforeunload в {rel(lib)} нет")
+    lookup = require_block(
+        require_file(WS_EFFECT), r"^function _scheduleTerminalLookup\(.*?(?=^(?:async )?function |\Z)", rel(WS_EFFECT)
+    )
+    if "dispatch(" not in lookup:
+        missing.append(f"сигнал затянувшегося ожидания: _scheduleTerminalLookup в {rel(WS_EFFECT)} не диспатчит событие")
+    return missing
+
+
+def section_intent() -> Findings:
+    sections = {
+        "reducer мутации пишет итог на _requested": intent_reducer_findings(),
+        "мутация silent: true без показа op.error": silent_mutation_findings(),
+        "намерение в полях компонента": component_intent_findings(),
+        "возможность kit отсутствует": missing_intent_capabilities(),
+    }
+    return {label: items for label, items in sections.items() if items}
+
+
 def print_findings(title: str, items: Findings, top: int) -> None:
     print(f"\n== {title}: {sum(len(v) for v in items.values())}")
     for label, lines in sorted(items.items(), key=lambda kv: -len(kv[1])):
@@ -311,6 +599,7 @@ def main() -> int:
     blind = section_blind()
     bridges = section_bridges()
     ungated = section_ungated()
+    intent = section_intent()
 
     print(f"== tsc: exit={tsc.exit_code} errors={tsc.errors}")
     for line in tsc.sample:
@@ -328,6 +617,7 @@ def main() -> int:
     print_findings("Слепые ссылки гейтов, конфигов и правил", blind, args.top)
     print_findings("Мосты", bridges, args.top)
     print(f"\n== Нормы [без гейта]: {sum(ungated.values())}  " + ", ".join(f"{k}={v}" for k, v in ungated.items()))
+    print_findings("Намерение (честность состояния мутаций)", intent, args.top)
 
     if args.json:
         report = {
@@ -338,6 +628,7 @@ def main() -> int:
             "blind": blind,
             "bridges": bridges,
             "ungated": ungated,
+            "intent": intent,
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)
         _ = args.json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

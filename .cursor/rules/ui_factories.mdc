@@ -131,6 +131,16 @@ alwaysApply: false
 - `rerunLastRequest(ctx, op, { when })` и `reloadLastList(ctx, resource, { when })` — повтор последнего запроса из фабрики для данных, которые не мержатся из исхода (граф, карточка со связями, вложения с асинхронной обработкой, досинхронизация на `CoreEvents.WS_CONNECTED`).
 - Загрузка по выбору пользователя (активная доска, вкладка) — в `updated(changed)` по смене свойства state, не в обработчике события; `useEvent` в компоненте — только UI-реакция без состояния (модалка, toast, подсветка). `[без гейта]`
 
+### Намерение и исход
+
+Мутация до исхода показывает намерение, а не результат; исходы, кадры и проверка экрана — `.cursor/skills/frontend-engineer/references/immediate-intent.md`.
+
+- Элемент мутации от `_requested` до исхода несёт маркер ожидания из slice фабрики (`resource.isBusy(id)`, `resource.createInFlight`, `op.busy`, `form.submitting`); вид результата — только после `_succeeded`, `resource.events.CREATED|UPDATED|REMOVED` или push. `[без гейта]`
+- Reducer мутации на `_requested` пишет только ключи ожидания и записи намерения (`busy`, `busyIds`, `createInFlight`, `pendingByLocalId`); элементы, порядок, счётчики и флаги slice меняют только исход и push. Намерение в полях компонента запрещено. `[без гейта]`
+- Отказ снимает намерение: элемент возвращается к последнему подтверждённому виду, причина `op.error` видна на месте элемента или в toast операции; `silent: true` у мутации без показа `op.error` запрещён. `[без гейта]`
+- Повтор действия до исхода заменяет намерение, исход предыдущего запроса отбрасывается по `meta.causation_id`; команда несёт абсолютную цель (колонка и ранг), не смещение. `[без гейта]`
+- Обрыв и timeout RPC — не исход: намерение держится до терминала команды → `architecture.mdc` § WS request-reply.
+
 ### Размещение
 
 - Фабрики сервиса — `apps/<svc>/ui/events/resources/*.resource.ts`; фабрики сервисов без своего UI и кросс-сервисные фабрики владельцев — `core/frontend/static/lib/events/resources/` (владелец — префикс `name`); upload — `platform/file_create` → `frontend.mdc` § Утилиты.

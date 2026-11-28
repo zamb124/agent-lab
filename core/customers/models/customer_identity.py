@@ -15,6 +15,7 @@ from pydantic import ConfigDict
 
 from core.customers.enums import CustomerIdentityProvider, PhoneVerificationMethod
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 
 
 def _now() -> datetime:
@@ -45,6 +46,28 @@ class CustomerIdentity(PlatformModel):
         indexes: list[Index] = [
             Index(["provider", "provider_user_id"], unique=True),
         ]
+
+    @classmethod
+    async def create(
+        cls,
+        *,
+        customer_id: str,
+        provider: CustomerIdentityProvider,
+        provider_user_id: str,
+        verified_phone_e164: str,
+        verification_method: PhoneVerificationMethod,
+        scope_company_id: str,
+    ) -> Self:
+        row = cls(
+            identity_id=generate_id("custid"),
+            customer_id=customer_id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+            verified_phone_e164=verified_phone_e164,
+            verification_method=verification_method,
+            scope_company_id=scope_company_id,
+        )
+        return await cls.objects.create(instance=row)
 
     @classmethod
     async def get_by_provider_user(

@@ -21,6 +21,7 @@ from a2a.types.a2a_pb2 import (
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
+    PlatformFreeModelsCache,
     compute_platform_free_record_scores,
     fetch_artificial_analysis_indices,
     platform_free_records_from_model_records,
@@ -42,7 +43,6 @@ from core.ai.providers import (
 )
 from core.ai.scoring import PlatformModelScoreOverlay, attach_artificial_analysis
 from core.clients.llm.client import LLMClient
-from core.clients.llm.runtime import create_llm_transport_client as create_transport_llm_client
 from core.clients.redis_client import RedisClient
 from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
@@ -58,7 +58,7 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_delete,
     normalized_http_origin,
 )
-from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.llm_runtime import make_test_llm_client_factory
 
 PLACEHOLDER_PREFIXES = ("YOUR_",)
 PLACEHOLDER_KEYS = {"sk-test-key", "test-key", "placeholder"}
@@ -221,7 +221,7 @@ async def live_model_service() -> LLMModelsService:
     await init_oxyde_databases(default_url=db_url, shared_url=db_url)
     scheduler_client = SchedulerClient(ServiceClient())
     redis_client = RedisClient(settings.database.redis_url)
-    return LLMModelsService(scheduler_client, redis_client)
+    return LLMModelsService(scheduler_client, PlatformFreeModelsCache(redis_client, settings), settings)
 
 
 def _skip_or_raise_catalog_error(provider: str, exc: BaseException) -> NoReturn:
@@ -691,12 +691,11 @@ async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
     for model in candidate_models:
         last_tried_model = model
         with disable_testing_mode():
-            llm = create_transport_llm_client(
+            llm = make_test_llm_client_factory().create(
                 model_name=model,
                 provider=provider,
                 temperature=0.0,
-                max_tokens=128,
-        billing_service=make_test_billing_service(),
+                max_tokens=128
     )
         if not isinstance(llm, LLMClient):
             return ProviderLiveProbe(

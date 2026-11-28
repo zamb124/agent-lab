@@ -122,7 +122,7 @@ export class FrontendBillingPage extends PlatformPage {
                 margin: var(--space-4) 0;
             }
             .stat { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
-            .stat-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; }
+            .stat-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: var(--tracking-wide); }
             .stat-value { font-size: var(--text-2xl); color: var(--text-primary); font-weight: var(--font-semibold); }
             .stat-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
 
@@ -171,7 +171,7 @@ export class FrontendBillingPage extends PlatformPage {
             th {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
-                text-transform: uppercase; letter-spacing: 0.05em;
+                text-transform: uppercase; letter-spacing: var(--tracking-wide);
             }
             td { color: var(--text-primary); }
             td.num { text-align: right; font-variant-numeric: tabular-nums; }

@@ -98,7 +98,7 @@ export class StockProductsPage extends PlatformPage {
         const items = this._products.items;
         return html`
             <div class="wrap">
-                <page-header title=${this.t('products.title')} dense>
+                <page-header title=${this.t('products.title')}>
                     <platform-button slot="actions" variant="primary" @click=${this._openCreate}>
                         <platform-icon name="plus" size="14"></platform-icon> ${this.t('products.create')}
                     </platform-button>

@@ -289,13 +289,13 @@ async def op_flows_traces_search(
 ) -> ObservabilityTraceSearchResponse:
     _ = user
     _ = di
-    traces, total = await Span.trace_group_page_by_start_time_desc_and_span_count(
+    page = await Span.trace_group_page_by_latest_start_time_desc(
         flow_id=payload.flow_id,
         task_id=payload.task_id,
         limit=payload.limit,
         offset=payload.offset,
     )
-    return ObservabilityTraceSearchResponse(traces_count=total, traces=traces)
+    return ObservabilityTraceSearchResponse(traces_count=page.total, traces=page.items)
 
 
 async def op_flows_traces_by_session(

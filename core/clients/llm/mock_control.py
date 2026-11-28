@@ -230,13 +230,11 @@ def build_node_mock_llm(
     redis_client: RedisClient, session_id: str, queue_kind: str, entity_id: str
 ) -> MockLLM:
     """MockLLM, читающий ответы строго из конкретной Redis-очереди (strict)."""
-    mock_llm = MockLLM()
-    _ = mock_llm.bind_redis_queue(
-        redis_client,
-        _queue_key(session_id, queue_kind, entity_id),
-        strict=True,
+    return MockLLM(
+        redis_client=redis_client,
+        redis_key=_queue_key(session_id, queue_kind, entity_id),
+        strict_redis_queue=True,
     )
-    return mock_llm
 
 
 async def resolve_llm_node_mock(

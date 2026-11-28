@@ -170,9 +170,10 @@ async def browser_duckduckgo_links(
     per_query_limit: int = 5,
     *,
     state: "ExecutionState",
+    browser_client: BrowserClient,
 ) -> JsonObject:
     try:
-        urls = await BrowserClient().duckduckgo_links(
+        urls = await browser_client.duckduckgo_links(
             state,
             query,
             server_id=server_id,
@@ -197,9 +198,10 @@ async def browser_duckduckgo_links_batch(
     per_query_limit: int = 5,
     *,
     state: "ExecutionState",
+    browser_client: BrowserClient,
 ) -> JsonObject:
     try:
-        urls = await BrowserClient().duckduckgo_links_batch(
+        urls = await browser_client.duckduckgo_links_batch(
             state,
             queries,
             server_id=server_id,
@@ -224,9 +226,10 @@ async def browser_page_markdown(
     max_markdown_chars: int = DEFAULT_BROWSER_MARKDOWN_MAX_CHARS,
     *,
     state: "ExecutionState",
+    browser_client: BrowserClient,
 ) -> JsonObject:
     try:
-        markdown = await BrowserClient().page_markdown(
+        markdown = await browser_client.page_markdown(
             state,
             url,
             server_id=server_id,
@@ -268,8 +271,9 @@ async def browser_page_snapshot(
     max_markdown_chars: int = DEFAULT_BROWSER_MARKDOWN_MAX_CHARS,
     *,
     state: "ExecutionState",
+    browser_client: BrowserClient,
 ) -> JsonObject:
-    snap = await BrowserClient().page_snapshot(
+    snap = await browser_client.page_snapshot(
         state,
         url,
         server_id=server_id,

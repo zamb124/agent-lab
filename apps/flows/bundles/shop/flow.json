@@ -10,7 +10,6 @@
   },
   "nodes": {
     "main": {
-      "type": "llm_node",
       "prompt": "prompts/main.md",
       "llm": {
         "model": "auto",
@@ -18,7 +17,8 @@
         "provider": "linnex_llm"
       },
       "tools": [],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [],
@@ -28,7 +28,6 @@
       "description": "Аппетитное описание блюда/товара по названию и категории. Вход: variables.product_name, variables.category_name (опц.). Выход: текст описания.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/describe.md",
           "llm": {
             "model": "auto",
@@ -36,7 +35,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -46,7 +46,6 @@
       "description": "Релевантные опции-модификаторы к блюду с ценами. Вход: variables.product_name, variables.group_name (опц.). Выход: {options: [{name, price_minor}]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/suggest_options.md",
           "llm": {
             "model": "auto",
@@ -56,7 +55,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/suggest_options.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -66,7 +66,6 @@
       "description": "Аппетитное описание блюда/товара по фотографии. Вход: variables.product_name, variables.category_name (опц.), image-файл в state.files. Выход: текст описания.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/describe_photo.md",
           "llm_capability": "llm_vision",
           "llm": {
@@ -75,7 +74,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -85,7 +85,6 @@
       "description": "Улучшение фотографии блюда/товара для витрины. Вход: image-файл в state.files (референс, режим редактирования), variables.product_name (опц.). Выход: {\"file_ids\": [file_id]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/enhance_photo.md",
           "llm_capability": "image_gen",
           "llm": {
@@ -93,7 +92,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -103,7 +103,6 @@
       "description": "Генерация фотографии товара с нуля. Вход: variables.product_name, variables.description (опц.). Выход: {\"file_ids\": [file_id]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/generate_photo.md",
           "llm_capability": "image_gen",
           "llm": {
@@ -111,7 +110,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -121,7 +121,6 @@
       "description": "Разбор произвольного текста меню в позиции каталога. Вход: текст меню в сообщении, variables — не нужны. Выход: {items: [{name, price_minor, description, category}]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/parse_menu.md",
           "llm": {
             "model": "auto",
@@ -131,7 +130,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/parse_menu.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -141,7 +141,6 @@
       "description": "Продающее описание магазина/ресторана для витрины. Вход: variables.shop_name, variables.description (опц., текущий черновик для улучшения), variables.city (опц.). Выход: текст описания.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/describe_shop.md",
           "llm": {
             "model": "auto",
@@ -149,7 +148,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -159,7 +159,6 @@
       "description": "Генерация обложки витрины (hero-баннер). Вход: variables.shop_name, variables.description (опц.). Выход: {\"file_ids\": [file_id]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/generate_cover.md",
           "llm_capability": "image_gen",
           "llm": {
@@ -167,7 +166,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -177,7 +177,6 @@
       "description": "Генерация логотипа магазина (квадратная эмблема). Вход: variables.shop_name, variables.description (опц.). Выход: {\"file_ids\": [file_id]}.",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/generate_logo.md",
           "llm_capability": "image_gen",
           "llm": {
@@ -185,7 +184,8 @@
             "provider": "linnex_llm"
           },
           "tools": [],
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []

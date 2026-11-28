@@ -171,6 +171,11 @@ export class WorktrackerBoardPage extends PlatformPage {
                 color: var(--text-tertiary);
             }
             .count { color: var(--text-tertiary); font-weight: 500; }
+            .move-error {
+                margin: 0;
+                color: var(--error);
+                font-size: var(--text-xs);
+            }
             .cards { display: flex; flex-direction: column; gap: var(--space-2); min-height: 40px; }
             .card-wrap { cursor: grab; }
             .card-wrap:active { cursor: grabbing; }
@@ -528,6 +533,9 @@ export class WorktrackerBoardPage extends PlatformPage {
         return html`
             <platform-breadcrumbs></platform-breadcrumbs>
             <div class="wt-board-toolbar">
+                ${this._moveOp.error === null
+                    ? ''
+                    : html`<p class="move-error" role="alert">${this._moveOp.error}</p>`}
                 <worktracker-board-picker
                     .boards=${boards}
                     active-board-id=${this._activeBoardId}

@@ -16,10 +16,6 @@ from apps.crm.models.api import NoteProcessingConfig
 from apps.crm.models.task import CRMTask
 from apps.crm.services.crm_task_broadcast import publish_crm_task_snapshot_for_user
 from apps.crm.services.file_text_reader import load_text_from_stored_file_id
-from apps.crm.services.knowledge_import_text_redis import (
-    delete_pending_import_text,
-    get_pending_import_text,
-)
 from apps.crm.services.knowledge_text_split import split_knowledge_text
 from apps.crm.tasks.crm_context import set_crm_context
 from apps.crm.tasks.task_names import CRM_RUN_KNOWLEDGE_IMPORT
@@ -123,7 +119,7 @@ async def run_knowledge_import_task(
     if row is None:
         raise ValueError(f"Task not found: {task_id}")
 
-    data: JsonObject = row.data
+    data: JsonObject = row.payload
     used_redis = data.get("source_text_sha256") is not None
     await set_crm_context(
         company_id,
@@ -144,7 +140,7 @@ async def run_knowledge_import_task(
     try:
         parts: list[str] = []
         if used_redis:
-            pending = await get_pending_import_text(task_id)
+            pending = await di.knowledge_import_text_store.get(task_id)
             if pending and str(pending).strip():
                 parts.append(str(pending).strip())
         for fid in _payload_str_list(data, "source_file_ids"):
@@ -235,7 +231,7 @@ async def run_knowledge_import_task(
                         stage="cancelled",
                         progress_pct=100,
                         completed_at=datetime.now(timezone.utc),
-                        data_patch={
+                        payload_patch={
                             "created_entity_ids": created_entity_ids,
                             "created_relationship_ids": created_relationship_ids,
                             "notes_created_count": notes_created,
@@ -276,7 +272,7 @@ async def run_knowledge_import_task(
                     company_id,
                     stage="processing_chunks",
                     progress_pct=min(chunk_pct, 80),
-                    data_patch={
+                    payload_patch={
                         "notes_created_count": notes_created,
                         "entities_created_count": entities_from_graph,
                         "relationships_created_count": relationships_created,
@@ -309,7 +305,7 @@ async def run_knowledge_import_task(
                             stage="cancelled",
                             progress_pct=100,
                             completed_at=datetime.now(timezone.utc),
-                            data_patch={
+                            payload_patch={
                                 "created_entity_ids": created_entity_ids,
                                 "created_relationship_ids": created_relationship_ids,
                                 "notes_created_count": notes_created,
@@ -350,7 +346,7 @@ async def run_knowledge_import_task(
                         company_id,
                         stage="processing_chunks",
                         progress_pct=min(graph_pct, 95),
-                        data_patch={
+                        payload_patch={
                             "notes_created_count": notes_created,
                             "entities_created_count": entities_from_graph,
                             "relationships_created_count": relationships_created,
@@ -371,7 +367,7 @@ async def run_knowledge_import_task(
             stage="completed",
             progress_pct=100,
             completed_at=datetime.now(timezone.utc),
-            data_patch={
+            payload_patch={
                 "notes_created_count": notes_created,
                 "entities_created_count": entities_from_graph,
                 "relationships_created_count": relationships_created,
@@ -409,7 +405,7 @@ async def run_knowledge_import_task(
             progress_pct=100,
             completed_at=datetime.now(timezone.utc),
             error_message=err_text,
-            data_patch={
+            payload_patch={
                 "chunk_errors": [{"chunk_index": last_chunk_index, "error": err_text}],
                 "notes_created_count": notes_created,
                 "entities_created_count": entities_from_graph,
@@ -433,4 +429,4 @@ async def run_knowledge_import_task(
         raise
     finally:
         if used_redis:
-            await delete_pending_import_text(task_id)
+            await di.knowledge_import_text_store.delete(task_id)

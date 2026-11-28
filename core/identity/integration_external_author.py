@@ -9,31 +9,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
 
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.service import AuthzService
-from core.models import StrictBaseModel
 from core.models.identity_models import Company, User
+from core.models.integration_external_author import IntegrationExternalAuthor
 
-if TYPE_CHECKING:
-    from core.db.storage import Storage
-
-MAP_PREFIX = "integration_ext_author"
 PREPROVISION_ROLE = "viewer"
-
-
-class IntegrationExternalAuthorMapping(StrictBaseModel):
-    user_id: str
-
-
-def integration_external_author_storage_key(
-    company_id: str,
-    provider_id: str,
-    account_key: str,
-    external_user_id: str,
-) -> str:
-    return f"{MAP_PREFIX}:{company_id}:{provider_id}:{account_key}:{external_user_id}"
 
 
 def _merge_roles(existing: list[str], role: str) -> list[str]:
@@ -41,13 +23,7 @@ def _merge_roles(existing: list[str], role: str) -> list[str]:
 
 
 class IntegrationExternalAuthorService:
-    def __init__(
-        self,
-        *,
-        storage: Storage,
-        authz: AuthzService,
-    ) -> None:
-        self._storage: Storage = storage
+    def __init__(self, *, authz: AuthzService) -> None:
         self._authz: AuthzService = authz
 
     async def resolve_platform_user_id(
@@ -73,17 +49,26 @@ class IntegrationExternalAuthorService:
         if not acc:
             raise ValueError('account_key is required')
 
-        key = integration_external_author_storage_key(company_id, prov, acc, ext)
-        cached = await self._storage.get(key)
-        if cached:
-            mapping = IntegrationExternalAuthorMapping.model_validate_json(cached)
-            uid = mapping.user_id.strip()
-            if uid == "":
-                raise ValueError(f"Corrupt mapping record: {key}")
-            existing = await User.get(uid)
+        mapped = await IntegrationExternalAuthor.for_external(
+            company_id=company_id,
+            provider_id=prov,
+            account_key=acc,
+            external_user_id=ext,
+        )
+        if mapped is not None:
+            if mapped.user_id.strip() == "":
+                raise ValueError(
+                    f"Corrupt mapping record: {company_id}/{prov}/{acc}/{ext}"
+                )
+            existing = await User.get(mapped.user_id)
             if existing is not None:
-                return uid
-            _ = await self._storage.delete(key)
+                return mapped.user_id
+            await IntegrationExternalAuthor.delete_for_external(
+                company_id=company_id,
+                provider_id=prov,
+                account_key=acc,
+                external_user_id=ext,
+            )
 
         matches = await User.list_containing_email_ci_by_user_id_asc(email_norm)
         if len(matches) > 1:
@@ -131,10 +116,12 @@ class IntegrationExternalAuthorService:
                 roles=company.members[user.user_id],
             )
 
-        mapping = IntegrationExternalAuthorMapping(user_id=user.user_id)
-        _ = await self._storage.set(
-            key,
-            mapping.model_dump_json(),
+        _ = await IntegrationExternalAuthor.bind(
+            company_id=company_id,
+            provider_id=prov,
+            account_key=acc,
+            external_user_id=ext,
+            user_id=user.user_id,
         )
         return user.user_id
 

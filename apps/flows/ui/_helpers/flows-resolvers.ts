@@ -153,7 +153,7 @@ export function getNodeDisplayName(node: unknown, nodeId: string) {
  */
 export function getNodeType(node: unknown) {
     if (!isPlainObject(node)) return '';
-    return asString(node.type);
+    return asString(node.node_type);
 }
 
 /**

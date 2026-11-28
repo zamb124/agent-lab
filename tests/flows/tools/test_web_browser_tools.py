@@ -14,7 +14,12 @@ from apps.flows.tools.web.web_browser import (
     browser_duckduckgo_links,
     browser_duckduckgo_links_batch,
 )
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.types import require_json_object
+
+_PEER_CLIENTS = (BrowserClient(CapabilityGatewayClient(ServiceClient())),)
+
 
 
 def test_bounded_markdown_keeps_short_text_unchanged() -> None:
@@ -92,7 +97,7 @@ async def test_duckduckgo_links_returns_structured_failure(
     monkeypatch.setattr(BrowserClient, "duckduckgo_links", _fail)
 
     result = require_json_object(
-        await browser_duckduckgo_links.run({"query": "test"}, state),
+        await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run({"query": "test"}, state),
         "browser_duckduckgo_links.result",
     )
 
@@ -118,7 +123,7 @@ async def test_duckduckgo_links_returns_urls(
 
     monkeypatch.setattr(BrowserClient, "duckduckgo_links", _ok)
 
-    result = await browser_duckduckgo_links.run({"query": "test"}, state)
+    result = await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run({"query": "test"}, state)
 
     assert result == {"success": True, "urls": ["https://a.example", "https://b.example"]}
 
@@ -141,7 +146,7 @@ async def test_duckduckgo_links_batch_returns_structured_failure(
     monkeypatch.setattr(BrowserClient, "duckduckgo_links_batch", _fail)
 
     result = require_json_object(
-        await browser_duckduckgo_links_batch.run({"queries": ["a", "b"]}, state),
+        await browser_duckduckgo_links_batch.with_dependencies(_PEER_CLIENTS).run({"queries": ["a", "b"]}, state),
         "browser_duckduckgo_links_batch.result",
     )
 

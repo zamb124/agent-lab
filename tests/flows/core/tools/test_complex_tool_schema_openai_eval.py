@@ -29,6 +29,7 @@ from apps.flows.src.tools.json_schema_parameters import (
     sanitize_parameters_schema_for_llm,
 )
 from apps.flows.tools.crm.crm_tools import CrmSearchEntitiesArgs
+from core.config import get_settings
 
 
 def _json_pointer_resolve(root: Dict[str, Any], pointer: str) -> Dict[str, Any]:
@@ -263,7 +264,7 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
     )
     cfg = NodeConfig(
         node_id="n1",
-        type="llm_node",
+        node_type="llm_node",
         name="Agent",
         prompt="p",
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -273,8 +274,8 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
         tools=[complex_tool],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+    image_gen=get_settings().image_gen)
     built = runner._build_tools_schema()
     assert len(built) == 1
     assert_openai_tools_list_entry(built[0])

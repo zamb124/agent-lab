@@ -154,7 +154,7 @@ nodes:
                         "anyOf": [
                           {
                             "type": "object",
-                            "description": "На странице есть фото блюда: file_id источника и 0-based page. Без bbox — crop делает NanoBanana на следующем шаге.",
+                            "description": "На странице есть фото блюда: file_id источника и 0-based page. Без bbox — crop делает image edit на следующем шаге.",
                             "properties": {
                               "file_id": {"type": "string"},
                               "page": {"type": "integer"}

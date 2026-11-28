@@ -159,6 +159,23 @@ export class StockTsdRun extends PlatformElement {
                 background: var(--tsd-warn-subtle);
                 color: var(--tsd-warn);
             }
+            .run-close[disabled] { opacity: 0.7; cursor: default; }
+            .release-status {
+                margin: 0;
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+            }
+            .release-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-lg);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
             .expected {
                 display: flex;
                 align-items: center;
@@ -1039,22 +1056,40 @@ export class StockTsdRun extends PlatformElement {
         }
     }
 
-    /** Выход из сессии: захваченное задание возвращается в общую
-     *  очередь — оператор мог физически переключиться на другую
-     *  работу, а коллега не должен ждать claims-GC. Отказ сети
-     *  выходу не мешает: GC доберёт сироту сам. */
-    private _exitRun(): void {
+    /** Выход возвращает захват в очередь. Сессия закрывается после
+     *  ответа: отказ транспорта оставляет оператора в задании. */
+    private async _exitRun(): Promise<void> {
         const session = this._sessionSel.value;
         const lineId = session.expected?.move_line_id;
         const warehouseId = this._contextSel.value.warehouse_id;
         if (session.move_id !== '' && lineId !== null && lineId !== undefined && warehouseId !== '') {
-            void tsdOpRetry(() => this._release.run({
+            const released = await tsdOpRetry(() => this._release.run({
                 warehouse_id: warehouseId,
                 move_line_ids: [lineId],
                 idempotency_key: null,
-            })).catch(() => undefined);
+            }));
+            if (released === null) {
+                if (this._releaseExitError() === null) {
+                    throw new Error('stock-tsd-run: release failure message required');
+                }
+                return;
+            }
         }
         this._session.sessionCleared(null);
+    }
+
+    private _releaseExitError(): string | null {
+        if (this._release.busy) return null;
+        const message = this._release.error;
+        if (message === null) return null;
+        const request = this._release.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        const ids = request.payload.move_line_ids;
+        if (!Array.isArray(ids)) return null;
+        if (message.length === 0) {
+            throw new Error('stock-tsd-run: release failure message required');
+        }
+        return message;
     }
 
     private _reportProblem(session: StockTsdSessionState): void {
@@ -1180,12 +1215,19 @@ export class StockTsdRun extends PlatformElement {
                                     <platform-icon name="alert-triangle" size="22"></platform-icon>
                                 </button>
                             ` : ''}
-                        <button class="run-close" @click=${() => this._exitRun()}
-                            aria-label=${this.t('run.exit')}>
-                            <platform-icon name="x" size="22"></platform-icon>
+                        <button class="run-close" ?disabled=${this._release.busy} @click=${() => { void this._exitRun(); }}
+                            aria-label=${this.t('run.exit')}
+                            aria-busy=${this._release.busy ? 'true' : 'false'}>
+                            ${this._release.busy
+                                ? html`<platform-spinner size="s"></platform-spinner>`
+                                : html`<platform-icon name="x" size="22"></platform-icon>`}
                         </button>
                     </div>
                 </div>
+                ${this._release.busy ? html`<p class="release-status">${this.t('run.release_pending')}</p>` : ''}
+                ${this._releaseExitError() !== null
+                    ? html`<div class="release-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._releaseExitError()}</span></div>`
+                    : ''}
                 ${this._renderExpected(session)}
                 <div class="step-banner ${review ? 'review' : ''} ${errored ? 'error' : ''}">
                     <div class="step-icon">

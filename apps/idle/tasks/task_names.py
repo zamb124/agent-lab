@@ -22,6 +22,7 @@ TASK_INIT_SYSTEM_COMPANY = declare_task(
 )
 
 TASK_PAYMENT_SYNC_TICK = declare_task("payment_sync_tick", queue="idle", scheduled=True)
+TASK_CBR_RATE_REFRESH = declare_task("cbr_rate_refresh", queue="idle", scheduled=True)
 
 TASK_CALENDAR_SYNC_TICK = declare_task("calendar_sync_tick", queue="idle", scheduled=True)
 TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK = declare_task(
@@ -30,6 +31,9 @@ TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK = declare_task(
 
 TASK_SPAN_BILLING_SETTLEMENT_TICK = declare_task(
     "span_billing_settlement_tick", queue="idle", scheduled=True
+)
+TASK_SPAN_BILLING_SETTLE = declare_task(
+    "span_billing_settle", queue="idle", retry=True
 )
 
 TASK_FILE_RETENTION_PURGE_TICK = declare_task(

@@ -16,8 +16,7 @@ from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.clients.rag_client import RagClient
-from core.config import get_settings
-from core.config.models import MailConfig, MailLocalDevConfig
+from core.config.models import CalendarSyncConfig, MailConfig, MailLocalDevConfig
 from core.context import get_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.reader.service import read_stored_file_by_id
@@ -148,8 +147,6 @@ def _default_folder_sort_key(folder: MailFolder) -> tuple[int, str]:
     return (_FOLDER_ROLE_SORT_ORDER.get(folder.role, 6), folder.name.lower())
 
 
-
-
 def _slug_local_part(user: User) -> str:
     seed = user.name.strip().lower() if user.name and user.name.strip() else user.user_id.lower()
     slug = re.sub(r"[^a-z0-9]+", ".", seed)
@@ -195,9 +192,9 @@ def stored_to_list_item(stored: StoredMailMessage) -> MailMessageListItem:
         from_address=stored.from_address if stored.from_address.strip() else None,
         to_addresses=list(stored.to_addresses),
         snippet=snippet_raw if snippet_raw.strip() else None,
-        attachment_count=len(stored.attachments) if stored.attachments else (
-            1 if stored.has_attachments else 0
-        ),
+        attachment_count=len(stored.attachments)
+        if stored.attachments
+        else (1 if stored.has_attachments else 0),
         unread=stored.unread,
         flagged=stored.flagged,
         date=stored.date_at,
@@ -218,8 +215,14 @@ def encode_mail_list_cursor(*, date_at: datetime | None, uid: int) -> str:
 def decode_mail_list_cursor(cursor: str) -> tuple[datetime | None, int]:
     created_at, entity_id = decode_cursor(cursor)
     if entity_id.startswith("null:"):
-        return None, int(entity_id.removeprefix("null:"))
-    return created_at, int(entity_id)
+        raw_uid = entity_id.removeprefix("null:")
+        date_at = None
+    else:
+        raw_uid = entity_id
+        date_at = created_at
+    if not raw_uid.isdigit():
+        raise ValueError(f"Invalid cursor: {cursor!r}")
+    return date_at, int(raw_uid)
 
 
 def _parse_email_address(raw: str | None) -> str | None:
@@ -250,6 +253,7 @@ class MailService:
         mail_sync_backfill_batch_size: int = 50,
         mail_sync_reconcile_every_n: int = 1,
         calendar_bridge: MailCalendarBridge | None = None,
+        calendar_sync: CalendarSyncConfig,
     ) -> None:
         self._authz: Final[AuthzService] = authz
         self._namespace_service: Final[NamespaceService | None] = namespace_service
@@ -262,6 +266,7 @@ class MailService:
         self._backfill_batch_size: Final[int] = mail_sync_backfill_batch_size
         self._reconcile_every_n: Final[int] = mail_sync_reconcile_every_n
         self._calendar_bridge: Final[MailCalendarBridge | None] = calendar_bridge
+        self._calendar_sync: Final[CalendarSyncConfig] = calendar_sync
         self._sync_pass_counters: dict[str, int] = {}
 
     def _active_company_id(self) -> str:
@@ -343,21 +348,19 @@ class MailService:
             }
         )
 
-    async def get_connection(self, company_id: str | None = None) -> CompanyMailConnection | None:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        return await CompanyMailConnection.for_company(resolved_company_id)
+    async def get_connection(self, company_id: str) -> CompanyMailConnection | None:
+        return await CompanyMailConnection.for_company(company_id)
 
     async def upsert_connection(
         self,
         payload: CompanyMailConnectionUpsertPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> CompanyMailConnection:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        if resolved_company_id == SYSTEM_COMPANY_ID:
+        if company_id == SYSTEM_COMPANY_ID:
             raise MailSystemConnectionReadOnlyError()
 
-        existing = await CompanyMailConnection.for_company(resolved_company_id)
+        existing = await CompanyMailConnection.for_company(company_id)
         now = utcnow()
         connection_id = (
             existing.company_mail_connection_id
@@ -369,8 +372,13 @@ class MailService:
         if payload.provider == MailProvider.ISPMANAGER:
             if payload.ispmanager_base_url is None or not payload.ispmanager_base_url.strip():
                 raise MailConfigError("ispmanager_base_url is required for provider=ispmanager")
-            if payload.ispmanager_authinfo_user is None or not payload.ispmanager_authinfo_user.strip():
-                raise MailConfigError("ispmanager_authinfo_user is required for provider=ispmanager")
+            if (
+                payload.ispmanager_authinfo_user is None
+                or not payload.ispmanager_authinfo_user.strip()
+            ):
+                raise MailConfigError(
+                    "ispmanager_authinfo_user is required for provider=ispmanager"
+                )
             password_encrypted: str | None = None
             if payload.ispmanager_authinfo_password is not None:
                 if not payload.ispmanager_authinfo_password.strip():
@@ -392,7 +400,7 @@ class MailService:
 
         connection = CompanyMailConnection(
             company_mail_connection_id=connection_id,
-            company_id=resolved_company_id,
+            company_id=company_id,
             scope=MailConnectionScope.COMPANY,
             owner_user_id=None,
             mail_domain=payload.mail_domain.strip().lower(),
@@ -419,18 +427,14 @@ class MailService:
     async def _is_company_admin(self, company_id: str) -> bool:
         return await self._authz.check_company_admin(company_id=company_id)
 
-    async def require_company_admin(self, company_id: str | None = None) -> None:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
+    async def require_company_admin(self, company_id: str) -> None:
         try:
-            await self._authz.require_company_admin(company_id=resolved_company_id)
+            await self._authz.require_company_admin(company_id=company_id)
         except AuthzDenied as exc:
-            raise MailPermissionError(
-                f"admin role required for company_id={resolved_company_id}"
-            ) from exc
+            raise MailPermissionError(f"admin role required for company_id={company_id}") from exc
 
-    async def check_company_admin(self, company_id: str | None = None) -> bool:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        return await self._is_company_admin(resolved_company_id)
+    async def check_company_admin(self, company_id: str) -> bool:
+        return await self._is_company_admin(company_id)
 
     async def _require_binding_access(
         self,
@@ -475,10 +479,9 @@ class MailService:
         if deletes:
             await self._authz.delete(deletes)
 
-    async def list_my_bindings(self, company_id: str | None = None) -> list[MailboxBinding]:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
+    async def list_my_bindings(self, company_id: str) -> list[MailboxBinding]:
         user_id = self._active_user_id()
-        candidates = await MailboxBinding.list_for_company_by_email_address_asc(resolved_company_id)
+        candidates = await MailboxBinding.list_for_company_by_email_address_asc(company_id)
         if not candidates:
             return []
         checks = [
@@ -491,29 +494,23 @@ class MailService:
             for binding in candidates
         ]
         allowed = await self._authz.batch_check(checks)
-        return [
-            binding
-            for binding, ok in zip(candidates, allowed, strict=True)
-            if ok
-        ]
+        return [binding for binding, ok in zip(candidates, allowed, strict=True) if ok]
 
-    async def list_bindings(self, company_id: str | None = None) -> list[MailboxBinding]:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        return await MailboxBinding.list_for_company_by_email_address_asc(resolved_company_id)
+    async def list_bindings(self, company_id: str) -> list[MailboxBinding]:
+        return await MailboxBinding.list_for_company_by_email_address_asc(company_id)
 
     async def get_or_create_user_binding(
         self,
         user_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
         local_part: str | None = None,
     ) -> MailboxBinding:
         """Lazy mailbox: если bindings есть — default/первый; иначе provision."""
         if not user_id.strip():
             raise ValueError("user_id is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
         existing_list = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-            resolved_company_id, user_id
+            company_id, user_id
         )
         if existing_list:
             for binding in existing_list:
@@ -523,7 +520,7 @@ class MailService:
             if not primary.is_default:
                 return await self.set_default_binding(
                     primary.mailbox_binding_id,
-                    company_id=resolved_company_id,
+                    company_id=company_id,
                     acting_as_admin=True,
                 )
             return primary
@@ -536,36 +533,31 @@ class MailService:
                 sync_enabled=True,
                 is_default=True,
             ),
-            company_id=resolved_company_id,
+            company_id=company_id,
         )
 
     async def set_default_binding(
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
         acting_as_admin: bool = False,
     ) -> MailboxBinding:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         if binding.kind != MailboxBindingKind.USER or binding.user_id is None:
             raise ValueError("only user bindings can be default")
         if not acting_as_admin:
             user_id = self._active_user_id()
-            if binding.user_id != user_id and not await self._is_company_admin(resolved_company_id):
-                raise MailPermissionError(
-                    f"no access to mailbox_binding_id={mailbox_binding_id}"
-                )
+            if binding.user_id != user_id and not await self._is_company_admin(company_id):
+                raise MailPermissionError(f"no access to mailbox_binding_id={mailbox_binding_id}")
         await MailboxBinding.clear_defaults_for_user(
-            resolved_company_id,
+            company_id,
             binding.user_id,
             except_binding_id=binding.mailbox_binding_id,
         )
-        updated = binding.model_copy(
-            update={"is_default": True, "updated_at": utcnow()}
-        )
+        updated = binding.model_copy(update={"is_default": True, "updated_at": utcnow()})
         return await MailboxBinding.upsert_by_company_and_email(updated)
 
     async def patch_binding(
@@ -573,10 +565,9 @@ class MailService:
         mailbox_binding_id: str,
         payload: MailboxBindingPatchPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBinding:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
 
@@ -599,7 +590,7 @@ class MailService:
         if not has_admin_fields and not has_color and not has_host_fields:
             raise ValueError("MailboxBindingPatchPayload is empty")
 
-        is_admin = await self._is_company_admin(resolved_company_id)
+        is_admin = await self._is_company_admin(company_id)
         acting_user_id = self._active_user_id()
         is_owner = (
             binding.kind == MailboxBindingKind.USER
@@ -611,9 +602,7 @@ class MailService:
                 f"admin required to reassign mailbox_binding_id={mailbox_binding_id}"
             )
         if has_host_fields and not is_personal:
-            raise MailPermissionError(
-                "imap/smtp hosts can only be patched on personal mailboxes"
-            )
+            raise MailPermissionError("imap/smtp hosts can only be patched on personal mailboxes")
         if is_personal:
             if not (is_admin or is_owner):
                 raise MailPermissionError(
@@ -661,9 +650,7 @@ class MailService:
                         else connection.imap_host
                     ),
                     "imap_port": (
-                        payload.imap_port
-                        if payload.imap_port is not None
-                        else connection.imap_port
+                        payload.imap_port if payload.imap_port is not None else connection.imap_port
                     ),
                     "smtp_host": (
                         payload.smtp_host.strip()
@@ -671,9 +658,7 @@ class MailService:
                         else connection.smtp_host
                     ),
                     "smtp_port": (
-                        payload.smtp_port
-                        if payload.smtp_port is not None
-                        else connection.smtp_port
+                        payload.smtp_port if payload.smtp_port is not None else connection.smtp_port
                     ),
                     "use_ssl": (
                         payload.use_ssl if payload.use_ssl is not None else connection.use_ssl
@@ -708,7 +693,7 @@ class MailService:
                 await self._write_binding_owner(
                     stored.mailbox_binding_id,
                     stored.user_id,
-                    company_id=resolved_company_id,
+                    company_id=company_id,
                 )
             except Exception:
                 _ = await MailboxBinding.upsert_by_company_and_email(binding)
@@ -717,7 +702,7 @@ class MailService:
                     await self._write_binding_owner(
                         stored.mailbox_binding_id,
                         previous_owner_user_id,
-                        company_id=resolved_company_id,
+                        company_id=company_id,
                     )
                 raise
         if (
@@ -726,12 +711,12 @@ class MailService:
             and stored.user_id is not None
         ):
             existing_for_user = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-                resolved_company_id, stored.user_id
+                company_id, stored.user_id
             )
             if len(existing_for_user) == 1 and not stored.is_default:
                 return await self.set_default_binding(
                     stored.mailbox_binding_id,
-                    company_id=resolved_company_id,
+                    company_id=company_id,
                     acting_as_admin=True,
                 )
         return stored
@@ -740,9 +725,8 @@ class MailService:
         self,
         payload: PersonalMailboxConnectPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBinding:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
         acting_user_id = self._active_user_id()
         email_address = payload.email_address.strip().lower()
         if "@" not in email_address:
@@ -762,9 +746,7 @@ class MailService:
             detail = health.detail if health.detail is not None else "imap/smtp login failed"
             raise MailConfigError(f"personal mailbox healthcheck failed: {detail}")
 
-        existing = await MailboxBinding.by_company_and_email(
-            resolved_company_id, email_address
-        )
+        existing = await MailboxBinding.by_company_and_email(company_id, email_address)
         now = utcnow()
         if existing is not None:
             existing_connection = await self._require_connection_for_binding(existing)
@@ -773,9 +755,7 @@ class MailService:
                     f"email_address={email_address} is already bound as company mailbox"
                 )
             if existing.user_id != acting_user_id:
-                raise MailPermissionError(
-                    f"email_address={email_address} belongs to another user"
-                )
+                raise MailPermissionError(f"email_address={email_address} belongs to another user")
             connection = existing_connection.model_copy(
                 update={
                     "mail_domain": mail_domain,
@@ -805,15 +785,15 @@ class MailService:
             stored = await MailboxBinding.upsert_by_company_and_email(updated)
             _ = await self.refresh_folders_from_imap(
                 stored.mailbox_binding_id,
-                company_id=resolved_company_id,
+                company_id=company_id,
             )
             await enqueue_mail_sync_binding(
-                company_id=resolved_company_id,
+                company_id=company_id,
                 mailbox_binding_id=stored.mailbox_binding_id,
             )
             return await self._autolink_mailbox_calendar(
                 binding=stored,
-                company_id=resolved_company_id,
+                company_id=company_id,
                 imap_host=imap_host,
                 mail_domain=mail_domain,
                 password=payload.password,
@@ -822,7 +802,7 @@ class MailService:
         connection_id = f"mailconn_{uuid.uuid4().hex}"
         connection = CompanyMailConnection(
             company_mail_connection_id=connection_id,
-            company_id=resolved_company_id,
+            company_id=company_id,
             scope=MailConnectionScope.PERSONAL,
             owner_user_id=acting_user_id,
             mail_domain=mail_domain,
@@ -841,7 +821,7 @@ class MailService:
         _ = await CompanyMailConnection.upsert_by_company_mail_connection_id(connection)
 
         existing_for_user = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-            resolved_company_id, acting_user_id
+            company_id, acting_user_id
         )
         is_default = len(existing_for_user) == 0
         calendar_color = (
@@ -851,7 +831,7 @@ class MailService:
         )
         binding = MailboxBinding(
             mailbox_binding_id=f"mailbind_{uuid.uuid4().hex}",
-            company_id=resolved_company_id,
+            company_id=company_id,
             company_mail_connection_id=connection_id,
             user_id=acting_user_id,
             kind=MailboxBindingKind.USER,
@@ -866,7 +846,7 @@ class MailService:
         )
         if is_default:
             await MailboxBinding.clear_defaults_for_user(
-                resolved_company_id,
+                company_id,
                 acting_user_id,
                 except_binding_id=binding.mailbox_binding_id,
             )
@@ -875,24 +855,24 @@ class MailService:
             await self._write_binding_owner(
                 stored.mailbox_binding_id,
                 acting_user_id,
-                company_id=resolved_company_id,
+                company_id=company_id,
             )
         except Exception:
             _ = await MailboxBinding.delete_by_company_and_binding(
-                resolved_company_id, stored.mailbox_binding_id
+                company_id, stored.mailbox_binding_id
             )
             raise
         _ = await self.refresh_folders_from_imap(
             stored.mailbox_binding_id,
-            company_id=resolved_company_id,
+            company_id=company_id,
         )
         await enqueue_mail_sync_binding(
-            company_id=resolved_company_id,
+            company_id=company_id,
             mailbox_binding_id=stored.mailbox_binding_id,
         )
         return await self._autolink_mailbox_calendar(
             binding=stored,
-            company_id=resolved_company_id,
+            company_id=company_id,
             imap_host=imap_host,
             mail_domain=mail_domain,
             password=payload.password,
@@ -902,24 +882,21 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBinding:
         """
         Повторная попытка авто-привязки календаря по сохранённому паролю ящика:
         пользователю не нужно вводить app password заново.
         """
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_calendar_access(
-            binding, company_id=resolved_company_id
-        )
+        await self._require_binding_calendar_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         secret = self._binding_secret(binding)
         return await self._autolink_mailbox_calendar(
             binding=binding,
-            company_id=resolved_company_id,
+            company_id=company_id,
             imap_host=connection.imap_host,
             mail_domain=connection.mail_domain,
             password=secret.password,
@@ -929,16 +906,13 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBinding:
         """Отключить календарь ящика, оставив саму почту подключённой."""
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_calendar_access(
-            binding, company_id=resolved_company_id
-        )
+        await self._require_binding_calendar_access(binding, company_id=company_id)
         await self._unlink_mailbox_calendar(binding)
         return await self._store_calendar_autolink_status(
             binding=binding,
@@ -978,7 +952,7 @@ class MailService:
         Поднять CalDAV календарь ящика и записать итог в binding. Сбой календаря
         (HTTP/discovery) не откатывает bind почты, но виден как статус привязки.
         """
-        if not self._calendar_autolink_enabled():
+        if not self._calendar_sync.autolink_enabled:
             return await self._store_calendar_autolink_status(
                 binding=binding,
                 status=CalendarAutolinkStatus.DISABLED,
@@ -1018,9 +992,6 @@ class MailService:
             status=outcome.status,
             detail=outcome.detail,
         )
-
-    def _calendar_autolink_enabled(self) -> bool:
-        return get_settings().calendar_sync.autolink_enabled
 
     async def _store_calendar_autolink_status(
         self,
@@ -1162,18 +1133,15 @@ class MailService:
         mailbox_binding_id: str,
         payload: MailboxBindingHealthcheckPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailServerHealth:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         connection = await self._require_connection_for_binding(binding)
         if connection.scope != MailConnectionScope.PERSONAL:
-            raise MailPermissionError(
-                "binding healthcheck is only for personal mailboxes"
-            )
-        is_admin = await self._is_company_admin(resolved_company_id)
+            raise MailPermissionError("binding healthcheck is only for personal mailboxes")
+        is_admin = await self._is_company_admin(company_id)
         acting_user_id = self._active_user_id()
         is_owner = (
             binding.kind == MailboxBindingKind.USER
@@ -1186,14 +1154,10 @@ class MailService:
             )
 
         imap_host = (
-            payload.imap_host.strip()
-            if payload.imap_host is not None
-            else connection.imap_host
+            payload.imap_host.strip() if payload.imap_host is not None else connection.imap_host
         )
         smtp_host = (
-            payload.smtp_host.strip()
-            if payload.smtp_host is not None
-            else connection.smtp_host
+            payload.smtp_host.strip() if payload.smtp_host is not None else connection.smtp_host
         )
         if not imap_host or not smtp_host:
             raise ValueError("imap_host and smtp_host are required")
@@ -1201,19 +1165,13 @@ class MailService:
             update={
                 "imap_host": imap_host,
                 "imap_port": (
-                    payload.imap_port
-                    if payload.imap_port is not None
-                    else connection.imap_port
+                    payload.imap_port if payload.imap_port is not None else connection.imap_port
                 ),
                 "smtp_host": smtp_host,
                 "smtp_port": (
-                    payload.smtp_port
-                    if payload.smtp_port is not None
-                    else connection.smtp_port
+                    payload.smtp_port if payload.smtp_port is not None else connection.smtp_port
                 ),
-                "use_ssl": (
-                    payload.use_ssl if payload.use_ssl is not None else connection.use_ssl
-                ),
+                "use_ssl": (payload.use_ssl if payload.use_ssl is not None else connection.use_ssl),
             }
         )
         if payload.password is not None:
@@ -1232,12 +1190,11 @@ class MailService:
         self,
         payload: MailboxBindingCreatePayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBinding:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        connection = await CompanyMailConnection.for_company(resolved_company_id)
+        connection = await CompanyMailConnection.for_company(company_id)
         if connection is None:
-            raise MailConnectionNotFoundError(resolved_company_id)
+            raise MailConnectionNotFoundError(company_id)
 
         local_part: str
         if payload.local_part is not None and payload.local_part.strip():
@@ -1263,10 +1220,8 @@ class MailService:
             raise ValueError(f"Invalid local_part={local_part!r}")
 
         email_address = f"{local_part}@{connection.mail_domain}"
-        existing = await MailboxBinding.by_company_and_email(resolved_company_id, email_address)
-        target_user_id = (
-            payload.user_id if payload.kind == MailboxBindingKind.USER else None
-        )
+        existing = await MailboxBinding.by_company_and_email(company_id, email_address)
+        target_user_id = payload.user_id if payload.kind == MailboxBindingKind.USER else None
         if existing is not None and payload.password is None:
             same_owner = (
                 payload.kind == MailboxBindingKind.USER
@@ -1275,8 +1230,7 @@ class MailService:
                 and existing.user_id == target_user_id
             )
             same_role = (
-                payload.kind == MailboxBindingKind.ROLE
-                and existing.kind == MailboxBindingKind.ROLE
+                payload.kind == MailboxBindingKind.ROLE and existing.kind == MailboxBindingKind.ROLE
             )
             if same_owner or same_role:
                 has_secret = bool(
@@ -1296,7 +1250,9 @@ class MailService:
                         binding=existing,
                         connection=connection,
                     )
-                password = local_override if local_override is not None else secrets.token_urlsafe(24)
+                password = (
+                    local_override if local_override is not None else secrets.token_urlsafe(24)
+                )
                 if payload.provision and connection.supports_provision:
                     port = self._port_for(connection)
                     spec = MailboxEnsureSpec(
@@ -1339,9 +1295,7 @@ class MailService:
         if payload.provision and connection.supports_provision:
             port = self._port_for(connection)
             before = await port.list_mailboxes(connection.mail_domain)
-            mailbox_already_on_server = any(
-                item.email_address == email_address for item in before
-            )
+            mailbox_already_on_server = any(item.email_address == email_address for item in before)
             spec = MailboxEnsureSpec(
                 mail_domain=connection.mail_domain,
                 local_part=local_part,
@@ -1380,7 +1334,7 @@ class MailService:
                 is_default = False
             else:
                 siblings = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-                    resolved_company_id, target_user_id
+                    company_id, target_user_id
                 )
                 sibling_ids = {item.mailbox_binding_id for item in siblings}
                 if existing is not None:
@@ -1388,9 +1342,7 @@ class MailService:
                 is_default = len(sibling_ids) == 0
 
         if is_default and target_user_id is not None:
-            await MailboxBinding.clear_defaults_for_user(
-                resolved_company_id, target_user_id
-            )
+            await MailboxBinding.clear_defaults_for_user(company_id, target_user_id)
 
         if payload.calendar_color is not None:
             calendar_color = require_mail_calendar_color(payload.calendar_color)
@@ -1401,9 +1353,11 @@ class MailService:
 
         binding = MailboxBinding(
             mailbox_binding_id=(
-                existing.mailbox_binding_id if existing is not None else f"mailbind_{uuid.uuid4().hex}"
+                existing.mailbox_binding_id
+                if existing is not None
+                else f"mailbind_{uuid.uuid4().hex}"
             ),
-            company_id=resolved_company_id,
+            company_id=company_id,
             company_mail_connection_id=connection.company_mail_connection_id,
             user_id=target_user_id,
             kind=payload.kind,
@@ -1421,18 +1375,14 @@ class MailService:
         if owner_user_id is None and payload.kind != MailboxBindingKind.ROLE:
             owner_user_id = self._active_user_id()
         try:
-            tuples = [
-                mailbox_binding_company_link(stored.mailbox_binding_id, resolved_company_id)
-            ]
+            tuples = [mailbox_binding_company_link(stored.mailbox_binding_id, company_id)]
             if owner_user_id is not None:
-                tuples.append(
-                    mailbox_binding_owner_tuple(stored.mailbox_binding_id, owner_user_id)
-                )
+                tuples.append(mailbox_binding_owner_tuple(stored.mailbox_binding_id, owner_user_id))
             await self._authz.write(tuples)
         except Exception:
             if existing is None:
                 _ = await MailboxBinding.delete_by_company_and_binding(
-                    resolved_company_id, stored.mailbox_binding_id
+                    company_id, stored.mailbox_binding_id
                 )
             raise
         if (
@@ -1441,12 +1391,12 @@ class MailService:
             and previous_user_id != target_user_id
         ):
             remaining = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-                resolved_company_id, previous_user_id
+                company_id, previous_user_id
             )
             if remaining and not any(item.is_default for item in remaining):
                 _ = await self.set_default_binding(
                     remaining[0].mailbox_binding_id,
-                    company_id=resolved_company_id,
+                    company_id=company_id,
                     acting_as_admin=True,
                 )
         return await self._autolink_company_mailbox_calendar(
@@ -1458,19 +1408,16 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
         acting_as_admin: bool = False,
     ) -> None:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         connection = await self._connection_for_binding(binding)
-        is_personal = (
-            connection is not None and connection.scope == MailConnectionScope.PERSONAL
-        )
+        is_personal = connection is not None and connection.scope == MailConnectionScope.PERSONAL
         if not acting_as_admin:
-            is_admin = await self._is_company_admin(resolved_company_id)
+            is_admin = await self._is_company_admin(company_id)
             acting_user_id = self._active_user_id()
             is_owner = (
                 binding.kind == MailboxBindingKind.USER
@@ -1486,27 +1433,25 @@ class MailService:
                 raise MailPermissionError(
                     f"admin required to unbind mailbox_binding_id={mailbox_binding_id}"
                 )
-        deleted = await MailboxBinding.delete_by_company_and_binding(resolved_company_id, mailbox_binding_id)
+        deleted = await MailboxBinding.delete_by_company_and_binding(company_id, mailbox_binding_id)
         if not deleted:
             raise MailBindingNotFoundError(mailbox_binding_id)
         await self._clear_binding_tuples(mailbox_binding_id)
         await self._unlink_mailbox_calendar(binding)
         if is_personal and connection is not None:
-            _ = await CompanyMailConnection.delete_by_id(
-                connection.company_mail_connection_id
-            )
+            _ = await CompanyMailConnection.delete_by_id(connection.company_mail_connection_id)
         if (
             binding.kind == MailboxBindingKind.USER
             and binding.user_id is not None
             and binding.is_default
         ):
             remaining = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
-                resolved_company_id, binding.user_id
+                company_id, binding.user_id
             )
             if remaining:
                 _ = await self.set_default_binding(
                     remaining[0].mailbox_binding_id,
-                    company_id=resolved_company_id,
+                    company_id=company_id,
                     acting_as_admin=True,
                 )
 
@@ -1514,19 +1459,20 @@ class MailService:
         self,
         user_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> None:
         if not user_id.strip():
             raise ValueError("user_id is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        bindings = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(resolved_company_id, user_id)
+        bindings = await MailboxBinding.list_user_kind_by_default_desc_and_email_asc(
+            company_id, user_id
+        )
         for binding in bindings:
             connection = await self._connection_for_binding(binding)
             if connection is not None and connection.scope == MailConnectionScope.PERSONAL:
                 continue
             await self.unbind_mailbox(
                 binding.mailbox_binding_id,
-                company_id=resolved_company_id,
+                company_id=company_id,
                 acting_as_admin=True,
             )
 
@@ -1534,15 +1480,12 @@ class MailService:
         self,
         payload: MailMessageListPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageListResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
 
         before_date: datetime | None = None
         before_uid: int | None = None
@@ -1578,15 +1521,12 @@ class MailService:
         self,
         payload: MailMessageSearchPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageListResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         before_date: datetime | None = None
         before_uid: int | None = None
         if payload.cursor is not None and payload.cursor.strip():
@@ -1650,7 +1590,9 @@ class MailService:
         folders_result: MailFolderListResult,
     ) -> None:
         now = utcnow()
-        existing = await StoredMailboxFolder.list_for_binding_by_sort_index_and_folder_name_asc(binding.mailbox_binding_id)
+        existing = await StoredMailboxFolder.list_for_binding_by_sort_index_and_folder_name_asc(
+            binding.mailbox_binding_id
+        )
         existing_index = {item.folder_name: item.sort_index for item in existing}
         is_bootstrap = len(existing) == 0
         if is_bootstrap:
@@ -1693,15 +1635,12 @@ class MailService:
         self,
         payload: MailFoldersReorderPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailFolderListResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         names = [name.strip() for name in payload.folder_names]
         if any(not name for name in names):
             raise ValueError("folder_names must not contain empty entries")
@@ -1718,14 +1657,15 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailFolderListResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
-        stored = await StoredMailboxFolder.list_for_binding_by_sort_index_and_folder_name_asc(mailbox_binding_id)
+        await self._require_binding_access(binding, company_id=company_id)
+        stored = await StoredMailboxFolder.list_for_binding_by_sort_index_and_folder_name_asc(
+            mailbox_binding_id
+        )
         if not stored:
             return MailFolderListResult(folders=[], stale=True, needs_sync=True)
         return self._folder_list_from_stored(stored, stale=False)
@@ -1734,14 +1674,13 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailFolderListResult:
         """IMAP LIST+STATUS → folder cache. Для sync / ensure, не для open UI."""
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         folders_result = await port.list_imap_folders(self._binding_secret(binding))
@@ -1752,13 +1691,12 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailFolderListResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         folders_result = await port.ensure_standard_imap_folders(self._binding_secret(binding))
@@ -1769,9 +1707,7 @@ class MailService:
         attachments: list[MailAttachment] = []
         for ref in stored.attachments:
             attachments.append(
-                ref.model_copy(
-                    update={"available": ref.available and ref.file_id is not None}
-                )
+                ref.model_copy(update={"available": ref.available and ref.file_id is not None})
             )
         return InboundMailMessage(
             uid=str(stored.uid),
@@ -1797,15 +1733,14 @@ class MailService:
         mailbox_binding_id: str,
         uid: str,
         folder: str = "INBOX",
-        company_id: str | None = None,
+        company_id: str,
     ) -> InboundMailMessage:
         if not uid.strip():
             raise ValueError("uid is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         try:
             uid_int = int(uid)
         except ValueError as exc:
@@ -1831,19 +1766,16 @@ class MailService:
         self,
         payload: MailThreadPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailThreadResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
         if not payload.folder.strip():
             raise ValueError("folder is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         try:
             uid_int = int(payload.uid)
         except ValueError as exc:
@@ -1904,17 +1836,14 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         _ = await StoredMailMessage.update_flags(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -1927,17 +1856,14 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         _ = await StoredMailMessage.update_flags(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -1950,17 +1876,14 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         try:
@@ -1983,17 +1906,14 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         try:
@@ -2016,18 +1936,15 @@ class MailService:
         self,
         payload: MailSyncNowPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailSyncNowResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
-        _ = await self.refresh_folders_from_imap(payload.mailbox_binding_id)
+        await self._require_binding_access(binding, company_id=company_id)
+        _ = await self.refresh_folders_from_imap(payload.mailbox_binding_id, company_id=company_id)
         await enqueue_mail_sync_binding(
-            company_id=resolved_company_id,
+            company_id=company_id,
             mailbox_binding_id=payload.mailbox_binding_id,
         )
         return MailSyncNowResult(accepted=True, mailbox_binding_id=payload.mailbox_binding_id)
@@ -2037,7 +1954,7 @@ class MailService:
         mailbox_binding_id: str,
         role: MailFolderRole,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> str:
         folders = await self.list_folders(mailbox_binding_id, company_id=company_id)
         for folder in folders.folders:
@@ -2053,15 +1970,12 @@ class MailService:
         self,
         payload: MailMessageMovePayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageMoveResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         stored = await StoredMailMessage.by_binding_folder_uid(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -2086,15 +2000,12 @@ class MailService:
         self,
         payload: MailMessageMovePayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageMoveResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         secret = self._binding_secret(binding)
@@ -2125,9 +2036,7 @@ class MailService:
                 uid=destination_uid,
             )
         except MailUidNotFoundError as exc:
-            raise MailMessageNotFoundError(
-                payload.mailbox_binding_id, destination_uid
-            ) from exc
+            raise MailMessageNotFoundError(payload.mailbox_binding_id, destination_uid) from exc
         await self._persist_synced_messages(
             binding,
             folder=payload.destination_folder,
@@ -2146,7 +2055,7 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageMoveResult:
         trash = await self.resolve_folder_name_for_role(
             payload.mailbox_binding_id,
@@ -2165,7 +2074,7 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageMoveResult:
         archive = await self.resolve_folder_name_for_role(
             payload.mailbox_binding_id,
@@ -2184,15 +2093,12 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         _ = await StoredMailMessage.delete_by_uids(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -2204,15 +2110,12 @@ class MailService:
         self,
         payload: MailMessageFlagPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageFlagResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         _ = await StoredMailMessage.delete_by_uids(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -2231,15 +2134,12 @@ class MailService:
         self,
         payload: MailMessageStarPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageStarResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         _ = await StoredMailMessage.update_flags(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -2252,15 +2152,12 @@ class MailService:
         self,
         payload: MailMessageStarPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageStarResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         port = self._port_for(connection)
         add_flags = [MailImapSystemFlag.FLAGGED.value] if payload.flagged else []
@@ -2272,25 +2169,22 @@ class MailService:
             add_flags=add_flags,
             remove_flags=remove_flags,
         )
-        return await self.star_message_local(payload, company_id=resolved_company_id)
+        return await self.star_message_local(payload, company_id=company_id)
 
     async def save_draft(
         self,
         payload: MailDraftSavePayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailDraftSaveResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         drafts_folder = await self.resolve_folder_name_for_role(
             payload.mailbox_binding_id,
             MailFolderRole.DRAFTS,
-            company_id=resolved_company_id,
+            company_id=company_id,
         )
         if payload.uid is not None and payload.uid.strip():
             _ = await self.delete_message(
@@ -2299,7 +2193,7 @@ class MailService:
                     folder=drafts_folder,
                     uid=payload.uid,
                 ),
-                company_id=resolved_company_id,
+                company_id=company_id,
             )
         to_addresses = list(payload.to_addresses)
         if not to_addresses:
@@ -2346,15 +2240,14 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> list[MailboxBindingMember]:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         if binding.kind != MailboxBindingKind.ROLE:
             raise MailConfigError("members only for kind=role bindings")
-        await self._require_binding_access(binding, company_id=resolved_company_id, level="admin")
+        await self._require_binding_access(binding, company_id=company_id, level="admin")
         items: list[MailboxBindingMember] = []
         now = utcnow()
         for relation, role in (
@@ -2372,7 +2265,7 @@ class MailService:
                     MailboxBindingMember(
                         mailbox_binding_id=mailbox_binding_id,
                         user_id=item.subject.value,
-                        company_id=resolved_company_id,
+                        company_id=company_id,
                         role=role,
                         created_at=now,
                     )
@@ -2385,15 +2278,14 @@ class MailService:
         mailbox_binding_id: str,
         payload: MailboxBindingMemberPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailboxBindingMember:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         if binding.kind != MailboxBindingKind.ROLE:
             raise MailConfigError("members only for kind=role bindings")
-        await self._require_binding_access(binding, company_id=resolved_company_id, level="admin")
+        await self._require_binding_access(binding, company_id=company_id, level="admin")
         relation = (
             AuthzRelation.MANAGER
             if payload.role is MailboxBindingMemberRole.MANAGER
@@ -2409,7 +2301,7 @@ class MailService:
         return MailboxBindingMember(
             mailbox_binding_id=mailbox_binding_id,
             user_id=payload.user_id,
-            company_id=resolved_company_id,
+            company_id=company_id,
             role=payload.role,
             created_at=utcnow(),
         )
@@ -2419,13 +2311,12 @@ class MailService:
         mailbox_binding_id: str,
         user_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> None:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id, level="admin")
+        await self._require_binding_access(binding, company_id=company_id, level="admin")
         deletes = [
             mailbox_binding_member_tuple(mailbox_binding_id, user_id, item)
             for item in (AuthzRelation.MEMBER, AuthzRelation.MANAGER)
@@ -2451,8 +2342,7 @@ class MailService:
             file_id = attachment.file_id
             if file_id is None or file_id.strip() == "":
                 raise ValueError(
-                    "outbound attachment file_id required "
-                    + f"filename={attachment.filename!r}"
+                    "outbound attachment file_id required " + f"filename={attachment.filename!r}"
                 )
             if len(attachment.content) > 0:
                 raise ValueError(
@@ -2487,7 +2377,9 @@ class MailService:
         if files_service is None:
             return {}
         file_ids: dict[int, str] = {}
-        mail_subject = message.subject.strip() if message.subject and message.subject.strip() else None
+        mail_subject = (
+            message.subject.strip() if message.subject and message.subject.strip() else None
+        )
         for index, attachment in enumerate(message.attachments):
             if not attachment.available or not attachment.content:
                 continue
@@ -2574,14 +2466,13 @@ class MailService:
         self,
         mailbox_binding_id: str,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> str:
         """Message-Id domain from binding connection (company or personal)."""
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         connection = await self._require_connection_for_binding(binding)
         domain = connection.mail_domain.strip()
         if not domain:
@@ -2592,26 +2483,23 @@ class MailService:
         self,
         payload: MailSendPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailSendResult:
         """Optimistic local Sent upsert before SMTP worker."""
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         message_id = payload.message_id
         if message_id is None or not message_id.strip():
             message_id = await self.allocate_outbound_message_id(
                 payload.mailbox_binding_id,
-                company_id=resolved_company_id,
+                company_id=company_id,
             )
         sent_folder = await self.resolve_folder_name_for_role(
             payload.mailbox_binding_id,
             MailFolderRole.SENT,
-            company_id=resolved_company_id,
+            company_id=company_id,
         )
         pending_uid = -(
             int(uuid.uuid5(uuid.NAMESPACE_URL, f"pending-send:{message_id}").int % 1_000_000_000)
@@ -2681,15 +2569,12 @@ class MailService:
         self,
         payload: MailSendPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailSendResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         resolved_attachments = await self._resolve_outbound_attachments(payload.attachments)
         result = await self.send_from_binding(
             payload.mailbox_binding_id,
@@ -2704,19 +2589,18 @@ class MailService:
                 references=payload.references,
                 attachments=resolved_attachments,
             ),
-            company_id=resolved_company_id,
+            company_id=company_id,
         )
         await enqueue_mail_sync_binding(
-            company_id=resolved_company_id,
+            company_id=company_id,
             mailbox_binding_id=payload.mailbox_binding_id,
         )
         return result
 
-    async def healthcheck(self, company_id: str | None = None) -> MailServerHealth:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        connection = await CompanyMailConnection.for_company(resolved_company_id)
+    async def healthcheck(self, company_id: str) -> MailServerHealth:
+        connection = await CompanyMailConnection.for_company(company_id)
         if connection is None:
-            raise MailConnectionNotFoundError(resolved_company_id)
+            raise MailConnectionNotFoundError(company_id)
         port = self._port_for(connection)
         return await port.healthcheck()
 
@@ -2749,9 +2633,7 @@ class MailService:
         if password is None:
             return None
         if not password.strip():
-            raise MailConfigError(
-                f"mail.local_dev.mailbox_passwords[{key!r}] must be non-empty"
-            )
+            raise MailConfigError(f"mail.local_dev.mailbox_passwords[{key!r}] must be non-empty")
         return password
 
     def _binding_secret(self, binding: MailboxBinding) -> MailboxSecret:
@@ -2809,10 +2691,9 @@ class MailService:
         mailbox_binding_id: str,
         message: OutboundMailMessage,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailSendResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         connection = await self._require_connection_for_binding(binding)
@@ -2824,10 +2705,9 @@ class MailService:
         mailbox_binding_id: str,
         query: MailFetchQuery,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> list[InboundMailMessage]:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         connection = await self._require_connection_for_binding(binding)
@@ -2920,9 +2800,7 @@ class MailService:
         if max_new_messages < 1:
             raise ValueError("max_new_messages must be >= 1")
         resolved_backfill = (
-            backfill_batch_size
-            if backfill_batch_size is not None
-            else self._backfill_batch_size
+            backfill_batch_size if backfill_batch_size is not None else self._backfill_batch_size
         )
         if resolved_backfill < 1:
             raise ValueError("backfill_batch_size must be >= 1")
@@ -2976,15 +2854,11 @@ class MailService:
         pass_key = binding.mailbox_binding_id
         pass_count = self._sync_pass_counters.get(pass_key, 0) + 1
         self._sync_pass_counters[pass_key] = pass_count
-        do_reconcile = self._reconcile_every_n > 0 and (
-            pass_count % self._reconcile_every_n == 0
-        )
+        do_reconcile = self._reconcile_every_n > 0 and (pass_count % self._reconcile_every_n == 0)
 
         for folder in selectable:
             folder_name = folder.name
-            is_inbox = (
-                folder.role == MailFolderRole.INBOX or folder_name.casefold() == "inbox"
-            )
+            is_inbox = folder.role == MailFolderRole.INBOX or folder_name.casefold() == "inbox"
             cursor = await MailboxSyncCursor.by_binding_folder(
                 binding.mailbox_binding_id, folder=folder_name
             )
@@ -3019,9 +2893,7 @@ class MailService:
                         secret=secret,
                     )
                 min_uid = min((int(m.uid) for m in recent), default=None)
-                backfill_done = batch.max_uid == 0 or (
-                    min_uid is not None and min_uid <= 1
-                )
+                backfill_done = batch.max_uid == 0 or (min_uid is not None and min_uid <= 1)
                 _ = await MailboxSyncCursor.upsert_by_binding_folder(
                     MailboxSyncCursor(
                         mailbox_binding_id=binding.mailbox_binding_id,
@@ -3172,9 +3044,7 @@ class MailService:
         messages: list[InboundMailMessage] = []
         for uid in uids:
             try:
-                messages.append(
-                    await port.fetch_message_by_uid(secret, mailbox=folder, uid=uid)
-                )
+                messages.append(await port.fetch_message_by_uid(secret, mailbox=folder, uid=uid))
             except MailUidNotFoundError:
                 continue
         if messages:
@@ -3233,9 +3103,7 @@ class MailService:
             uids.append(uid_raw)
         if not uids:
             return
-        flags_map = await port.fetch_flags_for_uids(
-            secret, mailbox=folder, uids=uids
-        )
+        flags_map = await port.fetch_flags_for_uids(secret, mailbox=folder, uids=uids)
         for uid, flags in flags_map.items():
             _ = await StoredMailMessage.update_flags(
                 binding.mailbox_binding_id,
@@ -3309,9 +3177,7 @@ class MailService:
         if self._namespace_service is not None:
             company = await Company.get(binding.company_id)
             if company is None:
-                raise ValueError(
-                    f"company not found for mail sync: {binding.company_id}"
-                )
+                raise ValueError(f"company not found for mail sync: {binding.company_id}")
             if binding.kind == MailboxBindingKind.USER:
                 if binding.user_id is None or not binding.user_id.strip():
                     raise ValueError("binding.user_id required to persist user mail")
@@ -3377,9 +3243,7 @@ class MailService:
             if visible_body:
                 rag_text_parts.append(visible_body)
             if attachment_names:
-                rag_text_parts.append(
-                    "Attachments: " + ", ".join(attachment_names)
-                )
+                rag_text_parts.append("Attachments: " + ", ".join(attachment_names))
             rag_text = "\n\n".join(rag_text_parts)
             should_index = (
                 self._rag_client is not None
@@ -3468,9 +3332,7 @@ class MailService:
         )
         if visible_body:
             parts.append(visible_body)
-        attachment_names = [
-            ref.filename for ref in stored.attachments if ref.filename.strip()
-        ]
+        attachment_names = [ref.filename for ref in stored.attachments if ref.filename.strip()]
         if attachment_names:
             parts.append("Attachments: " + ", ".join(attachment_names))
         return "\n\n".join(parts)
@@ -3481,7 +3343,7 @@ class MailService:
         mailbox_binding_id: str,
         folder: str,
         uid: str,
-        company_id: str | None = None,
+        company_id: str,
     ) -> StoredMailMessage:
         """
         Фоновая RAG-индексация одного письма. Persist уже выполнен;
@@ -3489,8 +3351,7 @@ class MailService:
         """
         if self._rag_client is None:
             raise MailConfigError("rag client required for mail indexing")
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(resolved_company_id, mailbox_binding_id)
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(mailbox_binding_id)
         stored = await StoredMailMessage.by_binding_folder_uid(
@@ -3513,9 +3374,7 @@ class MailService:
         if rag_namespace is None:
             raise MailConfigError("namespace service required for mail indexing")
         file_id_list = [ref.file_id for ref in stored.attachments if ref.file_id is not None]
-        attachment_names = [
-            ref.filename for ref in stored.attachments if ref.filename.strip()
-        ]
+        attachment_names = [ref.filename for ref in stored.attachments if ref.filename.strip()]
         rag_metadata: RAGMetadata = {
             "company_id": binding.company_id,
             "document_id": stored.mail_message_id,
@@ -3524,9 +3383,7 @@ class MailService:
             "folder": folder,
             "thread_id": stored.thread_id,
             "ttl_seconds": 0,
-            "uploaded_by_user_id": (
-                binding.user_id if binding.user_id is not None else ""
-            ),
+            "uploaded_by_user_id": (binding.user_id if binding.user_id is not None else ""),
             "has_attachments": stored.has_attachments,
             "attachment_names": list(attachment_names),
             "file_ids": file_id_list,
@@ -3568,15 +3425,12 @@ class MailService:
         self,
         payload: MailMessageRagIndexPayload,
         *,
-        company_id: str | None = None,
+        company_id: str,
     ) -> MailMessageRagIndexResult:
-        resolved_company_id = company_id if company_id is not None else self._active_company_id()
-        binding = await MailboxBinding.by_mailbox_binding_id(
-            resolved_company_id, payload.mailbox_binding_id
-        )
+        binding = await MailboxBinding.by_mailbox_binding_id(company_id, payload.mailbox_binding_id)
         if binding is None:
             raise MailBindingNotFoundError(payload.mailbox_binding_id)
-        await self._require_binding_access(binding, company_id=resolved_company_id)
+        await self._require_binding_access(binding, company_id=company_id)
         stored = await StoredMailMessage.by_binding_folder_uid(
             payload.mailbox_binding_id,
             folder=payload.folder,
@@ -3616,7 +3470,7 @@ class MailService:
         )
         _ = await StoredMailMessage.upsert_by_binding_folder_uid(pending)
         await enqueue_mail_rag_index(
-            company_id=resolved_company_id,
+            company_id=company_id,
             mailbox_binding_id=payload.mailbox_binding_id,
             folder=payload.folder,
             uid=payload.uid,
@@ -3743,7 +3597,9 @@ class MailService:
         missing_password: list[str] = []
         inventory = self._local_dev_requires_known_password()
         for user_id in company.members:
-            existing = await MailboxBinding.find_default_or_first_by_email_for_user(SYSTEM_COMPANY_ID, user_id)
+            existing = await MailboxBinding.find_default_or_first_by_email_for_user(
+                SYSTEM_COMPANY_ID, user_id
+            )
             if existing is not None:
                 ensured.append(existing.email_address)
                 continue

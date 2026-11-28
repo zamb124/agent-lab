@@ -9,7 +9,8 @@ from typing import ClassVar
 import jwt
 from pydantic import BaseModel, Field
 
-from core.config import get_settings
+from core.clients.process_store import ProcessStore
+from core.config.models import AuthConfig
 from core.logging import get_logger
 from core.realtime.channels import SESSION_JWT_ISSUER, session_jwt_channels, session_jwt_meta
 from core.types import JsonObject, JsonValue, require_json_object
@@ -45,10 +46,8 @@ class TokenService:
     FLOW_UI_SHARE_EXPIRES: ClassVar[int] = 900           # 15 минут; grant остаётся revocable
     CUSTOMER_EXPIRES: ClassVar[int] = 86400 * 30         # 30 дней сессия покупателя
 
-    def __init__(self) -> None:
-        settings = get_settings()
-        secret_key = settings.auth.jwt_secret_key
-
+    def __init__(self, auth: AuthConfig) -> None:
+        secret_key = auth.jwt_secret_key
         if not secret_key:
             raise ValueError('JWT secret key is not configured (auth.jwt_secret_key)')
 
@@ -259,11 +258,17 @@ class TokenService:
 
         return token_data
 
-_token_service: TokenService | None = None
+_token_services: ProcessStore[TokenService] = ProcessStore("TokenService")
+
+
+def install_token_service(service: TokenService) -> None:
+    _token_services.install(service)
+
+
+def reset_token_service() -> None:
+    _token_services.reset()
+
 
 def get_token_service() -> TokenService:
-    """Получает глобальный экземпляр сервиса токенов"""
-    global _token_service
-    if _token_service is None:
-        _token_service = TokenService()
-    return _token_service
+    """Сервис токенов, поставленный DI процесса."""
+    return _token_services.require()

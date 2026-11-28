@@ -37,7 +37,7 @@ const COOKIE_CONSENT_STORAGE_KEY = platformStorageKey('frontend', 'cookie_consen
 const PUBLIC_BANNER_ROUTES = new Set([
     'landing',
     'search',
-    'product-agents', 'product-rag', 'product-crm', 'product-sync', 'product-documents',
+    'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',

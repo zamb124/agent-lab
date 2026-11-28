@@ -56,7 +56,7 @@ export const worktrackerSurfacesStyles = css`
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: var(--tracking-wide);
         color: var(--text-tertiary);
         margin: 0;
         padding: 0 var(--space-1);

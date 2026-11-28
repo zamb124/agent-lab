@@ -47,6 +47,7 @@ class EmployeeInboxService:
     async def dispatch_sync_message(
         self,
         *,
+        event_id: str,
         company_id: str,
         employee_user_id: str,
         sender_user_id: str,
@@ -57,6 +58,7 @@ class EmployeeInboxService:
     ) -> bool:
         """Входящее сообщение sync (mention или DM) сотруднику-агенту."""
         return await self._dispatch(
+            event_id=event_id,
             company_id=company_id,
             employee_user_id=employee_user_id,
             sender_user_id=sender_user_id,
@@ -74,6 +76,7 @@ class EmployeeInboxService:
     async def dispatch_work_item_assigned(
         self,
         *,
+        event_id: str,
         company_id: str,
         employee_user_id: str,
         sender_user_id: str,
@@ -86,6 +89,7 @@ class EmployeeInboxService:
         item = await WorkItem.require_in_company(company_id, work_item_id)
         try:
             dispatched = await self._dispatch(
+                event_id=event_id,
                 company_id=company_id,
                 employee_user_id=employee_user_id,
                 sender_user_id=sender_user_id,
@@ -136,6 +140,7 @@ class EmployeeInboxService:
         company_id: str,
         employee_user_id: str,
         sender_user_id: str,
+        event_id: str,
         source: str,
         context_id: str,
         text: str,
@@ -144,6 +149,8 @@ class EmployeeInboxService:
         branch_id: str = "default",
     ) -> bool:
         """Общий путь запуска; False — адресат не flow-сотрудник (ignored)."""
+        if event_id.strip() == "":
+            raise ValueError("employee inbox: event_id is required")
         employee_user = await User.get(employee_user_id)
         if employee_user is None:
             raise ValueError(f"employee inbox: user {employee_user_id} not found")
@@ -209,6 +216,7 @@ class EmployeeInboxService:
                 context_data=execution.context.to_dict(),
                 trace_context=None,
                 background_kind="employee_inbox",
+                taskiq_task_id=f"{event_id}:{employee_user_id}",
             )
         finally:
             if previous_context is None:

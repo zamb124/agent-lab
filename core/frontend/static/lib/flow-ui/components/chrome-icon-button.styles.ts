@@ -19,7 +19,7 @@ export const chromeIconButtonStyles = css`
             background: color-mix(in srgb, var(--flow-ui-surface-hover) 70%, var(--flow-ui-panel-strong, var(--flow-ui-panel)));
         }
         .chrome-icon-btn:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
-        .chrome-icon-btn:disabled { opacity: .72; cursor: default; }
+        .chrome-icon-btn:disabled { opacity: var(--opacity-disabled); cursor: default; }
         /* Глиф перекрашивается токеном темы хоста — без :host-context (нет в Safari/Firefox). */
         .chrome-icon-btn .fu-glyph {
             display: block;

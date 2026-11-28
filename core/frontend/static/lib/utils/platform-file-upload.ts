@@ -7,6 +7,7 @@
  */
 
 import { resolvePlatformFilesApiBase } from './platform-files-url.js';
+import { HttpError } from '../events/http.js';
 import { isPlainRecord } from '../events/payload.js';
 
 function errorDetail(body: unknown, status: number): string {
@@ -32,7 +33,7 @@ async function _readJsonOrThrow(response: Response, context: string): Promise<Re
         body = JSON.parse(text);
     }
     if (!response.ok) {
-        throw new Error(`${context}: ${errorDetail(body, response.status)}`);
+        throw new HttpError(errorDetail(body, response.status), response.status, body);
     }
     if (!isPlainRecord(body)) {
         throw new Error(`${context}: JSON object required`);

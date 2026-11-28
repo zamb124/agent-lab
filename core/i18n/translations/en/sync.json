@@ -150,8 +150,9 @@
         "voice_failed": "Could not start recording.",
         "reply_to": "Reply to {name}",
         "editing": "Editing",
-        "over_limit": "Message too long (max {max})",
-        "send_failed_default": "Failed to send message"
+        "edit_pending": "Saving…",
+        "edit_failed": "Could not save: {error}",
+        "over_limit": "Message too long (max {max})"
     },
     "channel_picker": {
         "adhoc_description": "Creates a hidden meeting channel and starts a video call immediately. The channel is hidden from lists.",
@@ -171,10 +172,16 @@
         "err_message_not_found": "Message {{id}} not found in loaded history.",
         "err_history_limit": "History preload limit exceeded while jumping to message.",
         "loading_messages": "Loading messages…",
+        "load_failed": "Could not load messages: {error}",
         "empty_messages": "No messages yet.",
         "loading_history": "Loading older messages…",
+        "older_failed": "Could not load older messages: {error}",
         "empty": "No messages yet",
         "unread_jump_title": "{count} new — scroll to bottom"
+    },
+    "channel_page": {
+        "read_pending": "Marking as read…",
+        "read_failed": "Could not mark as read: {error}"
     },
     "bubble": {
         "profile_title": "Profile",
@@ -552,8 +559,14 @@
     "message_bubble": {
         "action_transcribe": "Transcribe",
         "transcribe_processing": "Transcribing…",
+        "send_pending": "Sending…",
         "send_failed": "Not delivered: {error}. Click to retry.",
-        "send_failed_action_resend": "Retry send"
+        "send_failed_reason": "Not delivered: {error}",
+        "send_failed_action_resend": "Retry send",
+        "delete_pending": "Deleting…",
+        "delete_failed": "Could not delete: {error}",
+        "reaction_pending": "Saving reaction…",
+        "reaction_failed": "Could not save reaction: {error}"
     },
     "channel_modal": {
         "title_create": "Create channel",

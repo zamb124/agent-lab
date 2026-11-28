@@ -8,6 +8,8 @@ import pytest
 from PIL import Image
 
 from apps.flows.src.state import ExecutionState
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode
 from core.files.reader.vision import (
@@ -22,6 +24,9 @@ from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import CORPUS, POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _MINIMAL_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
@@ -114,7 +119,7 @@ async def test_read_image_vision_heic_from_corpus(
         files=[file_ref],
     )
     payload = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "names": [file_ref.original_name],
                 "compression": "before_llm",
@@ -150,7 +155,7 @@ async def test_read_image_vision_shrink_on_error_flag_accepted(
     )
     for shrink in (True, False):
         payload = require_json_object(
-            await read_file.run(
+            await read_file.with_dependencies(_PEER_CLIENTS).run(
                 {
                     "names": [file_ref.original_name],
                     "compression": "never",

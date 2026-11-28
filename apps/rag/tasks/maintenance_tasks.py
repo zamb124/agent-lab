@@ -15,11 +15,11 @@ from apps.rag.tasks.task_names import (
 )
 from core.config import get_settings
 from core.context import clear_context, set_context
-from core.db.models.rag import DocumentProcessingStatus
 from core.files.models import FileRecord
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.rag.models import (
+    DocumentProcessingStatus,
     RAGCleanupExpiredDocumentsTickResult,
     RAGCleanupNamespaceTaskResult,
     RAGCleanupOrphanCompanyChunksTickResult,

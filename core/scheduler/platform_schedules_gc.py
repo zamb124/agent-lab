@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.clients.redis_client import RedisClient
+from core.clients.redis_client import BrokerRedisClient
 from core.logging import get_logger
 from core.scheduler.models import PlatformScheduledTask
 
@@ -26,9 +26,9 @@ class PlatformSchedulesGcService:
     def __init__(
         self,
         *,
-        broker_redis_client: RedisClient,
+        broker_redis_client: BrokerRedisClient,
     ) -> None:
-        self._broker_redis: RedisClient = broker_redis_client
+        self._broker_redis: BrokerRedisClient = broker_redis_client
 
     @staticmethod
     def _schedule_id_from_key(redis_key: str) -> str | None:

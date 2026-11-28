@@ -40,7 +40,7 @@ export class StockTransfersPage extends PlatformPage {
         const items = this._transfers.items;
         return html`
             <div class="wrap">
-                <page-header title=${this.t('transfers.title')} dense></page-header>
+                <page-header title=${this.t('transfers.title')}></page-header>
                 ${this._transfers.loading
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : html`

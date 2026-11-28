@@ -69,7 +69,7 @@ async def _create_flow(flows_client_http, headers: dict[str, str], flow_id: str)
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Use the provided document tools to edit the attached file.",
                     "tools": [
                         "documents_open_file",

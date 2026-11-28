@@ -269,6 +269,8 @@ ROUTE_RULES: list[RouteRule] = [
 
     # Управление компаниями (пользователь авторизован, но ещё не выбрал компанию)
     RouteRule("/select-company", context_type="frontend", auth_required=True),
+    # Страница подтверждения подключения Linnex Desktop (deep-link handoff)
+    RouteRule("/desktop-auth", context_type="frontend", auth_required=True),
     RouteRule("/api/companies/check-slug", context_type="api", auth_required=True),
     RouteRule("/api/companies/me", context_type="api", auth_required=True),
     RouteRule("/api/companies", context_type="api", auth_required=True),
@@ -312,6 +314,12 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/api/authz/explorer", context_type="api", auth_required=True),
     RouteRule("/frontend/api/authz/explorer/*", context_type="api", auth_required=True),
     RouteRule("/frontend/api/dashboard/*", context_type="api", auth_required=True),
+
+    # API фронтенда для desktop auth: approve требует сессию браузера, exchange — анонимный pre-session PKCE-обмен
+    RouteRule("/api/desktop-auth/approve", context_type="api", auth_required=True),
+    RouteRule("/frontend/api/desktop-auth/approve", context_type="api", auth_required=True),
+    RouteRule("/api/desktop-auth/exchange", context_type="api", auth_required=False),
+    RouteRule("/frontend/api/desktop-auth/exchange", context_type="api", auth_required=False),
 
     # API фронтенда для управления API ключами
     RouteRule("/api/api-keys/*", context_type="api", auth_required=True),

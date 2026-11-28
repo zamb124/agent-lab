@@ -73,6 +73,17 @@ class MCPClient:
         self._initialized: bool = False
         self._initialize_result: MCPInitializeResult | None = None
 
+    @classmethod
+    async def open(
+        cls,
+        config: MCPServerConfig,
+        variables: Mapping[str, JsonValue] | None = None,
+        timeout: float = 60.0,
+    ) -> MCPClient:
+        client = cls(config, variables, timeout)
+        _ = await client.initialize()
+        return client
+
     def _next_request_id(self) -> int:
         self._request_id += 1
         return self._request_id
@@ -463,13 +474,3 @@ class MCPClient:
             result=result,
         )
         return result
-
-
-async def get_mcp_client(
-    config: MCPServerConfig,
-    variables: Mapping[str, JsonValue] | None = None,
-    timeout: float = 60.0,
-) -> MCPClient:
-    client = MCPClient(config, variables, timeout)
-    _ = await client.initialize()
-    return client

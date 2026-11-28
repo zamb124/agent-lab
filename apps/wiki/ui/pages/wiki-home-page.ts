@@ -4,6 +4,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
@@ -30,6 +31,7 @@ export class WikiHomePage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: block;
@@ -40,14 +42,7 @@ export class WikiHomePage extends PlatformPage {
             .wrap {
                 max-width: var(--wiki-page-max-width);
                 margin: 0 auto;
-                padding: var(--space-8) var(--space-6);
-            }
-
-            .title {
-                margin: 0;
-                font-size: var(--text-3xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
+                padding: var(--island-page-inset);
             }
 
             .subtitle {
@@ -89,7 +84,7 @@ export class WikiHomePage extends PlatformPage {
             }
 
             .card-icon {
-                font-size: 20px;
+                font-size: var(--text-xl);
                 line-height: 1;
             }
 

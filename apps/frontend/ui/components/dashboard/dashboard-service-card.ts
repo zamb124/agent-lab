@@ -1,24 +1,20 @@
 /**
  * dashboard-service-card — пресентейшнл-карточка одного сервиса:
  * бренд-градиентный «холст», крупное лого, заголовок/описание,
- * нижний бар с метрикой и health-pill.
+ * инфо-кнопка (i) на продуктовую страницу.
+ *
+ * Hit-area ``<a>``/``.card`` статична и не несёт визуала: весь визуал и
+ * transform — во внутреннем ``.card__surface``. Подвижная поверхность внутри
+ * неподвижной hit-area — hover не может потеряться у кромки (осцилляция
+ * «карточка уехала из-под курсора» невозможна физически).
  *
  * Никаких подписок на state и HTTP — только props.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import '@platform/lib/components/platform-icon.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-
-function hasOwnKey<T extends object>(catalog: T, key: string): key is Extract<keyof T, string> {
-    return Object.prototype.hasOwnProperty.call(catalog, key);
-}
-
-const HEALTH_TONES = {
-    healthy: 'var(--success)',
-    unhealthy: 'var(--error)',
-    loading: 'var(--text-tertiary)',
-};
 
 export class DashboardServiceCard extends PlatformElement {
     static i18nNamespace = 'frontend';
@@ -31,9 +27,8 @@ export class DashboardServiceCard extends PlatformElement {
         href: { type: String },
         brandFrom: { type: String, attribute: 'brand-from' },
         brandTo: { type: String, attribute: 'brand-to' },
-        metricValue: { type: String, attribute: 'metric-value' },
-        healthState: { type: String, attribute: 'health-state' },
-        latencyMs: { type: Number, attribute: 'latency-ms' },
+        productKey: { type: String, attribute: 'product-key' },
+        enterIndex: { type: Number, attribute: 'enter-index' },
         disabled: { type: Boolean },
     }
     declare svcId: string;
@@ -43,31 +38,48 @@ export class DashboardServiceCard extends PlatformElement {
     declare href: string;
     declare brandFrom: string;
     declare brandTo: string;
-    declare metricValue: string;
-    declare healthState: string;
-    declare latencyMs: number;
+    declare productKey: string;
+    declare enterIndex: number;
     declare disabled: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
             :host {
-                display: block;
+                display: flex;
+                flex-direction: column;
+                position: relative;
                 min-width: 0;
                 max-width: 100%;
             }
             .card {
+                flex: 1 1 auto;
+                min-height: 0;
+                display: flex;
+                flex-direction: column;
                 max-width: 100%;
+                box-sizing: border-box;
+                color: inherit;
+                text-decoration: none;
+                border-radius: var(--radius-2xl);
+                animation: platformMotionEnterUp var(--motion-duration-enter)
+                    var(--motion-ease-decelerate) both;
+                animation-delay: calc(var(--enter-index, 0) * 40ms);
+            }
+            .card:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 3px;
+            }
+            .card__surface {
                 box-sizing: border-box;
                 position: relative;
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
+                flex: 1 1 auto;
+                min-height: 176px;
                 padding: var(--space-6);
-                min-height: 220px;
                 border-radius: var(--radius-2xl);
-                color: inherit;
                 background: var(--glass-solid-medium);
                 backdrop-filter: blur(var(--glass-blur-medium));
                 -webkit-backdrop-filter: blur(var(--glass-blur-medium));
@@ -75,11 +87,11 @@ export class DashboardServiceCard extends PlatformElement {
                 box-shadow: var(--glass-shadow-medium);
                 overflow: hidden;
                 isolation: isolate;
-                transition: transform var(--motion-duration-layout) var(--motion-ease-standard),
-                            box-shadow var(--motion-duration-layout) var(--motion-ease-standard);
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard),
+                            box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
+                            border-color var(--motion-duration-micro) var(--motion-ease-standard);
             }
-            a.card { text-decoration: none; }
-            .card::before {
+            .card__surface::before {
                 content: '';
                 position: absolute;
                 inset: 0 0 auto 0;
@@ -87,7 +99,7 @@ export class DashboardServiceCard extends PlatformElement {
                 background: linear-gradient(90deg, var(--brand-from) 0%, var(--brand-to) 100%);
                 pointer-events: none;
             }
-            .card::after {
+            .card__surface::after {
                 content: '';
                 position: absolute;
                 inset: -40% -20% auto auto;
@@ -97,15 +109,34 @@ export class DashboardServiceCard extends PlatformElement {
                 opacity: 0.18;
                 pointer-events: none;
                 z-index: -1;
+                transition: opacity var(--motion-duration-micro) var(--motion-ease-standard);
             }
-            .card > * { position: relative; z-index: 1; }
-            a.card:hover { transform: translateY(-4px); box-shadow: var(--glass-shadow-strong); }
+            .card__surface > * { position: relative; z-index: 1; }
+            @media (hover: hover) {
+                .card:hover .card__surface,
+                :host(:has(.info:hover)) .card__surface {
+                    transform: translateY(-4px);
+                    box-shadow: var(--glass-shadow-strong);
+                    border-color: var(--glass-border-glow);
+                }
+                .card:hover .card__surface::after,
+                :host(:has(.info:hover)) .card__surface::after {
+                    opacity: 0.3;
+                }
+            }
+            .card:active .card__surface {
+                transform: translateY(-1px) scale(0.99);
+            }
             .card--disabled {
                 cursor: not-allowed;
                 pointer-events: none;
                 opacity: 0.82;
             }
-            .card--disabled:hover { transform: none; box-shadow: var(--glass-shadow-medium); }
+            .card--disabled .card__surface,
+            .card--disabled:hover .card__surface {
+                transform: none;
+                box-shadow: var(--glass-shadow-medium);
+            }
             .head { display: flex; align-items: center; gap: var(--space-4); }
             .logo {
                 width: 56px;
@@ -132,37 +163,53 @@ export class DashboardServiceCard extends PlatformElement {
                 font-size: var(--text-sm);
                 line-height: 1.5;
                 flex: 1;
+                min-height: 4.5em;
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
             }
-            .footer {
+            .info {
+                position: absolute;
+                top: var(--space-3);
+                right: var(--space-3);
+                z-index: 2;
+                width: 28px;
+                height: 28px;
+                padding: 0;
                 display: flex;
                 align-items: center;
-                justify-content: space-between;
-                gap: var(--space-3);
-                padding-top: var(--space-3);
-                border-top: 1px solid var(--glass-border-subtle);
-            }
-            .metric {
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                font-weight: var(--font-medium);
-            }
-            .health {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 4px var(--space-3);
+                justify-content: center;
+                border: none;
                 border-radius: var(--radius-full);
-                background: color-mix(in srgb, var(--health-tone) 18%, transparent);
-                color: var(--health-tone);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
+                background: transparent;
+                color: var(--text-tertiary);
+                cursor: pointer;
+                transition: var(--motion-transition-interactive);
             }
-            .health .dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: var(--health-tone);
-                box-shadow: 0 0 10px var(--health-tone);
+            .info:hover {
+                background: var(--glass-tint-strong);
+                color: var(--text-primary);
+                transform: scale(1.1);
+            }
+            .info:active { transform: scale(0.92); }
+            .info:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 2px;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .card {
+                    animation: none;
+                }
+                .card__surface,
+                .card__surface::after,
+                .info {
+                    transition: none;
+                }
+                .card:hover .card__surface,
+                .card:active .card__surface {
+                    transform: none;
+                }
             }
         `,
     ];
@@ -176,51 +223,54 @@ export class DashboardServiceCard extends PlatformElement {
         this.href = '';
         this.brandFrom = 'var(--accent)';
         this.brandTo = 'var(--info)';
-        this.metricValue = '';
-        this.healthState = 'loading';
-        this.latencyMs = 0;
+        this.productKey = '';
+        this.enterIndex = 0;
         this.disabled = false;
     }
 
-    _healthLabel() {
-        if (this.healthState === 'healthy') {
-            return this.t('console_home.stat_available');
-        }
-        if (this.healthState === 'unhealthy') {
-            return this.t('console_home.stat_unavailable');
-        }
-        return '—';
+    _onInfoClick(e: Event) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.emit('info');
     }
 
     override render(): TemplateResult {
-        const tone = hasOwnKey(HEALTH_TONES, this.healthState) ? HEALTH_TONES[this.healthState] : undefined;
-        const cardStyle = `--brand-from: ${this.brandFrom}; --brand-to: ${this.brandTo}; --health-tone: ${tone};`;
+        const cardStyle = `--brand-from: ${this.brandFrom}; --brand-to: ${this.brandTo};`;
+        const enterStyle = `--enter-index: ${this.enterIndex};`;
         const title = this.t(this.nameKey, null, 'platform');
         const description = this.t(this.descriptionKey, null, 'platform');
-        const body = html`
+        const surface = html`
+            <div class="card__surface" style=${cardStyle}>
                 <div class="head">
                     <div class="logo"><img src=${this.logoSrc} alt=${title}></div>
                     <div class="title">${title}</div>
                 </div>
                 <div class="description">${description}</div>
-                <div class="footer">
-                    <span class="metric">${this.metricValue}</span>
-                    <span class="health">
-                        <span class="dot"></span>
-                        <span>${this._healthLabel()}</span>
-                    </span>
-                </div>
+            </div>
         `;
+        const infoLabel = this.t('console_home.service_info');
+        const infoButton = this.productKey.length === 0
+            ? nothing
+            : html`
+                <button
+                    type="button"
+                    class="info"
+                    aria-label=${infoLabel}
+                    title=${infoLabel}
+                    @click=${this._onInfoClick}
+                ><platform-icon name="info" size="16"></platform-icon></button>
+            `;
         if (this.disabled) {
             return html`
-            <div class="card card--disabled" aria-label=${title} style=${cardStyle}>
-                ${body}
+            <div class="card card--disabled" aria-label=${title} style=${enterStyle}>
+                ${surface}
             </div>`;
         }
         return html`
-            <a class="card" href=${this.href} aria-label=${title} style=${cardStyle}>
-                ${body}
+            <a class="card" href=${this.href} aria-label=${title} style=${enterStyle}>
+                ${surface}
             </a>
+            ${infoButton}
         `;
     }
 }

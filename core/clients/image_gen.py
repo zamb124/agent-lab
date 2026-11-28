@@ -11,7 +11,7 @@ geometry, формат, seed/mask). Клиент резолвит модель �
 
 Транспорты:
 
-- ``google_native`` — ``POST {model}:generateContent`` (Nano Banana API):
+- ``google_native`` — ``POST {model}:generateContent``:
   ``generationConfig.imageConfig`` = aspectRatio/imageSize, refs — ``inline_data``.
 - ``openai_chat`` — ``LLMClient.chat`` с ``extra_body.modalities`` и
   ``extra_body.image_config`` (OpenRouter-совместимая проекция).
@@ -31,14 +31,14 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.ai.models import ResolvedAIModel
+from core.ai.platform_config import require_ai_platform
 from core.ai.providers import AICapability
-from core.ai.requirements import AIRequestRequirements, AISelection
+from core.ai.requirements import AIRequestRequirements
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
 from core.clients.llm.messages import build_a2a_message
-from core.config import get_settings
 from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
+from core.config.models import ImageGenConfig
 from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
@@ -71,9 +71,7 @@ _OUTPUT_FORMAT_CONTENT_TYPE: dict[str, str] = {
 # Set-параметры ImageGenSpec, которые транспорт умеет честно исполнить.
 # Параметр вне таблицы — unsupported_parameter, а не молчаливый дроп.
 _TRANSPORT_SUPPORTED_PARAMETERS: dict[ImageGenTransport, frozenset[str]] = {
-    "google_native": frozenset(
-        {"count", "aspect_ratio", "image_size", "output_format"}
-    ),
+    "google_native": frozenset({"count", "aspect_ratio", "image_size", "output_format"}),
     "openai_chat": frozenset({"aspect_ratio", "image_size"}),
 }
 
@@ -185,6 +183,26 @@ def validate_image_gen_spec(spec: ImageGenSpec, transport: ImageGenTransport) ->
         )
 
 
+def _google_api_key(resolved: ResolvedAIModel) -> str:
+    explicit = (resolved.api_key or "").strip()
+    if explicit != "":
+        return explicit
+    if resolved.provider != "google":
+        raise ValueError(f"image_gen: api key is required for provider {resolved.provider!r}")
+    return resolve_provider_api_key_for_openai_compatible_calls(
+        require_ai_platform().llm,
+        "google",
+    )
+
+
+def require_image_gen_enabled(image_gen: ImageGenConfig, *, usage: str) -> None:
+    """Отклоняет вызов, если секция image gen выключена."""
+    if usage == "":
+        raise ValueError("usage is required.")
+    if not image_gen.enabled:
+        raise ValueError(f"{usage}: image_gen.enabled is required")
+
+
 class ImageGenClient:
     """Генерация (``generate``) и редактирование (``edit``) изображений.
 
@@ -195,26 +213,47 @@ class ImageGenClient:
 
     def __init__(
         self,
-        billing_service: BillingService,
-        *,
-        selection: AISelection | None = None,
+        llm_runtime: LLMRuntime,
+        image_gen: ImageGenConfig,
     ) -> None:
-        self._billing_service: BillingService = billing_service
-        self._selection: AISelection | None = selection
+        if image_gen.timeout <= 0:
+            raise ValueError("image_gen.timeout must be greater than 0.")
+        self._llm_runtime: LLMRuntime = llm_runtime
+        self._image_gen: ImageGenConfig = image_gen
         self._llm: dict[tuple[str, str], _ChatLLM] = {}
         self._resolved: dict[AICapability, ResolvedAIModel] = {}
 
-    async def generate(self, spec: ImageGenSpec) -> ImageGenResult:
+    async def generate(
+        self,
+        spec: ImageGenSpec,
+        *,
+        resolved: ResolvedAIModel | None = None,
+    ) -> ImageGenResult:
         if spec.references:
             raise ValueError("image_gen.generate: references require images.edit")
         if spec.mask_file_id is not None:
             raise ValueError("image_gen.generate: mask requires images.edit")
-        return await self._run(spec, capability=AICapability.IMAGE_GEN, editing=False)
+        return await self._run(
+            spec,
+            capability=AICapability.IMAGE_GEN,
+            editing=False,
+            resolved=resolved,
+        )
 
-    async def edit(self, spec: ImageGenSpec) -> ImageGenResult:
+    async def edit(
+        self,
+        spec: ImageGenSpec,
+        *,
+        resolved: ResolvedAIModel | None = None,
+    ) -> ImageGenResult:
         if not spec.references:
             raise ValueError("image_gen.edit: references are required")
-        return await self._run(spec, capability=AICapability.IMAGE_EDIT, editing=True)
+        return await self._run(
+            spec,
+            capability=AICapability.IMAGE_EDIT,
+            editing=True,
+            resolved=resolved,
+        )
 
     def _resolve_model(self, capability: AICapability, *, editing: bool) -> ResolvedAIModel:
         cached = self._resolved.get(capability)
@@ -223,7 +262,6 @@ class ImageGenClient:
         resolved = resolve_ai_model(
             capability,
             requirements=_image_gen_requirements(editing=editing),
-            selection=self._selection,
             include_platform_default=True,
         )
         if resolved is None:
@@ -239,8 +277,15 @@ class ImageGenClient:
         *,
         capability: AICapability,
         editing: bool,
+        resolved: ResolvedAIModel | None,
     ) -> ImageGenResult:
-        resolved = self._resolve_model(capability, editing=editing)
+        if resolved is None:
+            resolved = self._resolve_model(capability, editing=editing)
+        elif resolved.capability not in {AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT}:
+            raise ValueError(
+                "image_gen: resolved capability "
+                + f"{resolved.capability.value} is not an image capability"
+            )
         transport = pick_image_gen_transport(resolved, spec)
         validate_image_gen_spec(spec, transport)
         logger.info(
@@ -265,9 +310,7 @@ class ImageGenClient:
             if file_record is None:
                 raise ValueError(f"ImageGenClient: reference file not found: {file_id}")
             if file_record.company_id is None or file_record.company_id == "":
-                raise ValueError(
-                    f"ImageGenClient: reference file missing company_id: {file_id}"
-                )
+                raise ValueError(f"ImageGenClient: reference file missing company_id: {file_id}")
             handle = await FileGate().open_record(
                 file_record,
                 SystemPrincipal(company_id=file_record.company_id),
@@ -316,10 +359,7 @@ class ImageGenClient:
         key = (resolved.provider or "", resolved.model or "")
         llm = self._llm.get(key)
         if llm is None:
-            llm = create_llm_client_from_ai_model(
-                resolved,
-                billing_service=self._billing_service,
-            )
+            llm = self._llm_runtime.client_from_ai_model(resolved)
             self._llm[key] = llm
         return llm
 
@@ -333,11 +373,8 @@ class ImageGenClient:
             raise ValueError("ImageGenClient: google image model is empty")
 
         references = await self._load_reference_bytes(spec.references)
-        api_key = resolve_provider_api_key_for_openai_compatible_calls(
-            get_settings().llm,
-            "google",
-        )
-        timeout_s = float(get_settings().nano_banana.timeout)
+        api_key = _google_api_key(resolved)
+        timeout_s = float(self._image_gen.timeout)
         url = _GOOGLE_NATIVE_GENERATE_URL.format(model=model)
 
         file_ids: list[str] = []
@@ -352,8 +389,7 @@ class ImageGenClient:
             )
             if image_bytes is None:
                 raise RuntimeError(
-                    "ImageGenClient: generateContent returned no image "
-                    + f"(model={model!r})"
+                    "ImageGenClient: generateContent returned no image " + f"(model={model!r})"
                 )
             if text is not None:
                 last_text = text
@@ -414,9 +450,7 @@ class ImageGenClient:
                     "image_gen.google.generateContent",
                 )
         except httpx.HTTPError as exc:
-            raise RuntimeError(
-                f"ImageGenClient google generateContent failed: {exc}"
-            ) from exc
+            raise RuntimeError(f"ImageGenClient google generateContent failed: {exc}") from exc
 
         response = _GenerateContentResponse.model_validate(payload)
         text: str | None = None

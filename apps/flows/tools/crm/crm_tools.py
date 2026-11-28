@@ -56,9 +56,10 @@ async def crm_search_entities(
     limit: int = 100,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().search_entities(
+    return await crm_client.search_entities(
         query=query,
         entity_type=entity_type,
         entity_subtype=entity_subtype,
@@ -131,9 +132,10 @@ async def crm_create_note_and_analyze(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().create_note_and_analyze(
+    return await crm_client.create_note_and_analyze(
         name=name,
         description=description,
         note_date=note_date,
@@ -160,9 +162,10 @@ async def crm_analyze_note_text(
     mentioned_entity_ids: list[str] | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().analyze_note_text(
+    return await crm_client.analyze_note_text(
         note_id=note_id,
         extract_entity_types=extract_entity_types,
         mentioned_entity_ids=mentioned_entity_ids,
@@ -178,9 +181,9 @@ async def crm_analyze_note_text(
     tags=_TAGS,
     parameters_model=CrmGetEntityArgs,
 )
-async def crm_get_entity(entity_id: str, *, state: ExecutionState) -> JsonObject:
+async def crm_get_entity(entity_id: str, *, state: ExecutionState, crm_client: CrmClient) -> JsonObject:
     _ = state
-    return await CrmClient().get_entity(entity_id)
+    return await crm_client.get_entity(entity_id)
 
 
 @tool(
@@ -202,9 +205,10 @@ async def crm_create_entity(
     tags: list[str] | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().create_entity(
+    return await crm_client.create_entity(
         entity_type=entity_type,
         name=name,
         entity_subtype=entity_subtype,
@@ -230,9 +234,10 @@ async def crm_create_relationship(
     confidence: float = 1.0,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().create_relationship(
+    return await crm_client.create_relationship(
         source_entity_id=source_entity_id,
         target_entity_id=target_entity_id,
         relationship_type=relationship_type,
@@ -252,9 +257,10 @@ async def crm_list_entity_types(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_entity_types(namespace=namespace)
+    return await crm_client.list_entity_types(namespace=namespace)
 
 
 @tool(
@@ -273,9 +279,10 @@ async def crm_daily_summary(
     force_rebuild: bool = False,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().daily_summary(
+    return await crm_client.daily_summary(
         date=date,
         namespace=namespace,
         force_rebuild=force_rebuild,
@@ -302,9 +309,10 @@ async def crm_update_entity(
     note_date: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().update_entity(
+    return await crm_client.update_entity(
         entity_id=entity_id,
         name=name,
         description=description,
@@ -325,9 +333,9 @@ async def crm_update_entity(
     tags=_TAGS,
     parameters_model=CrmDeleteEntityArgs,
 )
-async def crm_delete_entity(entity_id: str, *, state: ExecutionState) -> JsonObject:
+async def crm_delete_entity(entity_id: str, *, state: ExecutionState, crm_client: CrmClient) -> JsonObject:
     _ = state
-    return await CrmClient().delete_entity(entity_id)
+    return await crm_client.delete_entity(entity_id)
 
 
 @tool(
@@ -349,9 +357,10 @@ async def crm_list_notes(
     cursor: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_notes(
+    return await crm_client.list_notes(
         date_from=date_from,
         date_to=date_to,
         namespace=namespace,
@@ -371,9 +380,9 @@ async def crm_list_notes(
     tags=_TAGS,
     parameters_model=CrmApplyAnalysisDraftArgs,
 )
-async def crm_apply_analysis_draft(note_id: str, *, state: ExecutionState) -> JsonObject:
+async def crm_apply_analysis_draft(note_id: str, *, state: ExecutionState, crm_client: CrmClient) -> JsonObject:
     _ = state
-    return await CrmClient().apply_analysis_draft(note_id)
+    return await crm_client.apply_analysis_draft(note_id)
 
 
 @tool(
@@ -385,9 +394,9 @@ async def crm_apply_analysis_draft(note_id: str, *, state: ExecutionState) -> Js
     tags=_TAGS,
     parameters_model=CrmDiscardAnalysisDraftArgs,
 )
-async def crm_discard_analysis_draft(note_id: str, *, state: ExecutionState) -> JsonObject:
+async def crm_discard_analysis_draft(note_id: str, *, state: ExecutionState, crm_client: CrmClient) -> JsonObject:
     _ = state
-    return await CrmClient().discard_analysis_draft(note_id)
+    return await crm_client.discard_analysis_draft(note_id)
 
 
 @tool(
@@ -404,9 +413,10 @@ async def crm_merge_entities(
     source_entity_id: str,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().merge_entities(
+    return await crm_client.merge_entities(
         survivor_entity_id=survivor_entity_id,
         source_entity_id=source_entity_id,
     )
@@ -428,9 +438,10 @@ async def crm_period_summary(
     force_rebuild: bool = False,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().period_summary(
+    return await crm_client.period_summary(
         date_from=date_from,
         date_to=date_to,
         namespace=namespace,
@@ -459,9 +470,10 @@ async def crm_create_activity_task(
     tags: list[str] | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().create_activity_task(
+    return await crm_client.create_activity_task(
         title=title,
         description=description,
         namespace=namespace,
@@ -489,9 +501,10 @@ async def crm_list_activity_tasks(
     offset: int = 0,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_activity_tasks(
+    return await crm_client.list_activity_tasks(
         namespace=namespace,
         work_item_state=work_item_state,
         limit=limit,

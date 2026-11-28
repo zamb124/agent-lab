@@ -12,7 +12,7 @@ from core.calendar.caldav_discovery import (
     resolve_caldav_target,
     well_known_caldav_url,
 )
-from core.config import get_settings
+from core.config.models import CalendarSyncConfig
 from core.models import CalendarProvider
 
 
@@ -31,6 +31,7 @@ async def test_resolve_target_by_mail_domain_preset() -> None:
     resolution = await resolve_caldav_target(
         mail_domain="mail.ru",
         imap_host="imap.mail.ru",
+        calendar_sync=CalendarSyncConfig(),
     )
     assert resolution.kind == CaldavAutolinkKind.CALDAV
     assert resolution.provider == CalendarProvider.MAILRU
@@ -44,6 +45,7 @@ async def test_resolve_target_falls_back_to_imap_host_preset() -> None:
     resolution = await resolve_caldav_target(
         mail_domain="corp.example",
         imap_host="imap.yandex.ru",
+        calendar_sync=CalendarSyncConfig(),
     )
     assert resolution.kind == CaldavAutolinkKind.CALDAV
     assert resolution.provider == CalendarProvider.YANDEX
@@ -55,6 +57,7 @@ async def test_resolve_target_gmail_requires_oauth() -> None:
     resolution = await resolve_caldav_target(
         mail_domain="gmail.com",
         imap_host="imap.gmail.com",
+        calendar_sync=CalendarSyncConfig(),
     )
     assert resolution.kind == CaldavAutolinkKind.NEEDS_OAUTH
     assert resolution.provider == CalendarProvider.GOOGLE
@@ -63,17 +66,60 @@ async def test_resolve_target_gmail_requires_oauth() -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_target_unsupported_when_probe_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = get_settings().calendar_sync
-    monkeypatch.setattr(config, "autolink_well_known_probe_enabled", False)
+async def test_resolve_target_unsupported_when_probe_disabled() -> None:
     resolution = await resolve_caldav_target(
         mail_domain="corp.example",
         imap_host="imap.corp.example",
+        calendar_sync=CalendarSyncConfig(autolink_well_known_probe_enabled=False),
     )
     assert resolution.kind == CaldavAutolinkKind.UNSUPPORTED
     assert resolution.provider is None
+    assert resolution.detail == (
+        "no CalDAV preset for corp.example, well-known probe is disabled"
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_rejects_blank_domain_and_non_positive_probe_timeout() -> None:
+    with pytest.raises(ValueError, match="mail_domain is required to resolve CalDAV target"):
+        _ = await resolve_caldav_target(
+            mail_domain="",
+            imap_host="imap.example",
+            calendar_sync=CalendarSyncConfig(),
+        )
+    with pytest.raises(ValueError, match="mail_domain is required to resolve CalDAV target"):
+        _ = await resolve_caldav_target(
+            mail_domain="   ",
+            imap_host="imap.example",
+            calendar_sync=CalendarSyncConfig(),
+        )
+    with pytest.raises(
+        ValueError,
+        match="calendar_sync.autolink_probe_timeout_seconds must be greater than 0.",
+    ):
+        _ = await resolve_caldav_target(
+            mail_domain="corp.example",
+            imap_host="imap.corp.example",
+            calendar_sync=CalendarSyncConfig(autolink_probe_timeout_seconds=0),
+        )
+    with pytest.raises(
+        ValueError,
+        match="calendar_sync.autolink_probe_timeout_seconds must be greater than 0.",
+    ):
+        _ = await resolve_caldav_target(
+            mail_domain="corp.example",
+            imap_host="imap.corp.example",
+            calendar_sync=CalendarSyncConfig(autolink_probe_timeout_seconds=-1),
+        )
+    disabled = await resolve_caldav_target(
+        mail_domain="corp.example",
+        imap_host="imap.corp.example",
+        calendar_sync=CalendarSyncConfig(
+            autolink_well_known_probe_enabled=False,
+            autolink_probe_timeout_seconds=0,
+        ),
+    )
+    assert disabled.kind == CaldavAutolinkKind.UNSUPPORTED
 
 
 def test_probe_decision_treats_auth_challenge_as_endpoint() -> None:

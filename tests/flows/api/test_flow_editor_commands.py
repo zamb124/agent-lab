@@ -38,8 +38,8 @@ def _two_node_body(flow_id: str, name: str) -> dict[str, object]:
         "name": name,
         "entry": "main",
         "nodes": {
-            "main": {"type": "llm_node", "prompt": "main", "tools": []},
-            "extra": {"type": "llm_node", "prompt": "extra", "tools": []},
+            "main": {"node_type": "llm_node", "prompt": "main", "tools": []},
+            "extra": {"node_type": "llm_node", "prompt": "extra", "tools": []},
         },
         "edges": [
             {"from_node": "main", "to_node": "extra"},

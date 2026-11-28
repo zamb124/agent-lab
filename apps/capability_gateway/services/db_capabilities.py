@@ -82,7 +82,7 @@ def _dump(payload: BaseModel, label: str) -> JsonObject:
     return require_json_object(payload.model_dump(mode="json"), label)
 
 
-async def invoke_db_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_db_client(client: DatasourceClient, method: str, kwargs: JsonObject) -> JsonValue:
     specs = {item[0]: item[3] for item in DB_CAPABILITY_SPECS}
     args_model = specs.get(method)
     if args_model is None:
@@ -91,7 +91,6 @@ async def invoke_db_client(method: str, kwargs: JsonObject) -> JsonValue:
         args = args_model.model_validate(kwargs)
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
-    client = DatasourceClient()
     try:
         if method == "schema" and isinstance(args, DatasourceSchemaArgs):
             snapshot = await client.introspect(args.datasource_id)

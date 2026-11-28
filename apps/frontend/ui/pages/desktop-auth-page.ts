@@ -74,7 +74,7 @@ export class DesktopAuthPage extends PlatformPage {
                 font-size: 15px; font-weight: 600; cursor: pointer;
                 box-shadow: 0 6px 24px rgba(56, 189, 248, 0.3);
             }
-            .cta:disabled { opacity: 0.55; cursor: default; }
+            .cta:disabled { opacity: var(--opacity-disabled); cursor: default; }
             .code {
                 margin-top: 16px;
                 font-family: ui-monospace, monospace;

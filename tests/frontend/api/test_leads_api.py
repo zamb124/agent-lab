@@ -8,11 +8,8 @@ import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 
-from apps.frontend.models import LeadRequestRecord
 from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS, ProductKey
-from core.models.identity_models import SYSTEM_COMPANY_ID
-
-REQUEST_STORAGE_PREFIX = f"company:{SYSTEM_COMPANY_ID}:request:"
+from core.models.lead_request import LeadRequest
 
 
 @pytest_asyncio.fixture
@@ -26,12 +23,8 @@ async def frontend_client_system(frontend_app, auth_token_system):
         yield client
 
 
-def _storage_key(lead_request_id: str) -> str:
-    return f"{REQUEST_STORAGE_PREFIX}{lead_request_id}"
-
-
-def _record(lead_request_id: str, created_at: datetime) -> LeadRequestRecord:
-    return LeadRequestRecord(
+def _record(lead_request_id: str, created_at: datetime) -> LeadRequest:
+    return LeadRequest(
         lead_request_id=lead_request_id,
         contact_name=f"Lead {lead_request_id}",
         email=None,
@@ -40,7 +33,7 @@ def _record(lead_request_id: str, created_at: datetime) -> LeadRequestRecord:
         comment="Need a demo",
         job_title="CTO",
         headcount_range="50_199",
-        interested_products=[ProductKey.AGENTS, ProductKey.CRM],
+        interested_products=[ProductKey.AGENTS.value, ProductKey.CRM.value],
         created_at=created_at,
     )
 
@@ -62,7 +55,6 @@ async def test_create_lead_rejects_legacy_payload(frontend_client: AsyncClient) 
 @pytest.mark.asyncio
 async def test_create_lead_stores_canonical_record(
     frontend_client: AsyncClient,
-    frontend_di,
     unique_id: str,
 ) -> None:
     response = await frontend_client.post(
@@ -83,22 +75,19 @@ async def test_create_lead_stores_canonical_record(
     body = response.json()
     assert "id" not in body
     lead_request_id = body["lead_request_id"]
-    key = _storage_key(lead_request_id)
     try:
-        raw = await frontend_di.shared_storage.get(key, force_global=True)
-        assert raw is not None
-        stored = LeadRequestRecord.model_validate_json(raw)
+        stored = await LeadRequest.get(lead_request_id)
+        assert stored is not None
         assert stored.lead_request_id == lead_request_id
         assert stored.contact_name == f"Lead {unique_id}"
         assert stored.organization_name == f"Org {unique_id}"
     finally:
-        await frontend_di.shared_storage.delete(key, force_global=True)
+        _ = await LeadRequest.delete_by_id(lead_request_id)
 
 
 @pytest.mark.asyncio
 async def test_create_lead_accepts_all_registry_products(
     frontend_client: AsyncClient,
-    frontend_di,
     unique_id: str,
 ) -> None:
     """Все ключи PUBLIC_PAGES kind=product принимаются; список растёт с реестром."""
@@ -117,8 +106,7 @@ async def test_create_lead_accepts_all_registry_products(
     )
 
     assert response.status_code == 200
-    key = _storage_key(response.json()["lead_request_id"])
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    _ = await LeadRequest.delete_by_id(response.json()["lead_request_id"])
 
 
 @pytest.mark.asyncio
@@ -150,7 +138,6 @@ async def test_list_lead_requests_forbidden_for_non_system(frontend_client_with_
 @pytest.mark.asyncio
 async def test_list_lead_requests_system_cursor_page(
     frontend_client_system: AsyncClient,
-    frontend_di,
     unique_id: str,
 ) -> None:
     newer_id = f"lead_new_{unique_id}"
@@ -159,16 +146,8 @@ async def test_list_lead_requests_system_cursor_page(
     newer = _record(newer_id, base + timedelta(seconds=1))
     older = _record(older_id, base)
     try:
-        _ = await frontend_di.shared_storage.set(
-            _storage_key(newer_id),
-            newer.model_dump_json(),
-            force_global=True,
-        )
-        _ = await frontend_di.shared_storage.set(
-            _storage_key(older_id),
-            older.model_dump_json(),
-            force_global=True,
-        )
+        _ = await LeadRequest.set(newer)
+        _ = await LeadRequest.set(older)
 
         first = await frontend_client_system.get(
             "/frontend/api/lead-requests",
@@ -188,5 +167,5 @@ async def test_list_lead_requests_system_cursor_page(
         second_body = second.json()
         assert second_body["items"][0]["lead_request_id"] == older_id
     finally:
-        await frontend_di.shared_storage.delete(_storage_key(newer_id), force_global=True)
-        await frontend_di.shared_storage.delete(_storage_key(older_id), force_global=True)
+        _ = await LeadRequest.delete_by_id(newer_id)
+        _ = await LeadRequest.delete_by_id(older_id)

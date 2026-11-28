@@ -92,7 +92,7 @@ export class ShopCategoryTree extends PlatformElement {
             }
             .head-title {
                 font-size: var(--text-xs); font-weight: var(--font-semibold);
-                color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.06em;
+                color: var(--text-tertiary); text-transform: uppercase; letter-spacing: var(--tracking-wide);
             }
 
             .list { display: flex; flex-direction: column; gap: 1px; padding: 0 var(--space-1) var(--space-1); }

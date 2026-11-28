@@ -50,7 +50,6 @@ from core.events.publisher import (
     publish_event_to_users,
     publish_events,
 )
-from core.events.redis_client import events_redis_client
 from core.events.registry import (
     PlatformEventCatalogEntry,
     PlatformEventCatalogResponse,
@@ -82,7 +81,6 @@ __all__ = [
     "catalog_entry_for_event_type",
     "close_publisher_client",
     "derive_filter_fields",
-    "events_redis_client",
     "filter_field_by_path",
     "is_dynamic_notify_event_type",
     "is_registered_platform_event",

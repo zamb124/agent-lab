@@ -233,7 +233,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 font-weight: var(--font-semibold);
                 color: var(--text-secondary);
                 text-transform: uppercase;
-                letter-spacing: 0.04em;
+                letter-spacing: var(--tracking-wide);
             }
 
             :host([variant="embed"]) .syntax-footer {
@@ -434,7 +434,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 background: var(--glass-tint-subtle);
                 border-bottom: 1px solid var(--border-subtle);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 flex-shrink: 0;
             }
             

@@ -10,11 +10,10 @@ import pytest
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
+    PlatformFreeModelsCache,
     compute_platform_free_record_scores,
     fetch_platform_free_model_records,
     parse_platform_free_models,
-    refresh_platform_free_models_cache,
-    rescore_cached_platform_free_models,
     serialize_platform_free_models,
 )
 from core.ai.models import AIModelRecord
@@ -131,8 +130,6 @@ def _settings_without_free_pool_keys():
 def platform_free_cache_key(unique_id: str, monkeypatch: pytest.MonkeyPatch) -> str:
     key = f"llm:platform:free_models:test:{unique_id}"
     monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    monkeypatch.setattr("core.clients.llm.platform_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    monkeypatch.setattr("core.clients.llm.platform_pool._platform_free_pool_redis", None)
     return key
 
 
@@ -146,10 +143,7 @@ async def test_refresh_empty_records_keeps_existing_redis(
     wrote = await redis_client.set(platform_free_cache_key, snapshot, ttl=120)
     assert wrote is True
     with pytest.raises(RuntimeError, match="empty records"):
-        await refresh_platform_free_models_cache(
-            redis_client,
-            _settings_without_free_pool_keys(),
-        )
+        await PlatformFreeModelsCache(redis_client, _settings_without_free_pool_keys()).refresh()
     stored = await redis_client.get(platform_free_cache_key)
     assert stored == snapshot
     parsed = parse_platform_free_models(stored)
@@ -188,10 +182,7 @@ async def test_refresh_aa_http_500_does_not_change_redis(
     )
     try:
         with pytest.raises(AIProviderAdapterError):
-            await refresh_platform_free_models_cache(
-                redis_client,
-                settings,
-            )
+            await PlatformFreeModelsCache(redis_client, settings).refresh()
         stored = await redis_client.get(platform_free_cache_key)
         assert stored == snapshot
     finally:
@@ -258,11 +249,7 @@ async def test_rescore_empty_records_does_not_write_redis(
     }
     try:
         with pytest.raises(RuntimeError, match="empty records"):
-            await rescore_cached_platform_free_models(
-                redis_client,
-                settings,
-                overlays=overlays,
-            )
+            await PlatformFreeModelsCache(redis_client, settings).rescore(overlays=overlays)
         stored = await redis_client.get(platform_free_cache_key)
         assert stored == snapshot
     finally:

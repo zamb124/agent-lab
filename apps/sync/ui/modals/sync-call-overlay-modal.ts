@@ -530,6 +530,40 @@ export class SyncCallOverlayModal extends PlatformModal {
                 font-size: var(--text-sm);
                 line-height: 1.4;
             }
+            .chat-delivery {
+                margin: 6px 0 0;
+                font-size: var(--text-xs);
+                line-height: 1.35;
+                color: var(--sync-call-text-subtle);
+            }
+            .chat-older-status,
+            .chat-older-error {
+                margin: 0;
+                text-align: center;
+                font-size: var(--text-xs);
+                line-height: 1.35;
+            }
+            .chat-older-status { color: var(--sync-call-text-subtle); }
+            .chat-older-error { color: var(--error); }
+            .chat-delivery-failed {
+                color: var(--error);
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 2px;
+            }
+            .chat-item.self .chat-delivery-failed { align-items: flex-end; }
+            .chat-retry {
+                align-self: flex-end;
+                margin: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
+                color: var(--error);
+                font: inherit;
+                font-weight: 600;
+                cursor: pointer;
+            }
             .chat-composer {
                 border-top: 1px solid var(--sync-call-border);
                 padding: var(--space-2) var(--space-3);
@@ -2086,8 +2120,31 @@ export class SyncCallOverlayModal extends PlatformModal {
         const slice = this._messagesSel.value;
         if (!slice || !slice.byChannelId) return [];
         const channelData = slice.byChannelId[this.channelId];
-        if (!channelData || !Array.isArray(channelData.items)) return [];
-        return channelData.items;
+        if (!channelData) return [];
+        const items = Array.isArray(channelData.items) ? [...channelData.items] : [];
+        const pendingMap = channelData.pendingByLocalId;
+        if (isPlainRecord(pendingMap)) {
+            for (const pending of Object.values(pendingMap)) {
+                if (isPlainRecord(pending)) items.push(pending);
+            }
+        }
+        items.sort((left, right) => {
+            const leftAt = typeof left.sent_at === 'string' ? left.sent_at : '';
+            const rightAt = typeof right.sent_at === 'string' ? right.sent_at : '';
+            if (leftAt < rightAt) return -1;
+            if (leftAt > rightAt) return 1;
+            return 0;
+        });
+        return items;
+    }
+
+    _olderHistory(): { loading: boolean; error: string | null } {
+        if (!this.channelId) return { loading: false, error: null };
+        const slice = this._messagesSel.value;
+        const channel = slice && slice.byChannelId ? slice.byChannelId[this.channelId] : null;
+        if (!channel) return { loading: false, error: null };
+        const error = typeof channel.olderError === 'string' && channel.olderError !== '' ? channel.olderError : null;
+        return { loading: channel.loadingOlder === true, error };
     }
 
     async _onChatScroll(e: Event) {
@@ -2102,15 +2159,21 @@ export class SyncCallOverlayModal extends PlatformModal {
         const oldest = channelData.pagination.oldestCursor;
         if (typeof oldest !== 'string' || oldest === '') return;
         this._messagesStore.startOlder({ channelId: this.channelId });
-        try {
-            await this._loadOlderOp.run({
-                channel_id: this.channelId,
-                limit: 30,
-                before: oldest,
-                direction: 'older',
-            });
-            const result = recordOrNull(this._loadOlderOp.lastResult);
-            if (!result || !Array.isArray(result.items)) return;
+        await this._loadOlderOp.run({
+            channel_id: this.channelId,
+            limit: 30,
+            before: oldest,
+            direction: 'older',
+        });
+        const result = recordOrNull(this._loadOlderOp.lastResult);
+        if (!result || !Array.isArray(result.items)) {
+            const error = this._loadOlderOp.error;
+            if (error === null || error === '') {
+                throw new Error('sync call: older page failure message required');
+            }
+            this._messagesStore.failOlder({ channelId: this.channelId, message: error });
+            return;
+        }
             const hasOlder = typeof result.has_older === 'boolean'
                 ? result.has_older
                 : (typeof result.prev_cursor === 'string' && result.prev_cursor !== '');
@@ -2123,7 +2186,6 @@ export class SyncCallOverlayModal extends PlatformModal {
                 hasOlder,
                 oldestCursor: oldestCursorNext,
             });
-        } catch (_err) { /* noop */ }
     }
 
     async _sendChatMessage() {
@@ -2132,6 +2194,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         const localId = `local_${Date.now().toString(36)}_${Math.floor(Math.random() * 0xffffff).toString(36)}`;
         const me = this._authUserSel.value;
         this._chatSending = true;
+        this._chatInput = '';
         this._messagesStore.addOptimistic({
             channelId: this.channelId,
             item: {
@@ -2144,23 +2207,23 @@ export class SyncCallOverlayModal extends PlatformModal {
                 status: 'sending',
             },
         });
-        try {
-            await this._sendMessageOp.run({
-                channel_id: this.channelId,
-                body: {
-                    contents: [{ type: 'text/plain', data: { body: text }, order: 0 }],
-                    local_id: localId,
-                },
-            });
-            this._chatInput = '';
-        } catch (err) {
-            this._messagesStore.failOptimistic({
-                channelId: this.channelId,
-                localId,
-                message: errorMessage(err) ?? 'failed',
-            });
-        }
+        await this._sendMessageOp.run({
+            channel_id: this.channelId,
+            body: {
+                contents: [{ type: 'text/plain', data: { body: text }, order: 0 }],
+                local_id: localId,
+            },
+        });
         this._chatSending = false;
+    }
+
+    _retryChatMessage(message: Record<string, unknown>) {
+        if (!this.channelId) return;
+        const localId = message.local_id;
+        if (typeof localId !== 'string' || localId === '') {
+            throw new Error('sync call: pending message local_id required');
+        }
+        this._messagesStore.resendOptimistic({ channelId: this.channelId, localId });
     }
 
     _onChatKeydown(e: KeyboardEvent) {
@@ -2485,6 +2548,13 @@ export class SyncCallOverlayModal extends PlatformModal {
                     </button>
                 </div>
                 <div class="chat-list" @scroll=${this._onChatScroll}>
+                    ${(() => {
+                        const older = this._olderHistory();
+                        return html`
+                            ${older.loading ? html`<p class="chat-older-status" role="status">${this.t('message_list.loading_history')}</p>` : ''}
+                            ${older.error !== null ? html`<p class="chat-older-error" role="alert">${this.t('message_list.older_failed', { error: older.error })}</p>` : ''}
+                        `;
+                    })()}
                     ${items.length === 0 ? html`
                         <platform-empty-state icon="chat" title=${this.t('call_overlay.no_messages_yet')}></platform-empty-state>
                     ` : items.map((m: Record<string, unknown>) => {
@@ -2505,6 +2575,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                         const time = typeof m.sent_at === 'string'
                             ? new Date(m.sent_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                             : '';
+                        const pending = m._pending === true;
+                        const errorText = typeof m._error === 'string' && m._error !== '' ? m._error : null;
                         return html`
                             <article class="chat-item ${isOwn ? 'self' : ''}">
                                 <div class="chat-meta">
@@ -2512,6 +2584,15 @@ export class SyncCallOverlayModal extends PlatformModal {
                                     <span>${time}</span>
                                 </div>
                                 <p class="chat-text">${text}</p>
+                                ${pending ? html`<p class="chat-delivery" role="status">${this.t('message_bubble.send_pending')}</p>` : ''}
+                                ${errorText !== null ? html`
+                                    <div class="chat-delivery chat-delivery-failed" role="alert">
+                                        <span>${this.t('message_bubble.send_failed_reason', { error: errorText })}</span>
+                                        <button type="button" class="chat-retry" @click=${() => this._retryChatMessage(m)}>
+                                            ${this.t('message_bubble.send_failed_action_resend')}
+                                        </button>
+                                    </div>
+                                ` : ''}
                             </article>
                         `;
                     })}

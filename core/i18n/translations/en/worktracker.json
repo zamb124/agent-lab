@@ -12,6 +12,7 @@
     "board": "Board",
     "profile": "Profile"
   },
+  "board_move_pending": "Moving...",
   "sidebar": {
     "title": "Tasks",
     "nav": {

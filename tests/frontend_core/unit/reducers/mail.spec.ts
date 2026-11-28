@@ -495,7 +495,7 @@ describe('mailReducer', () => {
         expect(next.selectedUid).toBeNull();
     });
 
-    it('FOLDERS_REORDER_REQUESTED updates folders order optimistically', () => {
+    it('FOLDERS_REORDER_REQUESTED keeps confirmed folders and stores the intent', () => {
         const seeded = {
             ...initialMailState,
             folders: Object.freeze([
@@ -503,16 +503,66 @@ describe('mailReducer', () => {
                 { name: 'Sent', role: 'sent' },
             ]),
         };
-        const next = mailReducer(
-            seeded,
-            ev(MAIL_EVENTS.FOLDERS_REORDER_REQUESTED, {
-                mailbox_binding_id: 'b1',
-                folders: [
-                    { name: 'Sent', role: 'sent' },
-                    { name: 'INBOX', role: 'inbox' },
-                ],
-            }),
-        );
+        const requested = ev(MAIL_EVENTS.FOLDERS_REORDER_REQUESTED, {
+            mailbox_binding_id: 'b1',
+            folders: [
+                { name: 'Sent', role: 'sent' },
+                { name: 'INBOX', role: 'inbox' },
+            ],
+        });
+        const next = mailReducer(seeded, requested);
+        expect(next.folders.map((folder) => folder.name)).toEqual(['INBOX', 'Sent']);
+        expect(next.pendingFolderOrder).not.toBeNull();
+        expect(next.pendingFolderOrder?.requestId).toBe(requested.id);
+        expect(next.pendingFolderOrder?.folders.map((folder) => folder.name)).toEqual(['Sent', 'INBOX']);
+    });
+
+    it('FOLDERS_LOADED with the request causation confirms the order', () => {
+        const requested = ev(MAIL_EVENTS.FOLDERS_REORDER_REQUESTED, {
+            mailbox_binding_id: 'b1',
+            folders: [
+                { name: 'Sent', role: 'sent' },
+                { name: 'INBOX', role: 'inbox' },
+            ],
+        });
+        const pending = mailReducer(initialMailState, requested);
+        const loaded = ev(MAIL_EVENTS.FOLDERS_LOADED, {
+            folders: [
+                { name: 'Sent', role: 'sent' },
+                { name: 'INBOX', role: 'inbox' },
+            ],
+            missing_standard_roles: [],
+        });
+        loaded.meta.causation_id = requested.id;
+        const next = mailReducer(pending, loaded);
         expect(next.folders.map((folder) => folder.name)).toEqual(['Sent', 'INBOX']);
+        expect(next.pendingFolderOrder).toBeNull();
+    });
+
+    it('FOLDERS_LOADED with another causation keeps the intent', () => {
+        const pending = mailReducer(initialMailState, ev(MAIL_EVENTS.FOLDERS_REORDER_REQUESTED, {
+            mailbox_binding_id: 'b1',
+            folders: [{ name: 'Sent', role: 'sent' }],
+        }));
+        const next = mailReducer(pending, ev(MAIL_EVENTS.FOLDERS_LOADED, {
+            folders: [{ name: 'INBOX', role: 'inbox' }],
+            missing_standard_roles: [],
+        }));
+        expect(next.folders.map((folder) => folder.name)).toEqual(['INBOX']);
+        expect(next.pendingFolderOrder?.folders.map((folder) => folder.name)).toEqual(['Sent']);
+    });
+
+    it('FOLDERS_REORDER_FAILED clears only the answered intent', () => {
+        const requested = ev(MAIL_EVENTS.FOLDERS_REORDER_REQUESTED, {
+            mailbox_binding_id: 'b1',
+            folders: [{ name: 'Sent', role: 'sent' }],
+        });
+        const pending = mailReducer(initialMailState, requested);
+        const failed = ev(MAIL_EVENTS.FOLDERS_REORDER_FAILED, { error_code: 'conflict' });
+        failed.meta.causation_id = requested.id;
+        const next = mailReducer(pending, failed);
+        expect(next.folders).toEqual([]);
+        expect(next.pendingFolderOrder).toBeNull();
+        expect(next.errorMessage).not.toBeNull();
     });
 });

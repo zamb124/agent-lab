@@ -5,7 +5,7 @@
  * читаем человеком, и именно его сравнивают глазами при откате.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -202,6 +202,20 @@ export class WikiHistoryPage extends PlatformPage {
                 color: var(--error);
             }
 
+            .restore-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                margin: var(--space-3) 0;
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-family: var(--font-sans);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+
             .state {
                 padding: var(--space-8);
                 text-align: center;
@@ -261,14 +275,42 @@ export class WikiHistoryPage extends PlatformPage {
         this._diffRows = buildLineDiff(revisionText, currentText);
     }
 
+    private _restoreFailure(): string | null {
+        if (this._revisionRestore.busy) return null;
+        const message = this._revisionRestore.error;
+        if (message === null) return null;
+        const request = this._revisionRestore.state.lastRequest;
+        if (
+            request === null
+            || !isPlainRecord(request.payload)
+            || request.payload.wiki_revision_id !== this._selectedRevisionId
+        ) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-history-page: restore failure message required');
+        }
+        return message;
+    }
+
     private async _restore(): Promise<void> {
+        if (this._selectedRevisionId === '') {
+            throw new Error('wiki-history-page: revision id required');
+        }
         const confirmed = await platformConfirm(this.t('history.restore_confirm_body'), {
             title: this.t('history.restore_confirm_title'),
+            confirmText: this.t('history.restore'),
         });
         if (!confirmed) {
             return;
         }
-        await this._revisionRestore.run({ wiki_revision_id: this._selectedRevisionId });
+        const restored = await this._revisionRestore.run({ wiki_revision_id: this._selectedRevisionId });
+        if (restored === null) {
+            if (this._restoreFailure() === null) {
+                throw new Error('wiki-history-page: restore failure message required');
+            }
+            return;
+        }
         this.navigate('wiki_page', { pageId: this.pageId });
     }
 
@@ -316,10 +358,22 @@ export class WikiHistoryPage extends PlatformPage {
         if (this._revisionRead.busy) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
+        const restoring = this._revisionRestore.busy;
+        const failure = this._restoreFailure();
         return html`
-            <platform-button variant="primary" density="compact" data-wiki-restore @click=${() => this._restore()}>
-                ${this.t('history.restore')}
+            <platform-button
+                variant="primary"
+                density="compact"
+                data-wiki-restore
+                .loading=${restoring}
+                ?disabled=${restoring}
+                @click=${() => this._restore()}
+            >
+                ${restoring ? this.t('history.restoring') : this.t('history.restore')}
             </platform-button>
+            ${failure !== null
+                ? html`<div class="restore-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                : nothing}
             ${this._diffRows.map((row) => html`
                 <div class="diff-line" data-kind=${row.kind}>${row.text}</div>
             `)}

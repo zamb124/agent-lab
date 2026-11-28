@@ -25,7 +25,10 @@ from core.events.contract import (
     PlatformEvent,
     PlatformEventMeta,
 )
-from core.events.redis_client import close_events_redis_client
+from core.events.redis_client import (
+    platform_events_redis_is_installed,
+    require_platform_events_redis,
+)
 from core.events.registry import assert_publishable_platform_event_type
 from core.logging import get_log_context, get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID
@@ -36,8 +39,9 @@ logger = get_logger(__name__)
 
 
 async def close_publisher_client() -> None:
-    """Закрыть Redis-клиент шины процесса (shutdown / тесты)."""
-    await close_events_redis_client()
+    """Закрыть соединение публикации шины (shutdown / тесты)."""
+    if platform_events_redis_is_installed():
+        await require_platform_events_redis().aclose()
 
 
 def _resolve_trace_id() -> str | None:

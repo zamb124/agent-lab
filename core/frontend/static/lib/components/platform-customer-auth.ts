@@ -338,7 +338,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             box-shadow: 0 10px 28px color-mix(in srgb, var(--pca-accent) 42%, transparent);
         }
         button.primary:active:not(:disabled) { transform: translateY(0) scale(0.985); }
-        button.primary:disabled { opacity: 0.55; box-shadow: none; cursor: default; }
+        button.primary:disabled { opacity: var(--opacity-disabled); box-shadow: none; cursor: default; }
 
         button.method {
             display: flex; align-items: center; gap: 12px; width: 100%;
@@ -356,7 +356,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
         }
         button.method:active:not(:disabled) { transform: translateY(0); }
-        button.method:disabled { opacity: 0.55; cursor: default; }
+        button.method:disabled { opacity: var(--opacity-disabled); cursor: default; }
         .mico {
             flex: 0 0 36px; height: 36px; border-radius: 12px;
             display: flex; align-items: center; justify-content: center;

@@ -9,15 +9,13 @@ import pytest
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
 from core.clients.llm import setup_mock_responses
-from tests.fixtures.billing import make_test_billing_service
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
 
 
 async def _run(di, flow_id, unique_id, content, mock_responses, **extra):
-    setup_mock_responses(response_queue=mock_responses,
-        billing_service=make_test_billing_service())
+    setup_mock_responses(response_queue=mock_responses)
     state = workflow_state(flow_id=flow_id, unique_id=unique_id, content=content, **extra)
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
     return await run_flow(di=di, flow=flow, state=state)
@@ -37,7 +35,7 @@ class TestHandoffViaSandbox:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -45,14 +43,14 @@ class TestHandoffViaSandbox:
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "node_id": "p",
                     "prompt": "Handoff via flow tool.",
                     "llm": {"model": "mock-gpt-4"},
                     "tools": [{
                         "tool_id": "child_handoff",
                         "description": "Handoff child",
-                        "type": "flow",
+                        "node_type": "flow",
                         "flow_id": child_fid,
                         "call_type": "handoff",
                         "parameters_schema": {"type": "object", "properties": {}, "required": []},
@@ -109,7 +107,7 @@ class TestHandoffViaSandboxCode:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -123,7 +121,7 @@ class TestHandoffViaSandboxCode:
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "node_id": "p",
                     "prompt": "Вызови handoff.",
                     "llm": {"model": "mock-gpt-4"},

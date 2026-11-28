@@ -64,7 +64,7 @@ async def _write_office_authz_edges(authz: AuthzService, *, limit: int | None) -
 
     catalog_rows = await DocumentCatalog.list_all_by_created_at_asc(limit=limit)
     file_limit = limit if limit is not None else 1000
-    binding_rows = await FileRecord.objects.filter(catalog_id__isnull=False).limit(file_limit).all()
+    binding_rows = await FileRecord.list_with_catalog_by_created_at_asc(limit=file_limit)
 
     for row in catalog_rows:
         writes = [

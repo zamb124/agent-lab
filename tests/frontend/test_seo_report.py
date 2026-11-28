@@ -34,7 +34,7 @@ def _stats(**overrides: object) -> seo_report.VisitStats:
         "referer": {"www.google.com": 5, "yandex.ru": 2},
         "bot_family": {"yandexbot": 15, "gptbot": 9, "googlebot": 6},
         "path_human": {
-            "/products/rag": 4,
+            "/products/documents": 4,
             "/documentation/scenarios/shop/": 3,
             "/": 2,
         },
@@ -104,7 +104,7 @@ def test_report_contains_all_sections() -> None:
     assert "RU" in text and "DE" in text
     assert "www.google.com" in text
     assert "yandexbot" in text and "gptbot" in text
-    assert "/products/rag" in text
+    assert "/products/documents" in text
     # Документация — обязательный отдельный блок, пути людей+ботов слиты.
     assert "Документация" in text
     assert "/documentation/scenarios/shop/" in text

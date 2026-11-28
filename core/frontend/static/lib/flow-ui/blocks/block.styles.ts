@@ -213,6 +213,9 @@ export const blockStyles = css`
     .fu-chip[data-status='error'] { background: color-mix(in srgb, var(--flow-ui-danger) 10%, transparent); border-color: color-mix(in srgb, var(--flow-ui-danger) 35%, transparent); color: var(--flow-ui-danger); }
     .fu-chip[data-status='done']::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--flow-ui-success); }
     .fu-chip .detail { color: var(--flow-ui-muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fu-chip[data-kind='local_tool'] { background: color-mix(in srgb, var(--flow-ui-accent) 9%, var(--flow-ui-card)); border-color: color-mix(in srgb, var(--flow-ui-accent) 42%, var(--flow-ui-border)); color: var(--flow-ui-text); font-weight: 550; }
+    .fu-chip[data-kind='local_tool'] .devicon { flex: none; color: var(--flow-ui-accent); }
+    .fu-chip[data-kind='local_tool'][data-status='done'] { border-color: color-mix(in srgb, var(--flow-ui-success) 45%, var(--flow-ui-border)); }
     @keyframes fu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
     .fu-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .fu-prompts button { padding: 9px 16px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: var(--flow-ui-transition); }

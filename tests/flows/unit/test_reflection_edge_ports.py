@@ -39,8 +39,8 @@ def _three_exit_policy() -> JsonObject:
 async def test_reflection_from_port_unknown_is_error() -> None:
     validator = FlowValidator()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
-        "critic": {"type": "reflection", "name": "critic"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
+        "critic": {"node_type": "reflection", "name": "critic"},
     }
     edges: list[JsonObject] = [
         {"from_node": "entry", "to_node": "critic"},
@@ -65,8 +65,8 @@ async def test_reflection_from_port_unknown_is_error() -> None:
 async def test_reflection_exits_incomplete_is_error() -> None:
     validator = FlowValidator()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
-        "critic": {"type": "reflection", "name": "critic"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
+        "critic": {"node_type": "reflection", "name": "critic"},
     }
     edges: list[JsonObject] = [
         {"from_node": "entry", "to_node": "critic"},
@@ -95,8 +95,8 @@ async def test_reflection_exits_incomplete_is_error() -> None:
 async def test_reflection_both_exits_ok() -> None:
     validator = FlowValidator()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
-        "critic": {"type": "reflection", "name": "critic"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
+        "critic": {"node_type": "reflection", "name": "critic"},
     }
     edges: list[JsonObject] = [
         {"from_node": "entry", "to_node": "critic"},
@@ -136,8 +136,8 @@ async def test_reflection_exits_covered_by_legacy_approved_condition() -> None:
     """Legacy validation.approved still covers default approved/blocked exits."""
     validator = FlowValidator()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
-        "critic": {"type": "reflection", "name": "critic"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
+        "critic": {"node_type": "reflection", "name": "critic"},
     }
     edges: list[JsonObject] = [
         {"from_node": "entry", "to_node": "critic"},
@@ -174,9 +174,9 @@ async def test_reflection_three_exits_coverage() -> None:
     validator = FlowValidator()
     policy = _three_exit_policy()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
         "critic": {
-            "type": "reflection",
+            "node_type": "reflection",
             "name": "critic",
             "critic_policy": policy,
         },
@@ -229,9 +229,9 @@ async def test_reflection_three_exits_coverage() -> None:
 async def test_reflection_three_exits_incomplete() -> None:
     validator = FlowValidator()
     nodes: dict[str, JsonObject] = {
-        "entry": {"type": "llm_node", "name": "entry"},
+        "entry": {"node_type": "llm_node", "name": "entry"},
         "critic": {
-            "type": "reflection",
+            "node_type": "reflection",
             "name": "critic",
             "critic_policy": _three_exit_policy(),
         },

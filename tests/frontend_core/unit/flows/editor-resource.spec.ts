@@ -46,13 +46,13 @@ describe('flows/editor extraReducer', () => {
     it('flow_loaded заполняет flowConfig и branchData', () => {
         const { bus, getState } = build();
         bus.dispatch('flows/editor/flow_loaded', {
-            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { type: 'code' } }, edges: [], variables: {} },
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code' } }, edges: [], variables: {} },
             branchId: 'base',
         });
         const s = getState().flowsEditor;
         expect(s.flowId).toBe('demo');
         expect(dig(s, 'flowConfig', 'name')).toBe('Demo');
-        expect(dig(s, 'branchData', 'nodes', 'a', 'type')).toBe('code');
+        expect(dig(s, 'branchData', 'nodes', 'a', 'node_type')).toBe('code');
         expect(s.isDirty).toBe(false);
         expect(s.historyStack).toEqual([]);
     });
@@ -60,7 +60,7 @@ describe('flows/editor extraReducer', () => {
     it('branch_data_updated сохраняет dataflow до нового inspect результата', () => {
         const { bus, getState } = build();
         bus.dispatch('flows/editor/flow_loaded', {
-            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { type: 'code' } }, edges: [], variables: {} },
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code' } }, edges: [], variables: {} },
             branchId: 'base',
         });
         const dataflow = { nodes: { a: { incoming_state: [{ path: 'content' }] } } };
@@ -72,7 +72,7 @@ describe('flows/editor extraReducer', () => {
 
         bus.dispatch('flows/editor/branch_data_updated', {
             data: {
-                nodes: { a: { type: 'code', input_mapping: { content: '@state:content' } } },
+                nodes: { a: { node_type: 'code', input_mapping: { content: '@state:content' } } },
                 edges: [],
                 variables: {},
             },
@@ -89,7 +89,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'lay',
                 name: 'Lay',
-                nodes: { a: { type: 'code' }, b: { type: 'code' } },
+                nodes: { a: { node_type: 'code' }, b: { node_type: 'code' } },
                 edges: [{ from_node: 'a', to_node: 'b' }],
                 entry: 'a',
                 variables: {},
@@ -248,7 +248,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'w1',
                 name: 'W1',
-                nodes: { main: { type: 'llm_node' } },
+                nodes: { main: { node_type: 'llm_node' } },
                 edges: [],
                 entry: 'main',
                 variables: {},
@@ -273,7 +273,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'w2',
                 name: 'W2',
-                nodes: { main: { type: 'llm_node' } },
+                nodes: { main: { node_type: 'llm_node' } },
                 edges: [],
                 entry: 'main',
                 variables: {},
@@ -295,7 +295,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'w3',
                 name: 'W3',
-                nodes: { main: { type: 'llm_node' } },
+                nodes: { main: { node_type: 'llm_node' } },
                 edges: [],
                 entry: 'main',
                 variables: {},
@@ -387,7 +387,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'e1',
                 name: 'E',
-                nodes: { a: { type: 'code' }, b: { type: 'code' } },
+                nodes: { a: { node_type: 'code' }, b: { node_type: 'code' } },
                 edges: [{ from_node: 'a', to_node: 'b' }],
                 variables: {},
             },
@@ -411,7 +411,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'e2',
                 name: 'E2',
-                nodes: { a: { type: 'code' }, b: { type: 'code' } },
+                nodes: { a: { node_type: 'code' }, b: { node_type: 'code' } },
                 edges: [{ from_node: 'a', to_node: 'b' }],
                 variables: {},
             },
@@ -505,7 +505,7 @@ describe('flows/editor extraReducer', () => {
         bus.dispatch('flows/editor/flow_loaded', {
             flow: {
                 flow_id: 'demo', name: 'Demo',
-                nodes: { a: { type: 'code' }, b: { type: 'code' } },
+                nodes: { a: { node_type: 'code' }, b: { node_type: 'code' } },
                 edges: [
                     { from_node: 'a', to_node: 'b' },
                     { from_node: 'b', to_node: 'a' },
@@ -539,7 +539,7 @@ describe('flows/editor extraReducer', () => {
             flow: {
                 flow_id: 'demo',
                 name: 'Demo',
-                nodes: { a: { type: 'code' } },
+                nodes: { a: { node_type: 'code' } },
                 edges: [],
                 entry: 'a',
                 metadata: { sticky_notes: [{ id: 'n1', x: 10, y: 10, width: 100, height: 80, text: 'hi' }] },

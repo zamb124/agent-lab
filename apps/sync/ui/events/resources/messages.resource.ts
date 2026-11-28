@@ -55,6 +55,7 @@
 import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
 import type { SyncChannelMessagesData, SyncMessagesStoreSlice } from '../sync.types.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlatformEventType, isPlainRecord } from '@platform/lib/events/payload.js';
 import { opSucceededResult } from '@platform/lib/events/factories/merge.js';
 
@@ -76,6 +77,7 @@ function createEmptyChannelData(): SyncChannelMessagesData {
         loading: false,
         loadingOlder: false,
         loadingNewer: false,
+        olderError: null,
         error: null,
         pagination,
     };
@@ -98,6 +100,24 @@ function _getChannelData(state: SyncMessagesStoreSlice, channelId: unknown): Syn
 
 function payloadRecord(event: { payload: unknown }): Record<string, unknown> | null {
     return isPlainRecord(event.payload) ? event.payload : null;
+}
+
+function failOutgoingMessage(ctx: EffectCtx, err: unknown, event: PlatformEvent): void {
+    if (!(err instanceof Error) || err.message.length === 0) {
+        throw new Error('sync/messages_send: failure message required');
+    }
+    const payload = payloadRecord(event);
+    const body = payload !== null && isPlainRecord(payload.body) ? payload.body : null;
+    const localId = body !== null && typeof body.local_id === 'string' ? body.local_id : '';
+    const channelId = payload !== null && typeof payload.channel_id === 'string' ? payload.channel_id : '';
+    if (localId === '' || channelId === '') {
+        throw new Error('sync/messages_send: channel_id and body.local_id required');
+    }
+    ctx.dispatch(
+        'sync/messages_store/optimistic_failed',
+        { channelId, localId, message: err.message },
+        { causation_id: event.id, source: 'local' },
+    );
 }
 
 function _normalizeMessage(message: unknown): Record<string, unknown> | null {
@@ -160,6 +180,7 @@ export const messagesSendOp = createAsyncOp({
     silent: true,
     commandType: 'sync/messages/send_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/channels/:channel_id/messages' },
+    onFailure: failOutgoingMessage,
     onSuccess: (ctx, result, event) => {
         const payload = payloadRecord(event);
         const body = payload !== null && isPlainRecord(payload.body) ? payload.body : null;
@@ -218,23 +239,15 @@ export const messagesPinOp = createAsyncOp({
     commandType: 'sync/messages/pin_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/channels/:channel_id/pins' },
     onFailure: (ctx, err: unknown, event) => {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg === '') return;
+        if (!(err instanceof Error) || err.message === '') {
+            throw new Error('sync/messages_pin: failure message required');
+        }
         ctx.dispatch(
             CoreEvents.UI_TOAST_SHOW,
-            { type: 'error', message: msg },
+            { type: 'error', message: err.message },
             { causation_id: event.id },
         );
     },
-});
-
-export const messagesMarkReadOp = createAsyncOp({
-    name: 'sync/messages_mark_read',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    silent: true,
-    commandType: 'sync/messages/mark_read_requested',
-    restMirror: { method: 'POST', path: '/sync/api/v1/channels/:channel_id/messages/:message_id/read' },
 });
 
 export const messagesTranscribeAudioOp = createAsyncOp({
@@ -290,6 +303,7 @@ export const messagesStoreSlice = createSlice({
         INITIAL_LOAD_LOADED: 'initial_load_loaded',
         INITIAL_LOAD_FAILED: 'initial_load_failed',
         HISTORY_OLDER_STARTED: 'history_older_started',
+        HISTORY_OLDER_FAILED: 'history_older_failed',
         HISTORY_NEWER_STARTED: 'history_newer_started',
         HISTORY_OLDER_LOADED: 'history_older_loaded',
         HISTORY_NEWER_LOADED: 'history_newer_loaded',
@@ -308,6 +322,7 @@ export const messagesStoreSlice = createSlice({
         loadedInitial: 'initial_load_loaded',
         failInitial: 'initial_load_failed',
         startOlder: 'history_older_started',
+        failOlder: 'history_older_failed',
         startNewer: 'history_newer_started',
         loadedOlder: 'history_older_loaded',
         loadedNewer: 'history_newer_loaded',
@@ -408,7 +423,10 @@ export const messagesStoreSlice = createSlice({
             case 'sync/messages_store/initial_load_failed': {
                 const p = payloadRecord(event);
                 if (!p || typeof p.channelId !== 'string' || p.channelId === '') return state;
-                const message = typeof p.message === 'string' && p.message !== '' ? p.message : 'failed';
+                if (typeof p.message !== 'string' || p.message === '') {
+                    throw new Error('sync/messages_store: initial load failure message required');
+                }
+                const message = p.message;
                 return updateChannel(p.channelId, (cur) => ({ ...cur, loading: false, error: message }));
             }
             case 'sync/messages_store/history_older_loaded': {
@@ -451,10 +469,23 @@ export const messagesStoreSlice = createSlice({
                     };
                 });
             }
+            case 'sync/messages_store/history_older_failed': {
+                const p = payloadRecord(event);
+                if (p === null || typeof p.channelId !== 'string' || p.channelId === '') return state;
+                if (typeof p.message !== 'string' || p.message === '') {
+                    throw new Error('sync/messages_store: older page failure message required');
+                }
+                const message = p.message;
+                return updateChannel(p.channelId, (cur) => ({
+                    ...cur,
+                    loadingOlder: false,
+                    olderError: message,
+                }));
+            }
             case 'sync/messages_store/history_older_started': {
                 const p = payloadRecord(event);
                 if (!p || typeof p.channelId !== 'string' || p.channelId === '') return state;
-                return updateChannel(p.channelId, (cur) => ({ ...cur, loadingOlder: true }));
+                return updateChannel(p.channelId, (cur) => ({ ...cur, loadingOlder: true, olderError: null }));
             }
             case 'sync/messages_store/history_newer_started': {
                 const p = payloadRecord(event);
@@ -597,9 +628,12 @@ export const messagesStoreSlice = createSlice({
                 if (p === null) return state;
                 const localId = p.localId;
                 if (typeof p.channelId !== 'string' || typeof localId !== 'string') return state;
+                if (typeof p.message !== 'string' || p.message === '') {
+                    throw new Error('sync/messages_store: failure message required');
+                }
+                const errorMessage = p.message;
                 return updateChannel(p.channelId, (cur) => {
                     if (!cur.pendingByLocalId[localId]) return cur;
-                    const errorMessage = typeof p.message === 'string' && p.message !== '' ? p.message : 'failed';
                     return {
                         ...cur,
                         pendingByLocalId: Object.freeze({
@@ -653,7 +687,6 @@ declare module '@platform/lib/events/factory-registry.js' {
         'sync/messages_forward': typeof messagesForwardOp;
         'sync/messages_react': typeof messagesReactOp;
         'sync/messages_pin': typeof messagesPinOp;
-        'sync/messages_mark_read': typeof messagesMarkReadOp;
         'sync/messages_transcribe_audio': typeof messagesTranscribeAudioOp;
         'sync/messages_transcribe_video': typeof messagesTranscribeVideoOp;
         'sync/messages_transcribe_call': typeof messagesTranscribeCallOp;

@@ -7,7 +7,7 @@ from enum import Enum, StrEnum
 from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
-from oxyde import execute_raw
+from oxyde import Index, execute_raw
 
 from core.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
 from core.models.platform_model import PlatformModel
@@ -54,6 +54,13 @@ class UsageRecord(PlatformModel):
     class Meta:
         is_table: bool = True
         table_name: str = "usage"
+        indexes: list[Index] = [
+            Index(
+                ["span_id", "rule_id"],
+                unique=True,
+                where="span_id IS NOT NULL AND rule_id IS NOT NULL",
+            ),
+        ]
 
     user_id: str = DbField(db_index=True, title="ID пользователя")
     company_id: str = DbField(db_index=True, title="ID компании")
@@ -63,10 +70,18 @@ class UsageRecord(PlatformModel):
     cost: float = DbField(default=0.0, title="Стоимость в RUB")
     quantity: int = DbField(default=1, title="Количество")
     metadata: JsonObject = DbField(default_factory=dict, title="Дополнительные данные")
+    span_id: str | None = DbField(default=None, db_index=True)
+    rule_id: str | None = DbField(default=None)
     timestamp: datetime = DbField(
         default_factory=lambda: datetime.now(timezone.utc),
         db_index=True,
     )
+
+    @classmethod
+    async def by_span_and_rule(cls, span_id: str, rule_id: str) -> Self | None:
+        if span_id.strip() == "" or rule_id.strip() == "":
+            raise ValueError("span_id and rule_id are required")
+        return await cls.objects.filter(span_id=span_id, rule_id=rule_id).get_or_none()
 
     @classmethod
     async def list_unordered_since(cls, company_id: str, since: datetime) -> list[Self]:

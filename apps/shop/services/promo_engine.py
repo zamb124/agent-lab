@@ -233,7 +233,7 @@ def evaluate(
     subtotal = sum(u.unit_minor for u in units)
     priced = PricedCart(line_discounts=[0] * len(lines))
     for promo in promos:
-        if not _window_active(promo.window, now):
+        if not _window_active(promo.active_window, now):
             continue
         if not _condition_met(promo.condition, units, subtotal):
             continue

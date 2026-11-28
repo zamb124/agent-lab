@@ -1,33 +1,16 @@
-"""IntegrationExternalAuthorService: pre-provision и ключ маппинга в shared storage."""
+"""IntegrationExternalAuthorService: pre-provision и строка маппинга."""
 
 
 from __future__ import annotations
 
-import json
-from typing import cast
-
 import pytest
 
-from core.identity.integration_external_author import (
-    IntegrationExternalAuthorService,
-    integration_external_author_storage_key,
-)
+from core.identity.integration_external_author import IntegrationExternalAuthorService
 from core.models.identity_models import Company, User
-from tests.crm.e2e._json_helpers import json_object
+from core.models.integration_external_author import IntegrationExternalAuthor
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
 pytestmark = pytest.mark.timeout(30, func_only=True)
-
-
-def _test_shared_storage():
-    from apps.crm.config import get_crm_settings
-    from core.context import get_context
-    from core.db.storage import SharedStorage, Storage
-
-    shared_url = get_crm_settings().database.shared_url
-    if shared_url is None or shared_url == "":
-        raise ValueError("database.shared_url is required")
-    return SharedStorage(Storage(db_url=shared_url, get_context_func=get_context))
 
 
 @pytest.mark.asyncio
@@ -47,11 +30,7 @@ async def test_resolve_creates_user_and_mapping(
     ext = "999001"
     email = f"extauthor_{unique_id}@test.local"
 
-    storage = _test_shared_storage()
-    svc = IntegrationExternalAuthorService(
-        storage=storage,
-        authz=crm_di.authz_service,
-    )
+    svc = IntegrationExternalAuthorService(authz=crm_di.authz_service)
     uid1 = await svc.resolve_platform_user_id(
         company_id=company_id,
         provider_id=provider,
@@ -77,11 +56,14 @@ async def test_resolve_creates_user_and_mapping(
     assert company is not None
     assert uid1 in company.members
 
-    key = integration_external_author_storage_key(company_id, provider, account, ext)
-    raw = await storage.get(key, force_global=True)
-    assert raw is not None
-    mapping = json_object(cast(object, json.loads(raw)))
-    assert mapping["user_id"] == uid1
+    mapped = await IntegrationExternalAuthor.for_external(
+        company_id=company_id,
+        provider_id=provider,
+        account_key=account,
+        external_user_id=ext,
+    )
+    assert mapped is not None
+    assert mapped.user_id == uid1
 
 
 @pytest.mark.asyncio

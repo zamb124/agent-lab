@@ -10,7 +10,7 @@ from core.types import JsonObject
 def test_collect_flow_node_files_merges_in_stable_order() -> None:
     nodes: dict[str, JsonObject] = {
         "a": {
-            "type": "code",
+            "node_type": "code",
             "files": [
                 {
                     "original_name": "x.txt",
@@ -21,7 +21,7 @@ def test_collect_flow_node_files_merges_in_stable_order() -> None:
             ],
         },
         "b": {
-            "type": "llm_node",
+            "node_type": "llm_node",
             "files": [
                 {
                     "original_name": "y.pdf",
@@ -40,8 +40,8 @@ def test_collect_flow_node_files_merges_in_stable_order() -> None:
 
 
 def test_collect_flow_node_files_skips_empty() -> None:
-    assert collect_flow_node_files({"n": {"type": "code"}}) == []
-    assert collect_flow_node_files({"n": {"type": "code", "files": []}}) == []
+    assert collect_flow_node_files({"n": {"node_type": "code"}}) == []
+    assert collect_flow_node_files({"n": {"node_type": "code", "files": []}}) == []
 
 
 def test_validate_node_files_list_rejects_bad_shape() -> None:
@@ -64,7 +64,7 @@ async def test_flow_validator_invalid_node_files() -> None:
     v = FlowValidator()
     nodes: dict[str, JsonObject] = {
         "main": {
-            "type": "llm_node",
+            "node_type": "llm_node",
             "prompt": "hi",
             "files": [{"original_name": "", "url": "/x"}],
         }

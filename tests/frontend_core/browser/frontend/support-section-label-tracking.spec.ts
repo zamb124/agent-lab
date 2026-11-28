@@ -1,0 +1,207 @@
+/**
+ * Подпись секции поддержки на общем трекинге.
+ * Пустая форма, кривой адрес, слишком длинное письмо и пустой ящик поддержки.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { setPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
+import { publicSiteBundleOp } from '../../../../apps/frontend/ui/events/resources/public-site.resource.js';
+import { cookieConsentSlice } from '../../../../apps/frontend/ui/events/resources/cookie-consent.resource.js';
+import '../../../../apps/frontend/ui/pages/support-page.js';
+
+const SHOT_SECTIONS = '/tmp/support-section-labels.png';
+const SHOT_SUBJECT = '/tmp/support-section-subject-error.png';
+const SHOT_EMPTY_MAIL = '/tmp/support-section-empty-mail.png';
+
+type SupportPageEl = HTMLElement & { requestUpdate: () => Promise<unknown> };
+
+function seedFrontend() {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...previous, frontend: frontendEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'en', default_namespace: 'frontend' },
+        { source: 'system' },
+    );
+}
+
+function page(): SupportPageEl {
+    const el = document.querySelector('support-page');
+    if (!(el instanceof HTMLElement) || el.shadowRoot === null) {
+        throw new Error('support page required');
+    }
+    return el as SupportPageEl;
+}
+
+function labels(): HTMLElement[] {
+    return [...page().shadowRoot!.querySelectorAll('.marketing-content-section-label')]
+        .filter((el): el is HTMLElement => el instanceof HTMLElement);
+}
+
+function fields(): HTMLElement[] {
+    return [...page().shadowRoot!.querySelectorAll('platform-field')]
+        .filter((el): el is HTMLElement => el instanceof HTMLElement);
+}
+
+function setField(index: number, value: string) {
+    const field = fields()[index];
+    if (field === undefined) throw new Error(`support field ${index} required`);
+    field.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
+}
+
+function form(): HTMLFormElement {
+    const el = page().shadowRoot?.querySelector('form');
+    if (!(el instanceof HTMLFormElement)) throw new Error('support form required');
+    return el;
+}
+
+function status(): HTMLElement {
+    const el = page().shadowRoot?.querySelector('.marketing-form-status');
+    if (!(el instanceof HTMLElement)) throw new Error('support status required');
+    return el;
+}
+
+function mailLink(): HTMLAnchorElement {
+    const el = page().shadowRoot?.querySelector('.marketing-contact-link');
+    if (!(el instanceof HTMLAnchorElement)) throw new Error('support mail link required');
+    return el;
+}
+
+async function shoot(path: string, target: HTMLElement) {
+    const top = target.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight - 120) {
+        window.scrollTo(0, window.scrollY + top - 24);
+        await elementUpdated(page());
+    }
+    const box = target.getBoundingClientRect();
+    if (box.width < 200 || box.height < 40 || box.top < 0 || box.bottom > window.innerHeight) {
+        throw new Error(`support clip ${box.width}x${box.height} at ${box.top}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: Math.min(box.width, 860),
+        height: box.height,
+    });
+}
+
+describe('support section label tracking', function () {
+    this.timeout(30_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice] });
+        setDefaultI18nNamespace('frontend');
+        seedFrontend();
+        await ensureTokensLoaded();
+        await setViewport({ width: 1100, height: 1600 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        fixtureCleanup();
+    });
+
+    it('подписи секций на общем трекинге, форма честно отказывает', async () => {
+        const stage = await fixture<TestEl>(html`
+            <div>
+                <span id="probe" style="display:none;font-size:var(--text-xs);font-weight:var(--font-semibold);letter-spacing:var(--tracking-wide);"></span>
+                <support-page></support-page>
+            </div>
+        `);
+        const probe = document.querySelector('#probe');
+        if (!(probe instanceof HTMLElement)) throw new Error('support probe required');
+        seedFrontend();
+        await elementUpdated(page());
+        await waitUntil(
+            () => page().shadowRoot?.textContent?.includes('Email') === true
+                && page().shadowRoot?.textContent?.includes('Quick message') === true
+                && page().shadowRoot?.textContent?.includes('support@linnex.io') === true,
+            'support page rendered',
+            { timeout: 4000 },
+        );
+
+        const sectionLabels = labels();
+        expect(sectionLabels.map((el) => el.textContent?.trim())).to.deep.equal(['Email', 'Quick message']);
+        for (const label of sectionLabels) {
+            expect(getComputedStyle(label).letterSpacing).to.equal(getComputedStyle(probe).letterSpacing);
+            expect(getComputedStyle(label).fontSize).to.equal(getComputedStyle(probe).fontSize);
+            expect(getComputedStyle(label).fontWeight).to.equal(getComputedStyle(probe).fontWeight);
+        }
+        expect(mailLink().getAttribute('href')).to.equal('mailto:support@linnex.io');
+        const emailPanel = sectionLabels[0]?.closest('section');
+        if (!(emailPanel instanceof HTMLElement)) throw new Error('email panel required');
+        await shoot(SHOT_SECTIONS, emailPanel);
+
+        setField(1, '   ');
+        setField(2, '   ');
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('Please enter a subject.');
+        expect(status().classList.contains('is-error')).to.equal(true);
+
+        setField(1, 'Printer is down');
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('Please enter a message.');
+
+        setField(2, 'The kitchen printer stopped after lunch.');
+        setField(0, 'not-an-email');
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('Enter a valid email or leave the field empty.');
+
+        setField(0, '');
+        setField(2, 'a'.repeat(2000));
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('The message is too long for a mailto link — shorten the text.');
+        expect(status().classList.contains('is-ok')).to.equal(false);
+
+        setField(1, '');
+        setField(2, 'The kitchen printer stopped after lunch.');
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('Please enter a subject.');
+        const formPanel = sectionLabels[1]?.closest('section');
+        if (!(formPanel instanceof HTMLElement)) throw new Error('form panel required');
+        await shoot(SHOT_SUBJECT, formPanel);
+
+        setPlatformBrandBootstrap({
+            isProduction: false,
+            baseDomain: 'localhost',
+            portSuffix: ':8002',
+            protocol: 'http',
+            platformName: 'Linnex',
+            supportEmail: '',
+            logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
+            apexOrigin: 'http://localhost:8002/',
+            supportedDomains: ['localhost'],
+            modelsProductName: 'Linnex Models',
+            voiceProductName: 'Linnex Voice',
+            llmsDisplayLabel: 'Linnex LLMs',
+            flowsProductLabel: 'Linnex Flows',
+        });
+        await page().requestUpdate();
+        await elementUpdated(page());
+        expect(mailLink().textContent?.trim()).to.equal('');
+        expect(mailLink().getAttribute('href')).to.equal('mailto:');
+        const emptyPanel = labels()[0]?.closest('section');
+        if (!(emptyPanel instanceof HTMLElement)) throw new Error('empty mail panel required');
+        await shoot(SHOT_EMPTY_MAIL, emptyPanel);
+        void stage;
+    });
+});

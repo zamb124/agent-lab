@@ -48,7 +48,7 @@ def _handoff_parent_child_configs(unique_id: str) -> tuple[dict[str, Any], dict[
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "node_id": "parent_agent",
                 "prompt": "parent",
                 "llm": {"model": "mock-gpt-4"},
@@ -63,7 +63,7 @@ def _handoff_parent_child_configs(unique_id: str) -> tuple[dict[str, Any], dict[
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "node_id": "child_agent",
                 "prompt": "child",
                 "llm": {"model": "mock-gpt-4"},
@@ -333,7 +333,7 @@ class TestHandoffA2A:
                     "entry": "main",
                     "nodes": {
                         "main": {
-                            "type": "llm_node",
+                            "node_type": "llm_node",
                             "node_id": "n",
                             "prompt": "p",
                             "llm": {"model": "mock-gpt-4"},
@@ -466,7 +466,7 @@ class TestHandoffA2A:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "node_id": "p",
                         "prompt": "p",
                         "llm": {"model": "mock-gpt-4"},

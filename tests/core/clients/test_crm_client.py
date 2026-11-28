@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import pytest
 
 from core.clients.crm_client import CrmClient
+from core.clients.service_client import ServiceClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.models.identity_models import Company, User
@@ -62,7 +63,7 @@ async def test_crm_client_create_note_and_get_entity(
         namespace=namespace,
         auth_token=auth_token_system,
     ):
-        client = CrmClient()
+        client = CrmClient(ServiceClient())
         created = await client.create_note(
             name=f"CrmClient note {unique_id}",
             description=f"Body for client test {unique_id}",
@@ -131,7 +132,7 @@ async def test_crm_client_search_entities(
         namespace="default",
         auth_token=auth_token_system,
     ):
-        result = await CrmClient().search_entities(
+        result = await CrmClient(ServiceClient()).search_entities(
             query=marker,
             entity_type="organization",
             namespace="default",

@@ -13,7 +13,7 @@
  * Кнопка удаления монтируется в `.header-actions-host` у `flows-floating-panel`
  * (как Run у flows-base-node-editor): слева от «развернуть» и «закрыть».
  *
- * Роутинг по `resource.type` (ResourceType): llm | secret | code | …
+ * Роутинг по `resource.resource_type` (ResourceType): llm | secret | code | …
  */
 
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';

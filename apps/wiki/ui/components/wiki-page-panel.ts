@@ -37,6 +37,14 @@ function dateValue(value: unknown): string | number | Date {
     return '';
 }
 
+function commentIdOf(comment: Record<string, unknown>): string {
+    const commentId = comment.wiki_comment_id;
+    if (typeof commentId !== 'string' || commentId === '') {
+        throw new Error('wiki-page-panel: comment id required');
+    }
+    return commentId;
+}
+
 function missingAsEmpty(value: unknown): string {
     if (value === undefined || value === null) return '';
     return String(value);
@@ -189,9 +197,33 @@ export class WikiPagePanel extends PlatformElement {
                 overflow-wrap: anywhere;
             }
 
-            .comment-resolved {
-                color: var(--success);
+            .comment-time {
+                margin-top: 2px;
+                color: var(--text-tertiary);
                 font-size: var(--text-xs);
+            }
+
+            .resolve-btn {
+                margin-top: var(--space-2);
+                padding: 0;
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+            }
+
+            .resolve-btn:hover {
+                background: transparent;
+                color: var(--text-primary);
+            }
+
+            .resolve-btn:disabled {
+                color: var(--wiki-accent);
+                font-weight: var(--font-medium);
+                opacity: 1;
+                cursor: default;
+            }
+
+            .comment .comment-error {
+                margin-top: var(--space-2);
             }
 
             .comment-form {
@@ -230,6 +262,36 @@ export class WikiPagePanel extends PlatformElement {
             .ghost-btn:hover {
                 background: var(--wiki-surface-muted);
                 color: var(--text-primary);
+            }
+
+            .comment-form .ghost-btn {
+                align-self: flex-start;
+                padding: var(--space-2) var(--space-3);
+                color: var(--text-primary);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+            }
+
+            .comment-form .ghost-btn:disabled {
+                opacity: 0.55;
+                cursor: default;
+            }
+
+            .comment-error,
+            .restore-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+
+            .restore-error {
+                margin-bottom: var(--space-2);
             }
 
             .revision {
@@ -458,19 +520,85 @@ export class WikiPagePanel extends PlatformElement {
         return itemRecords(result, 'wiki comments');
     }
 
+    private _commentFailure(): string | null {
+        if (this._commentCreate.busy) return null;
+        const message = this._commentCreate.error;
+        if (message === null) return null;
+        const request = this._commentCreate.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_page_id !== this.pageId) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-page-panel: comment failure message required');
+        }
+        return message;
+    }
+
     private async _sendComment(): Promise<void> {
         const body = this._commentDraft.trim();
         if (body === '') {
             return;
         }
-        await this._commentCreate.run({ wiki_page_id: this.pageId, body_markdown: body });
+        const created = await this._commentCreate.run({ wiki_page_id: this.pageId, body_markdown: body });
+        if (created === null) {
+            if (this._commentFailure() === null) {
+                throw new Error('wiki-page-panel: comment failure message required');
+            }
+            return;
+        }
         this._commentDraft = '';
         void this._commentsOp.run({ wiki_page_id: this.pageId });
     }
 
+    private _resolvingCommentId(): string | null {
+        if (!this._commentResolve.busy) return null;
+        const request = this._commentResolve.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        const commentId = request.payload.wiki_comment_id;
+        return typeof commentId === 'string' && commentId !== '' ? commentId : null;
+    }
+
+    private _resolveFailure(commentId: string): string | null {
+        if (this._commentResolve.busy) return null;
+        const message = this._commentResolve.error;
+        if (message === null) return null;
+        const request = this._commentResolve.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_comment_id !== commentId) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-page-panel: resolve failure message required');
+        }
+        return message;
+    }
+
     private async _resolveComment(commentId: string): Promise<void> {
-        await this._commentResolve.run({ wiki_comment_id: commentId, resolved: true });
+        const resolved = await this._commentResolve.run({ wiki_comment_id: commentId, resolved: true });
+        if (resolved === null) {
+            if (this._resolveFailure(commentId) === null) {
+                throw new Error('wiki-page-panel: resolve failure message required');
+            }
+            return;
+        }
         void this._commentsOp.run({ wiki_page_id: this.pageId });
+    }
+
+    private _renderResolve(commentId: string) {
+        const resolving = this._resolvingCommentId() === commentId;
+        const failure = this._resolveFailure(commentId);
+        return html`
+            <button
+                class="ghost-btn resolve-btn"
+                type="button"
+                data-wiki-comment-resolve=${commentId}
+                ?disabled=${resolving}
+                aria-busy=${resolving ? 'true' : 'false'}
+                @click=${() => this._resolveComment(commentId)}
+            >${resolving ? this.t('page.comment_resolving') : this.t('page.comment_resolve')}</button>
+            ${failure !== null
+                ? html`<div class="comment-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                : nothing}
+        `;
     }
 
     private _renderComments() {
@@ -485,25 +613,25 @@ export class WikiPagePanel extends PlatformElement {
                               size="sm"
                           ></platform-user-chip>
                           <div class="comment-body">${comment.body_markdown}</div>
-                          ${comment.resolved_at === null
-                              ? html`<button
-                                    class="ghost-btn"
-                                    type="button"
-                                    @click=${() => this._resolveComment(missingAsEmpty(comment.wiki_comment_id))}
-                                >${this.t('page.comment_resolve')}</button>`
-                              : html`<span class="comment-resolved">${this.t('page.comment_resolved')}</span>`}
-                          <div class="muted">
+                          <div class="comment-time">
                               ${formatPlatformDateTime(new Date(dateValue(comment.created_at)), missingAsEmpty(this._locale.value))}
                           </div>
+                          ${comment.resolved_at === null
+                              ? this._renderResolve(commentIdOf(comment))
+                              : html`<span class="comment-resolved">${this.t('page.comment_resolved')}</span>`}
                       </div>
                   `)}
             <div class="comment-form">
+                ${this._commentFailure() !== null
+                    ? html`<div class="comment-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._commentFailure()}</span></div>`
+                    : nothing}
                 <textarea
                     class="comment-input"
                     data-canon="composer"
                     aria-label=${this.t('page.comment_placeholder')}
                     placeholder=${this.t('page.comment_placeholder')}
                     .value=${this._commentDraft}
+                    ?disabled=${this._commentCreate.busy}
                     @input=${(event: Event) => {
                         const input = event.target;
                         if (!(input instanceof HTMLTextAreaElement)) {
@@ -512,8 +640,15 @@ export class WikiPagePanel extends PlatformElement {
                         this._commentDraft = input.value;
                     }}
                 ></textarea>
-                <button class="ghost-btn" type="button" data-wiki-comment-send @click=${() => this._sendComment()}>
-                    ${this.t('page.comment_send')}
+                <button
+                    class="ghost-btn"
+                    type="button"
+                    data-wiki-comment-send
+                    ?disabled=${this._commentCreate.busy || this._commentDraft.trim() === ''}
+                    aria-busy=${this._commentCreate.busy ? 'true' : 'false'}
+                    @click=${() => this._sendComment()}
+                >
+                    ${this._commentCreate.busy ? this.t('page.comment_sending') : this.t('page.comment_send')}
                 </button>
             </div>
         `;
@@ -534,14 +669,42 @@ export class WikiPagePanel extends PlatformElement {
         await this._revisionRead.run({ wiki_revision_id: revisionId });
     }
 
+    private _restoreFailure(): string | null {
+        if (this._revisionRestore.busy) return null;
+        const message = this._revisionRestore.error;
+        if (message === null) return null;
+        const request = this._revisionRestore.state.lastRequest;
+        if (
+            request === null
+            || !isPlainRecord(request.payload)
+            || request.payload.wiki_revision_id !== this._selectedRevisionId
+        ) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-page-panel: restore failure message required');
+        }
+        return message;
+    }
+
     private async _restoreRevision(): Promise<void> {
+        if (this._selectedRevisionId === '') {
+            throw new Error('wiki-page-panel: revision id required');
+        }
         const confirmed = await platformConfirm(this.t('history.restore_confirm_body'), {
             title: this.t('history.restore_confirm_title'),
+            confirmText: this.t('history.restore'),
         });
         if (!confirmed) {
             return;
         }
-        await this._revisionRestore.run({ wiki_revision_id: this._selectedRevisionId });
+        const restored = await this._revisionRestore.run({ wiki_revision_id: this._selectedRevisionId });
+        if (restored === null) {
+            if (this._restoreFailure() === null) {
+                throw new Error('wiki-page-panel: restore failure message required');
+            }
+            return;
+        }
         this._selectedRevisionId = '';
         void this._revisions.run({ wiki_page_id: this.pageId });
         this.emit('revision-restored', null);
@@ -580,14 +743,18 @@ export class WikiPagePanel extends PlatformElement {
         if (!revision) {
             return nothing;
         }
+        const restoring = this._revisionRestore.busy;
+        const failure = this._restoreFailure();
         return html`
             <div class="revision-actions">
                 <platform-button
                     variant="primary"
                     density="compact"
                     data-wiki-revision-restore
+                    .loading=${restoring}
+                    ?disabled=${restoring}
                     @click=${() => this._restoreRevision()}
-                >${this.t('history.restore')}</platform-button>
+                >${restoring ? this.t('history.restoring') : this.t('history.restore')}</platform-button>
                 <platform-button
                     variant="ghost"
                     density="compact"
@@ -595,6 +762,9 @@ export class WikiPagePanel extends PlatformElement {
                     @click=${() => this.navigate('wiki_page_history', { pageId: this.pageId })}
                 >${this.t('history.compare')}</platform-button>
             </div>
+            ${failure !== null
+                ? html`<div class="restore-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                : nothing}
             <div class="revision-preview">${revision.text_markdown}</div>
         `;
     }

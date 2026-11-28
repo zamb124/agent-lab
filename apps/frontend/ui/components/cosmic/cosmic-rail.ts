@@ -68,6 +68,7 @@ export class CosmicRail extends PlatformElement {
             .rail-marker {
                 position: absolute;
                 left: -4px;
+                top: clamp(var(--space-3), var(--rail-top, 0%), calc(100% - var(--space-6) - var(--space-8) - var(--space-4)));
                 width: 0;
                 height: 0;
                 border-top: 5px solid transparent;
@@ -77,26 +78,27 @@ export class CosmicRail extends PlatformElement {
             }
             .rail-readout {
                 position: absolute;
-                left: 16px;
+                left: var(--space-4);
+                top: clamp(var(--space-3), var(--rail-top, 0%), calc(100% - var(--space-6) - var(--space-8) - var(--space-4)));
                 transform: translateY(-50%);
-                font-size: 11px;
-                font-weight: 600;
-                letter-spacing: 0.06em;
+                font-size: var(--text-xs);
+                font-weight: var(--font-semibold);
+                letter-spacing: var(--tracking-wide);
                 white-space: nowrap;
             }
             .rail-chapter {
                 position: absolute;
-                left: 16px;
+                left: var(--space-4);
                 bottom: var(--space-6);
-                font-size: 11px;
-                letter-spacing: 0.08em;
+                font-size: var(--text-xs);
+                letter-spacing: var(--tracking-wide);
                 white-space: nowrap;
                 opacity: 0.85;
             }
             .rail-chapter-label {
                 display: block;
                 color: var(--marketing-cosmic-cyan);
-                margin-top: 4px;
+                margin-top: var(--space-1);
                 max-width: 200px;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -133,8 +135,8 @@ export class CosmicRail extends PlatformElement {
             <div class="rail-track"></div>
             <div class="rail-fill" style="height: ${markerTop}"></div>
             ${ticks}
-            <div class="rail-marker" style="top: ${markerTop}"></div>
-            <div class="rail-readout" style="top: ${markerTop}">DEPTH ${pctLabel}%</div>
+            <div class="rail-marker" style="--rail-top: ${markerTop}"></div>
+            <div class="rail-readout" style="--rail-top: ${markerTop}">DEPTH ${pctLabel}%</div>
             <div class="rail-chapter">
                 CH ${this.chapterIndex + 1}/${this.chapterCount}
                 <span class="rail-chapter-label">${this.chapterLabel}</span>

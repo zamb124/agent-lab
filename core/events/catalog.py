@@ -9,7 +9,7 @@ Redis HASH `platform:event_catalog`; полный каталог платфор�
 
 from __future__ import annotations
 
-from core.events.redis_client import events_redis_client
+from core.events.redis_client import require_platform_events_redis
 from core.events.registry import (
     PlatformEventCatalogEntry,
     is_dynamic_notify_event_type,
@@ -32,14 +32,14 @@ async def store_registered_platform_events() -> None:
     if not entries:
         return
     mapping = {entry.event_type: entry.model_dump_json() for entry in entries}
-    client = events_redis_client()
+    client = require_platform_events_redis()
     _ = await client.hset(PLATFORM_EVENT_CATALOG_KEY, mapping=mapping)
     logger.info("platform_event.catalog_stored", entries=len(mapping))
 
 
 async def load_platform_event_catalog() -> list[PlatformEventCatalogEntry]:
     """Полный каталог платформы из Redis (регистрации всех сервисов)."""
-    client = events_redis_client()
+    client = require_platform_events_redis()
     raw_entries = await client.hgetall(PLATFORM_EVENT_CATALOG_KEY)
     entries = [
         PlatformEventCatalogEntry.model_validate_json(raw_entry).with_ensured_filter_fields()

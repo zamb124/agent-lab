@@ -24,8 +24,7 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.requirements import AIRequestRequirements, AISelection
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
 from core.clients.llm.client import LLMClient
 from core.search.index_models import SearchIndexCrawlTaxonomy
 from core.tracing.operation_span import traced_operation
@@ -58,10 +57,10 @@ class CrawlPageEnrichmentService:
     def __init__(
         self,
         enrichment_config: SearchCrawlEnrichmentConfig,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
     ) -> None:
         self._enrichment_config: SearchCrawlEnrichmentConfig = enrichment_config
-        self._billing_service: BillingService = billing_service
+        self._llm_runtime: LLMRuntime = llm_runtime
 
     def _resolve_enrichment_model(self, profile: CrawlProfile) -> str:
         if profile.enrichment_model is not None and profile.enrichment_model.strip():
@@ -177,9 +176,8 @@ class CrawlPageEnrichmentService:
             sitemap_lastmod=sitemap_lastmod,
             taxonomy=taxonomy,
         )
-        llm_client = create_llm_client_from_ai_model(
+        llm_client = self._llm_runtime.client_from_ai_model(
             resolved,
-            billing_service=self._billing_service,
             temperature=0.0,
             max_tokens=4096,
             allow_platform_paid_fallback=True,

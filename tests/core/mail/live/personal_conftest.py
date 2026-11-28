@@ -130,6 +130,7 @@ def mail_personal_service(
         namespace_service=di.namespace_service,
         mail_config=mail_personal_live_settings,
         port_override=None,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

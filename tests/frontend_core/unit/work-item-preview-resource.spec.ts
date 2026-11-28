@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
     createWorktrackerWorkItemCountsAuthEffect,
+    requireWorkItemMoveRecords,
     workItemAssignOp,
     workItemCountsOp,
     workItemGetOp,
@@ -133,5 +134,44 @@ describe('createWorktrackerWorkItemCountsAuthEffect', () => {
             buildCtx(() => ({}), dispatched),
         );
         expect(dispatched).toEqual([]);
+    });
+});
+
+describe('workItemMoveOp intent', () => {
+    it('stores the target until the matching failure and ignores a late answer', () => {
+        const requested = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', state: 'in_progress' });
+        const pending = workItemMoveOp.reducer(undefined, requested);
+        expect(requireWorkItemMoveRecords(pending).pendingMoves.w1?.state).toBe('in_progress');
+        expect(requireWorkItemMoveRecords(pending).pendingMoves.w1?.requestId).toBe(requested.id);
+
+        const again = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', state: 'done' });
+        again.id = 'id_move_again';
+        const replaced = workItemMoveOp.reducer(pending, again);
+        expect(requireWorkItemMoveRecords(replaced).pendingMoves.w1?.state).toBe('done');
+        expect(requireWorkItemMoveRecords(replaced).pendingMoves.w1?.requestId).toBe(again.id);
+
+        const lateFailure = testEvent(workItemMoveOp.events.FAILED, { message: 'old failure' });
+        lateFailure.meta.causation_id = requested.id;
+        const kept = workItemMoveOp.reducer(replaced, lateFailure);
+        expect(requireWorkItemMoveRecords(kept).pendingMoves.w1?.requestId).toBe(again.id);
+        expect(requireWorkItemMoveRecords(kept).moveErrors.w1).toBeUndefined();
+
+        const confirmed = testEvent(workItemMoveOp.events.SUCCEEDED, { result: { work_item_id: 'w1' } });
+        confirmed.meta.causation_id = again.id;
+        const stillPending = workItemMoveOp.reducer(kept, confirmed);
+        expect(requireWorkItemMoveRecords(stillPending).pendingMoves.w1?.state).toBe('done');
+
+        const failed = testEvent(workItemMoveOp.events.FAILED, { message: 'column is full' });
+        failed.meta.causation_id = again.id;
+        const returned = requireWorkItemMoveRecords(workItemMoveOp.reducer(stillPending, failed));
+        expect(returned.pendingMoves.w1).toBeUndefined();
+        expect(returned.moveErrors.w1?.message).toBe('column is full');
+        expect(returned.moveErrors.w1?.requestId).toBe(again.id);
+    });
+
+    it('does not record a column move that has no target state', () => {
+        const requested = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', board_column_id: 'col' });
+        const next = requireWorkItemMoveRecords(workItemMoveOp.reducer(undefined, requested));
+        expect(next.pendingMoves).toEqual({});
     });
 });

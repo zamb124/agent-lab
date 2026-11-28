@@ -251,8 +251,9 @@ def documents_args_model_for(method: str) -> DocumentsArgsModel:
     raise ValueError(f"Unknown documents capability method: {method}")
 
 
-def _documents_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
-    client = DocumentsClient()
+def _documents_method_call(
+    client: DocumentsClient, method: str, args: BaseModel
+) -> Awaitable[JsonObject]:
     if isinstance(args, DocumentsEmptyArgs):
         if method == "list_deleted":
             return client.list_deleted()
@@ -312,7 +313,9 @@ def _documents_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject
     raise ValueError(f"Unsupported documents capability invoke: {method}")
 
 
-async def invoke_documents_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_documents_client(
+    client: DocumentsClient, method: str, kwargs: JsonObject
+) -> JsonValue:
     """Parse kwargs with the method's model and call DocumentsClient (Context must be active)."""
     args_model = documents_args_model_for(method)
     try:
@@ -320,6 +323,6 @@ async def invoke_documents_client(method: str, kwargs: JsonObject) -> JsonValue:
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     try:
-        return await _documents_method_call(method, args)
+        return await _documents_method_call(client, method, args)
     except ServiceClientError as exc:
         raise ValueError(str(exc)) from exc

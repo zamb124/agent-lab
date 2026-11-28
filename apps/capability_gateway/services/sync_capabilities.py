@@ -190,8 +190,9 @@ def sync_args_model_for(method: str) -> SyncArgsModel:
     raise ValueError(f"Unknown sync capability method: {method}")
 
 
-def _sync_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
-    client = SyncClient()
+def _sync_method_call(
+    client: SyncClient, method: str, args: BaseModel
+) -> Awaitable[JsonObject]:
     if method == "list_messages" and isinstance(args, SyncListMessagesArgs):
         return client.list_messages(args)
     if method == "send_message" and isinstance(args, SyncSendMessageArgs):
@@ -231,7 +232,9 @@ def _sync_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
     raise ValueError(f"Unsupported sync capability invoke: {method}")
 
 
-async def invoke_sync_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_sync_client(
+    client: SyncClient, method: str, kwargs: JsonObject
+) -> JsonValue:
     """Parse kwargs with the method's model and call SyncClient (Context must be active)."""
     args_model = sync_args_model_for(method)
     try:
@@ -239,6 +242,6 @@ async def invoke_sync_client(method: str, kwargs: JsonObject) -> JsonValue:
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     try:
-        return await _sync_method_call(method, args)
+        return await _sync_method_call(client, method, args)
     except ServiceClientError as exc:
         raise ValueError(str(exc)) from exc

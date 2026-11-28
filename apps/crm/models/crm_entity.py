@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import json
 import re
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
@@ -17,7 +15,7 @@ from pydantic import PrivateAttr, computed_field
 from core.context import require_active_company
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel
-from core.pagination import CursorPage
+from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.models import RAGMetadata
 from core.types import (
@@ -376,7 +374,7 @@ class CRMEntity(PlatformModel):
             filter_field_types=filter_field_types,
         )
         if cursor is not None:
-            cursor_ts, cursor_id = decode_entity_cursor(cursor)
+            cursor_ts, cursor_id = decode_cursor(cursor)
             ts_param = sql.add(cursor_ts)
             id_param = sql.add(cursor_id)
             where.append(
@@ -396,7 +394,7 @@ class CRMEntity(PlatformModel):
         next_cursor = None
         if has_more and len(page) > 0:
             last = page[-1]
-            next_cursor = encode_entity_cursor(last.created_at, last.entity_id)
+            next_cursor = encode_cursor(last.created_at, last.entity_id)
         return CursorPage[CRMEntity](items=page, next_cursor=next_cursor, has_more=has_more)
 
     @classmethod
@@ -777,26 +775,6 @@ class EntityFilterSql:
     def add(self, value: _Param) -> str:
         self.params.append(value)
         return f"${len(self.params)}"
-
-
-def encode_entity_cursor(created_at: datetime, entity_id: str) -> str:
-    payload = json.dumps({"ts": created_at.isoformat(), "id": entity_id})
-    return base64.urlsafe_b64encode(payload.encode()).decode()
-
-
-def decode_entity_cursor(cursor: str) -> tuple[datetime, str]:
-    payload = parse_json_object(
-        base64.urlsafe_b64decode(cursor.encode()).decode(),
-        "entity cursor",
-    )
-    raw_ts = payload.get("ts")
-    raw_id = payload.get("id")
-    if not isinstance(raw_ts, str) or not isinstance(raw_id, str):
-        raise ValueError("Cursor payload has invalid shape")
-    ts = datetime.fromisoformat(raw_ts)
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=UTC)
-    return ts, raw_id
 
 
 def _ident(name: str) -> str:

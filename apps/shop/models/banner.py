@@ -3,7 +3,7 @@
 Баннер — визуальная промо-карточка с собственной картинкой
 (загруженной или сгенерированной AI) и deeplink'ом внутрь витрины
 (``product:<id>``, ``category:<id>``, ``shelf:<id>``) или наружу
-(``url:<https…>``). ``window`` — необязательный период показа
+(``url:<https…>``). ``display_window`` — необязательный период показа
 (сезонные кампании): пустой — показывается всегда.
 """
 
@@ -38,7 +38,7 @@ class ShopBanner(PlatformModel):
     subtitle: str = DbField(default="", max_length=200)
     image_file_id: str | None = DbField(default=None, max_length=64)
     link: str = DbField(default="", max_length=300)
-    window: JsonObject = DbField(default_factory=dict, db_type="JSONB", db_column="display_window")
+    display_window: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     sort: int = DbField(default=0)
     is_active: bool = DbField(default=True)
     created_at: datetime = DbField()

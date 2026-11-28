@@ -7,7 +7,6 @@ import asyncio
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import core.events.consumer as consumer_module
 from apps.crm import events as _crm_events
 from core.config import get_settings
 from core.events import (
@@ -24,7 +23,8 @@ from core.events import (
     register_platform_event,
     store_registered_platform_events,
 )
-from core.events.redis_client import events_redis_client
+from core.events import redis_client as events_redis_module
+from core.events.redis_client import require_platform_events_redis
 from core.types import JsonValue
 from core.worktracker import events as _worktracker_events
 from tests.fixtures.platform_events import initial_platform_events_cursor, platform_events_listener
@@ -58,16 +58,18 @@ def test_empty_stream_cursor_is_not_dollar() -> None:
 
 
 def test_events_client_socket_timeout_covers_block(monkeypatch: pytest.MonkeyPatch) -> None:
-    """socket_timeout клиента шины обязан превышать server-side BLOCK."""
+    """socket_timeout соединения чтения обязан превышать server-side BLOCK."""
     captured: dict[str, int] = {}
 
     def _fake_from_url(_client_type: type[object], _url: str, **kwargs: int) -> object:
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr(consumer_module, "redis_client_from_url", _fake_from_url)
-    _ = consumer_module._events_redis_client("redis://example:6379/0")  # pyright: ignore[reportPrivateUsage]
-    block_s = get_settings().events.consumer_block_ms / 1000
+    monkeypatch.setattr(events_redis_module, "redis_client_from_url", _fake_from_url)
+    settings = get_settings()
+    bus = events_redis_module.PlatformEventsRedis(settings.database, settings.events)
+    _ = bus.open_reader()
+    block_s = settings.events.consumer_block_ms / 1000
     assert "socket_timeout" in captured
     assert captured["socket_timeout"] > block_s
     assert "socket_connect_timeout" in captured
@@ -140,12 +142,10 @@ async def test_group_consumer_receives_and_acks(unique_id: str) -> None:
             received.append(event)
             done.set()
 
-    settings = get_settings()
     consumer = PlatformEventGroupConsumer(
         group=f"test_group_{unique_id}",
         consumer_name=f"consumer_{unique_id}",
         on_event=_on_event,
-        redis_url=settings.database.redis_url,
     )
     consumer_task = asyncio.create_task(consumer.run())
     try:
@@ -205,7 +205,7 @@ async def test_load_platform_event_catalog_entry_heals_and_none(unique_id: str) 
         payload_schema=schema,
         filter_fields=[],
     )
-    redis = events_redis_client()
+    redis = require_platform_events_redis()
     _ = await redis.hset(
         PLATFORM_EVENT_CATALOG_KEY, mapping={event_type: stale.model_dump_json()}
     )

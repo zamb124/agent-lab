@@ -34,9 +34,8 @@ from core.clients.llm.billing import (
     record_llm_client_response,
 )
 from core.clients.llm.candidate_cooldown import (
-    candidate_cooldown_ttl_map,
+    CandidateCooldownStore,
     cooldown_ttl_from_error,
-    set_candidate_cooldown,
 )
 from core.clients.llm.candidates import (
     candidate_key as _candidate_key,
@@ -128,9 +127,11 @@ class LLMClient:
         max_candidates_total: int | None = None,
         *,
         billing_service: BillingService,
+        cooldowns: CandidateCooldownStore,
         billing: LLMClientBilling | None = None,
     ):
         self.billing_service: BillingService = billing_service
+        self._cooldowns: CandidateCooldownStore = cooldowns
         self.model: str = model
         self.api_key: str = api_key
         self.base_url: str = base_url or "https://api.openai.com/v1"
@@ -214,6 +215,7 @@ class LLMClient:
             context_length=candidate.context_length,
             max_candidates_total=self.max_candidates_total,
             billing_service=self.billing_service,
+            cooldowns=self._cooldowns,
             billing=self.billing.copy(),
         )
 
@@ -317,7 +319,7 @@ class LLMClient:
         has_files = _messages_have_non_text_parts(openai_messages)
         has_tools = bool(tools)
         has_response_format = bool(response_format)
-        cooldown_left = await candidate_cooldown_ttl_map(candidates)
+        cooldown_left = await self._cooldowns.ttl_map(candidates)
         filtered_candidates: list[LLMCallConfig] = []
         seen_candidate_keys: set[str] = set()
         for candidate in candidates:
@@ -396,7 +398,7 @@ class LLMClient:
         ttl = cooldown_ttl_from_error(error, self.candidate_cooldown_seconds)
         if ttl is None:
             return
-        await set_candidate_cooldown(candidate, ttl, error=error)
+        await self._cooldowns.set_cooldown(candidate, ttl, error=error)
 
     @staticmethod
     def _merge_optional_dicts(
@@ -510,7 +512,7 @@ class LLMClient:
                 meter=meter,
             ):
                 yield event
-            record_llm_client_response(
+            await record_llm_client_response(
                 tracer=tracer,
                 span=llm_span,
                 meter=meter,
@@ -794,7 +796,7 @@ class LLMClient:
                 meter.resolved_source = candidate.source
                 if isinstance(transport_result.content, str):
                     meter.content_parts.append(transport_result.content)
-                record_llm_client_response(
+                await record_llm_client_response(
                     tracer=tracer,
                     span=llm_span,
                     meter=meter,

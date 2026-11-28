@@ -32,7 +32,7 @@ from core.events import (
     register_platform_event,
     store_registered_platform_events,
 )
-from core.events.redis_client import events_redis_client
+from core.events.redis_client import require_platform_events_redis
 from core.types import require_json_object
 from core.worktracker import events as _worktracker_events
 from core.worktracker.events import WORK_ITEM_COMMENT_CREATED
@@ -156,7 +156,7 @@ async def test_catalog_redis_auto_heal_missing_filter_fields(
         payload_schema=schema,
         filter_fields=[],
     )
-    redis = events_redis_client()
+    redis = require_platform_events_redis()
     _ = await redis.hset(PLATFORM_EVENT_CATALOG_KEY, mapping={event_type: stale.model_dump_json()})
 
     response = await client.get("/flows/api/v1/platform-events/catalog")
@@ -238,7 +238,7 @@ async def test_create_platform_event_trigger_rejects_bad_filters_with_400(
         flow_id=flow_id,
         name="PE Bad Filters",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -309,7 +309,7 @@ async def test_create_platform_event_trigger_accepts_catalog_filters(
         flow_id=flow_id,
         name="PE OK Filters",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -366,7 +366,7 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
         flow_id=flow_id,
         name="PE Dispatch",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -467,7 +467,7 @@ async def test_dispatch_enum_filter_on_comment_role(
         flow_id=flow_id,
         name="PE Role",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -548,7 +548,7 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
         flow_id=flow_id,
         name="PE Publish",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -614,7 +614,7 @@ async def test_update_platform_event_trigger_rejects_bad_filters_with_400(
         flow_id=flow_id,
         name="PE PUT Bad",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -674,7 +674,7 @@ async def test_update_platform_event_trigger_accepts_valid_filter_change(
         flow_id=flow_id,
         name="PE PUT OK",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -746,7 +746,7 @@ async def test_create_rejects_filters_when_catalog_has_empty_filter_fields(
         flow_id=flow_id,
         name="PE No Leaf",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -790,7 +790,7 @@ async def test_create_accepts_boolean_integer_number_filters_and_dispatch(
         flow_id=flow_id,
         name="PE Nums",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -851,7 +851,7 @@ async def test_create_uses_in_process_catalog_when_redis_entry_missing(
         title: str
 
     register_platform_event(event_type, FallbackPayload, description="Fallback.")
-    redis = events_redis_client()
+    redis = require_platform_events_redis()
     _ = await redis.hdel(PLATFORM_EVENT_CATALOG_KEY, event_type)
 
     flow_id = f"pe_fb_{unique_id}"
@@ -860,7 +860,7 @@ async def test_create_uses_in_process_catalog_when_redis_entry_missing(
         flow_id=flow_id,
         name="PE Fallback",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -899,7 +899,7 @@ async def test_create_rejects_unknown_event_type_not_in_catalog(
         flow_id=flow_id,
         name="PE Unknown",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -936,7 +936,7 @@ async def test_dispatch_persists_completed_state(
         flow_id=flow_id,
         name="PE Completed",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -1008,7 +1008,7 @@ async def test_dispatch_idempotent_same_run_id(
         flow_id=flow_id,
         name="PE Idem",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -1078,7 +1078,7 @@ async def test_handle_event_fires_triggers(
         flow_id=flow_id,
         name="PE Handle",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -1151,7 +1151,7 @@ async def test_filter_mismatch_no_state(
         flow_id=flow_id,
         name="PE Miss",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(di, agent)
 

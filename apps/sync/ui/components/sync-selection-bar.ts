@@ -3,7 +3,7 @@
  *
  * Источник: useSlice('sync/chat_ui') (selectionMode + selectedMessageIds).
  * Действия: forward (открывает sync.forward), delete (массово
- * useOp('sync/messages_delete').run), cancel (clearSelection).
+ * useOp('sync/messages_delete').run; отказ пишет chat_ui.deleteErrors), cancel (clearSelection).
  */
 
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -20,7 +20,8 @@ export class SyncSelectionBar extends PlatformElement {
     declare channelId: string;
 
     static override styles: CSSResultGroup = css`
-        :host {
+        :host { display: none; }
+        :host([data-active]) {
             display: block;
             background: var(--glass-solid-medium);
             border-bottom: 1px solid var(--glass-border-medium);
@@ -77,14 +78,22 @@ export class SyncSelectionBar extends PlatformElement {
         this.openModal('sync.forward', payload);
     }
 
-    _onDelete() {
+    private async _onDelete() {
         const ids = this._chatUi.value?.selectedMessageIds;
         if (!Array.isArray(ids) || ids.length === 0) return;
-        this._chatUi.startDeletion({ messageIds: ids });
-        for (const messageId of ids) {
-            this._delete.run({ channel_id: this.channelId, message_id: messageId });
-        }
+        const messageIds = ids.filter((id): id is string => typeof id === 'string' && id !== '');
+        if (messageIds.length === 0) return;
+        this._chatUi.startDeletion({ messageIds });
         this._chatUi.clearSelection(null);
+        for (const messageId of messageIds) {
+            const removed = await this._delete.run({ channel_id: this.channelId, message_id: messageId });
+            if (removed !== null) continue;
+            const error = this._delete.error;
+            if (error === null || error === '') {
+                throw new Error('sync selection: delete failure message required');
+            }
+            this._chatUi.failDeletion({ messageId, message: error });
+        }
     }
 
     override render(): TemplateResult {
@@ -105,6 +114,11 @@ export class SyncSelectionBar extends PlatformElement {
                 <button class="btn" @click=${this._onCancel}>${this.t('chat_view.cancel')}</button>
             </div>
         `;
+    }
+
+    override updated(): void {
+        const slice = this._chatUi.value;
+        this.toggleAttribute('data-active', !!(slice && slice.selectionMode === true));
     }
 }
 

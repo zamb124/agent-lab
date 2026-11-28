@@ -8,9 +8,11 @@
 Пулы — ресурс процесса: ``oxyde_databases`` держит их, пока жив хотя бы один владелец.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from types import ModuleType
 
+import oxyde.db.registry as oxyde_registry
 import oxyde.db.transaction as oxyde_transaction
 import oxyde.queries.base as oxyde_query_base
 import oxyde.queries.mixins.mutation as oxyde_mutation
@@ -28,8 +30,18 @@ _holders = 0
 _held_shared_url: str | None = None
 
 
+def _bind_connection_opener(
+    module: ModuleType,
+    opener: Callable[..., Awaitable[AsyncDatabase]],
+) -> None:
+    """Запросы Oxyde держат свою ссылку на get_connection, снятую при импорте."""
+    if "get_connection" not in module.__dict__:
+        raise RuntimeError(f"{module.__name__} does not bind get_connection")
+    module.__dict__["get_connection"] = opener
+
+
 def _install_alias_opener() -> None:
-    if get_connection.__name__ == "_open_alias_then_get":
+    if getattr(oxyde_registry.get_connection, "__name__", "") == "_open_alias_then_get":
         return
 
     async def _open_alias_then_get(
@@ -41,10 +53,10 @@ def _install_alias_opener() -> None:
             await ensure_oxyde_alias(name)
         return await get_connection(name, ensure_connected=ensure_connected)
 
-    # Копии get_connection снимаются при импорте модулей Oxyde и не входят в __all__.
-    oxyde_transaction.get_connection = _open_alias_then_get  # pyright: ignore[reportPrivateImportUsage]
-    oxyde_query_base.get_connection = _open_alias_then_get  # pyright: ignore[reportPrivateImportUsage]
-    oxyde_mutation.get_connection = _open_alias_then_get  # pyright: ignore[reportPrivateImportUsage]
+    oxyde_registry.get_connection = _open_alias_then_get
+    _bind_connection_opener(oxyde_transaction, _open_alias_then_get)
+    _bind_connection_opener(oxyde_query_base, _open_alias_then_get)
+    _bind_connection_opener(oxyde_mutation, _open_alias_then_get)
 
 
 _install_alias_opener()

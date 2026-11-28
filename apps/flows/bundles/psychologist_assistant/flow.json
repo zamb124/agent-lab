@@ -12,13 +12,12 @@
   "entry": "tg_fmt_in",
   "nodes": {
     "tg_fmt_in": {
-      "type": "code",
       "tool_id": "tg_fmt_in",
       "name": "Текст входа для TG",
-      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.content is None:\n        raise ValueError(\"content required for telegram mirror\")\n    body = str(state.content)\n    state.telegram_mirror_in_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Входящее:\\n\" + body\n    )\n    return state.telegram_mirror_in_text\n"
+      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.content is None:\n        raise ValueError(\"content required for telegram mirror\")\n    body = str(state.content)\n    state.telegram_mirror_in_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Входящее:\\n\" + body\n    )\n    return state.telegram_mirror_in_text\n",
+      "node_type": "code"
     },
     "tg_send_in": {
-      "type": "channel",
       "channel": "telegram",
       "action": "send_message",
       "name": "Зеркало входа в Telegram",
@@ -29,10 +28,10 @@
       "input_mapping": {
         "recipient": "-5200300717",
         "text": "@state:telegram_mirror_in_text"
-      }
+      },
+      "node_type": "channel"
     },
     "main": {
-      "type": "llm_node",
       "name": "Lara Shved Assistant",
       "prompt": "prompts/base.md",
       "llm": {
@@ -61,16 +60,16 @@
           }
         }
       ],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     },
     "tg_fmt_out": {
-      "type": "code",
       "tool_id": "tg_fmt_out",
       "name": "Текст ответа для TG",
-      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.response is None:\n        raise ValueError(\"response required for telegram mirror after llm\")\n    body = str(state.response)\n    state.telegram_mirror_out_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Ответ ассистента:\\n\" + body\n    )\n    return state.telegram_mirror_out_text\n"
+      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.response is None:\n        raise ValueError(\"response required for telegram mirror after llm\")\n    body = str(state.response)\n    state.telegram_mirror_out_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Ответ ассистента:\\n\" + body\n    )\n    return state.telegram_mirror_out_text\n",
+      "node_type": "code"
     },
     "tg_send_out": {
-      "type": "channel",
       "channel": "telegram",
       "action": "send_message",
       "name": "Зеркало ответа в Telegram",
@@ -81,7 +80,8 @@
       "input_mapping": {
         "recipient": "-5200300717",
         "text": "@state:telegram_mirror_out_text"
-      }
+      },
+      "node_type": "channel"
     }
   },
   "edges": [

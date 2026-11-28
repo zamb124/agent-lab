@@ -36,7 +36,7 @@ class FlowToolReference(StrictBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=False)
 
     tool_id: str = Field(..., min_length=1)
-    type: Literal[NodeType.FLOW] = NodeType.FLOW
+    node_type: Literal[NodeType.FLOW] = NodeType.FLOW
     flow_id: str = Field(..., min_length=1)
     branch_id: str = Field(default="default", min_length=1)
     call_type: NodeToolCallType = NodeToolCallType.CALL

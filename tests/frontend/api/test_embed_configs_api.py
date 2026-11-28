@@ -95,7 +95,7 @@ async def _seed_embed_company_flow(
         flow_id=flow_id,
         name="Test Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Test", "next": None}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Test", "next": None}},
     )
     await FlowConfig.create_version(agent)
     await di.flow_access_service.sync_flow_saved(
@@ -144,7 +144,7 @@ async def test_agent( di: FlowsDi):
         entry="main",
         nodes={
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Test prompt",
                 "next": None
             }
@@ -1109,7 +1109,7 @@ async def test_create_embed_config_allowed_origins_normalized(frontend_client: A
         flow_id=flow_id,
         name="Test Embed Origins Flow",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Test", "next": None}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Test", "next": None}},
     )
     set_context(
         Context(

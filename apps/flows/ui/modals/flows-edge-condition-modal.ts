@@ -437,7 +437,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             return null;
         }
         const node = nodes[fromNodeId];
-        if (!isPlainObject(node) || node.type !== 'reflection') {
+        if (!isPlainObject(node) || node.node_type !== 'reflection') {
             return null;
         }
         const policy = isPlainObject(node.critic_policy) ? node.critic_policy : null;

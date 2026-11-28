@@ -3,22 +3,15 @@ from __future__ import annotations
 import pytest
 
 import apps.idle.tasks.platform_free_models_tasks as task_module
+from core.types import JsonObject
 
 
-class _TaskDi:
-    redis_client = object()
+class _PlatformFreeModelsCache:
+    def __init__(self) -> None:
+        self.calls: int = 0
 
-
-@pytest.mark.asyncio
-async def test_platform_free_models_task_accepts_scheduler_payload(monkeypatch) -> None:
-    calls: list[tuple[object, object]] = []
-    settings = object()
-
-    async def fake_refresh(
-        redis_client: object,
-        settings_obj: object,
-    ) -> dict[str, object]:
-        calls.append((redis_client, settings_obj))
+    async def refresh(self) -> JsonObject:
+        self.calls += 1
         return {
             "count": 2,
             "providers": ["openrouter", "bothub"],
@@ -27,9 +20,13 @@ async def test_platform_free_models_task_accepts_scheduler_payload(monkeypatch) 
             "redis_ok": True,
         }
 
-    monkeypatch.setattr(task_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(task_module, "refresh_platform_free_models_cache", fake_refresh)
 
+class _TaskDi:
+    platform_free_models_cache = _PlatformFreeModelsCache()
+
+
+@pytest.mark.asyncio
+async def test_platform_free_models_task_accepts_scheduler_payload() -> None:
     result = await task_module.refresh_platform_free_models_task(
         schedule_task_id="schedule-1",
         company_id="system",
@@ -44,9 +41,4 @@ async def test_platform_free_models_task_accepts_scheduler_payload(monkeypatch) 
         "overlay_count": 1,
         "redis_ok": True,
     }
-    assert calls == [
-        (
-            _TaskDi.redis_client,
-            settings,
-        )
-    ]
+    assert _TaskDi.platform_free_models_cache.calls == 1

@@ -19,7 +19,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test Variables Agent",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test @var:role", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test @var:role", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {
                     "role": {
@@ -66,7 +66,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test Get Variables",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {
                     "api_key": {
@@ -100,7 +100,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test Update Variables",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {"setting": {"value": "initial", "title": "Setting", "order": 1}},
             },
@@ -111,7 +111,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Updated Agent",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Updated", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Updated", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {
                     "setting": {
@@ -145,7 +145,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test List Variables",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {"config": {"value": "test", "title": "Config", "order": 3}},
             },
@@ -171,7 +171,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test Branch Variables",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "@var:role", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "@var:role", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {
                     "role": {
@@ -219,7 +219,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test Simple Branch Variables",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {},
                 "branches": {
@@ -248,7 +248,7 @@ class TestFlowVariables:
                 "flow_id": flow_id,
                 "name": "Test JSON Value",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {
                     "config": {
@@ -306,7 +306,7 @@ class TestBranchesAPIVariables:
                 "flow_id": flow_id,
                 "name": "Test Branch API",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "@var:role", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "@var:role", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {},
                 "branches": {
@@ -349,7 +349,7 @@ class TestBranchesAPIVariables:
                 "flow_id": flow_id,
                 "name": "Test Create Branch",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {},
             },
@@ -393,7 +393,7 @@ class TestBranchesAPIVariables:
                 "flow_id": flow_id,
                 "name": "Test Update Branch",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "variables": {},
                 "branches": {

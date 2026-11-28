@@ -17,7 +17,6 @@ from core.a2a import (
 )
 from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
 from core.context import clear_context, get_context, set_context
 from core.llm_context import LLMContextBlock
 from core.logging import get_logger
@@ -77,9 +76,7 @@ async def invoke_llm(
             raise ValueError(
                 "invoke_llm: platform default for capability=llm_chat is not configured"
             )
-        llm = create_llm_client_from_ai_model(
-            resolved, billing_service=di.billing_service
-        )
+        llm = di.llm_runtime.client_from_ai_model(resolved)
         trace_extra[trace_attributes.ATTR_USER_ID] = uid
         trace_extra[trace_attributes.ATTR_TENANT_COMPANY_ID] = actx.active_company.company_id
 

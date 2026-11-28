@@ -22,6 +22,7 @@ from core.models import StrictBaseModel
 from core.models.billing_models import TariffPlan
 from core.models.identity_models import Company, User
 from core.models.payment_models import CreatePaymentResponse, TransactionResponse
+from core.models.payment_transaction import PaymentTransaction
 from core.pagination import ListResponse
 from core.request_scope import require_company, require_company_admin
 from core.websocket import EmptyPayload, raise_forbidden, raise_invalid
@@ -100,9 +101,9 @@ async def op_billing_topup(
 async def op_billing_payment_history(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> ListResponse[TransactionResponse]:
-    _ = payload, user
+    _ = payload, user, di
     scope = require_company()
-    transactions = await di.payment_service.get_company_transactions_by_created_at_desc(company_id=scope.company_id)
+    page = await PaymentTransaction.page_for_company_by_created_at_desc(company_id=scope.company_id)
     return ListResponse[TransactionResponse](
         items=[
             TransactionResponse(
@@ -116,6 +117,6 @@ async def op_billing_payment_history(
                 completed_at=transaction.completed_at,
                 metadata=transaction.metadata,
             )
-            for transaction in transactions
+            for transaction in page.items
         ]
     )

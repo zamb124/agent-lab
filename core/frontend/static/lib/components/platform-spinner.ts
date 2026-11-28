@@ -41,12 +41,12 @@ export class PlatformSpinner extends PlatformElement {
             }
 
             .spinner-text {
-                margin-top: 16px;
+                margin-top: var(--space-4);
                 font-family: var(--font-sans);
-                font-size: 14px;
-                font-weight: 500;
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
                 color: var(--text-secondary);
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 text-align: center;
             }
 

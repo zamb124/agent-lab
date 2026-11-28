@@ -245,9 +245,9 @@ class SyncMessage(PlatformModel):
                 _ = await SyncMessageContent.objects.create(
                     instance=SyncMessageContent(
                         message_id=message_id,
-                        type=block.type.value,
+                        content_type=block.type.value,
                         order_index=block.order,
-                        data=_content_data(block),
+                        payload=_content_data(block),
                     )
                 )
         return created
@@ -265,9 +265,9 @@ class SyncMessage(PlatformModel):
                 _ = await SyncMessageContent.objects.create(
                     instance=SyncMessageContent(
                         message_id=message_id,
-                        type=block.type.value,
+                        content_type=block.type.value,
                         order_index=block.order,
-                        data=_content_data(block),
+                        payload=_content_data(block),
                     )
                 )
             _ = await cls.objects.filter(message_id=message_id).update(
@@ -375,9 +375,9 @@ class SyncMessage(PlatformModel):
             AND (mem.last_read_at IS NULL OR m.sent_at > mem.last_read_at)
             AND EXISTS (
             SELECT 1 FROM sync_message_contents smc
-            WHERE smc.message_id = m.message_id AND smc.type = 'text/plain'
-            AND smc.data->'mentions' IS NOT NULL
-            AND smc.data->'mentions' @> $"""
+            WHERE smc.message_id = m.message_id AND smc.content_type = 'text/plain'
+            AND smc.payload->'mentions' IS NOT NULL
+            AND smc.payload->'mentions' @> $"""
             + str(mention_param)
             + """::jsonb
             ) GROUP BY m.channel_id""",

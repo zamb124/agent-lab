@@ -578,3 +578,26 @@ docs-build: doc
 docs-serve: doc-serve
 docs-docker-build: doc-docker
 docs-clean: doc-clean
+
+# --- Linnex Desktop (Tauri v2 tray-агент) ---
+
+desktop-check:
+	cd desktop/src-tauri && cargo check --lib
+
+desktop-test:
+	cd desktop/src-tauri && cargo test --lib
+
+desktop-dev:
+	cd desktop/src-tauri && cargo tauri dev
+
+desktop-build:
+	cd desktop/src-tauri && cargo tauri build
+
+# Кросс-ОС матрица: проверка компиляции под Windows/Linux target (нужны rustup targets)
+desktop-check-windows:
+	rustup target add x86_64-pc-windows-msvc 2>/dev/null || true
+	cd desktop/src-tauri && cargo check --lib --target x86_64-pc-windows-msvc || echo "WARN: windows target requires MSVC toolchain — use CI runner"
+
+desktop-check-linux:
+	rustup target add x86_64-unknown-linux-gnu 2>/dev/null || true
+	cd desktop/src-tauri && cargo check --lib --target x86_64-unknown-linux-gnu || echo "WARN: linux target requires linker — use CI runner"

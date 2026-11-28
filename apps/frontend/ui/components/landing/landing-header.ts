@@ -12,8 +12,9 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 
 const INTERNAL_HREF_TO_ROUTE = Object.freeze({
     '/': 'landing',
+    '/products/worktracker': 'product-worktracker',
+    '/products/stock':      'product-stock',
     '/products/agents':    'product-agents',
-    '/products/rag':       'product-rag',
     '/products/crm':       'product-crm',
     '/products/sync':      'product-sync',
     '/products/documents': 'product-documents',
@@ -917,13 +918,22 @@ export class LandingHeader extends PlatformElement {
                                     <span class="nav-dropdown-item-desc">${h('product_agents_desc')}</span>
                                 </div>
                             </a>
-                            <a href="/products/rag" class="nav-dropdown-item" @click=${this._handleNavClick}>
+                            <a href="/products/worktracker" class="nav-dropdown-item" @click=${this._handleNavClick}>
                                 <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/rag_logo.svg" alt=${h('product_rag_title')} />
+                                    <img src="/static/core/assets/service_logos/worktracker_logo.svg" alt=${h('product_worktracker_title')} />
                                 </div>
                                 <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_rag_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_rag_desc')}</span>
+                                    <span class="nav-dropdown-item-title">${h('product_worktracker_title')}</span>
+                                    <span class="nav-dropdown-item-desc">${h('product_worktracker_desc')}</span>
+                                </div>
+                            </a>
+                            <a href="/products/stock" class="nav-dropdown-item" @click=${this._handleNavClick}>
+                                <div class="nav-dropdown-item-icon">
+                                    <img src="/static/core/assets/service_logos/stock_logo.svg" alt=${h('product_stock_title')} />
+                                </div>
+                                <div class="nav-dropdown-item-content">
+                                    <span class="nav-dropdown-item-title">${h('product_stock_title')}</span>
+                                    <span class="nav-dropdown-item-desc">${h('product_stock_desc')}</span>
                                 </div>
                             </a>
                             <a href="/products/crm" class="nav-dropdown-item" @click=${this._handleNavClick}>
@@ -1046,11 +1056,17 @@ export class LandingHeader extends PlatformElement {
                         </div>
                         ${h('product_agents_title')}
                     </a>
-                    <a href="/products/rag" class="mobile-product-link" @click=${this._handleNavClick}>
+                    <a href="/products/worktracker" class="mobile-product-link" @click=${this._handleNavClick}>
                         <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/rag_logo.svg" alt=${h('product_rag_title')} />
+                            <img src="/static/core/assets/service_logos/worktracker_logo.svg" alt=${h('product_worktracker_title')} />
                         </div>
-                        ${h('product_rag_title')}
+                        ${h('product_worktracker_title')}
+                    </a>
+                    <a href="/products/stock" class="mobile-product-link" @click=${this._handleNavClick}>
+                        <div class="mobile-product-icon">
+                            <img src="/static/core/assets/service_logos/stock_logo.svg" alt=${h('product_stock_title')} />
+                        </div>
+                        ${h('product_stock_title')}
                     </a>
                     <a href="/products/crm" class="mobile-product-link" @click=${this._handleNavClick}>
                         <div class="mobile-product-icon">

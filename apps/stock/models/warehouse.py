@@ -17,6 +17,7 @@ from oxyde import Index, execute_raw
 from apps.stock.models.common import STOCK_DB
 from apps.stock.models.enums import StockRemovalStrategy
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import require_json_object
 
 
@@ -82,6 +83,24 @@ class StockWarehouse(PlatformModel):
     @classmethod
     async def count_for_company(cls, company_id: str) -> int:
         return await cls.objects.filter(company_id=company_id).count()
+
+    @classmethod
+    async def page_by_code_asc(
+        cls, company_id: str, *, limit: int, offset: int
+    ) -> OffsetPage[StockWarehouse]:
+        """Окно складов компании, ORDER BY code ASC. total — число складов компании. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_by_code_asc(company_id, limit=limit, offset=offset)
+        total = await cls.count_for_company(company_id)
+        return OffsetPage[StockWarehouse](
+            items=[StockWarehouse.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def list_distinct_company_ids_by_company_id_asc(cls) -> list[str]:

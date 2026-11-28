@@ -49,6 +49,7 @@ from apps.flows.src.state.execution_state import (
 from core.clients.redis_client import RedisClient
 from core.context import get_context
 from core.logging import get_logger
+from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_object
 
 logger = get_logger(__name__)
@@ -688,9 +689,9 @@ class DurableWorkflowRuntime:
         date_to: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[SessionConfig], int]:
+    ) -> OffsetPage[SessionConfig]:
         company_id = self._company_id()
-        instances, total = await WorkflowInstance.instances_and_total_by_updated_at_desc(
+        page = await WorkflowInstance.instances_and_total_by_updated_at_desc(
             company_id=company_id,
             flow_id=flow_id,
             user_id=user_id,
@@ -701,7 +702,7 @@ class DurableWorkflowRuntime:
             offset=offset,
         )
         sessions: list[SessionConfig] = []
-        for instance in instances:
+        for instance in page.items:
             try:
                 state = await self.get_state(instance.session_id)
             except WorkflowProjectionMismatchError as exc:
@@ -737,7 +738,12 @@ class DurableWorkflowRuntime:
                     last_activity=instance.updated_at,
                 )
             )
-        return sessions, total
+        return OffsetPage[SessionConfig](
+            items=sessions,
+            total=page.total,
+            limit=limit,
+            offset=offset,
+        )
 
     @staticmethod
     def _message_text(message: Message) -> str | None:
@@ -751,7 +757,11 @@ class DurableWorkflowRuntime:
         execution_branch_id: str | None = None,
         limit: int = 200,
         offset: int = 0,
-    ) -> tuple[list[WorkflowEventRecord], int]:
+    ) -> OffsetPage[WorkflowEventRecord]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         company_id = self._company_id()
         resolved_branch_id = execution_branch_id
         if resolved_branch_id is None:
@@ -760,16 +770,20 @@ class DurableWorkflowRuntime:
                 session_id=session_id,
             )
             if instance is None:
-                return [], 0
+                return OffsetPage[WorkflowEventRecord](
+                    items=[],
+                    total=0,
+                    limit=limit,
+                    offset=offset,
+                )
             resolved_branch_id = instance.active_execution_branch_id
-        records, total = await WorkflowInstance.event_records_and_total_by_sequence_asc(
+        return await WorkflowInstance.event_records_and_total_by_sequence_asc(
             company_id=company_id,
             session_id=session_id,
             execution_branch_id=resolved_branch_id,
             limit=limit,
             offset=offset,
         )
-        return records, total
 
     async def load_state_at_sequence(
         self,
@@ -939,7 +953,7 @@ class DurableWorkflowRuntime:
             raise TypeError("NodeFailed event must have NodeFailedPayload")
         recover_sequence = payload.recover_sequence
         failed_nodes = payload.failed_nodes
-        events, _ = await WorkflowInstance.event_records_and_total_by_sequence_asc(
+        events = await WorkflowInstance.event_records_and_total_by_sequence_asc(
             company_id=company_id,
             session_id=session_id,
             execution_branch_id=resolved_branch_id,
@@ -947,7 +961,7 @@ class DurableWorkflowRuntime:
         )
         blocked_activity_ids: list[str] = []
         failed_node_set = set(failed_nodes)
-        for event in events:
+        for event in events.items:
             if event.sequence <= recover_sequence or event.sequence > failed_event_sequence:
                 continue
             if event.event_type != WorkflowEventType.activity_failed:

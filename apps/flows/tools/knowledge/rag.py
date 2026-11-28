@@ -72,8 +72,10 @@ _RAG_SEARCH_DESCRIPTION = """
 async def rag_create_namespace(
     name: str,
     description: str | None = None,
+    *,
+    rag_client: RagClient,
 ) -> JsonObject:
-    return await RagClient().create_namespace(name, description)
+    return await rag_client.create_namespace(name, description)
 
 
 @tool(
@@ -89,6 +91,8 @@ async def rag_add_text(
     document_name: str | None = None,
     metadata: RAGMetadata | None = None,
     document_id: str | None = None,
+    *,
+    rag_client: RagClient,
 ) -> JsonObject:
     merged_meta: RAGMetadata = dict(metadata) if metadata is not None else {}
     if "collection_id" in merged_meta and merged_meta["collection_id"] != collection_id:
@@ -96,7 +100,7 @@ async def rag_add_text(
             "metadata.collection_id does not match the collection_id argument",
         )
     merged_meta["collection_id"] = collection_id
-    raw = await RagClient().ingest_text(
+    raw = await rag_client.ingest_text(
         namespace_id,
         text,
         document_name=document_name,
@@ -126,6 +130,8 @@ async def rag_search(
     retrieval: bool | None = None,
     freshness_weight: float | None = None,
     freshness_half_life_days: float | None = None,
+    *,
+    rag_client: RagClient,
 ) -> JsonObject:
     merged_filters: RAGMetadataFilter = dict(filters) if filters is not None else {}
     if "collection_id" in merged_filters and merged_filters["collection_id"] != collection_id:
@@ -133,7 +139,7 @@ async def rag_search(
             "filters.collection_id does not match the collection_id argument",
         )
     merged_filters["collection_id"] = collection_id
-    return await RagClient().search(
+    return await rag_client.search(
         namespace_id,
         query,
         limit=limit,

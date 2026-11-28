@@ -9,6 +9,7 @@ import pytest
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.clients.llm.mock import MockLLMQueuedResponse
+from core.config import get_settings
 from core.types import require_json_object
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.datasources import CustomerDatasource
@@ -44,12 +45,12 @@ async def test_llm_node_datasource_as_tool_writes_state(
     node = LlmNode(
         node_id="agent",
         config={
-            "type": "llm_node",
+            "node_type": "llm_node",
             "prompt": "Query the orders datasource.",
             "tools": [
                 {
                     "tool_id": "orders_query",
-                    "type": "datasource",
+                    "node_type": "datasource",
                     "name": "Orders query",
                     "connector_id": "postgres",
                     "datasource_id": customer_datasource.datasource_id,
@@ -64,7 +65,18 @@ async def test_llm_node_datasource_as_tool_writes_state(
                 }
             ],
         },
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
     state = workflow_state(
         flow_id=f"ds_llm_tool_{unique_id}",
@@ -120,7 +132,7 @@ async def test_llm_node_db_schema_query_execute_live_rows(
     node = LlmNode(
         node_id="agent",
         config={
-            "type": "llm_node",
+            "node_type": "llm_node",
             "prompt": "Inspect, query, then insert.",
             "tools": [
                 {"tool_id": "db_schema"},
@@ -128,7 +140,18 @@ async def test_llm_node_db_schema_query_execute_live_rows(
                 {"tool_id": "db_execute"},
             ],
         },
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
     state = workflow_state(
         flow_id=f"ds_llm_db_{unique_id}",

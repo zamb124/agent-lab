@@ -1,5 +1,6 @@
 """DI процесса flows."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
@@ -12,6 +13,15 @@ from apps.flows.src.registry.nodes import NodeRegistry, create_default_node_regi
 from apps.flows.src.runtime.execution_context import CodeRunnerRegistry
 from apps.flows.src.runtime.llm_context_memory_store import RAGLLMContextMemoryStore
 from apps.flows.src.runtime.nodes import NodeConstructor
+from apps.flows.src.services.browser_preview import (
+    BrowserPreviewSessions,
+    install_browser_preview_sessions,
+    reset_browser_preview_sessions,
+)
+from apps.flows.src.services.client_tool_dispatch import (
+    ClientToolDispatchRedisClient,
+    ClientToolDispatchStore,
+)
 from apps.flows.src.services.code_agent_source_service import CodeAgentSourceService
 from apps.flows.src.services.code_lsp_service import CodeLspService
 from apps.flows.src.services.datasources.executors import build_datasource_executors
@@ -37,19 +47,25 @@ from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 from apps.flows.src.triggers.handlers.webhook import WebhookTriggerHandler
 from apps.flows.src.triggers.registry import TriggerRegistry
 from core.ai.llm_models_service import LLMModelsService
+from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
+from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.clients.loki_client import LokiClient
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
-from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.clients.tempo_client import TempoClient
-from core.config.models import DatabaseConfig, LoggingConfig, ServerConfig, TracingConfig
+from core.config.models import (
+    DatabaseConfig,
+    ImageGenConfig,
+    LoggingConfig,
+    ServerConfig,
+    TracingConfig,
+)
 from core.config.rag_provider_factory import get_rag_provider
 from core.data_tables.service import DataTableService
 from core.datasources.service import DatasourceExecutors, DatasourceService
-from core.db.storage import SharedStorage
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.integrations.company_credentials import CompanyIntegrationCredentialService
@@ -63,11 +79,6 @@ from core.variables.service import VariablesService
 from core.worktracker.access_service import WorkQueueAccessService
 from core.worktracker.queue_access import WorkQueueAccessPort
 from core.worktracker.service import WorkItemService
-
-
-@recipe
-def scheduler_client(service_client: ServiceClient) -> SchedulerClient:
-    return SchedulerClient(service_client=service_client)
 
 
 @recipe
@@ -91,6 +102,11 @@ def tool_approval_redis(redis_client: RedisClient) -> ToolApprovalRedisClient:
 
 
 @recipe
+def client_tool_dispatch_redis(redis_client: RedisClient) -> ClientToolDispatchRedisClient:
+    return redis_client
+
+
+@recipe
 def rag_provider(billing_service: BillingService) -> BaseRAGProvider:
     return get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing_service)
 
@@ -104,11 +120,12 @@ def channel_registry() -> ChannelRegistryProtocol:
 def llm_context_memory_store(
     rag_provider: BaseRAGProvider,
     namespace_service: NamespaceService,
+    rag_client: RagClient,
 ) -> RAGLLMContextMemoryStore:
     return RAGLLMContextMemoryStore(
         rag_provider=rag_provider,
         namespace_service=namespace_service,
-        rag_client=RagClient(),
+        rag_client=rag_client,
     )
 
 
@@ -125,6 +142,9 @@ def tool_registry(
     flow_factory: FlowFactory,
     billing_service: BillingService,
     mail_service: MailService,
+    service_client: ServiceClient,
+    rag_client: RagClient,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> ToolRegistry:
     registry = ToolRegistry(
         clients=builtin_tool_clients(
@@ -137,6 +157,9 @@ def tool_registry(
             tool_approval_store=tool_approval_store,
             billing_service=billing_service,
             mail_service=mail_service,
+            service_client=service_client,
+            rag_client=rag_client,
+            capability_gateway_client=capability_gateway_client,
         ),
         node_constructor=node_constructor,
         flow_factory=flow_factory,
@@ -191,14 +214,25 @@ def trigger_registry(
     return registry
 
 
+@recipe
+async def bind_browser_preview_sessions(
+    browser_preview_sessions: BrowserPreviewSessions,
+) -> AsyncIterator[None]:
+    install_browser_preview_sessions(browser_preview_sessions)
+    try:
+        yield
+    finally:
+        reset_browser_preview_sessions()
+
+
 class FlowsDi(
     PlatformDi,
     recipes=(
         work_queue_access,
         lara_action_redis,
         tool_approval_redis,
+        client_tool_dispatch_redis,
         rag_provider,
-        scheduler_client,
         node_registry,
         channel_registry,
         llm_context_memory_store,
@@ -209,17 +243,21 @@ class FlowsDi(
         trigger_registry,
     ),
 ):
-    shared_storage: SharedStorage
     service_client: ServiceClient
     tool_registry: ToolRegistry
     tool_tag_group_service: ToolTagGroupService
+    llm_runtime: LLMRuntime
+    image_gen: ImageGenConfig
     node_constructor: NodeConstructor
     code_runners: CodeRunnerRegistry
     code_agent_source_service: CodeAgentSourceService
+    capability_gateway_client: CapabilityGatewayClient
     code_lsp_service: CodeLspService
     data_table_service: DataTableService
     database: DatabaseConfig
     datasource_executors: DatasourceExecutors
+    datasource_service: DatasourceService
+    client_tool_dispatch_store: ClientToolDispatchStore
     datasource_service: DatasourceService
     workflow_runtime: DurableWorkflowRuntime
     flow_factory: FlowFactory
@@ -232,6 +270,7 @@ class FlowsDi(
     channel_registry: ChannelRegistryProtocol
     handoff_orchestrator_service: HandoffOrchestratorService
     a2a_task_projection_service: A2ATaskProjectionService
+    browser_preview_sessions: BrowserPreviewSessions
     hitl_conversation_service: HitlConversationService
     mcp_branding_service: MCPServerBrandingService
     evaluation_lab_service: EvaluationLabService

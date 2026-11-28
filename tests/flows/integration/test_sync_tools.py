@@ -12,13 +12,16 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.authz_gate import bound_tool_authz_gate
+from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.sync.sync_tools import sync_list_messages, sync_send_message
-from core.clients.service_client import ServiceClientError
+from core.clients.service_client import ServiceClient, ServiceClientError
+from core.clients.sync_client import SyncClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.identity.flow_employee import ensure_flow_employee, flow_employee_user_id
+from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.models.identity_models import Company, User
-from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = pytest.mark.asyncio
@@ -26,11 +29,15 @@ pytestmark = pytest.mark.asyncio
 _SYNC_BASE = "http://127.0.0.1:9005"
 
 
-def _state(unique_id: str) -> ExecutionState:
+def _sync(tool: FunctionTool) -> FunctionTool:
+    return tool.with_dependencies((SyncClient(ServiceClient()),))
+
+
+def _state(unique_id: str, user_id: str) -> ExecutionState:
     return ExecutionState(
         task_id=f"t-{unique_id}",
         context_id=f"ctx-{unique_id}",
-        user_id="actor",
+        user_id=user_id,
         session_id=f"flow_{unique_id}:ctx",
         branch_id="default",
     )
@@ -65,7 +72,7 @@ async def test_sync_send_and_list_as_member(
     company = await Company.get("system")
     assert company is not None
     employee = await ensure_flow_employee(
-        frontend_di,
+        frontend_di.authz_service,
         flow_id=flow_id,
         company_id="system",
         name="Sync Tool Worker",
@@ -93,15 +100,20 @@ async def test_sync_send_and_list_as_member(
         )
         assert mr.status_code in (200, 201), mr.text
 
-    with _employee_context(employee, company):
-        sent = await sync_send_message.run(
+    with _employee_context(employee, company), contextmanager(bound_tool_authz_gate)(
+        frontend_di.authz_service
+    ):
+        sent = await _sync(sync_send_message).run(
             {"channel_id": channel_id, "text": f"hello from employee {unique_id}"},
-            _state(unique_id),
+            _state(unique_id, employee.user_id),
         )
         assert sent["channel_id"] == channel_id
         assert sent["message_id"]
 
-        listed = await sync_list_messages.run({"channel_id": channel_id, "limit": 20}, _state(unique_id))
+        listed = await _sync(sync_list_messages).run(
+            {"channel_id": channel_id, "limit": 20},
+            _state(unique_id, employee.user_id),
+        )
         assert listed["channel_id"] == channel_id
         assert listed["count"] >= 1
 
@@ -124,16 +136,20 @@ async def test_sync_send_non_member_denied(
         assert cr.status_code == 201, cr.text
         channel_id = cr.json()["channel_id"]
 
-    company = make_test_company(company_id="system", name="System")
-    outsider = User(
+    company = await Company.get("system")
+    assert company is not None
+    outsider = await ensure_persisted_runtime_user(
+        frontend_di.authz_service,
         user_id=emp_id,
+        company_id="system",
         name="Denied Worker",
-        companies={"system": ["member"]},
-        active_company_id="system",
+        roles=["member"],
     )
-    with _employee_context(outsider, company):
+    with _employee_context(outsider, company), contextmanager(bound_tool_authz_gate)(
+        frontend_di.authz_service
+    ):
         with pytest.raises(ServiceClientError):
-            await sync_send_message.run(
+            await _sync(sync_send_message).run(
                 {"channel_id": channel_id, "text": "should be denied"},
-                _state(unique_id),
+                _state(unique_id, outsider.user_id),
             )

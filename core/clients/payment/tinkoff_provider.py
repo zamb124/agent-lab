@@ -18,7 +18,6 @@ from core.clients.payment.tinkoff_token import (
     kopecks_to_rubles,
     rubles_to_kopecks,
 )
-from core.db.storage import Storage
 from core.http import get_httpx_client
 from core.logging import get_logger
 from core.models.payment_models import (
@@ -360,9 +359,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
     async def sync_pending_transactions(
         self,
         pending_transactions: list[PaymentSyncCandidate],
-        storage: Storage | None = None,
     ) -> list[PaymentSyncOperation]:
-        _ = storage
         found: list[PaymentSyncOperation] = []
         for txn in pending_transactions:
             transaction_id = txn.transaction_id.strip()

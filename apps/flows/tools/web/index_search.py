@@ -25,11 +25,9 @@ class IndexSearchToolArgs(StrictBaseModel):
 
 
 async def _index_search_impl(
-    query: str,
-    search_index_ids: list[str],
-    limit: int = 8,
+    query: str, search_index_ids: list[str], limit: int = 8, *, search_client: SearchClient
 ) -> JsonObject:
-    response = await SearchClient().search(
+    response = await search_client.search(
         MetaSearchRequest(
             query=query,
             limit=limit,
@@ -47,14 +45,10 @@ async def _index_search_impl(
     parameters_model=IndexSearchToolArgs,
 )
 async def index_search(
-    query: str,
-    search_index_ids: list[str],
-    limit: int = 8,
+    query: str, search_index_ids: list[str], limit: int = 8, *, search_client: SearchClient
 ) -> JsonObject:
     return await _index_search_impl(
-        query=query,
-        search_index_ids=search_index_ids,
-        limit=limit,
+        query=query, search_index_ids=search_index_ids, limit=limit, search_client=search_client
     )
 
 
@@ -69,11 +63,9 @@ class RunetSearchToolArgs(StrictBaseModel):
     tags=["web"],
     parameters_model=RunetSearchToolArgs,
 )
-async def runet_search(query: str, limit: int = 8) -> JsonObject:
+async def runet_search(query: str, limit: int = 8, *, search_client: SearchClient) -> JsonObject:
     return await _index_search_impl(
-        query=query,
-        search_index_ids=["runet"],
-        limit=limit,
+        query=query, search_index_ids=["runet"], limit=limit, search_client=search_client
     )
 
 
@@ -128,8 +120,10 @@ async def web_search(
     region: str = "ru",
     mode: SearchMode = "research",
     limit: int = 10,
+    *,
+    search_client: SearchClient,
 ) -> JsonObject:
-    response = await SearchClient().search(
+    response = await search_client.search(
         MetaSearchRequest(
             query=query,
             limit=limit,

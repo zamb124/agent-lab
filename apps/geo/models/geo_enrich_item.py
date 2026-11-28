@@ -41,7 +41,7 @@ class GeoEnrichItem(PlatformModel):
         table_name: str = "geo_enrich_queue"
         indexes: list[Index] = [Index(["status", "priority"])]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_enrich_item_id: int | None = DbField(default=None, db_pk=True)
     kind: str = DbField(max_length=64)
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     priority: int = DbField(default=0)
@@ -66,7 +66,7 @@ class GeoEnrichItem(PlatformModel):
         if status is not None:
             rows = rows.filter(status=status)
         return (
-            await rows.order_by("-priority", "id").limit(limit).offset(offset).all()
+            await rows.order_by("-priority", "geo_enrich_item_id").limit(limit).offset(offset).all()
         )
 
     @classmethod
@@ -143,7 +143,7 @@ class GeoEnrichItem(PlatformModel):
                     WHERE kind = ${n + 1}
                       AND status IN ('pending', 'running')
                 )
-                RETURNING id
+                RETURNING geo_enrich_item_id
                 """,
                 params,
                 using="geo",
@@ -216,7 +216,7 @@ class GeoEnrichItem(PlatformModel):
 
         ``None`` — элемент не найден или не в статусе failed.
         """
-        item = await cls.objects.filter(id=item_id).first()
+        item = await cls.objects.filter(geo_enrich_item_id=item_id).first()
         if item is None or item.status != GeoEnrichStatus.FAILED:
             return None
         now = datetime.now(UTC)

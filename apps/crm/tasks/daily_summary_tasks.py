@@ -427,7 +427,7 @@ async def reconcile_daily_summary_task(
                 company_id=cid,
                 namespace=ALL_NAMESPACES_TASK_KEY,
                 user_id="system",
-                data={
+                payload={
                     "schedule_task_id": schedule_task_id,
                     "days_back": days_back,
                     "distinct_note_day_rows": len(company_rows),
@@ -453,7 +453,7 @@ async def reconcile_daily_summary_task(
             stage="completed",
             progress_pct=100,
             completed_at=tick_done,
-            data_patch={"enqueued": enqueued_company},
+            payload_patch={"enqueued": enqueued_company},
         )
         enqueued_count += enqueued_company
 

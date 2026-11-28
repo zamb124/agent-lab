@@ -6,11 +6,10 @@ import asyncio
 import contextlib
 import hashlib
 import math
-from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -38,8 +37,8 @@ from apps.sync.services.livekit_usage_spans import trace_livekit_egress_segmente
 from apps.sync.services.message_service import SyncMessageService
 from core.authz.ids import is_openfga_user_subject_id
 from core.billing.service import BillingService
-from core.clients.redis_from_url import redis_client_from_url
-from core.config import get_settings
+from core.clients.redis_client import RedisClient
+from core.config.models import CallsConfig, S3Config
 from core.context import clear_context, get_context, set_context
 from core.errors.boundary import PlatformNotFoundError
 from core.files.audio_probe import probe_audio_duration_ms_from_bytes
@@ -59,17 +58,9 @@ from core.http import get_httpx_client
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from core.types import JsonValue
 
 logger = get_logger(__name__)
-
-
-class SpeechPollDeps(Protocol):
-    @property
-    def files_service(self) -> FilesService: ...
-    @property
-    def message_service(self) -> SyncMessageService: ...
-    @property
-    def billing_service(self) -> BillingService: ...
 
 _SPEECH_TO_CHAT_POLL_LOCK_RELEASE_LUA = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
@@ -87,33 +78,14 @@ end
 """
 
 
-class _SpeechToChatPollRedis(Protocol):
-    def set(
-        self,
-        name: str,
-        value: str,
-        *,
-        nx: bool = False,
-        ex: int | None = None,
-    ) -> Awaitable[bool | None]: ...
-
-    def eval(self, script: str, numkeys: int, *keys_and_args: str) -> Awaitable[int | str | bytes | None]: ...
-
-    def aclose(self) -> Awaitable[None]: ...
-
-
-def _speech_to_chat_poll_redis(redis_url: str) -> _SpeechToChatPollRedis:
-    return redis_client_from_url(_SpeechToChatPollRedis, redis_url, decode_responses=False)
-
-
-def _redis_eval_int(value: int | str | bytes | None, label: str) -> int:
-    if isinstance(value, bytes):
-        value = value.decode("utf-8")
+def _redis_eval_int(value: JsonValue, label: str) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label}: Redis eval returned {value!r}")
     if isinstance(value, int):
         return value
     if isinstance(value, str):
         return int(value)
-    raise ValueError(f"{label}: Redis eval returned an empty result")
+    raise ValueError(f"{label}: Redis eval returned {value!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,8 +96,413 @@ class SpeechToChatPollOutcome:
     next_delay: Literal["normal", "lock_busy"] = "normal"
 
 
+class SpeechToChatPoll:
+    """Опрос segmented egress и остановка egress одного звонка.
+
+    Redis — клиент процесса. Дефолты сегмента и lock — ``CallsConfig``.
+    Бакет сегментов — ``S3Config``.
+    """
+
+    def __init__(
+        self,
+        redis_client: RedisClient,
+        calls: CallsConfig,
+        s3: S3Config,
+        testing: bool,
+        files_service: FilesService,
+        message_service: SyncMessageService,
+        billing_service: BillingService,
+    ) -> None:
+        self._redis: RedisClient = redis_client
+        self.calls: CallsConfig = calls
+        self.s3: S3Config = s3
+        self.testing: bool = testing
+        self._files: FilesService = files_service
+        self._messages: SyncMessageService = message_service
+        self._billing: BillingService = billing_service
+
+    def poll_sleep_seconds(self, *, is_continuation: bool) -> float:
+        stc = self.calls.speech_to_chat
+        return float(
+            stc.poll_interval_seconds if is_continuation else stc.poll_initial_delay_seconds
+        )
+
+    def lock_busy_retry_seconds(self) -> float:
+        return self.calls.speech_to_chat.poll_lock_busy_retry_seconds
+
+    async def process_new_files_for_egress_row(
+        self,
+        *,
+        row: SyncCallSpeechEgressTrack,
+        egress_info: EgressInfo | None,
+        call_id: str,
+    ) -> None:
+        budget = self.calls.speech_to_chat.max_segments_per_poll_per_track
+
+        livekit_entries = (
+            _file_entries_from_egress_info(egress_info) if egress_info is not None else []
+        )
+        if len(livekit_entries) > 0:
+            while budget > 0:
+                fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
+                if fresh is None:
+                    return
+                if fresh.segments_posted >= len(livekit_entries):
+                    return
+                idx = fresh.segments_posted
+                loc, fn, sz = livekit_entries[idx]
+                content_type = _content_type_for_segment_original_name(fn)
+                await _post_segment_file_as_message(
+                    row=fresh,
+                    storage_url=loc,
+                    original_name=fn,
+                    file_size=sz,
+                    content_type=content_type,
+                    call_id=call_id,
+                    files_service=self._files,
+                    message_service=self._messages,
+                    s3=self.s3,
+                    calls=self.calls,
+                    testing=self.testing,
+                )
+                segment_s3_key = f"{_speech_egress_s3_prefix(fresh)}{fn}"
+                await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
+                    fresh.row_id,
+                    idx + 1,
+                    segment_s3_key,
+                )
+                budget -= 1
+            return
+
+        prefix = _speech_egress_s3_prefix(row)
+        page_size = self.calls.speech_to_chat.s3_segment_list_page_size
+        while budget > 0:
+            fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
+            if fresh is None:
+                return
+            page = await _audio_segment_entries_from_s3_prefix(
+                s3=self.s3,
+                storage_id=fresh.storage_id,
+                prefix=prefix,
+                start_after_key=fresh.last_segment_s3_key,
+                max_keys=page_size,
+            )
+            if len(page) == 0:
+                return
+            n = fresh.segments_posted
+            last_obj_key: str | None = None
+            for loc, fn, sz, obj_key in page:
+                if budget <= 0:
+                    break
+                content_type = _content_type_for_segment_original_name(fn)
+                await _post_segment_file_as_message(
+                    row=fresh,
+                    storage_url=loc,
+                    original_name=fn,
+                    file_size=sz,
+                    content_type=content_type,
+                    call_id=call_id,
+                    files_service=self._files,
+                    message_service=self._messages,
+                    s3=self.s3,
+                    calls=self.calls,
+                    testing=self.testing,
+                )
+                n += 1
+                last_obj_key = obj_key
+                budget -= 1
+            if last_obj_key is None:
+                return
+            await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
+                fresh.row_id, n, last_obj_key
+            )
+            if len(page) < page_size:
+                return
+
+    async def run_cycle(
+        self,
+        *,
+        call_id: str,
+        company_id: str,
+    ) -> SpeechToChatPollOutcome:
+        """Определяет, ставить ли следующий тик TaskIQ и с обычной или увеличенной задержкой."""
+        try:
+            call = await SyncCall.require_company_call(call_id, company_id)
+        except PlatformNotFoundError:
+            return SpeechToChatPollOutcome(schedule_next=False)
+
+        if call.status != "active":
+            return SpeechToChatPollOutcome(schedule_next=False)
+        if call.livekit_room_name is None or call.livekit_room_name == "":
+            return SpeechToChatPollOutcome(schedule_next=False)
+
+        channel_entity = await SyncChannel.get(call.channel_id)
+        if channel_entity is None:
+            raise ValueError(f"Channel {call.channel_id} not found.")
+        if channel_entity.company_id != company_id:
+            raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
+        if not channel_entity.speech_to_chat_enabled:
+            return SpeechToChatPollOutcome(schedule_next=False)
+
+        stc = self.calls.speech_to_chat
+        lock_key = f"sync:stc_poll:{company_id}:{call_id}"
+        token = uuid4().hex
+        renew_task: asyncio.Task[None] | None = None
+        try:
+            acquired = await self._redis.set_nx(lock_key, token, stc.poll_lock_ttl_seconds)
+            if not acquired:
+                logger.debug("sync.speech_to_chat", call_id=call_id, company=company_id)
+                return SpeechToChatPollOutcome(
+                    schedule_next=True,
+                    next_delay="lock_busy",
+                )
+            renew_task = asyncio.create_task(
+                _stc_poll_lock_renew_loop(
+                    self._redis,
+                    lock_key,
+                    token,
+                    stc.poll_lock_ttl_seconds,
+                    stc.poll_lock_refresh_interval_seconds,
+                ),
+            )
+            inner_continue = await self._run_speech_to_chat_poll_cycle_inner(
+                call_id=call_id, company_id=company_id
+            )
+            return SpeechToChatPollOutcome(
+                schedule_next=inner_continue,
+                next_delay="normal",
+            )
+        finally:
+            if renew_task is not None:
+                _ = renew_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await renew_task
+            _ = await self._redis.eval(_SPEECH_TO_CHAT_POLL_LOCK_RELEASE_LUA, 1, lock_key, token)
+
+    async def _run_speech_to_chat_poll_cycle_inner(self, *, call_id: str, company_id: str) -> bool:
+        call = await SyncCall.require_company_call(call_id, company_id)
+        if call.status != "active":
+            return False
+        if call.livekit_room_name is None or call.livekit_room_name == "":
+            return False
+
+        channel_entity = await SyncChannel.get(call.channel_id)
+        if channel_entity is None:
+            raise ValueError(f"Channel {call.channel_id} not found.")
+        if channel_entity.company_id != company_id:
+            raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
+        if not channel_entity.speech_to_chat_enabled:
+            return False
+
+        try:
+            if not self.s3.enabled:
+                raise ValueError("S3 is disabled: speech-to-chat egress to S3 is unavailable.")
+            egress_target = await FileGate().egress_target(
+                company_id,
+                FileSourceKind.SYNC_SPEECH_SEGMENT,
+            )
+            ak, sk, region, bucket, endpoint = _s3_params_from_egress_target(egress_target)
+        except ValueError as exc:
+            logger.error("sync.speech_to_chat", exc=str(exc))
+            return False
+
+        lk = LiveKitClient(
+            url=self.calls.livekit_url,
+            api_key=self.calls.livekit_api_key,
+            api_secret=self.calls.livekit_api_secret,
+            billing_service=self._billing,
+        )
+        room_name = call.livekit_room_name
+        base_http = _livekit_http_base(self.calls.livekit_url)
+        lk_timeout = self.calls.speech_to_chat.livekit_client_timeout_seconds
+        poll_timeout = aiohttp.ClientTimeout(total=lk_timeout)
+        try:
+            async with aiohttp.ClientSession(timeout=poll_timeout) as http_session:
+                async with LiveKitAPI(
+                    base_http,
+                    self.calls.livekit_api_key,
+                    self.calls.livekit_api_secret,
+                    session=http_session,
+                ) as api:
+                    try:
+                        res = await api.room.list_participants(
+                            ListParticipantsRequest(room=room_name)
+                        )
+                    except TimeoutError:
+                        logger.warning("sync.speech_to_chat", room=room_name)
+                        return True
+                    participants = list(res.participants)
+
+                    for participant in participants:
+                        identity = read_livekit_participant_identity(participant)
+                        if identity is None:
+                            continue
+                        for track in participant.tracks:
+                            if track.type != TrackType.AUDIO:
+                                continue
+                            if track.source not in (TrackSource.MICROPHONE, TrackSource.UNKNOWN):
+                                continue
+                            track_sid = read_livekit_track_sid(track)
+                            if track_sid is None:
+                                continue
+                            existing = await SyncCallSpeechEgressTrack.by_call_and_track(
+                                call_id, track_sid
+                            )
+                            if existing is not None:
+                                continue
+                            prefix = f"sync-speech/{company_id}/{call_id}/{identity}/{track_sid}/"
+                            try:
+                                egress_info = await lk.start_track_composite_segmented_audio_to_s3(
+                                    room_name=room_name,
+                                    audio_track_id=track_sid,
+                                    filepath_prefix=prefix,
+                                    segment_duration_seconds=speech_to_chat_segment_seconds(
+                                        self.calls
+                                    ),
+                                    s3_access_key=ak,
+                                    s3_secret_key=sk,
+                                    s3_region=region,
+                                    s3_bucket=bucket,
+                                    company_id=company_id,
+                                    user_id=identity,
+                                    s3_endpoint=endpoint,
+                                    api=api,
+                                )
+                            except TwirpError as exc:
+                                logger.warning(
+                                    "sync.speech_to_chat",
+                                    track=track_sid,
+                                    call=call_id,
+                                    exc=str(exc),
+                                )
+                                continue
+                            egress_id = egress_info.egress_id
+                            if egress_id == "":
+                                raise RuntimeError(
+                                    "LiveKit did not return egress_id for speech-to-chat."
+                                )
+                            row = SyncCallSpeechEgressTrack(
+                                row_id=uuid4().hex,
+                                call_id=call_id,
+                                company_id=company_id,
+                                channel_id=call.channel_id,
+                                participant_identity=identity,
+                                track_sid=track_sid,
+                                egress_id=egress_id,
+                                storage_id=egress_target.storage_id,
+                                segments_posted=0,
+                            )
+                            _ = await SyncCallSpeechEgressTrack.set(row)
+                            logger.info(
+                                "sync.speech_to_chat",
+                                call_id=call_id,
+                                identity=identity,
+                                track=track_sid,
+                                egress_id=egress_id,
+                            )
+
+                    rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(
+                        call_id, company_id
+                    )
+                    for row in rows:
+                        await self.process_new_files_for_egress_row(
+                            row=row,
+                            egress_info=None,
+                            call_id=call_id,
+                        )
+        except TimeoutError:
+            logger.warning("sync.speech_to_chat", room=room_name)
+            return True
+
+        return True
+
+    async def stop_egresses(
+        self,
+        *,
+        call_id: str,
+        company_id: str,
+        room_name: str,
+        actor_user_id: str,
+    ) -> None:
+        rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id, company_id)
+        if len(rows) == 0:
+            return
+        if actor_user_id.strip() == "":
+            raise ValueError("actor_user_id is required for stop_egresses.")
+
+        lk = LiveKitClient(
+            url=self.calls.livekit_url,
+            api_key=self.calls.livekit_api_key,
+            api_secret=self.calls.livekit_api_secret,
+            billing_service=self._billing,
+        )
+        base_http = _livekit_http_base(self.calls.livekit_url)
+        lk_timeout = self.calls.speech_to_chat.livekit_client_timeout_seconds
+        stop_timeout = aiohttp.ClientTimeout(total=lk_timeout)
+        async with aiohttp.ClientSession(timeout=stop_timeout) as http_session:
+            async with LiveKitAPI(
+                base_http,
+                self.calls.livekit_api_key,
+                self.calls.livekit_api_secret,
+                session=http_session,
+            ) as api:
+                for row in rows:
+                    info: EgressInfo | None = None
+                    try:
+                        info = await lk.stop_egress(
+                            egress_id=row.egress_id,
+                            company_id=company_id,
+                            user_id=actor_user_id,
+                            api=api,
+                        )
+                    except TwirpError as exc:
+                        if exc.code in (
+                            TwirpErrorCode.NOT_FOUND,
+                            TwirpErrorCode.FAILED_PRECONDITION,
+                        ):
+                            logger.warning(
+                                "sync.speech_to_chat", call_id=call_id, egress_id=row.egress_id
+                            )
+                        else:
+                            raise
+                    if info is None:
+                        info = await _find_egress_info(
+                            lk, room_name=room_name, egress_id=row.egress_id, api=api
+                        )
+                    if info is not None:
+                        await self.process_new_files_for_egress_row(
+                            row=row,
+                            egress_info=info,
+                            call_id=call_id,
+                        )
+
+        now = datetime.now(UTC)
+        total_track_minutes = 0
+        for row in rows:
+            secs = (now - row.created_at).total_seconds()
+            if secs > 0:
+                total_track_minutes += max(1, int(math.ceil(secs / 60.0)))
+        if total_track_minutes > 0:
+            call_entity = await SyncCall.require_company_call(call_id, company_id)
+            await trace_livekit_egress_segmented_usage(
+                company_id=company_id,
+                user_id=call_entity.created_by_user_id,
+                call_id=call_id,
+                livekit_room_name=room_name,
+                billed_minutes=total_track_minutes,
+            )
+
+        await SyncCallSpeechEgressTrack.delete_for_call(call_id, company_id)
+        logger.info(
+            "sync.speech_to_chat",
+            call_id=call_id,
+            room=room_name,
+            rows=len(rows),
+        )
+
+
 async def _stc_poll_lock_renew_loop(
-    r: _SpeechToChatPollRedis,
+    redis_client: RedisClient,
     lock_key: str,
     token: str,
     ttl_sec: int,
@@ -134,7 +511,7 @@ async def _stc_poll_lock_renew_loop(
     try:
         while True:
             await asyncio.sleep(interval_sec)
-            extended = await r.eval(
+            extended = await redis_client.eval(
                 _SPEECH_TO_CHAT_POLL_LOCK_EXTEND_LUA,
                 1,
                 lock_key,
@@ -148,9 +525,9 @@ async def _stc_poll_lock_renew_loop(
         raise
 
 
-def speech_to_chat_segment_seconds() -> int:
-    """Длительность сегмента egress: `calls.speech_to_chat.segment_seconds` (conf.json / CALLS__SPEECH_TO_CHAT__*)."""
-    return get_settings().calls.speech_to_chat.segment_seconds
+def speech_to_chat_segment_seconds(calls: CallsConfig) -> int:
+    """Длительность сегмента egress: `calls.speech_to_chat.segment_seconds`."""
+    return calls.speech_to_chat.segment_seconds
 
 
 def _livekit_http_base(ws_or_http_url: str) -> str:
@@ -205,10 +582,7 @@ _SPEECH_EGRESS_SEGMENT_SUFFIXES: tuple[str, ...] = (
 
 
 def _speech_egress_s3_prefix(row: SyncCallSpeechEgressTrack) -> str:
-    return (
-        f"sync-speech/{row.company_id}/{row.call_id}/"
-        f"{row.participant_identity}/{row.track_sid}/"
-    )
+    return f"sync-speech/{row.company_id}/{row.call_id}/{row.participant_identity}/{row.track_sid}/"
 
 
 def _file_entries_from_egress_info(egress_info: EgressInfo) -> list[tuple[str, str, int]]:
@@ -230,14 +604,14 @@ def _file_entries_from_egress_info(egress_info: EgressInfo) -> list[tuple[str, s
 
 async def _audio_segment_entries_from_s3_prefix(
     *,
+    s3: S3Config,
     storage_id: str,
     prefix: str,
     start_after_key: str | None,
     max_keys: int,
 ) -> list[tuple[str, str, int, str]]:
     """Сегменты под префиксом egress; пачка с StartAfter — без повторного чтения уже обработанных ключей."""
-    settings = get_settings()
-    if not settings.s3.enabled:
+    if not s3.enabled:
         return []
     client = await client_for(await resolve_storage_id(storage_id))
     listed = await client.list_objects(
@@ -275,9 +649,8 @@ async def _find_egress_info(
     return None
 
 
-async def _http_get_segment_bytes(url: str) -> bytes:
-    timeout = get_settings().calls.speech_to_chat.segment_http_download_timeout_seconds
-    async with get_httpx_client(timeout=timeout) as client:
+async def _http_get_segment_bytes(url: str, *, timeout_seconds: float) -> bytes:
+    async with get_httpx_client(timeout=timeout_seconds) as client:
         response = await client.get(url)
         _ = response.raise_for_status()
         body = response.content
@@ -286,24 +659,32 @@ async def _http_get_segment_bytes(url: str) -> bytes:
     return body
 
 
-async def _fetch_segment_bytes(*, storage_id: str, storage_url: str) -> bytes:
+async def _fetch_segment_bytes(
+    *,
+    s3: S3Config,
+    calls: CallsConfig,
+    storage_id: str,
+    storage_url: str,
+) -> bytes:
     """
     Сегменты лежат в object storage компании; публичный URL часто без анонимного чтения (403).
     Сначала path-style URL `{endpoint}/{bucket}/{key}` — чтение через SDK.
     """
-    settings = get_settings()
     parsed = urlparse(storage_url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"Invalid speech-to-chat segment URL: {storage_url}")
     path = parsed.path.lstrip("/")
-    if "/" in path and settings.s3.enabled and settings.s3.bucket_name != "":
+    if "/" in path and s3.enabled and s3.bucket_name != "":
         bucket_part, _, object_key = path.partition("/")
         if object_key != "":
             resolved = await resolve_storage_id(storage_id)
             client = await client_for(resolved)
             if bucket_part == resolved.bucket_name or bucket_part == resolved.storage_id:
                 return await client.download_bytes(object_key)
-    return await _http_get_segment_bytes(storage_url)
+    return await _http_get_segment_bytes(
+        storage_url,
+        timeout_seconds=calls.speech_to_chat.segment_http_download_timeout_seconds,
+    )
 
 
 async def _normalize_egress_audio_for_upload_pipeline(
@@ -344,16 +725,25 @@ async def _post_segment_file_as_message(
     call_id: str,
     files_service: FilesService,
     message_service: SyncMessageService,
+    s3: S3Config,
+    calls: CallsConfig,
+    testing: bool,
 ) -> None:
-    settings = get_settings()
-    if not settings.s3.enabled or settings.s3.bucket_name == "":
-        raise ValueError("S3 is not configured: speech-to-chat cannot store the segment as a channel file.")
+    if not s3.enabled or s3.bucket_name == "":
+        raise ValueError(
+            "S3 is not configured: speech-to-chat cannot store the segment as a channel file."
+        )
 
     normalized_url = _normalize_storage_url_for_worker(
         storage_url=storage_url,
-        testing=settings.testing,
+        testing=testing,
     )
-    raw = await _fetch_segment_bytes(storage_id=row.storage_id, storage_url=normalized_url)
+    raw = await _fetch_segment_bytes(
+        s3=s3,
+        calls=calls,
+        storage_id=row.storage_id,
+        storage_url=normalized_url,
+    )
     if file_size > 0 and len(raw) != file_size:
         raise ValueError(
             f"Segment size does not match expected: got={len(raw)} expected={file_size} url={normalized_url}"
@@ -363,13 +753,11 @@ async def _post_segment_file_as_message(
         raw, original_name=original_name, content_type=content_type
     )
 
-    stc = settings.calls.speech_to_chat
+    stc = calls.speech_to_chat
     upload_suffix = Path(upload_name).suffix.lower() or ".bin"
     base_upload_mime = upload_mime.split(";")[0].strip().lower()
     if base_upload_mime.startswith("audio/"):
-        max_vol_db = await volumedetect_max_volume_db_from_bytes(
-            normalized_audio, upload_suffix
-        )
+        max_vol_db = await volumedetect_max_volume_db_from_bytes(normalized_audio, upload_suffix)
         if max_vol_db < stc.speech_segment_discard_below_max_volume_db:
             logger.info(
                 "sync.speech_to_chat",
@@ -384,9 +772,7 @@ async def _post_segment_file_as_message(
             threshold_db=stc.speech_segment_trim_silence_threshold_db,
             min_silence_sec=stc.speech_segment_trim_min_silence_sec,
         )
-        duration_ms = await probe_audio_duration_ms_from_bytes(
-            normalized_audio, upload_suffix
-        )
+        duration_ms = await probe_audio_duration_ms_from_bytes(normalized_audio, upload_suffix)
         if duration_ms < stc.speech_segment_min_post_duration_ms:
             logger.info(
                 "sync.speech_to_chat",
@@ -396,9 +782,7 @@ async def _post_segment_file_as_message(
             )
             return
     else:
-        duration_ms = await probe_audio_duration_ms_from_bytes(
-            normalized_audio, upload_suffix
-        )
+        duration_ms = await probe_audio_duration_ms_from_bytes(normalized_audio, upload_suffix)
     if duration_ms <= 0:
         raise ValueError("Failed to determine speech-to-chat segment duration.")
 
@@ -484,88 +868,6 @@ async def _post_segment_file_as_message(
             clear_context()
 
 
-async def process_new_files_for_egress_row(
-    *,
-    row: SyncCallSpeechEgressTrack,
-    egress_info: EgressInfo | None,
-    call_id: str,
-    files_service: FilesService,
-    message_service: SyncMessageService,
-) -> None:
-    budget = get_settings().calls.speech_to_chat.max_segments_per_poll_per_track
-
-    livekit_entries = _file_entries_from_egress_info(egress_info) if egress_info is not None else []
-    if len(livekit_entries) > 0:
-        while budget > 0:
-            fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
-            if fresh is None:
-                return
-            if fresh.segments_posted >= len(livekit_entries):
-                return
-            idx = fresh.segments_posted
-            loc, fn, sz = livekit_entries[idx]
-            content_type = _content_type_for_segment_original_name(fn)
-            await _post_segment_file_as_message(
-                row=fresh,
-                storage_url=loc,
-                original_name=fn,
-                file_size=sz,
-                content_type=content_type,
-                call_id=call_id,
-                files_service=files_service,
-                message_service=message_service,
-            )
-            segment_s3_key = f"{_speech_egress_s3_prefix(fresh)}{fn}"
-            await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
-                fresh.row_id,
-                idx + 1,
-                segment_s3_key,
-            )
-            budget -= 1
-        return
-
-    prefix = _speech_egress_s3_prefix(row)
-    page_size = get_settings().calls.speech_to_chat.s3_segment_list_page_size
-    while budget > 0:
-        fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
-        if fresh is None:
-            return
-        page = await _audio_segment_entries_from_s3_prefix(
-            storage_id=fresh.storage_id,
-            prefix=prefix,
-            start_after_key=fresh.last_segment_s3_key,
-            max_keys=page_size,
-        )
-        if len(page) == 0:
-            return
-        n = fresh.segments_posted
-        last_obj_key: str | None = None
-        for loc, fn, sz, obj_key in page:
-            if budget <= 0:
-                break
-            content_type = _content_type_for_segment_original_name(fn)
-            await _post_segment_file_as_message(
-                row=fresh,
-                storage_url=loc,
-                original_name=fn,
-                file_size=sz,
-                content_type=content_type,
-                call_id=call_id,
-                files_service=files_service,
-                message_service=message_service,
-            )
-            n += 1
-            last_obj_key = obj_key
-            budget -= 1
-        if last_obj_key is None:
-            return
-        await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
-            fresh.row_id, n, last_obj_key
-        )
-        if len(page) < page_size:
-            return
-
-
 def _s3_params_from_egress_target(target: EgressTarget) -> tuple[str, str, str, str, str | None]:
     endpoint_raw = target.endpoint_url
     ep: str | None = None
@@ -601,292 +903,4 @@ def _s3_params_from_egress_target(target: EgressTarget) -> tuple[str, str, str, 
         target.region_name,
         target.bucket_name,
         ep,
-    )
-
-
-async def run_speech_to_chat_poll_cycle(
-    *, call_id: str, company_id: str, di: SpeechPollDeps
-) -> SpeechToChatPollOutcome:
-    """Определяет, ставить ли следующий тик TaskIQ и с обычной или увеличенной задержкой."""
-    try:
-        call = await SyncCall.require_company_call(call_id, company_id)
-    except PlatformNotFoundError:
-        return SpeechToChatPollOutcome(schedule_next=False)
-
-    if call.status != "active":
-        return SpeechToChatPollOutcome(schedule_next=False)
-    if call.livekit_room_name is None or call.livekit_room_name == "":
-        return SpeechToChatPollOutcome(schedule_next=False)
-
-    channel_entity = await SyncChannel.get(call.channel_id)
-    if channel_entity is None:
-        raise ValueError(f"Channel {call.channel_id} not found.")
-    if channel_entity.company_id != company_id:
-        raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
-    if not channel_entity.speech_to_chat_enabled:
-        return SpeechToChatPollOutcome(schedule_next=False)
-
-    settings = get_settings()
-    stc = settings.calls.speech_to_chat
-    redis_url = settings.database.redis_url
-    if redis_url.strip() == "":
-        raise ValueError("database.redis_url is required for speech-to-chat poll (single-flight).")
-
-    r = _speech_to_chat_poll_redis(redis_url)
-    lock_key = f"sync:stc_poll:{company_id}:{call_id}"
-    token = uuid4().hex
-    renew_task: asyncio.Task[None] | None = None
-    try:
-        acquired = await r.set(
-            lock_key,
-            token,
-            nx=True,
-            ex=stc.poll_lock_ttl_seconds,
-        )
-        if not acquired:
-            logger.debug("sync.speech_to_chat", call_id=call_id, company=company_id)
-            return SpeechToChatPollOutcome(
-                schedule_next=True,
-                next_delay="lock_busy",
-            )
-        renew_task = asyncio.create_task(
-            _stc_poll_lock_renew_loop(
-                r,
-                lock_key,
-                token,
-                stc.poll_lock_ttl_seconds,
-                stc.poll_lock_refresh_interval_seconds,
-            ),
-        )
-        inner_continue = await _run_speech_to_chat_poll_cycle_inner(
-            call_id=call_id, company_id=company_id, di=di
-        )
-        return SpeechToChatPollOutcome(
-            schedule_next=inner_continue,
-            next_delay="normal",
-        )
-    finally:
-        if renew_task is not None:
-            _ = renew_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await renew_task
-        _ = await r.eval(_SPEECH_TO_CHAT_POLL_LOCK_RELEASE_LUA, 1, lock_key, token)
-        await r.aclose()
-
-
-async def _run_speech_to_chat_poll_cycle_inner(*, call_id: str, company_id: str, di: SpeechPollDeps) -> bool:
-    call = await SyncCall.require_company_call(call_id, company_id)
-    if call.status != "active":
-        return False
-    if call.livekit_room_name is None or call.livekit_room_name == "":
-        return False
-
-    channel_entity = await SyncChannel.get(call.channel_id)
-    if channel_entity is None:
-        raise ValueError(f"Channel {call.channel_id} not found.")
-    if channel_entity.company_id != company_id:
-        raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
-    if not channel_entity.speech_to_chat_enabled:
-        return False
-
-    settings = get_settings()
-    try:
-        if not settings.s3.enabled:
-            raise ValueError("S3 is disabled: speech-to-chat egress to S3 is unavailable.")
-        egress_target = await FileGate().egress_target(
-            company_id,
-            FileSourceKind.SYNC_SPEECH_SEGMENT,
-        )
-        ak, sk, region, bucket, endpoint = _s3_params_from_egress_target(egress_target)
-    except ValueError as exc:
-        logger.error("sync.speech_to_chat", exc=str(exc))
-        return False
-
-    lk = LiveKitClient(
-        url=settings.calls.livekit_url,
-        api_key=settings.calls.livekit_api_key,
-        api_secret=settings.calls.livekit_api_secret,
-        billing_service=di.billing_service,
-    )
-    room_name = call.livekit_room_name
-    base_http = _livekit_http_base(settings.calls.livekit_url)
-    lk_timeout = settings.calls.speech_to_chat.livekit_client_timeout_seconds
-    poll_timeout = aiohttp.ClientTimeout(total=lk_timeout)
-    try:
-        async with aiohttp.ClientSession(timeout=poll_timeout) as http_session:
-            async with LiveKitAPI(
-                base_http,
-                settings.calls.livekit_api_key,
-                settings.calls.livekit_api_secret,
-                session=http_session,
-            ) as api:
-                try:
-                    res = await api.room.list_participants(ListParticipantsRequest(room=room_name))
-                except TimeoutError:
-                    logger.warning("sync.speech_to_chat", room=room_name)
-                    return True
-                participants = list(res.participants)
-
-                for participant in participants:
-                    identity = read_livekit_participant_identity(participant)
-                    if identity is None:
-                        continue
-                    for track in participant.tracks:
-                        if track.type != TrackType.AUDIO:
-                            continue
-                        if track.source not in (TrackSource.MICROPHONE, TrackSource.UNKNOWN):
-                            continue
-                        track_sid = read_livekit_track_sid(track)
-                        if track_sid is None:
-                            continue
-                        existing = await SyncCallSpeechEgressTrack.by_call_and_track(
-                            call_id, track_sid
-                        )
-                        if existing is not None:
-                            continue
-                        prefix = f"sync-speech/{company_id}/{call_id}/{identity}/{track_sid}/"
-                        try:
-                            egress_info = await lk.start_track_composite_segmented_audio_to_s3(
-                                room_name=room_name,
-                                audio_track_id=track_sid,
-                                filepath_prefix=prefix,
-                                segment_duration_seconds=speech_to_chat_segment_seconds(),
-                                s3_access_key=ak,
-                                s3_secret_key=sk,
-                                s3_region=region,
-                                s3_bucket=bucket,
-                                company_id=company_id,
-                                user_id=identity,
-                                s3_endpoint=endpoint,
-                                api=api,
-                            )
-                        except TwirpError as exc:
-                            logger.warning(
-                                "sync.speech_to_chat",
-                                track=track_sid,
-                                call=call_id,
-                                exc=str(exc),
-                            )
-                            continue
-                        egress_id = egress_info.egress_id
-                        if egress_id == "":
-                            raise RuntimeError("LiveKit did not return egress_id for speech-to-chat.")
-                        row = SyncCallSpeechEgressTrack(
-                            row_id=uuid4().hex,
-                            call_id=call_id,
-                            company_id=company_id,
-                            channel_id=call.channel_id,
-                            participant_identity=identity,
-                            track_sid=track_sid,
-                            egress_id=egress_id,
-                            storage_id=egress_target.storage_id,
-                            segments_posted=0,
-                        )
-                        _ = await SyncCallSpeechEgressTrack.set(row)
-                        logger.info(
-                            "sync.speech_to_chat",
-                            call_id=call_id,
-                            identity=identity,
-                            track=track_sid,
-                            egress_id=egress_id,
-                        )
-
-                rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id, company_id)
-                for row in rows:
-                    await process_new_files_for_egress_row(
-                        row=row,
-                        egress_info=None,
-                        call_id=call_id,
-                        files_service=di.files_service,
-                        message_service=di.message_service,
-                    )
-    except TimeoutError:
-        logger.warning("sync.speech_to_chat", room=room_name)
-        return True
-
-    return True
-
-
-async def stop_speech_egresses_for_call_room(
-    *,
-    call_id: str,
-    company_id: str,
-    room_name: str,
-    actor_user_id: str,
-    files_service: FilesService,
-    message_service: SyncMessageService,
-    billing_service: BillingService,
-) -> None:
-    rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id, company_id)
-    if len(rows) == 0:
-        return
-    if actor_user_id.strip() == "":
-        raise ValueError("actor_user_id is required for stop_speech_egresses_for_call_room.")
-
-    settings = get_settings()
-    lk = LiveKitClient(
-        url=settings.calls.livekit_url,
-        api_key=settings.calls.livekit_api_key,
-        api_secret=settings.calls.livekit_api_secret,
-        billing_service=billing_service,
-    )
-    base_http = _livekit_http_base(settings.calls.livekit_url)
-    lk_timeout = settings.calls.speech_to_chat.livekit_client_timeout_seconds
-    stop_timeout = aiohttp.ClientTimeout(total=lk_timeout)
-    async with aiohttp.ClientSession(timeout=stop_timeout) as http_session:
-        async with LiveKitAPI(
-            base_http,
-            settings.calls.livekit_api_key,
-            settings.calls.livekit_api_secret,
-            session=http_session,
-        ) as api:
-            for row in rows:
-                info: EgressInfo | None = None
-                try:
-                    info = await lk.stop_egress(
-                        egress_id=row.egress_id,
-                        company_id=company_id,
-                        user_id=actor_user_id,
-                        api=api,
-                    )
-                except TwirpError as exc:
-                    if exc.code in (TwirpErrorCode.NOT_FOUND, TwirpErrorCode.FAILED_PRECONDITION):
-                        logger.warning("sync.speech_to_chat", call_id=call_id, egress_id=row.egress_id)
-                    else:
-                        raise
-                if info is None:
-                    info = await _find_egress_info(
-                        lk, room_name=room_name, egress_id=row.egress_id, api=api
-                    )
-                if info is not None:
-                    await process_new_files_for_egress_row(
-                        row=row,
-                        egress_info=info,
-                        call_id=call_id,
-                        files_service=files_service,
-                        message_service=message_service,
-                    )
-
-    now = datetime.now(UTC)
-    total_track_minutes = 0
-    for row in rows:
-        secs = (now - row.created_at).total_seconds()
-        if secs > 0:
-            total_track_minutes += max(1, int(math.ceil(secs / 60.0)))
-    if total_track_minutes > 0:
-        call_entity = await SyncCall.require_company_call(call_id, company_id)
-        await trace_livekit_egress_segmented_usage(
-            company_id=company_id,
-            user_id=call_entity.created_by_user_id,
-            call_id=call_id,
-            livekit_room_name=room_name,
-            billed_minutes=total_track_minutes,
-        )
-
-    await SyncCallSpeechEgressTrack.delete_for_call(call_id, company_id)
-    logger.info(
-        "sync.speech_to_chat",
-        call_id=call_id,
-        room=room_name,
-        rows=len(rows),
     )

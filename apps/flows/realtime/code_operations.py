@@ -21,7 +21,12 @@ from apps.flows.realtime.operations import (
     require_view_flow,
 )
 from apps.flows.src.a2a.ensure_submitted_task import ensure_submitted_a2a_task
-from apps.flows.src.code_templates import CATEGORY_META, category_meta, starter_templates
+from apps.flows.src.code_templates import (
+    CATEGORY_META,
+    category_meta,
+    curated_example_templates,
+    starter_templates,
+)
 from apps.flows.src.durable_execution import (
     NodeCompletedPayload,
     NodeScheduledPayload,
@@ -461,6 +466,7 @@ async def op_flows_code_templates(
     capability_language = _require_capability_language(payload.language)
     templates = [
         *starter_templates(capability_language),
+        *curated_example_templates(capability_language),
         *_capability_templates(capability_language),
         *_platform_tool_templates(di, capability_language),
     ]

@@ -108,7 +108,7 @@ async def create_code_agent_flow(
     interface: dict[str, object] | None = None,
 ) -> None:
     node: dict[str, object] = {
-        "type": "code_agent",
+        "node_type": "code_agent",
         "language": language,
         "invoke_kind": invoke_kind,
         "invoke_argv": invoke_argv,

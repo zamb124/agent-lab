@@ -11,6 +11,9 @@ from oxyde import Index as OxydeIndex
 from oxyde import atomic, execute_raw
 
 from core.documents.names import title_key, validate_segment
+from core.errors.boundary import PlatformNotFoundError
+from core.files.create_spec import FileSourceKind
+from core.files.models import FileRecord
 from core.models.platform_model import PlatformModel
 from core.types import JsonObject
 
@@ -322,3 +325,62 @@ class DocumentCatalog(PlatformModel):
         catalog.updated_at = datetime.now(timezone.utc)
         _ = await catalog.save()
         return catalog
+
+    @classmethod
+    async def place_record(
+        cls,
+        record: FileRecord,
+        *,
+        company_id: str,
+        namespace: str,
+        user_id: str,
+        segments: list[str],
+        managed: bool,
+        conflict: str,
+        dedupe_identical: bool,
+        start_catalog_id: str | None,
+        source_kind: FileSourceKind,
+        anchor_index: int | None,
+        anchor_source_object: str | None,
+        anchor_company_visible: bool,
+    ) -> tuple[FileRecord, list[DocumentCatalog]]:
+        """Создаёт цепочку каталогов и занимает имя файла в одной транзакции."""
+        original_name = record.original_name
+        created: list[DocumentCatalog] = []
+        async with atomic(using="shared"):
+            parent_id = start_catalog_id
+            if parent_id is not None:
+                parent = await cls.catalog_in_namespace(parent_id, company_id, namespace)
+                if parent is None:
+                    raise PlatformNotFoundError(f"catalog not found: {parent_id}")
+            for index, segment in enumerate(segments):
+                source_object = None
+                company_visible = False
+                if anchor_index is not None and index == anchor_index:
+                    source_object = anchor_source_object
+                    company_visible = anchor_company_visible
+                catalog, was_created = await cls.ensure_child(
+                    company_id=company_id,
+                    namespace=namespace,
+                    parent_catalog_id=parent_id,
+                    title=segment,
+                    owner_user_id=user_id,
+                    managed=managed,
+                    source_object=source_object,
+                    company_visible=company_visible,
+                )
+                if was_created:
+                    created.append(catalog)
+                parent_id = catalog.catalog_id
+            if parent_id is None:
+                raise ValueError("document requires a catalog")
+            chosen = await FileRecord.claim_catalog_name(
+                record,
+                company_id=company_id,
+                catalog_id=parent_id,
+                original_name=original_name,
+                source_kind=source_kind,
+                conflict=conflict,
+                dedupe_identical=dedupe_identical,
+            )
+        return chosen, created

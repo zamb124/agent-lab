@@ -1,0 +1,288 @@
+/**
+ * Заметка: отмена, сохранение и обновление резюме на общей непрозрачности.
+ * Пустая новая заметка остаётся формой и объясняет, чего не хватает.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import crmRu from '../../../../core/i18n/translations/ru/crm.json' with { type: 'json' };
+import {
+    entitiesResource,
+    entityUpdateOp,
+    entitySearchOp,
+} from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
+import { attachmentUploadOp, attachmentDeleteOp } from '../../../../apps/crm/ui/events/resources/attachments.resource.js';
+import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
+import { namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
+import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
+import { noteComposeSlice } from '../../../../apps/crm/ui/events/resources/note-compose.resource.js';
+import '@platform/lib/components/layout/platform-island.js';
+import '../../../../apps/crm/ui/components/note-card-view.js';
+
+const READY_SHOT = '/tmp/note-actions-ready.png';
+const SAVING_SHOT = '/tmp/note-actions-saving.png';
+const UPLOADING_SHOT = '/tmp/note-actions-uploading.png';
+const SUMMARY_SHOT = '/tmp/note-summary-refresh.png';
+const realRequest = platformWs.request;
+
+const NOTE = {
+    entity_id: 'note-1',
+    name: 'Встреча с верфью',
+    description: 'Обсудили сроки поставки корпуса и цену металла.',
+    note_date: '2026-11-28T10:00:00.000Z',
+    attributes: {
+        ai_summary: 'Договорились о корпусе и цене металла.',
+    },
+};
+
+type NoteCard = HTMLElement & {
+    note: Record<string, unknown> | null;
+    mode: string;
+    aiAnalyzing: boolean;
+    aiStatusText: string;
+    aiProgressStage: string;
+    aiProgressPct: number;
+    updateComplete: Promise<boolean>;
+};
+
+function seedCrm(): void {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.ru;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'ru', bundle: { ...previous, crm: crmRu } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'ru', default_namespace: 'crm' },
+        { source: 'system' },
+    );
+}
+
+function isNoteCard(el: Element): el is NoteCard {
+    return el instanceof HTMLElement
+        && 'note' in el
+        && 'mode' in el
+        && 'aiAnalyzing' in el
+        && typeof el.aiAnalyzing === 'boolean'
+        && 'updateComplete' in el
+        && el.updateComplete instanceof Promise;
+}
+
+function noteCard(): NoteCard {
+    const el = document.querySelector('crm-note-card-view');
+    if (el === null || !isNoteCard(el)) throw new Error('note card required');
+    return el;
+}
+
+function byTitle(root: NoteCard, title: string): HTMLButtonElement {
+    const found = [...shadow(root).querySelectorAll('button')].find(
+        (node) => node instanceof HTMLButtonElement && node.getAttribute('title') === title,
+    );
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`button ${title} required`);
+    return found;
+}
+
+function saveButton(root: NoteCard): HTMLButtonElement {
+    const button = shadow(root).querySelector('button.pill-btn');
+    if (!(button instanceof HTMLButtonElement)) throw new Error('save button required');
+    return button;
+}
+
+async function shoot(el: Element, path: string): Promise<void> {
+    if (!(el instanceof HTMLElement)) throw new Error(`shot target ${path} required`);
+    const box = el.getBoundingClientRect();
+    if (box.width < 160 || box.height < 36 || box.top < 0 || box.bottom > window.innerHeight) {
+        throw new Error(`note clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+    });
+}
+
+describe('note action opacity', function () {
+    this.timeout(20_000);
+    let restoreFetch = (): void => {};
+
+    beforeEach(async () => {
+        resetPlatformState();
+        bootstrapTestBus({
+            factories: [
+                entitiesResource,
+                entityUpdateOp,
+                entitySearchOp,
+                entityTypesResource,
+                attachmentUploadOp,
+                attachmentDeleteOp,
+                platformFileCreateOp,
+                namespacesResource,
+                graphViewSlice,
+                noteComposeSlice,
+            ],
+        });
+        setDefaultI18nNamespace('crm');
+        seedCrm();
+        await ensureTokensLoaded();
+        platformWs.request = () => new Promise(() => {});
+        const realFetch = window.fetch.bind(window);
+        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+        });
+        restoreFetch = () => {
+            window.fetch = realFetch;
+        };
+        await setViewport({ width: 1200, height: 860 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        platformWs.request = realRequest;
+        restoreFetch();
+        fixtureCleanup();
+    });
+
+    it('сохранение и резюме гасят кнопки общей непрозрачностью', async () => {
+        let cancels = 0;
+        let saved = 0;
+        await fixture<TestEl>(html`
+            <div style="padding:var(--space-6);">
+                <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
+                <platform-island data-shot="note" style="display:block;width:960px;">
+                    <crm-note-card-view
+                        style="display:block;width:100%;height:440px;"
+                        .mode=${'edit'}
+                        .note=${NOTE}
+                        @cancel=${() => { cancels += 1; }}
+                        @saved=${() => { saved += 1; }}
+                    ></crm-note-card-view>
+                </platform-island>
+            </div>
+        `);
+
+        const muted = document.querySelector('#muted');
+        if (!(muted instanceof HTMLElement)) throw new Error('action opacity probe required');
+        const mutedOpacity = getComputedStyle(muted).opacity;
+        const card = noteCard();
+        await elementUpdated(card);
+        seedCrm();
+        await waitUntil(() => saveButton(card).textContent?.includes('Сохранить') === true, 'save label', { timeout: 3000 });
+
+        const island = document.querySelector('platform-island[data-shot="note"]');
+        if (!(island instanceof HTMLElement) || island.shadowRoot === null) throw new Error('note island required');
+        const content = island.shadowRoot.querySelector('.island-content');
+        if (!(content instanceof HTMLElement)) throw new Error('island content required');
+        expect(getComputedStyle(content).paddingTop).to.equal('24px');
+        expect(getComputedStyle(content).paddingLeft).to.equal('24px');
+
+        const title = shadow(card).querySelector('input.title-input');
+        if (!(title instanceof HTMLInputElement)) throw new Error('note title required');
+        expect(title.value).to.equal('Встреча с верфью');
+        const cancel = byTitle(card, 'Отмена');
+        const save = saveButton(card);
+        const attach = byTitle(card, 'Добавить файл');
+        expect(cancel.disabled).to.equal(false);
+        expect(save.disabled).to.equal(false);
+        expect(attach.disabled).to.equal(false);
+        expect(getComputedStyle(cancel).opacity).to.equal('1');
+        expect(getComputedStyle(save).opacity).to.equal('1');
+        expect(getComputedStyle(cancel).width).to.equal('44px');
+        expect(getComputedStyle(save).height).to.equal('44px');
+        const header = shadow(card).querySelector('header.header');
+        if (!(header instanceof HTMLElement)) throw new Error('note header required');
+        await shoot(header, READY_SHOT);
+
+        save.click();
+        await waitUntil(() => saveButton(card).disabled === true, 'saving', { timeout: 3000 });
+        expect(saveButton(card).textContent?.includes('Сохранение...')).to.equal(true);
+        expect(byTitle(card, 'Отмена').disabled).to.equal(true);
+        expect(byTitle(card, 'Добавить файл').disabled).to.equal(false);
+        expect(getComputedStyle(byTitle(card, 'Отмена')).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(saveButton(card)).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(byTitle(card, 'Отмена')).cursor).to.equal('not-allowed');
+        expect(getComputedStyle(byTitle(card, 'Добавить файл')).opacity).to.equal('1');
+        byTitle(card, 'Отмена').click();
+        expect(cancels).to.equal(0);
+        await shoot(header, SAVING_SHOT);
+
+        getPlatformBus().dispatch('crm/entity_update/succeeded', {
+            result: { entity_id: 'note-1', name: 'Встреча с верфью' },
+        }, { source: 'local' });
+        await waitUntil(() => saveButton(card).disabled === false, 'saved', { timeout: 3000 });
+        expect(saved).to.equal(1);
+        expect(getComputedStyle(saveButton(card)).opacity).to.equal('1');
+        expect(saveButton(card).textContent?.includes('Сохранить')).to.equal(true);
+
+        const realFetch = window.fetch.bind(window);
+        window.fetch = () => new Promise(() => {});
+        const avatarFile = new File([new Uint8Array([137, 80, 78, 71])], 'drawing.png', { type: 'image/png' });
+        getPlatformBus().dispatch('platform/file_create/requested', { file: avatarFile, spec: '{}' }, { source: 'local' });
+        await waitUntil(() => saveButton(card).disabled === true, 'uploading', { timeout: 3000 });
+        expect(byTitle(card, 'Отмена').disabled).to.equal(false);
+        expect(getComputedStyle(byTitle(card, 'Отмена')).opacity).to.equal('1');
+        expect(getComputedStyle(saveButton(card)).opacity).to.equal(mutedOpacity);
+        expect(saveButton(card).textContent?.includes('Сохранить')).to.equal(true);
+        saveButton(card).click();
+        expect(byTitle(card, 'Отмена').disabled).to.equal(false);
+        await shoot(header, UPLOADING_SHOT);
+        window.fetch = realFetch;
+
+        getPlatformBus().dispatch('platform/file_create/succeeded', {
+            result: { file_id: 'file-1', original_name: 'drawing.png', file_size: 4 },
+        }, { source: 'local' });
+        await waitUntil(() => saveButton(card).disabled === false, 'uploaded', { timeout: 3000 });
+        byTitle(card, 'Отмена').click();
+        expect(cancels).to.equal(1);
+
+        card.mode = 'view';
+        card.aiAnalyzing = true;
+        card.aiStatusText = 'Читаем заметку';
+        card.aiProgressStage = 'Сверяем договорённости';
+        card.aiProgressPct = 40;
+        await elementUpdated(card);
+        const refresh = byTitle(card, 'Обновить резюме');
+        await waitUntil(() => refresh.disabled === true, 'summary busy', { timeout: 3000 });
+        expect(getComputedStyle(refresh).opacity).to.equal(mutedOpacity);
+        refresh.click();
+        const summary = shadow(card).querySelector('section.summary-card');
+        if (!(summary instanceof HTMLElement)) throw new Error('summary card required');
+        const status = shadow(card).querySelector('.summary-status');
+        if (!(status instanceof HTMLElement) || status.textContent === null) throw new Error('summary status required');
+        expect(status.textContent.trim()).to.equal('Читаем заметку');
+        const stage = shadow(card).querySelector('.summary-progress-stage');
+        if (!(stage instanceof HTMLElement) || stage.textContent === null) throw new Error('summary stage required');
+        expect(stage.textContent.trim()).to.equal('Сверяем договорённости');
+        const pct = shadow(card).querySelector('.summary-progress-pct');
+        if (!(pct instanceof HTMLElement) || pct.textContent === null) throw new Error('summary percent required');
+        expect(pct.textContent.trim()).to.equal('40%');
+        await shoot(summary, SUMMARY_SHOT);
+
+        card.note = null;
+        card.mode = 'edit';
+        await elementUpdated(card);
+        await waitUntil(() => saveButton(card).textContent?.includes('Создать заметку') === true, 'create label', { timeout: 3000 });
+        const draftTitle = shadow(card).querySelector('input.title-input');
+        if (!(draftTitle instanceof HTMLInputElement)) throw new Error('draft title required');
+        expect(draftTitle.value).to.equal('');
+        expect(draftTitle.placeholder).to.equal('Название заметки');
+        saveButton(card).click();
+        await elementUpdated(card);
+        const error = shadow(card).querySelector('.form-error');
+        if (!(error instanceof HTMLElement) || error.textContent === null) throw new Error('create error required');
+        expect(error.textContent.trim()).to.equal('Заполните заголовок или текст заметки');
+        expect(saveButton(card).disabled).to.equal(false);
+        expect(card.mode).to.equal('edit');
+    });
+});

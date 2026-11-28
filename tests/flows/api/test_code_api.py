@@ -431,7 +431,7 @@ class TestFlowWithInlineCodeAPI:
             "variables": {"company": "TestCorp", "version": "1.0"},
             "nodes": {
                 "router": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    content = state.get('content', '').lower()\n    if 'order' in content:\n        state['route'] = 'order'\n    elif 'help' in content:\n        state['route'] = 'help'\n    else:\n        state['route'] = 'general'\n    return {'route': state['route']}\n",
                 }
             },
@@ -507,7 +507,7 @@ class TestFlowWithInlineCodeAPI:
             "name": "Router Agent",
             "entry": "router",
             "variables": {"default_priority": "low"},
-            "nodes": {"router": {"type": "code", "code": router_code}},
+            "nodes": {"router": {"node_type": "code", "code": router_code}},
             "edges": [{"from_node": "router", "to_node": None}],
         }
         create_resp = await client.post("/flows/api/v1/flows/", json=flow_data)

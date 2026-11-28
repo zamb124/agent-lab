@@ -7,7 +7,6 @@ Tools - реальные.
 Reason tool добавляется при сборке агента (FlowsLoader), а не в runtime.
 Тесты проверяют что reason tool корректно работает если он в списке tools.
 """
-
 import pytest
 
 from apps.flows.src.models import NodeConfig
@@ -18,6 +17,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.tools.misc.agent_session_tools import reason
 from apps.flows.tools.misc.math_tools import calculator
+from core.config import get_settings
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 
@@ -49,7 +49,7 @@ class TestReasonToolInTools:
         """Конфиг агента с reason tool в списке."""
         return NodeConfig(
             node_id="reasoning_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Reasoning Agent",
             description="Agent with reason tool",
             prompt="You are a helpful assistant.",
@@ -61,7 +61,7 @@ class TestReasonToolInTools:
         """Конфиг агента без reason tool."""
         return NodeConfig(
             node_id="simple_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Simple Agent",
             description="Agent without reasoning",
             prompt="You are a helpful assistant.",
@@ -75,8 +75,8 @@ class TestReasonToolInTools:
             tools=[reason, calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
         tool_names = [t.name for t in runner.tools]
         assert "reason" in tool_names
@@ -88,8 +88,8 @@ class TestReasonToolInTools:
             tools=[calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
         tool_names = [t.name for t in runner.tools]
         assert "reason" not in tool_names
@@ -101,8 +101,8 @@ class TestReasonToolInTools:
             tools=[reason, calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
         reason_tool = next(t for t in runner.tools if t.name == "reason")
         assert reason_tool.react_role == ReactToolRole.REASON
@@ -116,7 +116,7 @@ class TestReasonToolExecution:
         """Конфиг агента с reason tool."""
         return NodeConfig(
             node_id="reasoning_emitter",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Reasoning Emitter",
             prompt="You are a helpful assistant.",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -130,8 +130,8 @@ class TestReasonToolExecution:
             tools=[reason, calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
     @pytest.mark.asyncio
     async def test_reasoning_saved_to_history(self, runner, mock_llm_with_queue, unique_id, di):
@@ -183,7 +183,7 @@ class TestAgentWithoutReasonWorks:
         """Обычный конфиг без reason."""
         return NodeConfig(
             node_id="normal_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Normal Agent",
             prompt="You are a helpful assistant.",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -197,8 +197,8 @@ class TestAgentWithoutReasonWorks:
             tools=[calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
     @pytest.mark.asyncio
     async def test_normal_agent_works(self, runner, mock_llm_with_queue, unique_id, di):

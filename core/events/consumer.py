@@ -11,10 +11,10 @@ Consumer-примитивы единой шины событий платфор�
 - ``PlatformEventGroupConsumer`` — durable at-least-once потребитель
   (XGROUP/XREADGROUP/XACK + периодический XAUTOCLAIM осиротевших записей).
   Каждый сервис-потребитель заводит собственную группу и перехватывает
-  любые события платформы. Ошибка обработчика оставляет запись pending —
-  повторная доставка через autoclaim. Некорректная запись (не парсится
-  ``PlatformEvent``) логируется и ACK'ается — poison-записи не блокируют
-  группу.
+  любые события платформы.   Ошибка обработчика оставляет запись pending и повторяет её через autoclaim.
+  После ``_DEAD_LETTER_AFTER_DELIVERIES`` доставок запись уходит в
+  ``platform:events:dlq`` и ACK'ается. Некорректная запись (не парсится
+  ``PlatformEvent``) логируется и ACK'ается — она не блокирует группу.
 """
 
 from __future__ import annotations
@@ -22,90 +22,20 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
 from redis.exceptions import ResponseError as RedisResponseError
 
-from core.clients.redis_from_url import redis_client_from_url
-from core.config import get_settings
-from core.events.contract import PLATFORM_EVENTS_STREAM, PlatformEvent
+from core.events.contract import PLATFORM_EVENTS_DLQ, PLATFORM_EVENTS_STREAM, PlatformEvent
+from core.events.redis_client import PlatformEventsConnection, require_platform_events_redis
 from core.logging import get_logger
 
 logger = get_logger(__name__)
 
 PlatformEventHandler = Callable[[PlatformEvent], Awaitable[None]]
 
-_StreamEntry: TypeAlias = tuple[str, dict[str, str]]
-_StreamReadResult: TypeAlias = list[tuple[str, list[_StreamEntry]]]
-_AutoClaimResult: TypeAlias = tuple[str, list[_StreamEntry], list[str]]
-
-
-class _EventsRedis(Protocol):
-    def xread(
-        self,
-        streams: dict[str, str],
-        count: int,
-        block: int,
-    ) -> Awaitable[_StreamReadResult]: ...
-
-    def xreadgroup(
-        self,
-        groupname: str,
-        consumername: str,
-        streams: dict[str, str],
-        count: int,
-        block: int,
-    ) -> Awaitable[_StreamReadResult]: ...
-
-    def xgroup_create(
-        self,
-        name: str,
-        groupname: str,
-        id: str,
-        mkstream: bool,
-    ) -> Awaitable[bool]: ...
-
-    def xack(self, name: str, groupname: str, *ids: str) -> Awaitable[int]: ...
-
-    def xautoclaim(
-        self,
-        name: str,
-        groupname: str,
-        consumername: str,
-        min_idle_time: int,
-        start_id: str,
-        count: int,
-    ) -> Awaitable[_AutoClaimResult]: ...
-
-    def aclose(self) -> Awaitable[None]: ...
-
-
-# XREAD/XREADGROUP BLOCK ждут ответ на сервере до consumer_block_ms —
-# socket_timeout обязан превышать block, иначе каждый пустой цикл чтения
-# завершается TimeoutError (redis-py 8.1: default socket_timeout=5) и
-# превращается в лишний reconnect.
-_EVENTS_SOCKET_CONNECT_TIMEOUT_S = 5
-_EVENTS_SOCKET_TIMEOUT_MARGIN_S = 15
-
-
-def _events_redis_client(redis_url: str) -> _EventsRedis:
-    block_ms = get_settings().events.consumer_block_ms
-    return redis_client_from_url(
-        _EventsRedis,
-        redis_url,
-        decode_responses=True,
-        socket_connect_timeout=_EVENTS_SOCKET_CONNECT_TIMEOUT_S,
-        socket_timeout=block_ms // 1000 + _EVENTS_SOCKET_TIMEOUT_MARGIN_S,
-    )
-
-
-def _events_redis_url() -> str:
-    settings = get_settings()
-    redis_url = settings.database.redis_url
-    if not redis_url:
-        raise RuntimeError("database.redis_url is required to consume platform events")
-    return redis_url
+_DEAD_LETTER_AFTER_DELIVERIES = 5
+_DLQ_MAXLEN = 10_000
 
 
 def _parse_entry(entry_id: str, fields: dict[str, str]) -> PlatformEvent | None:
@@ -125,22 +55,38 @@ def _parse_entry(entry_id: str, fields: dict[str, str]) -> PlatformEvent | None:
         return None
 
 
-class PlatformEventTailReader:
-    """Live-хвост шины для WS-форвардера: каждый вызов run() — свой клиент."""
+async def _times_delivered(client: PlatformEventsConnection, group: str, entry_id: str) -> int:
+    pending = await client.xpending_range(
+        PLATFORM_EVENTS_STREAM,
+        group,
+        entry_id,
+        entry_id,
+        1,
+    )
+    if len(pending) != 1:
+        raise RuntimeError(f"pending entry {entry_id} has no single XPENDING row")
+    raw = pending[0]["times_delivered"]
+    if isinstance(raw, int):
+        return raw
+    if raw.isdigit():
+        return int(raw)
+    raise RuntimeError(f"pending entry {entry_id} has a non-numeric delivery count")
 
-    def __init__(self, redis_url: str, on_event: PlatformEventHandler) -> None:
-        self._redis_url: str = redis_url
+
+class PlatformEventTailReader:
+    """Live-хвост шины: каждый цикл чтения открывает своё соединение."""
+
+    def __init__(self, on_event: PlatformEventHandler) -> None:
         self._on_event: PlatformEventHandler = on_event
         self._last_id: str = "$"
 
     async def run(self) -> None:
         """Читать хвост стрима до отмены задачи; переподключение с resume."""
-        settings = get_settings()
-        block_ms = settings.events.consumer_block_ms
+        bus = require_platform_events_redis()
         while True:
-            client = _events_redis_client(self._redis_url)
+            client = bus.open_reader()
             try:
-                await self._read_loop(client, block_ms)
+                await self._read_loop(client, bus.consumer_block_ms)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -159,7 +105,7 @@ class PlatformEventTailReader:
                         error=str(close_exc),
                     )
 
-    async def _read_loop(self, client: _EventsRedis, block_ms: int) -> None:
+    async def _read_loop(self, client: PlatformEventsConnection, block_ms: int) -> None:
         while True:
             read_result = await client.xread(
                 {PLATFORM_EVENTS_STREAM: self._last_id},
@@ -197,7 +143,6 @@ class PlatformEventGroupConsumer:
         group: str,
         consumer_name: str,
         on_event: PlatformEventHandler,
-        redis_url: str | None = None,
     ) -> None:
         if not group:
             raise ValueError("PlatformEventGroupConsumer: group is required")
@@ -206,18 +151,15 @@ class PlatformEventGroupConsumer:
         self._group: str = group
         self._consumer_name: str = consumer_name
         self._on_event: PlatformEventHandler = on_event
-        self._redis_url: str = redis_url if redis_url is not None else _events_redis_url()
 
     async def run(self) -> None:
         """Читать группу до отмены задачи; переподключение при ошибках Redis."""
-        settings = get_settings()
-        block_ms = settings.events.consumer_block_ms
-        autoclaim_idle_ms = settings.events.autoclaim_idle_ms
+        bus = require_platform_events_redis()
         while True:
-            client = _events_redis_client(self._redis_url)
+            client = bus.open_reader()
             try:
                 await self._ensure_group(client)
-                await self._consume_loop(client, block_ms, autoclaim_idle_ms)
+                await self._consume_loop(client, bus.consumer_block_ms, bus.autoclaim_idle_ms)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -238,7 +180,7 @@ class PlatformEventGroupConsumer:
                         error=str(close_exc),
                     )
 
-    async def _ensure_group(self, client: _EventsRedis) -> None:
+    async def _ensure_group(self, client: PlatformEventsConnection) -> None:
         try:
             _ = await client.xgroup_create(
                 PLATFORM_EVENTS_STREAM,
@@ -253,7 +195,7 @@ class PlatformEventGroupConsumer:
 
     async def _consume_loop(
         self,
-        client: _EventsRedis,
+        client: PlatformEventsConnection,
         block_ms: int,
         autoclaim_idle_ms: int,
     ) -> None:
@@ -276,7 +218,7 @@ class PlatformEventGroupConsumer:
             for _stream_name, entries in read_result:
                 await self._handle_entries(client, entries)
 
-    async def _autoclaim_stale(self, client: _EventsRedis, autoclaim_idle_ms: int) -> None:
+    async def _autoclaim_stale(self, client: PlatformEventsConnection, autoclaim_idle_ms: int) -> None:
         """Забрать pending-записи мёртвых consumers этой группы."""
         try:
             claim_result = await client.xautoclaim(
@@ -300,7 +242,9 @@ class PlatformEventGroupConsumer:
             )
             await self._handle_entries(client, claimed_entries)
 
-    async def _handle_entries(self, client: _EventsRedis, entries: list[_StreamEntry]) -> None:
+    async def _handle_entries(
+        self, client: PlatformEventsConnection, entries: list[tuple[str, dict[str, str]]]
+    ) -> None:
         for entry_id, fields in entries:
             event = _parse_entry(entry_id, fields)
             if event is None:
@@ -311,11 +255,38 @@ class PlatformEventGroupConsumer:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                deliveries = await _times_delivered(client, self._group, entry_id)
+                if deliveries >= _DEAD_LETTER_AFTER_DELIVERIES:
+                    raw_event = fields.get("event")
+                    if raw_event is None:
+                        raw_event = ""
+                    _ = await client.xadd(
+                        PLATFORM_EVENTS_DLQ,
+                        {
+                            "event": raw_event,
+                            "source_entry_id": entry_id,
+                            "group": self._group,
+                            "error": str(exc),
+                        },
+                        maxlen=_DLQ_MAXLEN,
+                        approximate=True,
+                    )
+                    _ = await client.xack(PLATFORM_EVENTS_STREAM, self._group, entry_id)
+                    logger.error(
+                        "platform_event.dead_lettered",
+                        group=self._group,
+                        entry_id=entry_id,
+                        event_type=event.type,
+                        deliveries=deliveries,
+                        error=str(exc),
+                    )
+                    continue
                 logger.error(
                     "platform_event.group_handler_failed",
                     group=self._group,
                     entry_id=entry_id,
                     event_type=event.type,
+                    deliveries=deliveries,
                     error=str(exc),
                     exc_info=True,
                 )

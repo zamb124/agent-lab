@@ -133,6 +133,19 @@ export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null
     return null;
 }
 
+
+/** Ключевой аргумент local-инструмента для подписи чипа: путь, команда или паттерн. */
+function localToolTarget(args: unknown): string {
+    if (!isPlainRecord(args)) return '';
+    for (const key of ['path', 'command', 'pattern', 'source'] as const) {
+        const value = args[key];
+        if (typeof value === 'string' && value !== '') {
+            return value.length > 48 ? `${value.slice(0, 45)}…` : value;
+        }
+    }
+    return '';
+}
+
 /** Чипы инструментов и ошибок нод из платформенных data-артефактов задачи. */
 export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale: string): FlowUiActivityItem[] {
     const showTools = settings.show_activity !== false && settings.tool_calls !== 'hidden';
@@ -166,10 +179,21 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
         const skillId = isPlainRecord(args) && typeof args.agent_skill_id === 'string'
             ? args.agent_skill_id
             : '';
+        // Инструменты local_* исполняются на компьютере пользователя (десктопный компаньон):
+        // выделяем их отдельным kind и человеческой подписью с ключевым аргументом —
+        // пользователь с первого взгляда видит, ЧТО происходит на ЕГО машине.
+        const isLocal = !isSkill && payload.tool.startsWith('local_');
+        let label = isSkill && skillId !== '' ? skillId : (previous ? previous.label : payload.tool);
+        if (isLocal) {
+            const target = localToolTarget(args);
+            const verb = payload.tool.slice('local_'.length);
+            // result-артефакт не несёт args — сохраняем подпись с путём, собранную на call-артефакте
+            label = target !== '' ? `${verb} · ${target}` : (previous ? previous.label : verb);
+        }
         byId.set(payload.tool_call_id, {
             id: payload.tool_call_id,
-            kind: isSkill ? 'skill' : 'tool',
-            label: isSkill && skillId !== '' ? skillId : (previous ? previous.label : payload.tool),
+            kind: isSkill ? 'skill' : isLocal ? 'local_tool' : 'tool',
+            label,
             detail,
             status: isResult || (previous && previous.status === 'done') ? 'done' : 'running',
         });

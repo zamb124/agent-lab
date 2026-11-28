@@ -30,7 +30,7 @@ class GeoStats(PlatformModel):
         ]
         indexes: list[Index] = [Index(["generation"])]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_stats_id: int | None = DbField(default=None, db_pk=True)
     generation: int = DbField(default=0)
     source: str = DbField(max_length=64)
     region: str = DbField(default="", max_length=64)
@@ -81,4 +81,14 @@ class GeoStats(PlatformModel):
             await cls.objects.filter(generation__in=[0, generation])
             .order_by("source", "region", "entity")
             .all()
+        )
+
+    @classmethod
+    async def delete_generations_before(cls, generation: int) -> None:
+        if generation < 1:
+            raise ValueError("generation must be positive")
+        _ = await execute_raw(
+            "DELETE FROM geo_stats WHERE generation < $1 AND generation > 0",
+            [generation],
+            using="geo",
         )

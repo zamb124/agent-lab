@@ -23,6 +23,8 @@ from apps.flows.tools.files.files import (
 from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from apps.flows.tools.text.format_text_markdown import format_text_markdown
 from apps.flows.tools.text.summarize_text import summarize_text
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.context import get_context, set_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
@@ -34,6 +36,9 @@ from tests.core.files.corpus.e2e_helpers import execution_state_for_files
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -75,7 +80,7 @@ async def test_create_file_persists_via_gateway(
     _bind_persisted_user(system_user_id)
     state = execution_state_for_files(files=[], user_id=system_user_id)
     result = require_json_object(
-        await create_file.run(
+        await create_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "content": "hello capability",
                 "original_name": f"note_{unique_id}.md",
@@ -122,7 +127,7 @@ async def test_fill_docx_template_via_gateway(
     )
     state = execution_state_for_files(files=[stored_file_ref(record)], user_id=system_user_id)
     result = require_json_object(
-        await fill_docx_template.run(
+        await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
             {
                 "variables": {"name": "World"},
                 "output_original_name": f"filled_{unique_id}.docx",
@@ -156,7 +161,7 @@ async def test_files_materialize_image_regions_via_gateway(
     assert file_ref.file_id is not None
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
     result = require_json_object(
-        await files_materialize_image_regions.run(
+        await files_materialize_image_regions.with_dependencies(_PEER_CLIENTS).run(
             {
                 "sections": [
                     {
@@ -206,7 +211,7 @@ async def test_summarize_text_via_gateway(
     await mock_llm_redis([{"type": "text", "content": "Коротко о главном."}])
     state = _empty_state(system_user_id)
     result = require_json_object(
-        await summarize_text.run({"text": "Длинный текст " * 50}, state),
+        await summarize_text.with_dependencies(_PEER_CLIENTS).run({"text": "Длинный текст " * 50}, state),
         "summarize_text.result",
     )
     assert result["summary"] == "Коротко о главном."
@@ -224,7 +229,7 @@ async def test_format_text_markdown_via_gateway(
     await mock_llm_redis([{"type": "text", "content": "# Заголовок\n\nТекст."}])
     state = _empty_state(system_user_id)
     result = require_json_object(
-        await format_text_markdown.run({"text": "заголовок текст"}, state),
+        await format_text_markdown.with_dependencies(_PEER_CLIENTS).run({"text": "заголовок текст"}, state),
         "format_text_markdown.result",
     )
     assert result["markdown"] == "# Заголовок\n\nТекст."
@@ -247,7 +252,7 @@ async def test_sandbox_codegen_tool_via_gateway(
     )
     state = _empty_state(system_user_id)
     result = require_json_object(
-        await sandbox_codegen.run(
+        await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
                 "task": "echo x back",
                 "language": "python",
@@ -286,7 +291,7 @@ async def test_sandbox_codegen_tool_merges_returned_state(
     )
     state = _empty_state(system_user_id)
     result = require_json_object(
-        await sandbox_codegen.run(
+        await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
                 "task": "write marker into state.variables",
                 "language": "python",
@@ -322,7 +327,7 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
     )
     state = _empty_state(system_user_id)
     with pytest.raises(FlowInterrupt):
-        _ = await sandbox_codegen.run(
+        _ = await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
                 "task": "ask the user a question",
                 "language": "python",

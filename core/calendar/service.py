@@ -23,7 +23,7 @@ from core.calendar.caldav_discovery import (
 )
 from core.calendar.events import CALENDAR_EVENT_CREATED
 from core.clients.service_client import ServiceClient, ServiceClientError
-from core.config import get_settings
+from core.config.models import CalendarSyncConfig, ServerConfig
 from core.events import publish_event_to_users
 from core.http import get_httpx_client
 from core.integrations.models import IntegrationCredential, IntegrationProvider
@@ -259,7 +259,9 @@ class GoogleCalendarClient:
         body: GoogleCalendarEventUpsertPayload,
     ) -> GoogleCalendarMutationResult:
         headers = {"Authorization": f"Bearer {access_token}"}
-        json_body = require_json_object(body.model_dump(mode="json", by_alias=True), "Google event upsert payload")
+        json_body = require_json_object(
+            body.model_dump(mode="json", by_alias=True), "Google event upsert payload"
+        )
         async with get_httpx_client(timeout=60.0) as client:
             if external_event_id:
                 url = f"{self.BASE_URL}/calendars/{calendar_id}/events/{external_event_id}"
@@ -270,7 +272,9 @@ class GoogleCalendarClient:
             _ = response.raise_for_status()
         return GoogleCalendarMutationResult.model_validate_json(response.text)
 
-    async def delete_event(self, access_token: str, calendar_id: str, external_event_id: str) -> None:
+    async def delete_event(
+        self, access_token: str, calendar_id: str, external_event_id: str
+    ) -> None:
         headers = {"Authorization": f"Bearer {access_token}"}
         url = f"{self.BASE_URL}/calendars/{calendar_id}/events/{external_event_id}"
         async with get_httpx_client(timeout=60.0) as client:
@@ -361,7 +365,9 @@ class CalDavClient:
             '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
             "<d:prop><c:calendar-home-set/></d:prop></d:propfind>"
         )
-        home_root = await self._propfind(self._absolutize(principal_href), home_body, depth="0", auth=auth)
+        home_root = await self._propfind(
+            self._absolutize(principal_href), home_body, depth="0", auth=auth
+        )
         home_href = self._first_text(
             home_root, "d:response/d:propstat/d:prop/c:calendar-home-set/d:href", ns
         )
@@ -372,7 +378,9 @@ class CalDavClient:
             '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
             "<d:prop><d:resourcetype/><c:supported-calendar-component-set/></d:prop></d:propfind>"
         )
-        home_root_list = await self._propfind(self._absolutize(home_href), list_body, depth="1", auth=auth)
+        home_root_list = await self._propfind(
+            self._absolutize(home_href), list_body, depth="1", auth=auth
+        )
         for response_node in home_root_list.findall("d:response", ns):
             resourcetype = response_node.find("d:propstat/d:prop/d:resourcetype", ns)
             if resourcetype is None or resourcetype.find("c:calendar", ns) is None:
@@ -447,7 +455,12 @@ class CalDavClient:
             href_node = item.find("d:href", ns)
             calendar_data_node = item.find("d:propstat/d:prop/c:calendar-data", ns)
             etag_node = item.find("d:propstat/d:prop/d:getetag", ns)
-            if href_node is None or not href_node.text or calendar_data_node is None or not calendar_data_node.text:
+            if (
+                href_node is None
+                or not href_node.text
+                or calendar_data_node is None
+                or not calendar_data_node.text
+            ):
                 continue
             parsed = _parse_ical_event(
                 calendar_data_node.text,
@@ -503,7 +516,12 @@ class CalDavClient:
         )
         headers = {"Content-Type": "text/calendar; charset=utf-8"}
         async with get_httpx_client(timeout=60.0) as client:
-            response = await client.put(event_url, content=ics.encode("utf-8"), headers=headers, auth=(username, app_password))
+            response = await client.put(
+                event_url,
+                content=ics.encode("utf-8"),
+                headers=headers,
+                auth=(username, app_password),
+            )
             _ = response.raise_for_status()
         response_headers = dict(response.headers.items())
         etag = response_headers.get("ETag")
@@ -567,7 +585,9 @@ def _calendar_integration_to_credential(integration: CalendarIntegration) -> Int
         expires_at=integration.credentials.expires_at,
         scope=integration.credentials.scope,
         token_type=integration.credentials.token_type,
-        metadata=require_json_object(metadata.model_dump(mode="json"), "calendar.integration.metadata"),
+        metadata=require_json_object(
+            metadata.model_dump(mode="json"), "calendar.integration.metadata"
+        ),
         created_at=integration.created_at,
         updated_at=integration.updated_at,
     )
@@ -578,13 +598,19 @@ class CalendarService:
         self,
         oauth_service: OAuthService,
         service_client: ServiceClient,
+        calendar_sync: CalendarSyncConfig,
+        server: ServerConfig,
     ) -> None:
         self._oauth_service: OAuthService = oauth_service
         self._service_client: ServiceClient = service_client
+        self._calendar_sync: CalendarSyncConfig = calendar_sync
+        self._server: ServerConfig = server
         self._google_client: GoogleCalendarClient = GoogleCalendarClient()
 
     def _caldav_client_for(self, integration: CalendarIntegration) -> CalDavClient:
-        base_url = resolve_caldav_base_url(integration.provider, integration.settings.caldav_base_url)
+        base_url = resolve_caldav_base_url(
+            integration.provider, integration.settings.caldav_base_url
+        )
         return CalDavClient(base_url)
 
     async def _refresh_google_access_token(
@@ -636,12 +662,14 @@ class CalendarService:
             sync_outbound_enabled=True,
             notifications_enabled=True,
         )
-        metadata = CalendarIntegrationCredentialMetadata.model_validate(credential.metadata).model_copy(
-            update={"calendar_settings": cal_settings}
-        )
+        metadata = CalendarIntegrationCredentialMetadata.model_validate(
+            credential.metadata
+        ).model_copy(update={"calendar_settings": cal_settings})
         updated = credential.model_copy(
             update={
-                "metadata": require_json_object(metadata.model_dump(mode="json"), "calendar.integration.metadata"),
+                "metadata": require_json_object(
+                    metadata.model_dump(mode="json"), "calendar.integration.metadata"
+                ),
             }
         )
         await IntegrationCredential.upsert_by_credential_id(updated)
@@ -694,9 +722,7 @@ class CalendarService:
                 )
         if include_all_sources or CalendarEventSource.SYNC in include_sources:
             platform_event_ids = {
-                e.event_id
-                for e in local_events
-                if e.source == CalendarEventSource.PLATFORM
+                e.event_id for e in local_events if e.source == CalendarEventSource.PLATFORM
             }
             try:
                 merged_events.extend(
@@ -749,7 +775,10 @@ class CalendarService:
         if invited_emails:
             for email in invited_emails:
                 for member_user in await User.list_containing_email_ci_by_user_id_asc(email):
-                    if member_user.user_id in company_member_ids or company_id in member_user.companies:
+                    if (
+                        member_user.user_id in company_member_ids
+                        or company_id in member_user.companies
+                    ):
                         invited_ids.add(member_user.user_id)
         invited_ids.discard(organizer_user_id)
         return sorted(invited_ids)
@@ -791,7 +820,7 @@ class CalendarService:
                 notification=Notification(
                     type=NotificationType.CALENDAR_NEW_EVENT,
                     title="Приглашение на встречу",
-                    message=f"Вас пригласили на встречу \"{event.title}\" на {event_start_label}.",
+                    message=f'Вас пригласили на встречу "{event.title}" на {event_start_label}.',
                     service="calendar",
                     priority="normal",
                     data={
@@ -823,11 +852,10 @@ class CalendarService:
             prev_token = current.metadata.get(SYNC_LINK_TOKEN_META)
 
         if want_sync:
-            settings = get_settings()
-            public_base = settings.server.platform_public_base_url
+            public_base = self._server.platform_public_base_url
             if public_base is None or public_base.strip() == "":
                 raise ValueError(
-                    'Sync meeting requires server.platform_public_base_url in configuration.'
+                    "Sync meeting requires server.platform_public_base_url in configuration."
                 )
             invited = await self._resolve_invited_platform_user_ids(
                 company_id=company_id,
@@ -852,16 +880,16 @@ class CalendarService:
                 )
                 token = data.get("link_token")
                 if not isinstance(token, str) or token == "":
-                    raise ValueError('sync calls/links response has no link_token')
+                    raise ValueError("sync calls/links response has no link_token")
                 channel_id = data.get("channel_id")
                 if not isinstance(channel_id, str) or channel_id == "":
-                    raise ValueError('sync calls/links response has no channel_id')
+                    raise ValueError("sync calls/links response has no channel_id")
                 metadata[SYNC_LINK_TOKEN_META] = token
                 metadata[SYNC_CHANNEL_ID_META] = channel_id
                 metadata[SYNC_MEETING_FLAG_META] = "1"
                 join = data.get("join_url")
                 if not isinstance(join, str) or join == "":
-                    raise ValueError('sync calls/links response has no join_url')
+                    raise ValueError("sync calls/links response has no join_url")
                 return True, join
             patch_body: JsonObject = {
                 "scheduled_title": title,
@@ -879,16 +907,16 @@ class CalendarService:
             )
             token = data.get("link_token")
             if not isinstance(token, str) or token == "":
-                raise ValueError('sync calls/links response has no link_token')
+                raise ValueError("sync calls/links response has no link_token")
             channel_id = data.get("channel_id")
             if not isinstance(channel_id, str) or channel_id == "":
-                raise ValueError('sync calls/links response has no channel_id')
+                raise ValueError("sync calls/links response has no channel_id")
             metadata[SYNC_LINK_TOKEN_META] = token
             metadata[SYNC_CHANNEL_ID_META] = channel_id
             metadata[SYNC_MEETING_FLAG_META] = "1"
             join = data.get("join_url")
             if not isinstance(join, str) or join == "":
-                raise ValueError('sync calls/links response has no join_url')
+                raise ValueError("sync calls/links response has no join_url")
             return True, join
 
         if prev_token:
@@ -1022,14 +1050,16 @@ class CalendarService:
                 f"/sync/api/v1/calls/links/{token}",
             )
         await self._delete_external_links(event)
-        deleted = await CalendarEvent.delete_by_company_and_event(company_id=company_id, event_id=event_id)
+        deleted = await CalendarEvent.delete_by_company_and_event(
+            company_id=company_id, event_id=event_id
+        )
         if not deleted:
             raise RuntimeError(f"Failed to delete calendar event {event_id}")
 
     async def sync_meeting_reminder_recipient_user_ids(self, event: CalendarEvent) -> list[str]:
         organizer = event.created_by_user_id
         if organizer is None or organizer == "":
-            raise ValueError('Sync reminder requires created_by_user_id on the event.')
+            raise ValueError("Sync reminder requires created_by_user_id on the event.")
         invited = await self._resolve_invited_platform_user_ids(
             company_id=event.company_id,
             organizer_user_id=organizer,
@@ -1056,9 +1086,7 @@ class CalendarService:
             user_id=user_id,
         )
         return [
-            calendar_integration_from_credential(c)
-            for c in credentials
-            if c.service == "calendar"
+            calendar_integration_from_credential(c) for c in credentials if c.service == "calendar"
         ]
 
     async def connect_integration(
@@ -1148,6 +1176,7 @@ class CalendarService:
         resolution = await resolve_caldav_target(
             mail_domain=mail_domain,
             imap_host=imap_host,
+            calendar_sync=self._calendar_sync,
         )
         if resolution.kind == CaldavAutolinkKind.NEEDS_OAUTH:
             return CalendarAutolinkOutcome(
@@ -1231,7 +1260,9 @@ class CalendarService:
             company_id=company_id,
         )
 
-    async def disconnect_integration(self, user_id: str, company_id: str, integration_id: str) -> None:
+    async def disconnect_integration(
+        self, user_id: str, company_id: str, integration_id: str
+    ) -> None:
         deleted = await IntegrationCredential.delete_by_credential_id(
             credential_id=integration_id,
             company_id=company_id,
@@ -1270,7 +1301,9 @@ class CalendarService:
         if provider == CalendarProvider.GOOGLE:
             google_integration = integration
             if self._is_google_access_token_expired(google_integration.credentials):
-                google_integration = await self._refresh_google_access_token(integration=google_integration)
+                google_integration = await self._refresh_google_access_token(
+                    integration=google_integration
+                )
 
             async def _run_google_sync(current_integration: CalendarIntegration) -> tuple[int, int]:
                 imported_events = 0
@@ -1300,7 +1333,9 @@ class CalendarService:
             except httpx2.HTTPStatusError as error:
                 if error.response.status_code != 401:
                     raise
-                google_integration = await self._refresh_google_access_token(integration=google_integration)
+                google_integration = await self._refresh_google_access_token(
+                    integration=google_integration
+                )
                 imported, exported = await _run_google_sync(google_integration)
             return {"imported": imported, "exported": exported}
         if provider in CALDAV_PROVIDERS:
@@ -1565,7 +1600,11 @@ class CalendarService:
                 external_event_id=ext_id,
                 body=payload,
             )
-            refs = [ref for ref in event.external_refs if not (ref.provider == CalendarProvider.GOOGLE and ref.calendar_id == calendar_id)]
+            refs = [
+                ref
+                for ref in event.external_refs
+                if not (ref.provider == CalendarProvider.GOOGLE and ref.calendar_id == calendar_id)
+            ]
             refs.append(
                 CalendarExternalRef(
                     provider=CalendarProvider.GOOGLE,
@@ -1622,7 +1661,11 @@ class CalendarService:
                 external_event_id=ext_id,
                 event=event,
             )
-            refs = [ref for ref in event.external_refs if not (ref.provider == provider and ref.calendar_id == calendar_id)]
+            refs = [
+                ref
+                for ref in event.external_refs
+                if not (ref.provider == provider and ref.calendar_id == calendar_id)
+            ]
             refs.append(
                 CalendarExternalRef(
                     provider=provider,

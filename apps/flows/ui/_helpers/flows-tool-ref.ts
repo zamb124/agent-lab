@@ -59,7 +59,7 @@ export function toolRefNeedsRegistryFetch(raw: unknown) {
     if (raw.prompt) {
         return false;
     }
-    if (raw.type === 'llm_node') {
+    if (raw.node_type === 'llm_node') {
         return false;
     }
     if (raw.mcp_server_id) {
@@ -68,7 +68,7 @@ export function toolRefNeedsRegistryFetch(raw: unknown) {
     if (asString(raw.tool_id).startsWith('mcp:')) {
         return false;
     }
-    const toolType = asString(raw.type);
+    const toolType = asString(raw.node_type);
     if (toolType === 'mcp' || toolType === 'channel' || toolType === 'flow' || toolType === 'external_api' || toolType === 'remote_flow' || toolType === 'hitl_node') {
         return false;
     }
@@ -95,11 +95,11 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
     }
     const rid = asString(raw.tool_id).length > 0 ? asString(raw.tool_id) : toolId;
 
-    if (raw.prompt || raw.type === 'llm_node') {
-        return { ...raw, node_id: rid, type: 'llm_node' };
+    if (raw.prompt || raw.node_type === 'llm_node') {
+        return { ...raw, node_id: rid, node_type: 'llm_node' };
     }
 
-    const explicitType = asString(raw.type);
+    const explicitType = asString(raw.node_type);
     if (
         explicitType === 'mcp'
         || rid.startsWith('mcp:')
@@ -111,13 +111,13 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
         return {
             ...raw,
             node_id: rid,
-            type: 'mcp',
+            node_type: 'mcp',
             server_id: serverId,
             tool_name: toolName,
         };
     }
     if (explicitType === 'flow') {
-        const base: Record<string, unknown> = { ...raw, node_id: rid, type: 'flow' };
+        const base: Record<string, unknown> = { ...raw, node_id: rid, node_type: 'flow' };
         const fid = asString(base.flow_id);
         const outFlowId = fid.length > 0 ? fid : toolId;
         const sid = asString(base.branch_id);
@@ -125,16 +125,16 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
         return { ...base, flow_id: outFlowId, branch_id: outSkill };
     }
     if (explicitType === 'channel') {
-        return { ...raw, node_id: rid, type: 'channel' };
+        return { ...raw, node_id: rid, node_type: 'channel' };
     }
     if (explicitType === 'external_api') {
-        return { ...raw, node_id: rid, type: 'external_api' };
+        return { ...raw, node_id: rid, node_type: 'external_api' };
     }
     if (explicitType === 'remote_flow') {
-        return { ...raw, node_id: rid, type: 'remote_flow' };
+        return { ...raw, node_id: rid, node_type: 'remote_flow' };
     }
     if (explicitType === 'hitl_node') {
-        return { ...raw, node_id: rid, type: 'hitl_node' };
+        return { ...raw, node_id: rid, node_type: 'hitl_node' };
     }
     if (explicitType === 'code' || (typeof raw.code === 'string' && raw.code.length > 0)) {
         const nameFromName = asString(raw.name);
@@ -147,7 +147,7 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
                     : rid;
         const out: Record<string, unknown> = {
             node_id: rid,
-            type: 'code',
+            node_type: 'code',
             name: displayName,
             description: typeof raw.description === 'string' ? raw.description : '',
             code: typeof raw.code === 'string' ? raw.code : '',
@@ -197,7 +197,7 @@ export function registryToolItemToNode(t: unknown): Record<string, unknown> {
     if (itemType === 'flow') {
         return {
             node_id: toolId,
-            type: 'flow',
+            node_type: 'flow',
             name: displayTitle,
             description: typeof t.description === 'string' ? t.description : '',
             flow_id: toolId,
@@ -222,7 +222,7 @@ export function registryToolItemToNode(t: unknown): Record<string, unknown> {
         }
         return {
             node_id: toolId,
-            type: 'mcp',
+            node_type: 'mcp',
             name: displayTitle,
             description: typeof t.description === 'string' ? t.description : '',
             server_id: serverId,
@@ -245,7 +245,7 @@ export function registryToolItemToNode(t: unknown): Record<string, unknown> {
                 : 'none';
         return {
             node_id: toolId,
-            type: 'builtin',
+            node_type: 'builtin',
             builtin: true,
             tool_id: toolId,
             name: displayTitle,
@@ -260,7 +260,7 @@ export function registryToolItemToNode(t: unknown): Record<string, unknown> {
     }
     const out: Record<string, unknown> = {
         node_id: toolId,
-        type: 'code',
+        node_type: 'code',
         name: displayTitle,
         description: typeof t.description === 'string' ? t.description : '',
         code: typeof t.code === 'string' ? t.code : '',
@@ -348,7 +348,7 @@ export function nodeConfigToToolRef(node: unknown): Record<string, unknown> {
     if (nid.length === 0) {
         throw new Error('flows-tool-ref: node_id is required to save tool ref');
     }
-    if (asString(node.type) === 'mcp') {
+    if (asString(node.node_type) === 'mcp') {
         const { serverId, toolName } = _mcpFieldsFromRef(node, nid);
         const out: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(node)) {
@@ -358,7 +358,7 @@ export function nodeConfigToToolRef(node: unknown): Record<string, unknown> {
                 || k === 'server_id'
                 || k === 'tool_name'
                 || k === 'headers'
-                || k === 'type'
+                || k === 'node_type'
             ) {
                 continue;
             }
@@ -371,7 +371,7 @@ export function nodeConfigToToolRef(node: unknown): Record<string, unknown> {
         out.mcp_tool_name = toolName;
         return out;
     }
-    const nodeType = asString(node.type);
+    const nodeType = asString(node.node_type);
     if (nodeType === 'builtin' || node.builtin === true) {
         return { tool_id: nid };
     }

@@ -31,8 +31,6 @@ logger = get_logger(__name__)
 FCM_HOST = "https://fcm.googleapis.com"
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 
-_fcm_push_service: FcmPushService | None = None
-
 
 class FcmAccessTokenResponse(StrictBaseModel):
     access_token: str
@@ -106,10 +104,6 @@ class FcmPushService:
         if client is not None:
             await client.aclose()
             self._http_client = None
-
-    @property
-    def is_configured(self) -> bool:
-        return True
 
     async def _ensure_access_token(self) -> str:
         now = time.time()
@@ -244,23 +238,3 @@ def _json_value_to_fcm_data_value(value: JsonValue) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def init_fcm_push_service(
-    project_id: str,
-    client_email: str,
-    private_key_pem: str,
-    token_uri: str,
-) -> FcmPushService:
-    global _fcm_push_service
-    _fcm_push_service = FcmPushService(
-        project_id=project_id,
-        client_email=client_email,
-        private_key_pem=private_key_pem,
-        token_uri=token_uri,
-    )
-    return _fcm_push_service
-
-
-def get_fcm_push_service() -> FcmPushService | None:
-    return _fcm_push_service

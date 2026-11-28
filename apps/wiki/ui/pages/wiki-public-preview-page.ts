@@ -16,6 +16,7 @@ import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 
 interface WikiPublicPage {
     title?: unknown;
@@ -128,6 +129,7 @@ export class WikiPublicPreviewPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: block;
@@ -217,18 +219,14 @@ export class WikiPublicPreviewPage extends PlatformPage {
 
             .icon {
                 flex-shrink: 0;
-                font-size: 60px;
+                font-size: var(--text-3xl);
                 line-height: 1;
             }
 
             .title {
                 margin: 0;
                 min-width: 0;
-                font-size: 48px;
-                font-weight: var(--font-bold);
                 line-height: 1.12;
-                letter-spacing: -0.03em;
-                color: var(--text-primary);
             }
 
             .state {
@@ -254,12 +252,6 @@ export class WikiPublicPreviewPage extends PlatformPage {
                 }
                 .paper {
                     padding: var(--space-3) var(--space-4) var(--space-10);
-                }
-                .title {
-                    font-size: 32px;
-                }
-                .icon {
-                    font-size: 42px;
                 }
             }
         `,

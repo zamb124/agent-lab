@@ -94,10 +94,15 @@ pub enum A2aFrame {
         is_final: bool,
     },
     /// Артефакт с текстовыми чанками (основной носитель ответа LLM).
+    /// name — имя артефакта (response/reasoning/tool_call:id/tool_result:id),
+    /// data — data-part структурированных артефактов: носитель честного lifecycle
+    /// серверных инструментов (вызов+результат) для видимости в IDE.
     ArtifactUpdate {
         task_id: String,
         context_id: Option<String>,
         text: Option<String>,
+        name: Option<String>,
+        data: Option<serde_json::Value>,
     },
     /// Сообщение агента (обычно финальное).
     Message {
@@ -264,6 +269,13 @@ pub fn unwrap_frame(result: &serde_json::Value) -> Option<A2aFrame> {
             .get("artifact")
             .and_then(|a| a.get("parts"))
             .pipe(|p| extract_text(p));
+        // data-part структурированных артефактов: tool_call/tool_result несут
+        // {tool, args|result, tool_call_id} — канон emit_tool_call/emit_tool_result сервера.
+        let data = au
+            .get("artifact")
+            .and_then(|a| a.get("parts"))
+            .and_then(|p| p.as_array())
+            .and_then(|arr| arr.iter().find_map(|part| part.get("data").cloned()));
         return Some(A2aFrame::ArtifactUpdate {
             task_id: au.get("taskId").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
             context_id: au
@@ -271,6 +283,12 @@ pub fn unwrap_frame(result: &serde_json::Value) -> Option<A2aFrame> {
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
             text,
+            name: au
+                .get("artifact")
+                .and_then(|a| a.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            data,
         });
     }
     if let Some(msg) = result.get("message") {
@@ -397,6 +415,21 @@ pub struct A2aClient {
 pub enum PromptEvent {
     /// Текстовый чанк ответа агента.
     Text(String),
+    /// Серверный вызов инструмента — artifact tool_call:{id} с полными args.
+    /// Сырой факт стрима; перевод в протокольные обновления (Plan, tool visibility)
+    /// — обязанность поверхности, не клиента.
+    ServerToolCall {
+        tool_call_id: String,
+        name: String,
+        arguments: serde_json::Value,
+    },
+    /// Серверный результат инструмента — artifact tool_result:{id}: честное
+    /// завершение lifecycle, ноль эвристик тайминга.
+    ServerToolResult {
+        tool_call_id: String,
+        name: String,
+        result: serde_json::Value,
+    },
     /// Привязка durable-контекста — поверхность запоминает для продолжения сессии.
     ContextBound { context_id: String, task_id: String },
     /// Смена состояния задачи (working, input-required, ...).
@@ -424,6 +457,34 @@ impl A2aClient {
         self.conn.url(&format!("flows/api/v1/{}", self.flow_id))
     }
 
+    /// Единая серверная точка отмены платформы: tasks/cancel по A2A.
+    /// Вызывается ВСЕГДА вместе с локальным fast-path — отмена должна остановить
+    /// серверное исполнение (LLM-стрим, волну тулов, remote-детей), а не только
+    /// отображение в IDE. Fire-and-forget: поверхность не блокируется на сети.
+    pub async fn cancel_task(&self, task_id: &str) -> Result<(), String> {
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": protocol_id("rpc"),
+            "method": "CancelTask",
+            "params": { "id": task_id },
+        });
+        let response = self
+            .http
+            .post(self.a2a_url())
+            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("CancelTask request failed: {e:?}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            return Err(format!("CancelTask HTTP {status}: {text}"));
+        }
+        Ok(())
+    }
+
     /// POST тела с SSE-стримингом: callback получает кадры по мере прихода.
     /// Возвращает ошибку транспорта/протокола. Обработчик sync — поверхность
     /// сама решает threading (ACP однопоточный по дизайну протокола).
@@ -431,6 +492,19 @@ impl A2aClient {
         &self,
         body: &serde_json::Value,
         mut on_frame: impl FnMut(Result<A2aFrame, String>),
+    ) -> Result<(), String> {
+        self.post_streaming_cancellable(body, &mut on_frame, None).await
+    }
+
+    /// Стриминг с кооперативной отменой READ-фазы. Инвариант доставки: send-фаза
+    /// завершается всегда — по HTTP-семантике сервер прочитал тело POST до того,
+    /// как вернуть заголовки ответа, поэтому после успешного send() коммит дураблен
+    /// на платформе, а отмена прерывает лишь отображение потока, никогда — доставку.
+    pub async fn post_streaming_cancellable(
+        &self,
+        body: &serde_json::Value,
+        mut on_frame: impl FnMut(Result<A2aFrame, String>),
+        cancel: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     ) -> Result<(), String> {
         use futures_util::StreamExt;
         let response = self
@@ -450,7 +524,23 @@ impl A2aClient {
         }
         let mut parser = SseParser::new();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        loop {
+            // Чтение чанка гоняется с флагом отмены: брошенный bytes-stream лишь
+            // закрывает тело ответа — безопасно в любой точке, в отличие от send-фазы.
+            let chunk = {
+                let next = stream.next();
+                tokio::pin!(next);
+                match &cancel {
+                    Some(flag) => {
+                        tokio::select! {
+                            c = &mut next => c,
+                            _ = wait_cancel_flag(flag.clone()) => break,
+                        }
+                    }
+                    None => next.await,
+                }
+            };
+            let Some(chunk) = chunk else { break };
             let bytes = chunk.map_err(|e| format!("SSE stream error: {e}"))?;
             let text = String::from_utf8_lossy(&bytes);
             for data in parser.feed(&text) {
@@ -459,13 +549,6 @@ impl A2aClient {
                     Ok(None) => {}
                     Err(err) => on_frame(Err(err)),
                 }
-            }
-        }
-        for data in parser.flush() {
-            match parse_sse_frame(&data) {
-                Ok(Some(frame)) => on_frame(Ok(frame)),
-                Ok(None) => {}
-                Err(err) => on_frame(Err(err)),
             }
         }
         Ok(())
@@ -477,11 +560,23 @@ impl A2aClient {
         text: &str,
         context_id: Option<&str>,
         task_id: Option<&str>,
+        on_event: impl FnMut(PromptEvent),
+    ) -> Result<(), String> {
+        self.send_text_cancellable(text, context_id, task_id, on_event, None).await
+    }
+
+    /// Cancellable-вариант: отмена прерывает чтение потока генерации.
+    pub async fn send_text_cancellable(
+        &self,
+        text: &str,
+        context_id: Option<&str>,
+        task_id: Option<&str>,
         mut on_event: impl FnMut(PromptEvent),
+        cancel: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     ) -> Result<(), String> {
         let body = build_send_text_body(text, context_id, task_id);
         let mut last_state = String::new();
-        self.post_streaming(&body, |frame| {
+        self.post_streaming_cancellable(&body, |frame| {
             let frame = match frame {
                 Ok(f) => f,
                 Err(err) => {
@@ -494,6 +589,23 @@ impl A2aClient {
                     on_event(PromptEvent::ContextBound {
                         context_id: ctx.to_string(),
                         task_id: task.to_string(),
+                    });
+                }
+            }
+            if let A2aFrame::ArtifactUpdate { name: Some(an), data: Some(d), .. } = &frame {
+                // Канон сервера: artifact name tool_call:{id}/tool_result:{id} — единый
+                // честный канал lifecycle инструментов, ноль эвристик.
+                if let Some(id) = an.strip_prefix("tool_call:") {
+                    on_event(PromptEvent::ServerToolCall {
+                        tool_call_id: id.to_string(),
+                        name: d.get("tool").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                        arguments: d.get("args").cloned().unwrap_or(serde_json::Value::Null),
+                    });
+                } else if let Some(id) = an.strip_prefix("tool_result:") {
+                    on_event(PromptEvent::ServerToolResult {
+                        tool_call_id: id.to_string(),
+                        name: d.get("tool").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                        result: d.get("result").cloned().unwrap_or(serde_json::Value::Null),
                     });
                 }
             }
@@ -517,26 +629,215 @@ impl A2aClient {
                 }
                 _ => {}
             }
-        })
+        }, cancel)
         .await
     }
 
     /// Discovery агентов компании — для выбора в IDE (Lara по умолчанию).
-    pub async fn list_flows(&self) -> Result<Vec<FlowInfo>, String> {
+    /// A2A-native ListTasks: каталог разговоров пользователя строго в протоколе —
+    /// ноль REST-обходов. Сервер скоупит по владельцу из токена (приватность по
+    /// построению) и по flow из URL — разговоры перечисляются per-agent, что точно
+    /// соответствует модели сессий IDE. Возвращает (task_id, context_id, state, timestamp).
+    pub async fn list_tasks(
+        &self,
+        page_size: u32,
+        page_token: Option<&str>,
+    ) -> Result<Vec<(String, String, String, Option<String>)>, String> {
+        let mut params = serde_json::json!({ "pageSize": page_size });
+        if let Some(token) = page_token {
+            params["pageToken"] = serde_json::Value::String(token.to_string());
+        }
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": protocol_id("rpc"),
+            "method": "ListTasks",
+            "params": params,
+        });
         let response = self
             .http
-            .get(self.conn.url("flows/api/v1/flows?limit=200"))
+            .post(self.a2a_url())
+            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("ListTasks request failed: {e:?}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            return Err(format!("ListTasks HTTP {status}: {text}"));
+        }
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("ListTasks parse failed: {e:?}"))?;
+        if let Some(error) = body.get("error") {
+            return Err(format!("ListTasks rpc error: {error}"));
+        }
+        let result = body.get("result").cloned().unwrap_or(serde_json::Value::Null);
+        let mut out = Vec::new();
+        // ListTasksResponse: поле tasks — массив Task-объектов протокола.
+        let tasks = result
+            .get("tasks")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        for task in tasks {
+            let task_id = task.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            let context_id = task
+                .get("contextId")
+                .or_else(|| task.get("context_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let status = task.get("status").cloned().unwrap_or(serde_json::Value::Null);
+            let state = status
+                .get("state")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let timestamp = status
+                .get("timestamp")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if !task_id.is_empty() {
+                out.push((task_id, context_id, state, timestamp));
+            }
+        }
+        Ok(out)
+    }
+
+    /// GetTask по A2A: id может быть и task_id, и context_id — серверный контракт
+    /// резолвит контекст в последний task. Источник replay истории для session/load.
+    /// Возвращает (task_id, context_id, история сообщений role+text по порядку).
+    pub async fn get_task_history(
+        &self,
+        task_or_context_id: &str,
+    ) -> Result<(String, String, Vec<(String, String)>), String> {
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": protocol_id("rpc"),
+            "method": "GetTask",
+            "params": { "id": task_or_context_id },
+        });
+        let response = self
+            .http
+            .post(self.a2a_url())
+            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("GetTask request failed: {e:?}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            return Err(format!("GetTask HTTP {status}: {text}"));
+        }
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("GetTask parse failed: {e:?}"))?;
+        if let Some(error) = body.get("error") {
+            return Err(format!("GetTask rpc error: {error}"));
+        }
+        let result = body.get("result").cloned().unwrap_or(serde_json::Value::Null);
+        let task_id = result
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let context_id = result
+            .get("contextId")
+            .or_else(|| result.get("context_id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let mut history = Vec::new();
+        if let Some(messages) = result.get("history").and_then(|v| v.as_array()) {
+            for message in messages {
+                let role = message
+                    .get("role")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                if let Some(text) = extract_text(message.get("parts")) {
+                    history.push((role, text));
+                }
+            }
+        }
+        Ok((task_id, context_id, history))
+    }
+
+    /// Канонический REST-mirror GET: платформа даёт HTTP-зеркало каждой команды
+    /// именно для SDK/CLI/интеграций — desktop-клиент этот класс потребителя.
+    /// Единая точка: auth, ошибки, разбор — ноль дублирования в доменных методах.
+    async fn rest_get(&self, path: &str) -> Result<serde_json::Value, String> {
+        let response = self
+            .http
+            .get(self.conn.url(path))
             .header("Authorization", format!("Bearer {}", self.conn.api_key))
             .send()
             .await
-            .map_err(|e| format!("flows list failed: {e}"))?;
+            .map_err(|e| format!("GET {path} failed: {e}"))?;
         if !response.status().is_success() {
-            return Err(format!("flows list HTTP {}", response.status()));
+            return Err(format!("GET {path} HTTP {}", response.status()));
         }
-        let payload: serde_json::Value = response
-            .json()
+        response.json().await.map_err(|e| format!("GET {path} bad payload: {e}"))
+    }
+
+    /// REST-mirror POST — тот же payload что WS-команда по канону платформы.
+    async fn rest_post(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+        let response = self
+            .http
+            .post(self.conn.url(path))
+            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .json(&body)
+            .send()
             .await
-            .map_err(|e| format!("bad flows payload: {e}"))?;
+            .map_err(|e| format!("POST {path} failed: {e}"))?;
+        if !response.status().is_success() {
+            return Err(format!("POST {path} HTTP {}", response.status()));
+        }
+        response.json().await.map_err(|e| format!("POST {path} bad payload: {e}"))
+    }
+
+    /// Открытые задачи пользователя — worktracker REST-mirror (канон CLI-доступа).
+    /// exclude_terminal: завершённые не показываем — список рабочий, не архив.
+    pub async fn list_work_items(&self, limit: usize) -> Result<Vec<serde_json::Value>, String> {
+        let payload = self
+            .rest_get(&format!("worktracker/api/v1/work-items?limit={limit}&exclude_terminal=true"))
+            .await?;
+        Ok(payload
+            .get("items")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// Создание задачи — WorkItemCreateRequest канона: title обязателен, остальное default.
+    pub async fn create_work_item(&self, title: &str) -> Result<serde_json::Value, String> {
+        self.rest_post(
+            "worktracker/api/v1/work-items",
+            serde_json::json!({"title": title}),
+        )
+        .await
+    }
+
+    /// Последние документы пользователя — office REST-mirror, сортировка updated_at desc каноном.
+    pub async fn list_documents(&self) -> Result<Vec<serde_json::Value>, String> {
+        let payload = self.rest_get("office/api/v1/documents").await?;
+        // OfficeDocumentListResponse: items или documents — оба ключа встречаются в каноне ответов списков.
+        Ok(payload
+            .get("items")
+            .or_else(|| payload.get("documents"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub async fn list_flows(&self) -> Result<Vec<FlowInfo>, String> {
+        let payload = self.rest_get("flows/api/v1/flows?limit=200").await?;
         let items = payload
             .get("items")
             .or_else(|| payload.get("flows"))
@@ -565,20 +866,7 @@ impl A2aClient {
     // ---------- client-tools dispatch ----------
 
     pub async fn client_tools_pending(&self) -> Result<Vec<ClientToolPendingItem>, String> {
-        let response = self
-            .http
-            .get(self.conn.url("flows/api/v1/client-tools/pending"))
-            .header("Authorization", format!("Bearer {}", self.conn.api_key))
-            .send()
-            .await
-            .map_err(|e| format!("pending request failed: {e}"))?;
-        if !response.status().is_success() {
-            return Err(format!("pending HTTP {}", response.status()));
-        }
-        let payload: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| format!("bad pending payload: {e}"))?;
+        let payload = self.rest_get("flows/api/v1/client-tools/pending").await?;
         let items = payload
             .get("items")
             .and_then(|v| v.as_array())
@@ -643,10 +931,24 @@ impl A2aClient {
         context_id: &str,
         task_id: &str,
         results: &[LocalToolResultWire],
+        on_event: impl FnMut(PromptEvent),
+    ) -> Result<(), String> {
+        self.send_tool_results_streaming_cancellable(context_id, task_id, results, on_event, None)
+            .await
+    }
+
+    /// Cancellable-вариант коммита: send-фаза дурабельна всегда (инвариант
+    /// once-claimed-always-committed), отмена прерывает лишь чтение потока ответа.
+    pub async fn send_tool_results_streaming_cancellable(
+        &self,
+        context_id: &str,
+        task_id: &str,
+        results: &[LocalToolResultWire],
         mut on_event: impl FnMut(PromptEvent),
+        cancel: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     ) -> Result<(), String> {
         let body = build_client_tool_results_body(context_id, task_id, results);
-        self.post_streaming(&body, |frame| {
+        self.post_streaming_cancellable(&body, |frame| {
             let frame = match frame {
                 Ok(f) => f,
                 Err(err) => {
@@ -659,6 +961,23 @@ impl A2aClient {
                     on_event(PromptEvent::ContextBound {
                         context_id: ctx.to_string(),
                         task_id: task.to_string(),
+                    });
+                }
+            }
+            if let A2aFrame::ArtifactUpdate { name: Some(an), data: Some(d), .. } = &frame {
+                // Канон сервера: artifact name tool_call:{id}/tool_result:{id} — единый
+                // честный канал lifecycle инструментов, ноль эвристик.
+                if let Some(id) = an.strip_prefix("tool_call:") {
+                    on_event(PromptEvent::ServerToolCall {
+                        tool_call_id: id.to_string(),
+                        name: d.get("tool").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                        arguments: d.get("args").cloned().unwrap_or(serde_json::Value::Null),
+                    });
+                } else if let Some(id) = an.strip_prefix("tool_result:") {
+                    on_event(PromptEvent::ServerToolResult {
+                        tool_call_id: id.to_string(),
+                        name: d.get("tool").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                        result: d.get("result").cloned().unwrap_or(serde_json::Value::Null),
                     });
                 }
             }
@@ -678,8 +997,16 @@ impl A2aClient {
                 A2aFrame::Task { state: Some(s), .. } => on_event(PromptEvent::StateChanged(s.clone())),
                 _ => {}
             }
-        })
+        }, cancel)
         .await
+    }
+}
+
+/// Кооперативное ожидание флага отмены в core: опрос каждые 30мс — для read-фаз
+/// SSE-потоков; send-фазы никогда не прерываются (инвариант доставки).
+async fn wait_cancel_flag(flag: std::rc::Rc<std::cell::Cell<bool>>) {
+    while !flag.get() {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     }
 }
 

@@ -18,10 +18,8 @@ _CALL_PATH = "/capability-gateway/api/v1/capabilities/call"
 class CapabilityGatewayClient:
     """REST client for capability-gateway documentation and capability calls."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     async def get_documentation(self, language: CapabilityLanguage) -> CapabilityDocumentation:
         raw = await self._http.get(

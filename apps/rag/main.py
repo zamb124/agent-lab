@@ -34,13 +34,14 @@ async def rag_http_lifecycle(
     settings: RAGSettings,
     files_service: FilesService,
     billing_service: BillingService,
+    text_transform_service: TextTransformService,
 ) -> AsyncIterator[None]:
     """Провайдер и persist ассетов FileReader, пока rag включён."""
     logger.info("rag.service")
     if settings.rag.enabled:
         _ = get_rag_provider(settings=settings, billing_service=billing_service)
         FileReader.configure_asset_persist(files_service)
-        FileReader.configure_text_transform(TextTransformService(billing_service))
+        FileReader.configure_text_transform(text_transform_service)
         logger.info("rag.startup.default_provider", provider=settings.rag.default_provider)
         enabled_providers = [
             name for name, config in settings.rag.providers.items() if config.enabled

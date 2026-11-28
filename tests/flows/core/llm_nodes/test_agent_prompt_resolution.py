@@ -9,7 +9,6 @@
 
 Примечание: В тестах переменные flow передаются в state["variables"].
 """
-
 from datetime import datetime
 
 import pytest
@@ -18,6 +17,7 @@ from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
+from core.config import get_settings
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
@@ -28,7 +28,7 @@ def flow_config():
     """Базовый конфиг агента."""
     return NodeConfig(
         node_id="test_agent",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Test Agent",
         description="Agent for testing prompt resolution",
         prompt="",
@@ -44,8 +44,8 @@ def runner(flow_config, di):
         tools=[],
         llm=None,
         prompt="",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,  # pyright: ignore[reportArgumentType]
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,  # pyright: ignore[reportArgumentType]
+    image_gen=get_settings().image_gen)
 
 
 @pytest.fixture(autouse=True)

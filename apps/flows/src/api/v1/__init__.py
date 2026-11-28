@@ -29,6 +29,7 @@ from .prompts import router as prompts_router
 from .registry import router as registry_router
 from .resources import router as resources_router
 from .schema import router as schema_router
+from .client_tools import router as client_tools_router
 from .sessions import router as sessions_router
 from .tasks import router as tasks_router
 from .tool_runtime import router as tool_runtime_router
@@ -53,6 +54,7 @@ api_v1_router.include_router(certificate_router, prefix="/certificate")
 api_v1_router.include_router(evaluation_router, prefix="/evaluation")
 api_v1_router.include_router(metadata_router, prefix="/metadata")
 api_v1_router.include_router(nodes_router, prefix="/nodes")
+api_v1_router.include_router(client_tools_router, prefix="/client-tools")
 api_v1_router.include_router(sessions_router, prefix="/sessions")
 api_v1_router.include_router(tools_router, prefix="/tools")
 api_v1_router.include_router(tool_runtime_router, prefix="/tool-runtime")

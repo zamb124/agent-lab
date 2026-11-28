@@ -31,12 +31,12 @@ router = APIRouter(tags=["resources"])
 @router.get("/", response_model=OffsetPage[ResourceDefinition])
 async def list_resources(
     di: Di,
-    resource_type: Annotated[ResourceType | None, Query(alias="type")] = None,
+    resource_type: Annotated[ResourceType | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OffsetPage[ResourceDefinition]:
     return await op_flows_resources_list(
-        ResourceListPayload(limit=limit, offset=offset, type=resource_type),
+        ResourceListPayload(limit=limit, offset=offset, resource_type=resource_type),
         user=require_context().user,
         di=di,
     )

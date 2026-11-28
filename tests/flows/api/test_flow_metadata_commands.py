@@ -62,8 +62,8 @@ async def test_node_types_rest_and_op_share_payload(
     )
     assert http_resp.status_code == 200, http_resp.text
     http_body = ListResponse[FlowNodeTypeCard].model_validate(http_resp.json())
-    static_types = {card.type for card in FLOW_NODE_TYPE_CARDS}
-    listed_types = {card.type for card in http_body.items}
+    static_types = {card.node_type for card in FLOW_NODE_TYPE_CARDS}
+    listed_types = {card.node_type for card in http_body.items}
     assert static_types <= listed_types
     with _system_scope(system_user_id) as user:
         listed = await op_flows_node_types(

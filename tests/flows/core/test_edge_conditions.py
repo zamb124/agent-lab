@@ -60,7 +60,7 @@ def patch_node(
     di: FlowsDi,
 ) -> StatePatchNode:
     config = require_json_object(
-        {"type": "test_state_patch", "patch": dict(patch)},
+        {"node_type": "test_state_patch", "patch": dict(patch)},
         f"nodes.{node_id}",
     )
     return StatePatchNode(node_id=node_id, config=config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
@@ -90,7 +90,7 @@ def make_flow(
 @pytest.mark.usefixtures("app")
 class TestStrictConditionContract:
     def test_node_config_requires_explicit_type(self, di: FlowsDi) -> None:
-        with pytest.raises(ValueError, match="config.type is required"):
+        with pytest.raises(ValueError, match="config.node_type is required"):
             _ = StatePatchNode(node_id="bad", config={"patch": {}}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
 
     @pytest.mark.asyncio
@@ -102,8 +102,8 @@ class TestStrictConditionContract:
                     "name": "Test",
                     "entry": "start",
                     "nodes": {
-                        "start": {"type": "code", "code": "async def run(args, state): return state"},
-                        "order": {"type": "code", "code": "async def run(args, state): return state"},
+                        "start": {"node_type": "code", "code": "async def run(args, state): return state"},
+                        "order": {"node_type": "code", "code": "async def run(args, state): return state"},
                     },
                     "edges": [
                         {"from_node": "start", "to_node": "order", "condition": "route == 'order'"}

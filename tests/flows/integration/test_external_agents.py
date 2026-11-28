@@ -50,7 +50,7 @@ class TestFlowDiscoveryService:
 
         agent = FlowConfig(
             flow_id="test_agent_1",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://test-agent:8080",
             name="Test Agent 1",
             status=ExternalAgentStatus.ACTIVE,
@@ -73,14 +73,14 @@ class TestFlowDiscoveryService:
 
         agent_active = FlowConfig(
             flow_id="active_agent",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://active:8080",
             name="Active Agent",
             status=ExternalAgentStatus.ACTIVE,
         )
         agent_inactive = FlowConfig(
             flow_id="inactive_agent",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://inactive:8080",
             name="Inactive Agent",
             status=ExternalAgentStatus.INACTIVE,
@@ -91,7 +91,7 @@ class TestFlowDiscoveryService:
 
         # Фильтруем external агентов по статусу
         all_agents = await FlowConfig.list(limit=10000)
-        active_agents = [a for a in all_agents if a.type == FlowType.EXTERNAL and a.status == ExternalAgentStatus.ACTIVE]
+        active_agents = [a for a in all_agents if a.flow_type == FlowType.EXTERNAL and a.status == ExternalAgentStatus.ACTIVE]
         agent_ids = [a.flow_id for a in active_agents]
 
         assert "active_agent" in agent_ids
@@ -106,7 +106,7 @@ class TestFlowDiscoveryService:
 
         agent = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=url,
             name="URL Test Agent",
             status=ExternalAgentStatus.ACTIVE,
@@ -117,7 +117,7 @@ class TestFlowDiscoveryService:
         all_agents = await FlowConfig.list(limit=10000)
         found = None
         for a in all_agents:
-            if a.type == FlowType.EXTERNAL and a.url == url:
+            if a.flow_type == FlowType.EXTERNAL and a.url == url:
                 found = a
                 break
         assert found is not None
@@ -129,7 +129,7 @@ class TestFlowDiscoveryService:
 
         agent = FlowConfig(
             flow_id="health_test_agent",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://health-test:8080",
             name="Health Test Agent",
             status=ExternalAgentStatus.ACTIVE,
@@ -230,7 +230,7 @@ class TestExternalAgentsAPI:
 
         agent = FlowConfig(
             flow_id="api_test_agent",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://api-test:8080",
             name="API Test Agent",
             status=ExternalAgentStatus.ACTIVE,
@@ -251,7 +251,7 @@ class TestExternalAgentsAPI:
 
         agent = FlowConfig(
             flow_id="delete_test_agent",
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url="http://delete-test:8080",
             name="Delete Test Agent",
             status=ExternalAgentStatus.ACTIVE,

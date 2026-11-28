@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod client_tools;
 pub mod ide_exec;
+pub mod slash_commands;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,6 +28,16 @@ pub struct SessionState {
     /// wave-исполнение и allow_always-флип пишут и читают одну ячейку, поэтому
     /// смена режима mid-turn применяется со следующего tool call (явная семантика протокола).
     pub permission_mode: std::rc::Rc<std::cell::RefCell<linnex_core::permission::PermissionMode>>,
+    /// Кооперативная отмена turn'а: session/cancel выставляет флаг, исполнение
+    /// проверяет на границах (стрим, каждый tool call, ожидание терминала).
+    pub cancelled: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Идёт ли turn прямо сейчас: cancel вне активного turn'а отбрасывается
+    /// конструктивно — stale cancel прошлого turn'а не может убить новый.
+    pub turn_active: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Поколение turn'а: перебивание новым prompt'ом инкрементирует, guard старого
+    /// turn'а при выходе НЕ снимает turn_active, если уже начался более новый —
+    /// иначе выход перебитого turn'а гасил бы активность перебивающего.
+    pub turn_generation: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
 /// Зафиксированные возможности IDE-клиента из initialize — основа гибридного
@@ -47,6 +58,9 @@ pub struct AgentState {
     pub host: Option<String>,
     /// Кэш discovery агентов компании (flow_id выбранного по умолчанию).
     pub default_flow_id: Option<String>,
+    /// Пользователь платформы из профиля входа — приватные фильтры API
+    /// (session/list показывает только СВОИ разговоры, не компании).
+    pub user_id: Option<String>,
     /// Capabilities клиента из initialize — фиксируются один раз на процесс.
     pub client_caps: ClientCaps,
 }
@@ -60,6 +74,7 @@ pub fn new_shared_state() -> SharedState {
         api_key: None,
         host: None,
         default_flow_id: None,
+        user_id: None,
         client_caps: ClientCaps::default(),
     }))
 }

@@ -154,7 +154,7 @@ class TestExternalAPINode:
     async def test_create_external_api_node(self, di):
         """Создание ExternalAPINode."""
         node_config = {
-            "type": "external_api",
+            "node_type": "external_api",
             "name": "Echo API",
             "url": "http://test/echo",
             "method": "POST",
@@ -181,7 +181,7 @@ class TestExternalAPINode:
         node = ExternalAPINode(
             node_id="echo_node",
             config={
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "http://test/echo",
                 "method": "POST",
                 "body_template": '{"message": "@state:message"}',
@@ -217,7 +217,7 @@ class TestExternalAPINode:
         node = ExternalAPINode(
             node_id="clarify_node",
             config={
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "http://test/clarify",
                 "method": "POST",
                 "body_template": "{}",
@@ -249,7 +249,7 @@ class TestExternalAPINode:
         node = ExternalAPINode(
             node_id="auth_node",
             config={
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "http://test/auth",
                 "method": "POST",
                 "headers": {"Authorization": "@var:auth_token"},
@@ -393,7 +393,7 @@ class TestFlowWithExternalAPI:
             entry="api_call",
             nodes={
                 "api_call": {
-                    "type": "external_api",
+                    "node_type": "external_api",
                     "url": "http://test/process",
                     "method": "POST",
                     "body_template": "{}",

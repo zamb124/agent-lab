@@ -45,7 +45,6 @@ async def test_require_balance_zero_blocks(
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=_minimal_base_prices(),
-        shared_storage=None,
         balance_enforcement_enabled=True,
         balance_enforcement_exempt_company_ids=[],
     )
@@ -65,7 +64,6 @@ async def test_require_balance_system_exempt(frontend_di) -> None:
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=_minimal_base_prices(),
-        shared_storage=None,
         balance_enforcement_enabled=True,
         balance_enforcement_exempt_company_ids=[SYSTEM_COMPANY_ID],
     )
@@ -91,7 +89,6 @@ async def test_require_balance_disabled_noop(frontend_di, unique_id, system_user
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=_minimal_base_prices(),
-        shared_storage=None,
         balance_enforcement_enabled=False,
         balance_enforcement_exempt_company_ids=[],
     )
@@ -126,7 +123,6 @@ async def test_require_balance_zero_blocks_guest_runtime(
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=_minimal_base_prices(),
-        shared_storage=None,
         balance_enforcement_enabled=True,
         balance_enforcement_exempt_company_ids=[],
     )

@@ -15,7 +15,7 @@ import hashlib
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from core.config import get_settings
+from core.platform_brand.resolver import require_brand_resolver
 
 _SECRET_MASK_VISIBLE_TAIL = 4
 
@@ -26,10 +26,10 @@ def _derive_fernet_key() -> bytes:
     Любой непустой источник годится: пере-выпуск секрета приведёт к невозможности расшифровать
     старые токены — это намеренно (миграционный сценарий — отдельный тулинг).
     """
-    settings = get_settings()
+    auth = require_brand_resolver().auth
     candidates = (
-        settings.auth.jwt_secret_key,
-        settings.auth.secret_key,
+        auth.jwt_secret_key,
+        auth.secret_key,
     )
     for raw in candidates:
         if raw is not None and raw.strip():

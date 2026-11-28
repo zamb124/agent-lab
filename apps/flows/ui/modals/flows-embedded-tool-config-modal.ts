@@ -159,7 +159,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         return {
             id,
             name: typeof name === 'string' && name.length > 0 ? name : id,
-            type: asString(node.type),
+            type: asString(node.node_type),
         };
     }
 
@@ -428,7 +428,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
             }
             const kind = 'kind' in editor && typeof editor.kind === 'string' ? editor.kind : '';
             if (kind === 'output') {
-                const nodeType = asString(next.type);
+                const nodeType = asString(next.node_type);
                 const field = nodeType === 'mcp' || nodeType === 'external_api'
                     ? 'state_mapping'
                     : 'output_mapping';

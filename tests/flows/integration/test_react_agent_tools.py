@@ -64,7 +64,7 @@ def helper_node_config(unique_id):
     """Helper node конфиг для использования как tool."""
     return {
         "node_id": f"helper_node_{unique_id}",
-        "type": "llm_node",
+        "node_type": "llm_node",
         "name": "Helper Node",
         "description": "Помощник - отвечает на простые вопросы",
         "prompt": "Ты помощник. Отвечай: 'Помощь оказана!'",
@@ -92,7 +92,7 @@ class TestInlineReactAgentWithTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй greeter_inline чтобы поприветствовать пользователя.",
                     "tools": [inline_tool_config],
                 }
@@ -126,7 +126,7 @@ class TestInlineReactAgentWithTools:
         flow_id = f"test_node_tool_{unique_id}"
         helper_tool_config = {
             "tool_id": helper_node_config["node_id"],
-            "type": "llm_node",
+            "node_type": "llm_node",
             "name": helper_node_config["name"],
             "description": helper_node_config["description"],
             "parameters_schema": QUERY_PARAMETERS_SCHEMA,
@@ -139,7 +139,7 @@ class TestInlineReactAgentWithTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй helper_node для помощи пользователю.",
                     "tools": [helper_tool_config],
                 }
@@ -193,7 +193,7 @@ class TestInlineReactAgentWithTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй калькулятор для вычислений.",
                     "tools": [inline_tool_config],
                 }
@@ -237,7 +237,7 @@ class TestInlineReactAgentWithTools:
         db_tool_id = f"calc_mixed_{unique_id}"
         helper_tool_config = {
             "tool_id": helper_node_config["node_id"],
-            "type": "llm_node",
+            "node_type": "llm_node",
             "name": helper_node_config["name"],
             "description": helper_node_config["description"],
             "parameters_schema": QUERY_PARAMETERS_SCHEMA,
@@ -256,7 +256,7 @@ class TestInlineReactAgentWithTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "У тебя есть greeter, helper и calculator. Используй их.",
                     "tools": [inline_tool_config, helper_tool_config, calc_tool_config],
                 }
@@ -301,7 +301,7 @@ class TestToolExecutionResults:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй sum_tool для сложения чисел.",
                     "tools": [
                         {
@@ -350,7 +350,7 @@ class TestToolExecutionResults:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй greet_user.",
                     "tools": [
                         {
@@ -394,7 +394,7 @@ class TestToolExecutionResults:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй tools последовательно.",
                     "tools": [
                         {

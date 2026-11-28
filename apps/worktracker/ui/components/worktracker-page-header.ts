@@ -4,6 +4,7 @@
 
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 
 export class WorktrackerPageHeader extends PlatformElement {
@@ -19,13 +20,14 @@ export class WorktrackerPageHeader extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 flex-shrink: 0;
-                margin-bottom: var(--space-4);
+                margin-bottom: var(--space-6);
             }
             .row {
                 display: flex;
@@ -34,11 +36,6 @@ export class WorktrackerPageHeader extends PlatformElement {
                 min-height: 40px;
             }
             .title {
-                font-size: var(--text-2xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                letter-spacing: var(--tracking-tight);
-                margin: 0;
                 flex: 1;
                 min-width: 0;
             }

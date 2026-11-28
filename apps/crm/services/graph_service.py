@@ -591,10 +591,12 @@ class GraphService:
         _ = await self._require_viewable_entity(entity_id, user_id)
 
         direction_map = await self._build_direction_map()
-        touching = Relationship.query_touching(entity_id)
+        namespace_filter = None
         if rel_namespace is not None and rel_namespace.strip() != "":
-            touching = touching.filter(namespace=rel_namespace)
-        relationships = await touching.all()
+            namespace_filter = rel_namespace
+        relationships = await Relationship.list_touching_unordered(
+            entity_id, namespace=namespace_filter
+        )
 
         if relationship_type:
             relationships = [r for r in relationships if r.relationship_type == relationship_type]
@@ -667,10 +669,10 @@ class GraphService:
 
     async def _build_direction_map(self) -> _RelationshipDirectionMap:
         """Строит карту направленности для быстрого доступа."""
-        relationship_types = await RelationshipType.query_by_system_in_company(
+        relationship_types = await RelationshipType.list_by_type_id_asc(
             require_active_company().company_id,
             include_system=True,
-        ).order_by("type_id").all()
+        )
 
         direction_map: _RelationshipDirectionMap = {}
         for rt in relationship_types:

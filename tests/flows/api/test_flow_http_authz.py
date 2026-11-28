@@ -31,7 +31,7 @@ async def test_restricted_flow_hidden_from_member_without_group(
         permission=[group_name],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -122,7 +122,7 @@ async def test_restricted_flow_visible_to_platform_admin_via_fga(
         permission=[group_name],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },

@@ -525,7 +525,7 @@ export class CRMNoteCardView extends PlatformElement {
                 filter: brightness(1.1);
             }
             .round-btn:disabled {
-                opacity: 0.4;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
 
@@ -547,7 +547,7 @@ export class CRMNoteCardView extends PlatformElement {
                 transition: filter var(--motion-duration-micro), background var(--motion-duration-micro);
             }
             .pill-btn:hover:not(:disabled) { filter: brightness(1.05); }
-            .pill-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+            .pill-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .pill-btn.ghost {
                 background: var(--crm-note-action-bg);
                 color: var(--text-primary);
@@ -597,7 +597,7 @@ export class CRMNoteCardView extends PlatformElement {
                 filter: brightness(1.02);
             }
             .note-markdown-format-btn:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .note-markdown-format-btn svg {

@@ -4,8 +4,8 @@ from typing import override
 
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
 from core.ai.models import AIModelRecord
+from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import AICapability
-from core.config import BaseSettings
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue, require_json_object
 
@@ -39,7 +39,7 @@ def _caila_capabilities(model_id: str) -> tuple[AICapability, ...]:
 
 
 class CailaModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
-    def __init__(self, settings: BaseSettings | None = None) -> None:
+    def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("caila", settings)
 
     @override
@@ -109,7 +109,7 @@ class CailaModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
             is_free=None,
             free_reason=None,
             metadata_status="discovered",
-            raw=item,
+            payload=item,
         )
 
 

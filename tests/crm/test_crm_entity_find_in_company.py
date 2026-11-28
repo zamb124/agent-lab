@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -11,6 +10,7 @@ from apps.crm.models.crm_entity import CRMEntity
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
+from core.pagination import encode_cursor
 from core.types import JsonObject
 
 
@@ -537,7 +537,7 @@ async def test_cursor_page_orders_newest_first_and_hides_other_company(unique_id
     assert [row.entity_id for row in first.items] == [newer_id]
     assert first.has_more is True
     assert first.prev_cursor is None
-    assert first.next_cursor is not None
+    assert first.next_cursor == encode_cursor(first.items[0].created_at, first.items[0].entity_id)
     second = await CRMEntity.cursor_page_by_created_at_and_entity_id_desc(
         entity_type="note",
         namespace=namespace,
@@ -547,13 +547,13 @@ async def test_cursor_page_orders_newest_first_and_hides_other_company(unique_id
     )
     assert [row.entity_id for row in second.items] == [older_id]
     assert second.has_more is False
-    bad_cursor = base64.urlsafe_b64encode(b'{"ts": 1, "id": "x"}').decode()
-    with pytest.raises(ValueError, match="Cursor payload has invalid shape"):
+    assert second.next_cursor is None
+    with pytest.raises(ValueError, match="Invalid cursor"):
         _ = await CRMEntity.cursor_page_by_created_at_and_entity_id_desc(
             entity_type="note",
             namespace=namespace,
             company_id=company_id,
-            cursor=bad_cursor,
+            cursor="not-a-cursor",
         )
     for entity_id in (older_id, newer_id, foreign_id):
         removed = await CRMEntity.delete_returning(entity_id)

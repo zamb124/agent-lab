@@ -239,7 +239,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 outline-offset: 1px;
             }
             .avatar-overlay-btn:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .avatar-file-input {

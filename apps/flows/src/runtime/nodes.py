@@ -99,6 +99,7 @@ from apps.flows.src.runtime.llm_resource_config import (
     resolve_llm_config_with_resource_key,
 )
 from apps.flows.src.runtime.runners import LlmNodeRunner
+from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.services.code_agent_source_service import CodeAgentSourceService
 from apps.flows.src.services.datasources.executors import build_datasource_executors
 from apps.flows.src.services.external_api_client import ExternalAPIClient
@@ -109,6 +110,7 @@ from apps.flows.src.services.hitl_conversation_service import HitlConversationSe
 from apps.flows.src.services.hitl_work_item_service import (
     HANDOFF_PREVIEW_MAX_LEN,
     HitlWorkItemService,
+    hitl_interrupt_snapshot_from_work_item,
 )
 from apps.flows.src.services.mcp_client import MCPClient
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
@@ -136,9 +138,8 @@ from apps.flows.tools.tables.tables import TABLES_TOOLS
 from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_mapping
 from core.a2a.submit import submit_a2a_call
 from core.ai.providers import LLM_CAPABILITY_VALUES
-from core.ai.runtime import create_llm_client_from_call_config
+from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
-from core.billing.service import BillingService
 from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
@@ -154,7 +155,7 @@ from core.clients.llm.mock_control import (
     resolve_entity_node_mock_result,
 )
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
+from core.config.models import ImageGenConfig, ServerConfig
 from core.context import get_context as get_request_context
 from core.datasources.models import DatasourceOperation
 from core.datasources.service import DatasourceExecutors, DatasourceService
@@ -473,12 +474,12 @@ class BaseNode(ABC):
     ):
         self.node_id: str = node_id
         self.config: JsonObject = dict(config) if config is not None else {}
-        raw_node_type = self.config.get("type")
+        raw_node_type = self.config.get("node_type")
         if not isinstance(raw_node_type, str) or not raw_node_type:
-            raise ValueError(f"Node '{self.node_id}': config.type is required")
+            raise ValueError(f"Node '{self.node_id}': config.node_type is required")
         if self.node_type is not None and raw_node_type != self.node_type.value:
             raise ValueError(
-                f"Node '{self.node_id}': config.type must be {self.node_type.value!r}, "
+                f"Node '{self.node_id}': config.node_type must be {self.node_type.value!r}, "
                 + f"got {raw_node_type!r}"
             )
         self.execution: FlowExecutionContext = execution
@@ -592,9 +593,19 @@ class BaseNode(ABC):
             state.model_dump(mode="python", exclude_none=False)
         )
         try:
-            result = await invoke()
+            with active_tool_call_context(
+                tool_name=activity_type,
+                tool_call_id=resolved_activity_id,
+                node_id=self.node_id,
+                state=state,
+            ):
+                result = await invoke()
         except RemoteTaskParked:
             # Парк — activity остаётся `started` до webhook-continuation.
+            raise
+        except FlowInterrupt:
+            # Suspension (HITL/ask_user/handoff), а не failure: попытка не терминальна,
+            # resume переисполнит ноду с новой activity identity. Прецедент — RemoteTaskParked.
             raise
         except Exception as exc:
             completed_failed = await self.execution.activities.complete(
@@ -1019,8 +1030,9 @@ class LlmNode(BaseNode):
         tool_registry: ToolRegistryProtocol,
         workflow_runtime: DurableWorkflowRuntime,
         text_transform_service: TextTransformService,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
         emitter_factory: EmitterFactory,
+        image_gen: ImageGenConfig,
     ):
         super().__init__(
             node_id or self.name,
@@ -1035,8 +1047,9 @@ class LlmNode(BaseNode):
         self.tool_registry: ToolRegistryProtocol = tool_registry
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self.text_transform_service: TextTransformService = text_transform_service
-        self.billing_service: BillingService = billing_service
+        self.llm_runtime: LLMRuntime = llm_runtime
         self.emitter_factory: EmitterFactory = emitter_factory
+        self.image_gen: ImageGenConfig = image_gen
         cfg = self.config
 
         self.prompt_template: str = self.prompt or _config_string(cfg, "prompt", "")
@@ -1186,8 +1199,9 @@ class LlmNode(BaseNode):
             workflow_runtime=self.workflow_runtime,
             memory_store=self.llm_context_memory_store,
             text_transform_service=self.text_transform_service,
-            billing_service=self.billing_service,
+            llm_runtime=self.llm_runtime,
             emitter_factory=self.emitter_factory,
+            image_gen=self.image_gen,
             redis_client=self.redis_client,
             tool_registry=self.tool_registry,
             llm_context_policy=llm_context_policy,
@@ -1242,8 +1256,8 @@ class LlmNode(BaseNode):
 
     def _is_data_table_resource_ref(self, ref: ResourceReferenceInput) -> bool:
         if isinstance(ref, ResourceReference):
-            return ref.type == ResourceType.DATA_TABLE
-        raw_type = ref.get("type")
+            return ref.resource_type == ResourceType.DATA_TABLE
+        raw_type = ref.get("resource_type")
         return raw_type == ResourceType.DATA_TABLE.value
 
     async def _has_data_table_resource(self, state: ExecutionState | None) -> bool:
@@ -1305,9 +1319,8 @@ class LlmNode(BaseNode):
             model=effective.config.model,
             source=effective.source,
         )
-        return create_llm_client_from_call_config(
+        return self.llm_runtime.client_from_call_config(
             effective.config,
-            billing_service=self.billing_service,
             variables=state.variables if state is not None else None,
             fallback_models=effective.config.fallback_models,
         )
@@ -1436,6 +1449,7 @@ class LlmNode(BaseNode):
             node_resources_raw=node_resources_raw,
             namespace_service=self.namespace_service,
             state=state,
+            rag_client=self.llm_context_memory_store.rag_client,
             authz=self.authz_service,
         )
         if rag_registry is not None:
@@ -1507,7 +1521,7 @@ class LlmNode(BaseNode):
 
         return NodeConfig(
             node_id=self.node_id,
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name=self.node_id,
             description=self.description or "",
             prompt=self.prompt_template or self.prompt or "",
@@ -1895,12 +1909,12 @@ class FlowNode(BaseNode):
         offset = 0
         limit = 200
         while True:
-            history, total = await self.execution.state_history(
+            history = await self.execution.state_history(
                 child_state.session_id,
                 limit=limit,
                 offset=offset,
             )
-            for event in history:
+            for event in history.items:
                 payload = event.payload
                 if (
                     event.event_type is WorkflowEventType.superstep_committed
@@ -1908,9 +1922,9 @@ class FlowNode(BaseNode):
                     and not payload.next_nodes
                 ):
                     return "completed"
-            if not history or offset + len(history) >= total:
+            if not history.items or offset + len(history.items) >= history.total:
                 return "running"
-            offset += len(history)
+            offset += len(history.items)
 
     def _copy_child_result_to_parent(
         self,
@@ -2172,12 +2186,12 @@ class FlowNode(BaseNode):
         offset = 0
         limit = 200
         while True:
-            history, total = await self.execution.state_history(
+            history = await self.execution.state_history(
                 parent_session_id,
                 limit=limit,
                 offset=offset,
             )
-            for event in history:
+            for event in history.items:
                 payload = event.payload
                 if (
                     event.event_type is event_type
@@ -2189,9 +2203,9 @@ class FlowNode(BaseNode):
                     and payload.parent_node_schedule_sequence == link.parent_node_schedule_sequence
                 ):
                     return True
-            if not history or offset + len(history) >= total:
+            if not history.items or offset + len(history.items) >= history.total:
                 return False
-            offset += len(history)
+            offset += len(history.items)
 
 
 class RemoteFlowNode(BaseNode):
@@ -2426,6 +2440,20 @@ def _code_agent_state_from_artifact(artifact_payload: JsonObject) -> JsonObject:
     return require_json_object(data, "code_agent.state.data")
 
 
+def code_agent_flows_llm_url(server: ServerConfig) -> str:
+    base = server.get_service_url("flows").strip().rstrip("/")
+    if base == "":
+        raise ValueError("server.flows_service_url is required")
+    return f"{base}/flows/api/v1/llm/v1"
+
+
+def code_agent_capability_gateway_url(server: ServerConfig) -> str:
+    base = server.get_service_url("capability_gateway").strip().rstrip("/")
+    if base == "":
+        raise ValueError("server.capability_gateway_service_url is required")
+    return base
+
+
 class CodeAgentNode(BaseNode):
     """Агент из дерева исходников Documents + контейнер на ферме guest_runtime."""
 
@@ -2442,12 +2470,14 @@ class CodeAgentNode(BaseNode):
         emitter_factory: EmitterFactory,
         code_agent_source_service: CodeAgentSourceService,
         guest_runtime_client: GuestRuntimeClient,
+        server: ServerConfig,
     ):
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
         self.a2a_client: A2AClient = a2a_client
         self.emitter_factory: EmitterFactory = emitter_factory
         self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
         self.guest_runtime_client: GuestRuntimeClient = guest_runtime_client
+        self._server: ServerConfig = server
         cfg = self.config
         self.catalog_id: str | None = _config_optional_string(cfg, "catalog_id")
         language_raw = _config_optional_string(cfg, "language")
@@ -2553,9 +2583,8 @@ class CodeAgentNode(BaseNode):
             ) = self._code_agent_runtime_identity(state)
             execution_token = issue_execution_token(claims)
             files = await self.code_agent_source_service.list_files(catalog_id=catalog_id)
-            settings = get_settings()
-            llm_url = f"{settings.server.get_service_url('flows').rstrip('/')}/flows/api/v1/llm/v1"
-            gateway_url = settings.server.get_service_url("capability_gateway").rstrip("/")
+            llm_url = code_agent_flows_llm_url(self._server)
+            gateway_url = code_agent_capability_gateway_url(self._server)
             platform_env = self._platform_env(
                 execution_token=execution_token,
                 llm_url=llm_url,
@@ -3149,7 +3178,7 @@ class ChannelNode(BaseNode):
 
     Конфигурация:
     {
-        "type": "channel",
+        "node_type": "channel",
         "channel": "telegram",
         "action": "send_message",
         "channel_config": {
@@ -3474,13 +3503,7 @@ class HitlNode(BaseNode):
 
     @staticmethod
     def _hitl_snapshot_from_work_item(work_item: WorkItem) -> HitlInterruptSnapshot:
-        for hook in work_item.hooks:
-            snapshot_raw = hook.binding.get("interrupt_snapshot")
-            if isinstance(snapshot_raw, dict):
-                return HitlInterruptSnapshot.model_validate(snapshot_raw)
-        raise ValueError(
-            f"WorkItem {work_item.work_item_id!r} without interrupt_snapshot in hook.binding"
-        )
+        return hitl_interrupt_snapshot_from_work_item(work_item)
 
 
 class ReflectionNode(BaseNode):
@@ -3496,10 +3519,10 @@ class ReflectionNode(BaseNode):
         *,
         execution: FlowExecutionContext,
         redis_client: RedisClient,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
     ) -> None:
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
-        self.billing_service: BillingService = billing_service
+        self.llm_runtime: LLMRuntime = llm_runtime
         policy_payload = _config_mapping(self.config, "critic_policy")
         if policy_payload is None:
             raise ValueError(f"reflection node {self.node_id}: critic_policy is required")
@@ -3694,9 +3717,8 @@ class ReflectionNode(BaseNode):
         state: ExecutionState,
     ) -> ReflectionCritiqueResult:
         llm_cfg = self.llm_config
-        llm = create_llm_client_from_call_config(
+        llm = self.llm_runtime.client_from_call_config(
             llm_cfg,
-            billing_service=self.billing_service,
             variables=state.variables,
             fallback_models=llm_cfg.fallback_models,
             allow_platform_paid_fallback=False,
@@ -3796,7 +3818,9 @@ class NodeConstructor:
         namespace_service: NamespaceService,
         authz_service: AuthzService,
         text_transform_service: TextTransformService,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
+        image_gen: ImageGenConfig,
+        server: ServerConfig,
         handoff_orchestrator_service: HandoffOrchestratorService,
         a2a_client: A2AClient,
         code_agent_source_service: CodeAgentSourceService,
@@ -3816,7 +3840,9 @@ class NodeConstructor:
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
         self.text_transform_service: TextTransformService = text_transform_service
-        self.billing_service: BillingService = billing_service
+        self.llm_runtime: LLMRuntime = llm_runtime
+        self.image_gen: ImageGenConfig = image_gen
+        self.server: ServerConfig = server
         self.handoff_orchestrator_service: HandoffOrchestratorService = handoff_orchestrator_service
         self.a2a_client: A2AClient = a2a_client
         self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
@@ -3854,8 +3880,9 @@ class NodeConstructor:
                 tool_registry=tool_registry,
                 workflow_runtime=self.workflow_runtime,
                 text_transform_service=self.text_transform_service,
-                billing_service=self.billing_service,
+                llm_runtime=self.llm_runtime,
                 emitter_factory=emitter_factory,
+                image_gen=self.image_gen,
             )
         if node_cls is CodeNode:
             return CodeNode(node_id, config, execution=execution, redis_client=redis_client)
@@ -3888,6 +3915,7 @@ class NodeConstructor:
                 emitter_factory=emitter_factory,
                 code_agent_source_service=self.code_agent_source_service,
                 guest_runtime_client=self.guest_runtime_client,
+                server=self.server,
             )
         if node_cls is ExternalAPINode:
             return ExternalAPINode(node_id, config, execution=execution, redis_client=redis_client)
@@ -3937,7 +3965,7 @@ class NodeConstructor:
                 config,
                 execution=execution,
                 redis_client=redis_client,
-                billing_service=self.billing_service,
+                llm_runtime=self.llm_runtime,
             )
         if node_cls is ResourceNode:
             return ResourceNode(node_id, config, execution=execution, redis_client=redis_client)
@@ -3951,11 +3979,11 @@ class NodeConstructor:
         tool_registry: ToolRegistryProtocol,
         flow_factory: FlowFactoryProtocol,
     ) -> BaseNode:
-        node_type_value = node_config.get("type")
+        node_type_value = node_config.get("node_type")
         if not isinstance(node_type_value, str) or not node_type_value.strip():
             keys = sorted(node_config.keys())
             raise ValueError(
-                f"Node '{node_id}': type is required as a non-empty string (fields: {keys})"
+                f"Node '{node_id}': node_type is required as a non-empty string (fields: {keys})"
             )
         try:
             node_type = NodeType(node_type_value.strip())
@@ -3986,11 +4014,11 @@ async def create_node(
     """
     node_config = dict(node_config)
 
-    node_type_value = node_config.get("type")
+    node_type_value = node_config.get("node_type")
     if not isinstance(node_type_value, str) or not node_type_value.strip():
         keys = sorted(node_config.keys())
         raise ValueError(
-            f"Node '{node_id}': type is required as a non-empty string (fields: {keys})"
+            f"Node '{node_id}': node_type is required as a non-empty string (fields: {keys})"
         )
 
     try:

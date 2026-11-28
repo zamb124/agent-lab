@@ -302,7 +302,7 @@ export class PlatformServicesLauncher extends PlatformElement {
         if (id === 'litserve' && this._activeCompanyId.value !== 'system') {
             return 'unhealthy';
         }
-        return 'healthy';
+        return 'unknown';
     }
 
     _disabledForItem(id: string): boolean {
@@ -339,6 +339,7 @@ export class PlatformServicesLauncher extends PlatformElement {
         const id = svc.id;
         const disabled = this._disabledForItem(id);
         const healthState = this._healthForItem(id);
+        const showDot = healthState === 'healthy' || healthState === 'unhealthy';
         const mapped = HEALTH_DOT[healthState];
         const dotColor = mapped === undefined ? 'var(--text-tertiary)' : mapped;
         const brandStyle = `--brand-from: ${svc.brandFrom}; --brand-to: ${svc.brandTo}; --health-dot-color: ${dotColor};`;
@@ -347,7 +348,7 @@ export class PlatformServicesLauncher extends PlatformElement {
         const tileClass = featured ? 'tile hero-tile' : 'tile';
         const iconBlock = html`
             <div class="icon-wrap" style=${brandStyle}>
-                <span class="health-dot" aria-hidden="true"></span>
+                ${showDot ? html`<span class="health-dot" aria-hidden="true"></span>` : nothing}
                 <img src=${svc.logoSrc} alt="" />
             </div>
         `;

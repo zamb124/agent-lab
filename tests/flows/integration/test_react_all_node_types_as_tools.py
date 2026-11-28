@@ -21,6 +21,7 @@ from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.a2a import mapping_from_struct
+from core.config import get_settings
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
 
@@ -112,11 +113,22 @@ class TestReactToolsModifyState:
         llm_node = LlmNode(
             node_id="pipeline",
             config={
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Execute steps in order.",
                 "tools": [tool1, tool2, tool3],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run pipeline")
         result = await run_react_node(llm_node, state)
@@ -173,11 +185,22 @@ class TestReactToolsModifyState:
         llm_node = LlmNode(
             node_id="list_processor",
             config={
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Process list.",
                 "tools": [init_tool, append_tool, sum_tool],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Process list")
         result = await run_react_node(llm_node, state)
@@ -237,8 +260,19 @@ class TestCodeNodeWithNamedParams:
         )
         llm_node = LlmNode(
             node_id="param_tester",
-            config={"type": "llm_node", "prompt": "Test.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Test.", "tools": [tool]},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Test params")
         result = await run_react_node(llm_node, state)
@@ -264,7 +298,9 @@ class TestAgentSkillsAsTools:
             flow_id="skills_agent",
             name="Skills Agent",
             entry="default",
-            nodes={"default": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={
+                "default": {"node_type": "code", "code": "async def run(args, state): return state"}
+            },
             edges=[Edge(from_node="default", to_node=None)],
             branches={
                 "math_skill": {
@@ -272,7 +308,7 @@ class TestAgentSkillsAsTools:
                     "entry": "calc",
                     "nodes": {
                         "calc": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"x": "@state:x", "y": "@state:y"},
                             "code": "\nasync def run(args, state):\n    state['math_executed'] = True\n    state['math_result'] = args['x'] + args['y']\n    state['response'] = f\"Math: {state['math_result']}\"\n    return state\n",
                         }
@@ -284,7 +320,7 @@ class TestAgentSkillsAsTools:
                     "entry": "process",
                     "nodes": {
                         "process": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"text": "@state:text"},
                             "code": "\nasync def run(args, state):\n    state['text_executed'] = True\n    state['text_result'] = args['text'].upper()\n    state['response'] = f\"Text: {state['text_result']}\"\n    return state\n",
                         }
@@ -327,8 +363,23 @@ class TestAgentSkillsAsTools:
         )
         llm_node = LlmNode(
             node_id="skill_coordinator",
-            config={"type": "llm_node", "prompt": "Use skills.", "tools": [math_tool, text_tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={
+                "node_type": "llm_node",
+                "prompt": "Use skills.",
+                "tools": [math_tool, text_tool],
+            },
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Use skills")
         result = await run_react_node(llm_node, state)
@@ -366,8 +417,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
         )
         react = LlmNode(
             "test",
-            config={"type": "llm_node", "prompt": "Use tool.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Use tool.", "tools": [tool]},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
         assert result.code_executed is True, "CODE должен изменить state"
@@ -378,7 +440,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
         """LLM_NODE (subagent) как tool изменяет state."""
         subagent_tool = {
             "tool_id": "subagent",
-            "type": "llm_node",
+            "node_type": "llm_node",
             "description": "Subagent",
             "prompt": "You are a helper. Set helper_done=True in state.",
             "parameters_schema": REQUEST_PARAMETERS_SCHEMA,
@@ -401,8 +463,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
         )
         react = LlmNode(
             "main",
-            config={"type": "llm_node", "prompt": "Use subagent.", "tools": [subagent_tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Use subagent.", "tools": [subagent_tool]},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
         assert result.helper_flag is True, "LLM_NODE subagent должен изменить state"
@@ -415,7 +488,9 @@ class TestAllNodeTypesAsToolsWithStateChange:
             flow_id="skill_test_agent",
             name="Skill Agent",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={
+                "main": {"node_type": "code", "code": "async def run(args, state): return state"}
+            },
             edges=[Edge(from_node="main", to_node=None)],
             branches={
                 "my_skill": {
@@ -423,7 +498,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
                     "entry": "do_work",
                     "nodes": {
                         "do_work": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"param": "@state:param"},
                             "code": "\nasync def run(args, state):\n    state['skill_executed'] = True\n    state['skill_result'] = f\"skill:{args['param']}\"\n    state['response'] = state['skill_result']\n    return state\n",
                         }
@@ -453,8 +528,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
         )
         react = LlmNode(
             "main",
-            config={"type": "llm_node", "prompt": "Use skill.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Use skill.", "tools": [tool]},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
         assert result.skill_executed is True, "AGENT skill должен изменить state"
@@ -466,7 +552,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
         """EXTERNAL_API как tool изменяет state."""
         tool = {
             "tool_id": "api_tool",
-            "type": "external_api",
+            "node_type": "external_api",
             "description": "API call",
             "url": "https://api.example.com/data",
             "method": "GET",
@@ -492,8 +578,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
             }
             react = LlmNode(
                 "main",
-                config={"type": "llm_node", "prompt": "Use API.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+                config={"node_type": "llm_node", "prompt": "Use API.", "tools": [tool]},
+                execution=execution_context_for(di.node_constructor.workflow_runtime),
+                redis_client=di.node_constructor.redis_client,
+                flow_factory=di.flow_factory,
+                llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+                namespace_service=di.node_constructor.namespace_service,
+                authz_service=di.node_constructor.authz_service,
+                tool_registry=di.tool_registry,
+                workflow_runtime=di.node_constructor.workflow_runtime,
+                text_transform_service=di.node_constructor.text_transform_service,
+                emitter_factory=di.node_constructor.emitter_factory,
+                llm_runtime=di.node_constructor.llm_runtime,
+                image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
             assert mock_api.called, "EXTERNAL_API должен быть вызван"
@@ -504,7 +601,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
         """REMOTE_FLOW (A2A) как tool изменяет state."""
         tool = {
             "tool_id": "remote_tool",
-            "type": "remote_flow",
+            "node_type": "remote_flow",
             "description": "Remote A2A agent",
             "url": "http://remote-agent:8080",
             "parameters_schema": {
@@ -529,8 +626,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
             }
             react = LlmNode(
                 "main",
-                config={"type": "llm_node", "prompt": "Use remote.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+                config={"node_type": "llm_node", "prompt": "Use remote.", "tools": [tool]},
+                execution=execution_context_for(di.node_constructor.workflow_runtime),
+                redis_client=di.node_constructor.redis_client,
+                flow_factory=di.flow_factory,
+                llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+                namespace_service=di.node_constructor.namespace_service,
+                authz_service=di.node_constructor.authz_service,
+                tool_registry=di.tool_registry,
+                workflow_runtime=di.node_constructor.workflow_runtime,
+                text_transform_service=di.node_constructor.text_transform_service,
+                emitter_factory=di.node_constructor.emitter_factory,
+                llm_runtime=di.node_constructor.llm_runtime,
+                image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
             assert mock_remote.called, "REMOTE_FLOW должен быть вызван"
@@ -567,8 +675,19 @@ class TestAllNodeTypesAsToolsWithStateChange:
             }
             react = LlmNode(
                 "main",
-                config={"type": "llm_node", "prompt": "Use MCP.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+                config={"node_type": "llm_node", "prompt": "Use MCP.", "tools": [tool]},
+                execution=execution_context_for(di.node_constructor.workflow_runtime),
+                redis_client=di.node_constructor.redis_client,
+                flow_factory=di.flow_factory,
+                llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+                namespace_service=di.node_constructor.namespace_service,
+                authz_service=di.node_constructor.authz_service,
+                tool_registry=di.tool_registry,
+                workflow_runtime=di.node_constructor.workflow_runtime,
+                text_transform_service=di.node_constructor.text_transform_service,
+                emitter_factory=di.node_constructor.emitter_factory,
+                llm_runtime=di.node_constructor.llm_runtime,
+                image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
             assert mock_mcp.called, "MCP должен быть вызван"
@@ -597,12 +716,12 @@ class TestAgentCallsOwnSkillsAsTools:
             entry="main_react",
             nodes={
                 "main_react": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You can use your own skills as tools.",
                     "tools": [
                         {
                             "tool_id": "use_skill_a",
-                            "type": "flow",
+                            "node_type": "flow",
                             "description": "Use Skill A - compute square",
                             "flow_id": "self_skill_agent",
                             "branch_id": "skill_a",
@@ -614,7 +733,7 @@ class TestAgentCallsOwnSkillsAsTools:
                         },
                         {
                             "tool_id": "use_skill_b",
-                            "type": "flow",
+                            "node_type": "flow",
                             "description": "Use Skill B - uppercase text",
                             "flow_id": "self_skill_agent",
                             "branch_id": "skill_b",
@@ -634,7 +753,7 @@ class TestAgentCallsOwnSkillsAsTools:
                     "entry": "calc",
                     "nodes": {
                         "calc": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"number": "@state:number"},
                             "code": "\nasync def run(args, state):\n    state['skill_a_executed'] = True\n    state['skill_a_result'] = args['number'] ** 2\n    state['response'] = f\"Skill A: {state['skill_a_result']}\"\n    return state\n",
                         }
@@ -646,7 +765,7 @@ class TestAgentCallsOwnSkillsAsTools:
                     "entry": "process",
                     "nodes": {
                         "process": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"text": "@state:text"},
                             "code": "\nasync def run(args, state):\n    state['skill_b_executed'] = True\n    state['skill_b_result'] = args['text'].upper() + '!!!'\n    state['response'] = f\"Skill B: {state['skill_b_result']}\"\n    return state\n",
                         }
@@ -684,7 +803,9 @@ class TestAgentCallsOwnSkillsAsTools:
             flow_id="helper_agent",
             name="Helper Agent",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={
+                "main": {"node_type": "code", "code": "async def run(args, state): return state"}
+            },
             edges=[Edge(from_node="main", to_node=None)],
             branches={
                 "helper_skill": {
@@ -692,7 +813,7 @@ class TestAgentCallsOwnSkillsAsTools:
                     "entry": "help",
                     "nodes": {
                         "help": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"request": "@state:request"},
                             "code": "\nasync def run(args, state):\n    state['helper_executed'] = True\n    state['helper_response'] = f\"Helper helped with: {args['request']}\"\n    state['response'] = state['helper_response']\n    return state\n",
                         }
@@ -708,12 +829,12 @@ class TestAgentCallsOwnSkillsAsTools:
             entry="main_react",
             nodes={
                 "main_react": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You can use your skills and other agent skills.",
                     "tools": [
                         {
                             "tool_id": "my_skill",
-                            "type": "flow",
+                            "node_type": "flow",
                             "description": "My own skill",
                             "flow_id": "main_agent",
                             "branch_id": "own_skill",
@@ -725,7 +846,7 @@ class TestAgentCallsOwnSkillsAsTools:
                         },
                         {
                             "tool_id": "helper_skill",
-                            "type": "flow",
+                            "node_type": "flow",
                             "description": "Helper agent skill",
                             "flow_id": "helper_agent",
                             "branch_id": "helper_skill",
@@ -745,7 +866,7 @@ class TestAgentCallsOwnSkillsAsTools:
                     "entry": "do_own",
                     "nodes": {
                         "do_own": {
-                            "type": "code",
+                            "node_type": "code",
                             "input_mapping": {"value": "@state:value"},
                             "code": "\nasync def run(args, state):\n    state['own_skill_executed'] = True\n    state['own_result'] = args['value'] * 10\n    state['response'] = f\"Own: {state['own_result']}\"\n    return state\n",
                         }
@@ -832,8 +953,23 @@ class TestParallelToolExecution:
         )
         llm_node = LlmNode(
             node_id="parallel_test",
-            config={"type": "llm_node", "prompt": "Execute tools.", "tools": [tool1, tool2, tool3]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={
+                "node_type": "llm_node",
+                "prompt": "Execute tools.",
+                "tools": [tool1, tool2, tool3],
+            },
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run parallel")
         result = await run_react_node(llm_node, state)
@@ -902,8 +1038,19 @@ class TestParallelToolExecution:
         )
         llm_node = LlmNode(
             node_id="timing_test",
-            config={"type": "llm_node", "prompt": "Run.", "tools": tools},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Run.", "tools": tools},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         state = make_state(content="test")
         result = await run_react_node(llm_node, state)
@@ -961,8 +1108,19 @@ class TestParallelToolExecution:
         )
         llm_node = LlmNode(
             node_id="merge_test",
-            config={"type": "llm_node", "prompt": "Write.", "tools": [tool1, tool2]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "Write.", "tools": [tool1, tool2]},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         result = await run_react_node(llm_node, make_state(content="test"))
         assert result.first_wrote is True
@@ -978,7 +1136,7 @@ class TestNodeAsToolWrapperBasics:
         for node_type in NodeType:
             config = {
                 "tool_id": f"test_{node_type.value}",
-                "type": node_type.value,
+                "node_type": node_type.value,
                 "description": "Test",
                 "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
             }

@@ -34,6 +34,12 @@ class EvaluationRubricVersion(CompanyScopedModel):
     company_id: str = DbField(default="", db_index=True)
 
     @classmethod
+    async def create(cls, version: Self) -> Self:
+        if version.rubric_version_id == "" or version.rubric_id == "":
+            raise ValueError("rubric_version_id and rubric_id are required")
+        return await cls.objects.create(instance=version)
+
+    @classmethod
     async def list_for_rubric_by_version_desc(cls, rubric_id: str) -> list[Self]:
         """Версии рубрики, ORDER BY version DESC. Предела нет. Пустой rubric_id — ValueError rubric_id is required."""
         if rubric_id == "":

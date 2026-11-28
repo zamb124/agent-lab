@@ -31,6 +31,9 @@ from apps.flows.tools.documents.documents_catalog import (
     documents_read,
 )
 from core.a2a import mapping_from_struct
+from core.clients.documents_client import DocumentsClient
+from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.context import clear_context, set_context
 from core.di import require_di
 from core.models.context_models import Context
@@ -38,6 +41,9 @@ from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.office.helpers import upload_office_file_bytes
+
+_PEER_CLIENTS = (DocumentsClient(ServiceClient()),)
+
 
 pytestmark = [
     pytest.mark.real_taskiq,
@@ -314,7 +320,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
 
     # --- documents_list_catalog: root + non-recursive levels ---
     root = require_json_object(
-        await documents_list_catalog.run({}, state),
+        await documents_list_catalog.with_dependencies(_PEER_CLIENTS).run({}, state),
         "list.root",
     )
     root_catalogs = _catalog_ids(root)
@@ -325,28 +331,28 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert root["documents"] == []
 
     at_l0 = require_json_object(
-        await documents_list_catalog.run({"catalog_id": l0}, state),
+        await documents_list_catalog.with_dependencies(_PEER_CLIENTS).run({"catalog_id": l0}, state),
         "list.l0",
     )
     assert _catalog_ids(at_l0) == {l1}
     assert _file_ids(at_l0) == {decoy_file_id}
 
     at_l1 = require_json_object(
-        await documents_list_catalog.run({"catalog_id": l1}, state),
+        await documents_list_catalog.with_dependencies(_PEER_CLIENTS).run({"catalog_id": l1}, state),
         "list.l1",
     )
     assert _catalog_ids(at_l1) == {l2}
     assert _file_ids(at_l1) == {image_file_id}
 
     at_l2 = require_json_object(
-        await documents_list_catalog.run({"catalog_id": l2}, state),
+        await documents_list_catalog.with_dependencies(_PEER_CLIENTS).run({"catalog_id": l2}, state),
         "list.l2",
     )
     assert _catalog_ids(at_l2) == {l3}
     assert _file_ids(at_l2) == {mid_file_id}
 
     at_l3 = require_json_object(
-        await documents_list_catalog.run({"catalog_id": l3}, state),
+        await documents_list_catalog.with_dependencies(_PEER_CLIENTS).run({"catalog_id": l3}, state),
         "list.l3",
     )
     assert _catalog_ids(at_l3) == set()
@@ -354,7 +360,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
 
     # --- documents_find: lexical scoped / global / auto / semantic-disabled ---
     lexical_scoped = require_json_object(
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_title, "catalog_id": l3, "mode": "lexical"},
             state,
         ),
@@ -364,7 +370,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert _file_ids(lexical_scoped, "items") == {leaf_file_id}
 
     lexical_global = require_json_object(
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_title, "mode": "lexical"},
             state,
         ),
@@ -373,7 +379,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert leaf_file_id in _file_ids(lexical_global, "items")
 
     auto_before_rag = require_json_object(
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_title, "catalog_id": l3, "mode": "auto"},
             state,
         ),
@@ -383,13 +389,13 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert leaf_file_id in _file_ids(auto_before_rag, "items")
 
     with pytest.raises(ValueError, match="rag_index_disabled"):
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_marker, "catalog_id": l3, "mode": "semantic"},
             state,
         )
 
     with pytest.raises(ValueError, match="catalog_id_required"):
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_marker, "mode": "semantic"},
             state,
         )
@@ -402,7 +408,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     await _wait_rag_document_completed(rag_client, headers, leaf_file_id)
 
     semantic_ok = require_json_object(
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_marker, "catalog_id": l3, "mode": "semantic"},
             state,
         ),
@@ -412,7 +418,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert leaf_file_id in _file_ids(semantic_ok, "items")
 
     auto_after_rag = require_json_object(
-        await documents_find.run(
+        await documents_find.with_dependencies(_PEER_CLIENTS).run(
             {"query": leaf_marker, "catalog_id": l3, "mode": "auto"},
             state,
         ),
@@ -423,14 +429,14 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
 
     # --- documents_read: file_id ---
     read_leaf = require_json_object(
-        await documents_read.run({"file_id": leaf_file_id}, state),
+        await documents_read.with_dependencies(_PEER_CLIENTS).run({"file_id": leaf_file_id}, state),
         "read.leaf",
     )
     assert read_leaf["file_id"] == leaf_file_id
     assert leaf_marker in str(read_leaf["envelope"])
 
     read_file = require_json_object(
-        await documents_read.run({"file_id": mid_file_id}, state),
+        await documents_read.with_dependencies(_PEER_CLIENTS).run({"file_id": mid_file_id}, state),
         "read.file_id",
     )
     assert read_file["file_id"] == mid_file_id
@@ -438,7 +444,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
 
     # --- documents_get_link: editor + preview ---
     editor = require_json_object(
-        await documents_get_link.run(
+        await documents_get_link.with_dependencies(_PEER_CLIENTS).run(
             {"file_id": leaf_file_id, "kind": "editor"},
             state,
         ),
@@ -449,7 +455,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert "namespace=default" in str(editor["url"])
 
     preview_image = require_json_object(
-        await documents_get_link.run(
+        await documents_get_link.with_dependencies(_PEER_CLIENTS).run(
             {"file_id": image_file_id, "kind": "preview"},
             state,
         ),
@@ -459,7 +465,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert isinstance(preview_image["url"], str) and preview_image["url"].strip() != ""
 
     with pytest.raises(ValueError, match="preview"):
-        await documents_get_link.run(
+        await documents_get_link.with_dependencies(_PEER_CLIENTS).run(
             {"file_id": leaf_file_id, "kind": "preview"},
             state,
         )
@@ -579,7 +585,7 @@ async def test_llm_node_runner_documents_catalog_tools(
 
     node_config = NodeConfig(
         node_id=f"catalog_node_{unique_id}",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Documents catalog runner",
         description="",
         prompt="Browse nested Documents catalogs with catalog tools.",
@@ -614,8 +620,8 @@ async def test_llm_node_runner_documents_catalog_tools(
         ],
         llm=mock_llm,
         prompt="Browse nested Documents catalogs with catalog tools.",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+    image_gen=get_settings().image_gen)
     async for _ in runner.run({"content": "browse catalogs"}, state, InMemoryEmitter(state)):
         pass
 

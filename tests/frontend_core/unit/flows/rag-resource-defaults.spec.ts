@@ -28,7 +28,7 @@ describe('flows resource defaults', () => {
 describe('mergeBranchResourceRef permission', () => {
     it('merges permission array onto branch resource ref', () => {
         const merged = mergeBranchResourceRef(
-            { type: 'rag', name: 'RAG', config: { namespace: 'kb-1' } },
+            { resource_type: 'rag', name: 'RAG', config: { namespace: 'kb-1' } },
             { permission: ['managers', 'admin'] },
         );
         expect(merged.permission).toEqual(['managers', 'admin']);

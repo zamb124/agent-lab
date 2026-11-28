@@ -101,7 +101,7 @@ class ResourceLoader:
                 resource_id=node_id,
             )
 
-        node_class = self.node_registry.get(config.type)
+        node_class = self.node_registry.get(config.node_type)
         return await self._instantiate_node(node_class, config)
 
     async def load_tool(self, tool_id: str) -> BaseTool:

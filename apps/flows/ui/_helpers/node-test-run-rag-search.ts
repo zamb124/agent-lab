@@ -22,8 +22,8 @@ export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, 
     if (resolved === null) {
         throw new Error(`buildRagSearchPayload: resource ${ids[0]} unresolved`);
     }
-    if (resolved.resource.type !== 'rag') {
-        throw new Error(`buildRagSearchPayload: pinned type is ${resolved.resource.type}, expected rag`);
+    if (resolved.resource.resource_type !== 'rag') {
+        throw new Error(`buildRagSearchPayload: pinned type is ${resolved.resource.resource_type}, expected rag`);
     }
     const cfg = isPlainObject(resolved.resource.config) ? resolved.resource.config : null;
     if (cfg === null) {

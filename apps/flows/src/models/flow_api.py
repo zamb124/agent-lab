@@ -60,7 +60,7 @@ class FlowResponse(StrictBaseModel):
     version: str = ""
     name: str
     description: str | None
-    type: FlowType | None = FlowType.LOCAL
+    flow_type: FlowType | None = FlowType.LOCAL
     entry: str | None = None
     nodes: dict[str, JsonObject] | None = None
     edges: list[Edge] | None = None
@@ -196,7 +196,7 @@ class FlowMetadataResponse(StrictBaseModel):
 
 class FlowNodeTypeCard(StrictBaseModel):
     category: str
-    type: str
+    node_type: str
     name: str
     icon: str
     description: str
@@ -207,7 +207,7 @@ class FlowNodeTypeCard(StrictBaseModel):
 
 
 class FlowResourceTypeCard(StrictBaseModel):
-    type: str
+    resource_type: str
     name: str
     icon: str
     description: str
@@ -221,7 +221,7 @@ class FlowExecutionLimits(StrictBaseModel):
 FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     FlowNodeTypeCard(
         category="core",
-        type="llm_node",
+        node_type="llm_node",
         name="LLM Node",
         icon="llm_node",
         description="LLM и tools (ReAct)",
@@ -231,7 +231,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="core",
-        type="code",
+        node_type="code",
         name="Code Node",
         icon="code",
         description="Python/JavaScript/TypeScript/Go через isolated runners",
@@ -241,7 +241,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="core",
-        type="code_agent",
+        node_type="code_agent",
         name="Code agent",
         icon="code_agent",
         description="Агент из дерева исходников (Documents) + контейнер на ферме",
@@ -251,7 +251,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="core",
-        type="reflection",
+        node_type="reflection",
         name="Reflection Gate",
         icon="sparkle",
         description="Typed critic gate без side effects",
@@ -261,7 +261,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="tools",
-        type="external_api",
+        node_type="external_api",
         name="External API",
         icon="globe",
         description="HTTP API вызов",
@@ -271,7 +271,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="tools",
-        type="mcp",
+        node_type="mcp",
         name="MCP Tool",
         icon="plug",
         description="MCP сервер tool",
@@ -281,7 +281,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="integrations",
-        type="remote_flow",
+        node_type="remote_flow",
         name="Remote A2A",
         icon="cloud",
         description="Внешний A2A ≥1.0 endpoint (URL + Skill ID)",
@@ -291,7 +291,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="integrations",
-        type="flow",
+        node_type="flow",
         name="Flow Node",
         icon="workflow",
         description="Вложенный flow (subflow)",
@@ -301,7 +301,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="integrations",
-        type="resource",
+        node_type="resource",
         name="Resource Node",
         icon="box",
         description="Ресурс на графе (pass-through)",
@@ -311,7 +311,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="channels",
-        type="channel",
+        node_type="channel",
         name="Channel",
         icon="send",
         description="Отправка в каналы (Telegram, Email)",
@@ -321,7 +321,7 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
     ),
     FlowNodeTypeCard(
         category="channels",
-        type="hitl_node",
+        node_type="hitl_node",
         name="Оператор",
         icon="users",
         description="Пауза до специалиста очереди",
@@ -334,21 +334,21 @@ FLOW_NODE_TYPE_CARDS: tuple[FlowNodeTypeCard, ...] = (
 
 FLOW_RESOURCE_TYPE_CARDS: tuple[FlowResourceTypeCard, ...] = (
     FlowResourceTypeCard(
-        type="llm",
+        resource_type="llm",
         name="LLM",
         icon="bot",
         description="LLM модель",
         color="#ec4899",
     ),
     FlowResourceTypeCard(
-        type="rag",
+        resource_type="rag",
         name="База знаний",
         icon="database",
         description="База знаний (Namespace) для context layer и тулов rag_*",
         color="#14b8a6",
     ),
     FlowResourceTypeCard(
-        type="data_table",
+        resource_type="data_table",
         name="Таблица",
         icon="table",
         description="SQLite-таблица в Documents (file_id), тулы tables_*",

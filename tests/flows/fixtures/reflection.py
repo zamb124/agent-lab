@@ -94,7 +94,7 @@ def reflection_node_config(
     model: str = "mock-gpt-4",
 ) -> JsonObject:
     return {
-        "type": "reflection",
+        "node_type": "reflection",
         "llm": {"model": model, "temperature": 0.0},
         "critic_policy": (policy or reflection_policy()).model_dump(mode="json"),
     }

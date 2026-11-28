@@ -154,7 +154,6 @@ export class GeoMapLabPage extends PlatformPage {
         return html`
             <platform-breadcrumbs></platform-breadcrumbs>
             <page-header
-                dense
                 title=${this.t('map_lab.header_title')}
             ></page-header>
             <div class="layout">

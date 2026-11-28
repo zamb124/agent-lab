@@ -65,7 +65,7 @@ from apps.capability_gateway.services.worktracker_capabilities import (
     worktracker_capability_definitions,
 )
 from core.a2a import message_to_json_dict, struct_from_mapping
-from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
+from core.ai.runtime import LLMRuntime, synthesize_speech_audio, transcribe_audio_bytes
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
@@ -90,13 +90,23 @@ from core.capabilities import (
     verify_execution_token,
 )
 from core.capabilities.tokens import assert_capability_allowed
-from core.clients.image_gen import ImageGenClient, ImageGenReference, ImageGenSpec
-from core.clients.nano_banana import NanoBananaClient
+from core.clients.crm_client import CrmClient
+from core.clients.datasource_client import DatasourceClient
+from core.clients.documents_client import DocumentsClient
+from core.clients.image_gen import (
+    ImageGenClient,
+    ImageGenReference,
+    ImageGenSpec,
+    require_image_gen_enabled,
+)
+from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.speech_override import SpeechOverride, SpeechProviderName, SpeechResponseFormat
 from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VOICE_RESPONSE_FORMAT_IDS
-from core.config import get_settings
+from core.clients.sync_client import SyncClient
+from core.clients.wiki_client import WikiClient
+from core.config.models import ImageGenConfig, LLMConfig
 from core.context import require_active_company
 from core.data_tables.service import DataTableService
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
@@ -158,9 +168,7 @@ class _CapabilityResult:
     platform_effects: list[PlatformEffectEnvelope]
 
 
-CapabilityHandler = Callable[
-    [CapabilityCallRequest], Awaitable[JsonValue | _CapabilityResult]
-]
+CapabilityHandler = Callable[[CapabilityCallRequest], Awaitable[JsonValue | _CapabilityResult]]
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 MESSAGE_SOURCE_CAPABILITY = "__capability__"
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
@@ -681,6 +689,12 @@ class CapabilityRegistry:
         self,
         *,
         service_client: ServiceClient,
+        wiki_client: WikiClient,
+        crm_client: CrmClient,
+        sync_client: SyncClient,
+        rag_client: RagClient,
+        documents_client: DocumentsClient,
+        datasource_client: DatasourceClient,
         data_table_service: DataTableService,
         files_service: FilesService,
         context_service: CapabilityContextService,
@@ -688,8 +702,17 @@ class CapabilityRegistry:
         billing_service: BillingService,
         authz_service: AuthzService,
         redis_client: RedisClient,
+        llm_runtime: LLMRuntime,
+        llm: LLMConfig,
+        image_gen: ImageGenConfig,
     ) -> None:
         self._service_client: ServiceClient = service_client
+        self._wiki_client: WikiClient = wiki_client
+        self._crm_client: CrmClient = crm_client
+        self._sync_client: SyncClient = sync_client
+        self._rag_client: RagClient = rag_client
+        self._documents_client: DocumentsClient = documents_client
+        self._datasource_client: DatasourceClient = datasource_client
         self._data_table_service: DataTableService = data_table_service
         self._files_service: FilesService = files_service
         self._context_service: CapabilityContextService = context_service
@@ -697,6 +720,9 @@ class CapabilityRegistry:
         self._billing_service: BillingService = billing_service
         self._authz_service: AuthzService = authz_service
         self._redis_client: RedisClient = redis_client
+        self._llm_runtime: LLMRuntime = llm_runtime
+        self._llm: LLMConfig = llm
+        self._image_gen: ImageGenConfig = image_gen
         self._static_definitions: dict[str, CapabilityDefinition] = self._build_static_definitions()
         self._handlers: dict[str, CapabilityHandler] = {
             "files.create": self._files_create,
@@ -1234,9 +1260,7 @@ class CapabilityRegistry:
         if not isinstance(raw_count, int) or isinstance(raw_count, bool):
             raise RuntimeError(f"Unexpected Redis counter response: {raw_count!r}")
         if raw_count > max_calls:
-            raise PermissionError(
-                f"Capability execution token max_calls ({max_calls}) exceeded"
-            )
+            raise PermissionError(f"Capability execution token max_calls ({max_calls}) exceeded")
 
     def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
         return ExecutionPrincipal(
@@ -1422,11 +1446,13 @@ class CapabilityRegistry:
                 input_schema=_schema_object(
                     properties={
                         "file_id": _string_schema("ID файла в FileRepository"),
-                        "old_string": _string_schema("Точный фрагмент, который нужно заменить"),
-                        "new_string": _string_schema("Новый фрагмент"),
-                        "replace_all": _boolean_schema("Заменить все вхождения. Иначе требуется ровно одно"),
+                        "search_text": _string_schema("Точный фрагмент, который нужно заменить"),
+                        "replacement_text": _string_schema("Новый фрагмент"),
+                        "replace_all": _boolean_schema(
+                            "Заменить все вхождения. Иначе требуется ровно одно"
+                        ),
                     },
-                    required=["file_id", "old_string", "new_string"],
+                    required=["file_id", "search_text", "replacement_text"],
                 ),
                 output_schema=_schema_object(
                     properties={
@@ -1648,7 +1674,7 @@ class CapabilityRegistry:
                 name="files.locate_image_regions",
                 title="Locate image regions",
                 description=(
-                    "Crop dish photos via NanoBanana (Google generateContent, nano_banana.model). "
+                    "Crop dish photos via image edit (ImageGenClient, resolved image_edit model). "
                     "Each item.photo must be {file_id, page} of the source page; photo=null skips. "
                     "Prompt — crop_prompt_template (placeholders {name}, {page}, {ingredients}); "
                     "optional studio_prompt_template is a second edit pass. "
@@ -1657,11 +1683,9 @@ class CapabilityRegistry:
                 ),
                 input_schema=_schema_object(
                     properties={
-                        "sections": _array_schema(
-                            "Секции: item.photo={file_id,page} или null"
-                        ),
+                        "sections": _array_schema("Секции: item.photo={file_id,page} или null"),
                         "crop_prompt_template": _string_schema(
-                            "Шаблон промпта NanoBanana crop; плейсхолдеры {name}, {page}, {ingredients}"
+                            "Шаблон промпта image edit; плейсхолдеры {name}, {page}, {ingredients}"
                         ),
                         "studio_prompt_template": _string_schema(
                             "Опциональный второй проход (product-studio); пустая строка — без studio"
@@ -1735,11 +1759,15 @@ class CapabilityRegistry:
                     properties={
                         "prompt": _string_schema("Текстовый промпт генерации"),
                         "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
-                        "aspect_ratio": _string_schema("Соотношение сторон 'W:H' (например '1:1', '16:9')"),
+                        "aspect_ratio": _string_schema(
+                            "Соотношение сторон 'W:H' (например '1:1', '16:9')"
+                        ),
                         "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
                         "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
                         "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
-                        "negative_prompt": _string_schema("Негативный промпт (если поддерживается)"),
+                        "negative_prompt": _string_schema(
+                            "Негативный промпт (если поддерживается)"
+                        ),
                         "include_bytes_b64": _boolean_schema(
                             "True — в files[] добавить bytes_b64 для превью"
                         ),
@@ -1764,8 +1792,8 @@ class CapabilityRegistry:
                 name="images.edit",
                 title="Edit images",
                 description=(
-                    "Edit/generate images from a prompt plus reference images via "
-                    "universal image API (AICapability.IMAGE_GEN). references[] items are "
+                    "Edit images from a prompt plus reference images via "
+                    "universal image API (AICapability.IMAGE_EDIT). references[] items are "
                     "{file_id} or {file_id, page} — PDF page is rasterized to an image "
                     "first. crop/mask/instruction edits are prompt-driven (no bbox). "
                     "Returns files[{file_id, content_type, original_name, bytes_b64?}]. "
@@ -1777,13 +1805,17 @@ class CapabilityRegistry:
                         "references": _array_schema(
                             "Референсы: [{file_id, page?}]; page растризует страницу PDF"
                         ),
-                        "mask_file_id": _string_schema("file_id маски (если поддерживается моделью)"),
+                        "mask_file_id": _string_schema(
+                            "file_id маски (если поддерживается моделью)"
+                        ),
                         "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
                         "aspect_ratio": _string_schema("Соотношение сторон 'W:H'"),
                         "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
                         "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
                         "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
-                        "negative_prompt": _string_schema("Негативный промпт (если поддерживается)"),
+                        "negative_prompt": _string_schema(
+                            "Негативный промпт (если поддерживается)"
+                        ),
                         "include_bytes_b64": _boolean_schema(
                             "True — в files[] добавить bytes_b64 для превью"
                         ),
@@ -2394,7 +2426,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_wiki_client(method, request.kwargs)
+                return await invoke_wiki_client(self._wiki_client, method, request.kwargs)
 
         return _handler
 
@@ -2402,7 +2434,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_documents_client(method, request.kwargs)
+                return await invoke_documents_client(self._documents_client, method, request.kwargs)
 
         return _handler
 
@@ -2410,7 +2442,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_crm_client(method, request.kwargs)
+                return await invoke_crm_client(self._crm_client, method, request.kwargs)
 
         return _handler
 
@@ -2418,7 +2450,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_sync_client(method, request.kwargs)
+                return await invoke_sync_client(self._sync_client, method, request.kwargs)
 
         return _handler
 
@@ -2426,7 +2458,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_rag_client(method, request.kwargs)
+                return await invoke_rag_client(self._rag_client, method, request.kwargs)
 
         return _handler
 
@@ -2442,9 +2474,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_tables_client(
-                    method, request.kwargs, self._data_table_service
-                )
+                return await invoke_tables_client(method, request.kwargs, self._data_table_service)
 
         return _handler
 
@@ -2452,7 +2482,7 @@ class CapabilityRegistry:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
             context = await self._context_service.build_context(request.context)
             with self._context_service.activate(context):
-                return await invoke_db_client(method, request.kwargs)
+                return await invoke_db_client(self._datasource_client, method, request.kwargs)
 
         return _handler
 
@@ -2524,10 +2554,10 @@ class CapabilityRegistry:
 
     async def _files_edit(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        old_string = _required_string(request.kwargs.get("old_string"), "old_string")
-        new_string_raw = request.kwargs.get("new_string")
-        if not isinstance(new_string_raw, str):
-            raise ValueError("new_string is required")
+        search_text = _required_string(request.kwargs.get("search_text"), "search_text")
+        replacement_text = request.kwargs.get("replacement_text")
+        if not isinstance(replacement_text, str):
+            raise ValueError("replacement_text is required")
         replace_all_raw = request.kwargs.get("replace_all", False)
         if not isinstance(replace_all_raw, bool):
             raise ValueError("replace_all must be a boolean")
@@ -2541,15 +2571,15 @@ class CapabilityRegistry:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError("files.edit supports UTF-8 text files") from exc
-        found = text.count(old_string)
+        found = text.count(search_text)
         if found == 0:
-            raise ValueError("old_string was not found in the file")
+            raise ValueError("search_text was not found in the file")
         if found > 1 and not replace_all_raw:
             raise ValueError(
-                f"old_string matched {found} times; pass replace_all=true to replace every match"
+                f"search_text matched {found} times; pass replace_all=true to replace every match"
             )
         replacements = found if replace_all_raw else 1
-        edited = text.replace(old_string, new_string_raw, replacements)
+        edited = text.replace(search_text, replacement_text, replacements)
         updated = await self._files_service.replace_content(
             record,
             edited.encode("utf-8"),
@@ -2632,9 +2662,7 @@ class CapabilityRegistry:
             limit=_FILES_LIST_SCAN_LIMIT,
         )
         matched = [
-            record
-            for record in visible
-            if fnmatch.fnmatchcase(record.original_name, pattern)
+            record for record in visible if fnmatch.fnmatchcase(record.original_name, pattern)
         ]
         return {"items": [self._file_list_item(record) for record in matched[:limit]]}
 
@@ -2660,7 +2688,9 @@ class CapabilityRegistry:
         principal = self._execution_file_principal(request)
         matches: list[JsonObject] = []
         for record in visible:
-            if glob_pattern is not None and not fnmatch.fnmatchcase(record.original_name, glob_pattern):
+            if glob_pattern is not None and not fnmatch.fnmatchcase(
+                record.original_name, glob_pattern
+            ):
                 continue
             if record.file_size > _FILES_GREP_MAX_BYTES:
                 continue
@@ -2754,9 +2784,7 @@ class CapabilityRegistry:
             "files.read.response",
         )
 
-    async def _files_locate_image_regions(
-        self, request: CapabilityCallRequest
-    ) -> JsonObject:
+    async def _files_locate_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
         sections = request.kwargs.get("sections")
         if not isinstance(sections, list):
             raise TypeError("sections must be array")
@@ -2771,12 +2799,11 @@ class CapabilityRegistry:
         else:
             studio_prompt_template = studio_raw.strip()
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
-        if not get_settings().nano_banana.enabled:
-            raise ValueError("files.locate_image_regions: nano_banana.enabled is required")
+        require_image_gen_enabled(self._image_gen, usage="files.locate_image_regions")
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
             located = await locate_image_regions(
-                NanoBananaClient(self._billing_service),
+                ImageGenClient(self._llm_runtime, self._image_gen),
                 sections=sections,
                 crop_prompt_template=crop_prompt_template,
                 files_service=self._files_service,
@@ -2785,9 +2812,7 @@ class CapabilityRegistry:
             )
         return {"sections": located}
 
-    async def _files_materialize_image_regions(
-        self, request: CapabilityCallRequest
-    ) -> JsonObject:
+    async def _files_materialize_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
         sections = request.kwargs.get("sections")
         if not isinstance(sections, list):
             raise TypeError("sections must be array")
@@ -2820,12 +2845,15 @@ class CapabilityRegistry:
         на вызове — единственная типизированная валидация контракта.
         """
         kwargs = request.kwargs
-        spec_kwargs: JsonObject = {
-            "prompt": _required_string(kwargs.get("prompt"), "prompt")
-        }
+        spec_kwargs: JsonObject = {"prompt": _required_string(kwargs.get("prompt"), "prompt")}
         for key in (
-            "aspect_ratio", "image_size", "output_format",
-            "negative_prompt", "mask_file_id", "count", "seed",
+            "aspect_ratio",
+            "image_size",
+            "output_format",
+            "negative_prompt",
+            "mask_file_id",
+            "count",
+            "seed",
         ):
             value = kwargs.get(key)
             if value is not None:
@@ -2888,8 +2916,7 @@ class CapabilityRegistry:
         return out
 
     def _require_image_gen_enabled(self) -> None:
-        if not get_settings().nano_banana.enabled:
-            raise ValueError("images.*: nano_banana.enabled is required")
+        require_image_gen_enabled(self._image_gen, usage="images.*")
 
     async def _images_generate(self, request: CapabilityCallRequest) -> JsonObject:
         self._require_image_gen_enabled()
@@ -2897,7 +2924,7 @@ class CapabilityRegistry:
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
-            result = await ImageGenClient(self._billing_service).generate(
+            result = await ImageGenClient(self._llm_runtime, self._image_gen).generate(
                 ImageGenSpec.model_validate(spec_kwargs)
             )
             files = await self._image_gen_result_files(
@@ -2920,10 +2947,8 @@ class CapabilityRegistry:
                 _ = await self._require_authorized_file(request, mask_file_id.strip())
             for ref in refs:
                 _ = await self._require_authorized_file(request, ref.file_id)
-            spec_kwargs["references"] = tuple(
-                await self._resolve_image_gen_reference_ids(refs)
-            )
-            result = await ImageGenClient(self._billing_service).edit(
+            spec_kwargs["references"] = tuple(await self._resolve_image_gen_reference_ids(refs))
+            result = await ImageGenClient(self._llm_runtime, self._image_gen).edit(
                 ImageGenSpec.model_validate(spec_kwargs)
             )
             files = await self._image_gen_result_files(
@@ -3178,9 +3203,7 @@ class CapabilityRegistry:
                 capability_call_id=call_id,
                 causation_id=causation_id,
                 capability_name=request.name,
-                execution_token_sha256=sha256(
-                    context.execution_token.encode("utf-8")
-                ).hexdigest(),
+                execution_token_sha256=sha256(context.execution_token.encode("utf-8")).hexdigest(),
                 company_id=context.company_id,
                 flow_id=context.flow_id,
                 branch_id=context.branch_id,
@@ -3239,9 +3262,7 @@ class CapabilityRegistry:
         )
         return {"queued": True, "message": message}
 
-    async def _channel_send_with_buttons(
-        self, request: CapabilityCallRequest
-    ) -> _CapabilityResult:
+    async def _channel_send_with_buttons(self, request: CapabilityCallRequest) -> _CapabilityResult:
         content = _required_string(request.kwargs.get("content"), "content")
         buttons = _optional_array(request.kwargs.get("buttons"), "buttons")
         button_labels: list[str] = []
@@ -3421,7 +3442,8 @@ class CapabilityRegistry:
         with self._context_service.activate(context):
             return await invoke_sandbox_codegen(
                 request,
-                billing_service=self._billing_service,
+                llm_runtime=self._llm_runtime,
+                llm=self._llm,
                 service_client=self._service_client,
                 manifest=await self._build_manifest(),
                 documentation_provider=lambda language: self.documentation(language=language),

@@ -8,7 +8,7 @@ from oxyde.exceptions import IntegrityError
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
 from core.clients.service_client import ServiceClient, ServiceClientError
-from core.config import get_settings
+from core.config.models import RealtimeConfig
 from core.events.contract import (
     PLATFORM_EVENTS_STREAM,
     EventDelivery,
@@ -16,7 +16,7 @@ from core.events.contract import (
     PlatformEventMeta,
     assert_platform_event_type,
 )
-from core.events.redis_client import events_redis_client
+from core.events.redis_client import require_platform_events_redis
 from core.logging import get_logger
 from core.logging.attributes import EVENT_PLATFORM_EVENT_PUBLISHED
 from core.push.delivery import deliver_offline_push
@@ -33,6 +33,11 @@ _TERMINAL_FAILED_DETAIL = "deadline_exceeded"
 
 
 class RealtimeBusService:
+    def __init__(self, realtime: RealtimeConfig) -> None:
+        if realtime.command_deadline_seconds <= 0:
+            raise ValueError("realtime.command_deadline_seconds must be greater than 0.")
+        self.command_deadline_seconds: int = realtime.command_deadline_seconds
+
     async def ingest(self, event: PlatformEvent) -> PlatformEvent:
         _ = assert_platform_event_type(event.type)
         existing = await self._event(event.event_id)
@@ -46,7 +51,7 @@ class RealtimeBusService:
             owner_service = owner_service_for_event_type(event.type)
             processing_state = BusProcessingState.RECEIVED
             deadline_at = datetime.now(timezone.utc) + timedelta(
-                seconds=get_settings().realtime.command_deadline_seconds
+                seconds=self.command_deadline_seconds
             )
 
         inserted = await self.insert_if_absent(
@@ -160,10 +165,10 @@ class RealtimeBusService:
         return [row.platform_event() for row in rows]
 
     async def _has_terminal(self, causation_id: str) -> bool:
-        return await PlatformEventLog.terminal_query(causation_id).first() is not None
+        return await PlatformEventLog.has_terminal(causation_id)
 
     async def _terminal(self, causation_id: str) -> PlatformEvent | None:
-        row = await PlatformEventLog.terminal_query(causation_id).order_by("-created_at").first()
+        row = await PlatformEventLog.latest_terminal_by_created_at_desc(causation_id)
         if row is None:
             return None
         return row.platform_event()
@@ -178,7 +183,7 @@ class RealtimeBusService:
                 owner,
                 path,
                 json=event.model_dump(mode="json"),
-                timeout=float(get_settings().realtime.command_deadline_seconds),
+                timeout=float(self.command_deadline_seconds),
             )
         except ServiceClientError as exc:
             if exc.status_code is not None and 400 <= exc.status_code < 500:
@@ -247,12 +252,11 @@ class RealtimeBusService:
 
 
 async def _xadd_platform_event(event: PlatformEvent) -> None:
-    settings = get_settings()
-    client = events_redis_client()
-    added_id = await client.xadd(
+    bus = require_platform_events_redis()
+    added_id = await bus.xadd(
         PLATFORM_EVENTS_STREAM,
         {"event": event.model_dump_json()},
-        maxlen=settings.events.stream_maxlen,
+        maxlen=bus.stream_maxlen,
         approximate=True,
     )
     if not isinstance(added_id, str) or not added_id:

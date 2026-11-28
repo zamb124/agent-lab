@@ -13,7 +13,6 @@ API возвращает A2A Task формат.
 
 Маркер real_taskiq отключает sync_tools fixture.
 """
-
 import uuid
 
 import pytest
@@ -22,6 +21,7 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.state import ExecutionState, InterruptData
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL, TASK_PROCESS_FLOW
 from core.clients.llm import LLMToolCall
+from core.config import get_settings
 from core.tasks import enqueue
 from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
 
@@ -183,15 +183,15 @@ class TestTaskIQToolExecution:
         tool1 = await di.tool_registry.create_tool(calculator_tool_config)
         tool2 = await di.tool_registry.create_tool(tool2_config)
         node_config = NodeConfig(
-            node_id="test_node", name="Test Node", type="llm_node", prompt="Test"
+            node_id="test_node", name="Test Node", node_type="llm_node", prompt="Test"
         )
         runner = LlmNodeRunner(
             node_config=node_config,
             tools=[tool1, tool2],
             llm=None,
             prompt="Test",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         tool_calls = [
             LLMToolCall(
                 name="taskiq_test_calculator",
@@ -235,11 +235,11 @@ class TestTaskIQFlowExecution:
             entry="init",
             nodes={
                 "init": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['step'] = 'init'\n    return state",
                 },
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['step'] = 'process'\n    state['response'] = 'Done'\n    return state",
                 },
             },
@@ -293,11 +293,11 @@ class TestTaskIQInterruptResume:
             entry="ask",
             nodes={
                 "ask": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    if 'name' in state:\n        return state\n    if state.get('asked_name'):\n        state['name'] = state.get('content', '')\n        return state\n    state['asked_name'] = True\n    raise FlowInterrupt(question='What is your name?')\n",
                 },
                 "greet": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    name = state.get('name', 'Unknown')\n    state['response'] = f'Hello, {name}!'\n    return state\n",
                 },
             },
@@ -395,7 +395,7 @@ class TestTaskIQAPIIntegration:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['response'] = f\"Got: {state.get('content', '')}\"\n    return state",
                 }
             },

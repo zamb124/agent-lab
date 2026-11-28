@@ -189,7 +189,7 @@ ATTR_STATE_SNAPSHOT = "platform.state.snapshot"
 ATTR_BILLING_USAGE_TYPE = "platform.billing.usage_type"
 ATTR_BILLING_RESOURCE_NAME = "platform.billing.resource_name"
 ATTR_BILLING_QUANTITY = "platform.billing.quantity"
-# Целые рубли для settlement, если провайдер отдал USD (OpenRouter): round(usd * billing.usd_to_rub_rate)
+# Целые рубли для settlement, если провайдер отдал USD (OpenRouter): round(usd * курс ЦБ).
 ATTR_BILLING_SETTLEMENT_QUANTITY_RUB = "platform.billing.settlement_quantity_rub"
 ATTR_BILLING_PENDING_SETTLEMENT = "platform.billing.pending_settlement"
 # "platform" (стандартное списание) или "company" (BYOK / custom провайдер — биллинга нет)

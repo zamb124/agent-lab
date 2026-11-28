@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import uuid as uuid_std
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -18,11 +17,12 @@ from apps.crm.services.entity_response_enrichment import (
     build_entity_responses_with_semantic_index,
     semantic_text_index_status_by_entity,
 )
-from core.db.models import VectorDocument
 from core.rag import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
+from core.rag.models import VectorDocument
 from core.rag.providers.pgvector_provider import PgVectorProvider
+from tests.fixtures.billing import make_test_billing_service
 
 DocumentSemanticKey = tuple[str, str, str]
 BatchDocumentSemanticIndexStatusFn = Callable[
@@ -82,7 +82,7 @@ async def _insert_vector_documents(
         _ = await execute_raw(
             """
             INSERT INTO vector_documents (
-                id, namespace_id, company_id, document_id, document_name, content,
+                vector_document_id, namespace_id, company_id, document_id, document_name, content,
                 embedding, embedding_model, chunk_index, total_chunks, metadata,
                 created_at, updated_at
             ) VALUES (
@@ -90,7 +90,7 @@ async def _insert_vector_documents(
             )
             """,
             [
-                row.id,
+                row.vector_document_id,
                 row.namespace_id,
                 row.company_id,
                 row.document_id,
@@ -139,7 +139,7 @@ async def test_batch_semantic_text_index_status_three_states(
 
     try:
         pending_row = VectorDocument(
-            id=_chunk_pk(ns, doc_pending, 0),
+            vector_document_id=_chunk_pk(ns, doc_pending, 0),
             namespace_id=ns,
             company_id=cid,
             document_id=doc_pending,
@@ -154,7 +154,7 @@ async def test_batch_semantic_text_index_status_three_states(
             updated_at=datetime.now(timezone.utc),
         )
         ready_row = VectorDocument(
-            id=_chunk_pk(ns, doc_ready, 0),
+            vector_document_id=_chunk_pk(ns, doc_ready, 0),
             namespace_id=ns,
             company_id=cid,
             document_id=doc_ready,
@@ -240,7 +240,7 @@ async def test_pgvector_provider_pending_with_mixed_chunks(
     try:
         rows = [
             VectorDocument(
-                id=_chunk_pk(ns, doc_id, 0),
+                vector_document_id=_chunk_pk(ns, doc_id, 0),
                 namespace_id=ns,
                 company_id=cid,
                 document_id=doc_id,
@@ -255,7 +255,7 @@ async def test_pgvector_provider_pending_with_mixed_chunks(
             updated_at=datetime.now(timezone.utc),
             ),
             VectorDocument(
-                id=_chunk_pk(ns, doc_id, 1),
+                vector_document_id=_chunk_pk(ns, doc_id, 1),
                 namespace_id=ns,
                 company_id=cid,
                 document_id=doc_id,

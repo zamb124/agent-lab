@@ -14,7 +14,7 @@ import '../resources/flows-rag-resource-editor.js';
 import '../resources/flows-data-table-resource-editor.js';
 
 /**
- * @param {object} resource — view-model с resource_id, ?type, …
+ * @param {object} resource — view-model с resource_id, resource_type, …
  * @param {(e: CustomEvent) => void} onChange — detail: { resourceId, patch }
  * @param {{ compactHeader?: boolean, flowId?: string, nodeId?: string }} [options]
  */
@@ -33,7 +33,7 @@ export function renderResourceDefinitionEditor(
     const compactHeader = options.compactHeader === true;
     const nodeId = typeof options.nodeId === 'string' ? options.nodeId : '';
     const flowId = typeof options.flowId === 'string' ? options.flowId : '';
-    switch (resource.type) {
+    switch (resource.resource_type) {
         case 'llm':
             return html`<flows-llm-resource-editor .resourceId=${id} .resource=${resource}
                 .compactHeader=${compactHeader}
@@ -62,7 +62,7 @@ export function renderResourceDefinitionEditor(
                 @change=${onChange}></flows-files-resource-editor>`;
         default:
             return html`<flows-base-resource-editor .resourceId=${id} .resource=${resource}
-                .resourceType=${asString(resource.type)}
+                .resourceType=${asString(resource.resource_type)}
                 .compactHeader=${compactHeader}
                 @change=${onChange}></flows-base-resource-editor>`;
     }

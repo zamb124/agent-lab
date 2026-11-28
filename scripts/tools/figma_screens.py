@@ -1205,12 +1205,6 @@ EXTRA_SCREENS: dict[str, list[Json]] = {
         _sc("product-geo", "Продукт — Geo", [
             {"t": "hero", "kicker": "GEO", "title": "Гео-движок", "sub": "Адреса, маршруты, матрицы, изохроны.", "actions": [["Попробовать", True]]},
             {"t": "map", "h": 300}], shell=False),
-        _sc("product-rag", "Продукт — RAG", [
-            {"t": "hero", "kicker": "RAG", "title": "База знаний для агентов", "sub": "pgvector, гибридный поиск, реранк.", "actions": [["Попробовать", True]]},
-            {"t": "cards", "cols": 3, "items": [
-                {"title": "Индексация", "sub": "чанки и эмбеддинги", "icon": "🧠"},
-                {"title": "Гибридный поиск", "sub": "BM25 + vector", "icon": "🔍"},
-                {"title": "Реранк", "sub": "точность ответов", "icon": "↕"}]}], shell=False),
         _sc("product-shop", "Продукт — Магазин", [
             {"t": "hero", "kicker": "SHOP", "title": "Онлайн-витрина за час", "sub": "Меню, акции, заказы, доставка.", "actions": [["Создать витрину", True]]},
             {"t": "cards", "cols": 3, "items": [
@@ -1599,7 +1593,7 @@ MODAL_SCREENS: dict[str, list[Json]] = {
         _modal("ai-provider", "AI-провайдер", ["Провайдер", "API key", "Модель по умолчанию", "Лимит RPM"], "Подключить"),
         _modal("scheduler-task", "Задача планировщика", ["Имя задачи", "Cron", "Payload", "Очередь"], "Создать"),
         _modal("system-access", "Доступ system", ["Пользователь", "Scope", "Причина"], "Выдать"),
-  
+
         _modal("crawl-domain-add", "Домен для краула", ["Домен", "Профиль", "Sitemap"], "Добавить"),
         _modal("crawl-domain-edit", "Настройки домена", ["Профиль", "Частота", "Исключения"], "Сохранить"),
         _modal("crawl-url-add", "URL для краула", ["URL", "Приоритет"], "Добавить"),
@@ -1647,7 +1641,7 @@ MODAL_SCREENS: dict[str, list[Json]] = {
         _modal("span-details", "Детали спана", ["Span", "Атрибуты", "Дочерние"], "Открыть"),
         _modal("edge-condition", "Условие перехода", ["Источник", "Выражение", "Иначе"], "Сохранить"),
         _modal("raw-json", "Raw JSON ноды", ["Node ID"], "Экспорт",
-               extra=[{"t": "text", "lines": ['{ "type": "llm_node", "model": "linnex_llm",', '  "prompt": "…", "tools": ["crm.search"] }']}]),
+               extra=[{"t": "text", "lines": ['{ "node_type": "llm_node", "model": "linnex_llm",', '  "prompt": "…", "tools": ["crm.search"] }']}]),
         _modal("durable-history", "История durable-сессии", ["Session", "Событие от", "Limit"], "Показать"),
         _modal("canvas-help", "Горячие клавиши", [], "Закрыть",
                extra=[{"t": "list", "items": [

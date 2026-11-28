@@ -13,7 +13,7 @@ from core.worktracker.models import SystemActor
 
 pytestmark = pytest.mark.asyncio
 
-_NODES = {"main": {"type": "llm_node", "prompt": "hi"}}
+_NODES = {"main": {"node_type": "llm_node", "prompt": "hi"}}
 
 
 async def _provision_employee_flow(client: AsyncClient, flow_id: str, curator_id: str) -> None:
@@ -71,6 +71,7 @@ async def test_work_item_assigned_puts_attachments_on_session(
     )
 
     dispatched = await EmployeeInboxService(di.work_item_service).dispatch_work_item_assigned(
+        event_id=unique_id,
         company_id="system",
         employee_user_id=emp_id,
         sender_user_id=system_user_id,

@@ -16,7 +16,9 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
+from apps.geo.models.sql_row import sql_count
 from core.models.platform_model import PlatformModel
+from core.types import JsonObject, require_json_object
 
 
 class GeoRegionKind(StrEnum):
@@ -37,7 +39,7 @@ class GeoRegion(PlatformModel):
         is_table: bool = True
         table_name: str = "geo_regions"
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_region_id: int | None = DbField(default=None, db_pk=True)
     name: str = DbField(max_length=64, unique=True)
     title: str = DbField(default="", max_length=255)
     kind: GeoRegionKind = DbField(default=GeoRegionKind.CUSTOM, max_length=32)
@@ -57,6 +59,38 @@ class GeoRegion(PlatformModel):
         return (self.bbox_south, self.bbox_west, self.bbox_north, self.bbox_east)
 
     @classmethod
+    async def create(
+        cls,
+        *,
+        name: str,
+        title: str,
+        kind: GeoRegionKind,
+        bbox_south: float,
+        bbox_west: float,
+        bbox_north: float,
+        bbox_east: float,
+        extract_urls: list[str],
+        replication_url: str,
+        enabled: bool,
+    ) -> Self:
+        now = datetime.now(UTC)
+        region = cls(
+            name=name,
+            title=title,
+            kind=kind,
+            bbox_south=bbox_south,
+            bbox_west=bbox_west,
+            bbox_north=bbox_north,
+            bbox_east=bbox_east,
+            extract_urls=extract_urls,
+            replication_url=replication_url,
+            enabled=enabled,
+            created_at=now,
+            updated_at=now,
+        )
+        return await cls.objects.create(instance=region)
+
+    @classmethod
     async def by_name(cls, name: str) -> Self | None:
         """Регион по slug-имени; ``None`` при отсутствии."""
         return await cls.objects.filter(name=name).first()
@@ -74,7 +108,7 @@ class GeoRegion(PlatformModel):
     @classmethod
     async def delete_by_pk(cls, region_id: int) -> bool:
         """Удаление по int-PK; ``True`` — строка существовала."""
-        deleted = await cls.objects.filter(id=region_id).delete()
+        deleted = await cls.objects.filter(geo_region_id=region_id).delete()
         return deleted > 0
 
     @classmethod
@@ -89,7 +123,7 @@ class GeoRegion(PlatformModel):
             VALUES ($1, $2, $3::geo_region_kind_enum, $4, $5, $6, $7,
                     $8::jsonb, $9, $10, $11, $11)
             ON CONFLICT (name) DO NOTHING
-            RETURNING id
+            RETURNING geo_region_id
             """,
             [
                 instance.name,
@@ -117,3 +151,39 @@ class GeoRegion(PlatformModel):
         _ = await cls.objects.filter(name__in=names).update(
             last_imported_at=now, updated_at=now
         )
+
+    @classmethod
+    async def count_rows(cls) -> int:
+        rows = await execute_raw(
+            "SELECT count(*)::bigint AS c FROM geo_regions",
+            [],
+            using="geo",
+        )
+        if not rows:
+            raise RuntimeError("geo region count returned no row")
+        return sql_count(require_json_object(rows[0], "geo region count"), "geo region")
+
+    @classmethod
+    async def features_in_bbox(
+        cls,
+        *,
+        west: float,
+        south: float,
+        east: float,
+        north: float,
+        limit: int,
+    ) -> list[JsonObject]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows = await execute_raw(
+            """
+            SELECT name AS fid, ST_AsGeoJSON(geom) AS geojson,
+                   name, title, kind, enabled
+            FROM geo_regions
+            WHERE geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
+            LIMIT $5
+            """,
+            [west, south, east, north, limit],
+            using="geo",
+        )
+        return [require_json_object(row, "region feature") for row in rows]

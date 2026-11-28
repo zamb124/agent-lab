@@ -26,7 +26,7 @@ async def test_datasource_standalone_flow_query_exact_rows(
     node = DatasourceNode(
         node_id="orders",
         config={
-            "type": "datasource",
+            "node_type": "datasource",
             "connector_id": "postgres",
             "datasource_id": customer_datasource.datasource_id,
             "datasource_operation": "query",
@@ -42,7 +42,7 @@ async def test_datasource_standalone_flow_query_exact_rows(
         nodes={"orders": node},
         edges=[Edge(from_node="orders", to_node=None)],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(
         flow_id=flow_id,

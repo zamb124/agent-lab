@@ -211,10 +211,10 @@ class AccessRequestService:
         """Поверхностное копирование — entity и metadata relationships"""
 
         # Получаем relationships оригинала
-        relationships = await Relationship.query_touching_in_company(
+        relationships = await Relationship.list_touching_in_company_unordered(
             original.entity_id,
             original.company_id,
-        ).all()
+        )
 
         # Преобразуем в metadata (без ID, только имена)
         external_rels: list[JsonObject] = []
@@ -316,10 +316,10 @@ class AccessRequestService:
         _copied_map[original.entity_id] = copy.entity_id
 
         # Получаем relationships
-        relationships = await Relationship.query_touching_in_company(
+        relationships = await Relationship.list_touching_in_company_unordered(
             original.entity_id,
             original.company_id,
-        ).all()
+        )
 
         # Рекурсивно копируем связанные entities
         for rel in relationships:
@@ -419,12 +419,8 @@ class AccessRequestService:
         offset: int = 0,
     ) -> list[AccessRequest]:
         """Заявки компании, ORDER BY created_at DESC, окно limit и offset. status None не фильтрует."""
-        rows = await (
-            AccessRequest.query_by_status_in_company(company_id, status)
-            .order_by("-created_at")
-            .limit(limit)
-            .offset(offset)
-            .all()
+        rows = await AccessRequest.list_by_status_created_at_desc(
+            company_id, status, limit=limit, offset=offset
         )
         entities = await CRMEntity.get_many(
             [row.resource_id for row in rows if row.resource_type == "entity"]
@@ -442,4 +438,4 @@ class AccessRequestService:
         company_id: str,
         status: str | None = None,
     ) -> int:
-        return await AccessRequest.query_by_status_in_company(company_id, status).count()
+        return await AccessRequest.count_by_status(company_id, status)

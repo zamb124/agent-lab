@@ -35,7 +35,7 @@ async def test_broadcast_crm_task_updated_for_user_payload(
         stage="reading_attachments",
         progress_pct=15,
         error_message=None,
-        data={"note_id": "note_1"},
+        payload={"note_id": "note_1"},
         taskiq_task_id=None,
         cancel_requested=False,
         company_id="company_1",

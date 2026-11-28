@@ -296,7 +296,7 @@ async def test_worker_python_table_is_read_by_typescript_go_and_csharp(
         "entry": "python_node",
         "nodes": {
             "python_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "import pandas\n"
@@ -314,7 +314,7 @@ async def test_worker_python_table_is_read_by_typescript_go_and_csharp(
                 ),
             },
             "typescript_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "typescript",
                 "code": (
                     "import * as cheerio from 'cheerio';\n"
@@ -331,7 +331,7 @@ async def test_worker_python_table_is_read_by_typescript_go_and_csharp(
                 ),
             },
             "go_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "go",
                 "code": (
                     "package main\n\n"
@@ -354,7 +354,7 @@ async def test_worker_python_table_is_read_by_typescript_go_and_csharp(
                 ),
             },
             "csharp_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "csharp",
                 "code": (
                     "using System.Collections.Generic;\n"

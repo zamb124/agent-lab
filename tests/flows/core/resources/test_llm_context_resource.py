@@ -24,7 +24,7 @@ def test_llm_context_resource_config_is_strictly_typed() -> None:
 def test_resource_definition_returns_llm_context_patch() -> None:
     definition = ResourceDefinition(
         resource_id="ctx_agent",
-        type=ResourceType.LLM_CONTEXT,
+        resource_type=ResourceType.LLM_CONTEXT,
         name="Agent context",
         config={"budget": "large", "memory": "session"},
     )

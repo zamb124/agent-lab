@@ -49,7 +49,7 @@ alwaysApply: false
 - Системные связи заметки `note_voice`, `in_context`, `linked`, `mentions` создаются с `weight=1.0` и `confidence=1.0`. Цель `note_voice` — тип с `is_voice_target`, цель `in_context` — тип с `is_context_anchor`; `note`, `meeting`, `call`, `contact`, `task` якорями не являются. `[без гейта]`
 - Упоминание в тексте заметки — токен `[@Имя](entity:UUID)`. `[без гейта]`
 - Сводки дня и периода строятся только по заметкам с `ai_analysis_applied_at`: Redis-кэш со stale-while-revalidate плюс снимок `DailySummaryArtifactService` (`apps/crm/services/daily_summary_artifact_service.py`); пересборка — очередь `crm_summary`, reconcile — только расписание `apps/scheduler`. `[без гейта]`
-- Импорт знаний (`notes_only` | `graph`) пишет заметки-чанки с `note_date` = сегодня (UTC); откат удаляет созданные связи, затем созданные сущности, merge-цели не трогает. `[без гейта]`
+- Импорт знаний (`notes_only` | `graph`) пишет заметки-чанки с `note_date` = сегодня (UTC); inline-текст мастера до воркера держит `KnowledgeImportTextStore` (`apps/crm/services/knowledge_import_text_store.py`, Redis `crm:knowledge_import:text:{task_id}`, TTL 7 суток); откат удаляет созданные связи, затем созданные сущности, merge-цели не трогает. `[без гейта]`
 - Suggest `missed_entity` — заметка с черновиком без `ai_analysis_applied_at`, resolve применяет черновик; `duplicate` ищется семантически внутри пространства для не-заметок, при `auto_resolve_suggests` слияние сразу со строкой `auto_resolved`; отклонённый suggest повторно не создаётся. `[без гейта]`
 
 ### Граф, поиск, слияние

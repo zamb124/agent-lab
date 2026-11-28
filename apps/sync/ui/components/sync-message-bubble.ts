@@ -18,7 +18,8 @@
  * переключает выделение через chat_ui.toggleMessageSelection.
  *
  * Подсветка (flash): syncMessagesStore.flashMessageId/flashSeq → анимация подсветки.
- * Удаление: chat_ui.deletingMessageIds.includes(message_id) → fade-out.
+ * Удаление: chat_ui.deletingMessageIds — ожидание, сообщение остаётся видимым;
+ * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
 import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
@@ -117,7 +118,7 @@ export class SyncMessageBubble extends PlatformElement {
         }
         :host([data-position="first"]) { margin-top: var(--space-2); }
         :host([data-position="single"]) { margin-top: var(--space-2); }
-        :host([data-deleting]) { opacity: 0; transform: translateY(-4px); pointer-events: none; }
+        :host([data-deleting]) .bubble { opacity: 0.78; }
         .row {
             display: flex;
             flex-direction: row;
@@ -216,7 +217,7 @@ export class SyncMessageBubble extends PlatformElement {
             box-sizing: border-box;
             flex: 0 1 auto;
             width: fit-content;
-            max-width: min(70%, 36rem);
+            max-width: 100%;
             min-width: 0;
             height: auto;
             position: relative;
@@ -391,25 +392,81 @@ export class SyncMessageBubble extends PlatformElement {
             color: var(--text-on-accent);
             opacity: 0.95;
         }
-        .status-failed {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0;
+        .bubble-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            width: fit-content;
+            max-width: min(70%, 36rem);
+            min-width: 0;
+        }
+        :host([data-own]) .bubble-stack { align-items: flex-end; }
+        .delivery {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 2px;
+            margin-top: 4px;
+            max-width: 100%;
+            font-size: var(--text-xs);
+            line-height: 1.35;
+        }
+        .delivery-pending {
+            color: var(--text-tertiary);
+        }
+        .delivery-failed {
+            color: var(--error);
+        }
+        .delivery-retry {
+            align-self: flex-end;
             margin: 0;
+            padding: 0;
             border: none;
             background: transparent;
             color: var(--error);
+            font: inherit;
+            font-weight: 600;
             cursor: pointer;
-            line-height: 0;
+            text-decoration: underline;
+            text-underline-offset: 2px;
         }
-        .status-failed:hover { color: var(--error); opacity: 0.85; }
-        .status-failed:focus-visible {
+        .delivery-retry:focus-visible {
             outline: 2px solid var(--error);
             outline-offset: 2px;
-            border-radius: 999px;
         }
-        :host([data-own]) .status-failed { color: var(--error); }
+        .delete-status,
+        .delete-error {
+            margin-top: 4px;
+            max-width: 100%;
+            font-size: var(--text-xs);
+            line-height: 1.35;
+        }
+        .delete-status { color: var(--text-tertiary); }
+        .delete-error { color: var(--error); }
+        .reaction-pending {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 4px;
+            color: var(--text-tertiary);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+        }
+        .reaction-pending-emoji {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 6px;
+            border-radius: 12px;
+            border: 1px dashed var(--accent);
+            color: var(--text-primary);
+        }
+        .reaction-error {
+            margin-top: 4px;
+            max-width: 100%;
+            color: var(--error);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+        }
         .reactions {
             display: flex;
             flex-wrap: wrap;
@@ -872,13 +929,28 @@ export class SyncMessageBubble extends PlatformElement {
         this.openModal('platform.user_info', { userId });
     }
 
-    _onReaction(emoji: string) {
+    private async _onReaction(emoji: string) {
         if (!this.message || typeof emoji !== 'string' || emoji === '') return;
-        this._react.run({
-            channel_id: this.message.channel_id,
-            message_id: this.message.message_id,
+        const channelId = this.message.channel_id;
+        const messageId = this.message.message_id;
+        if (typeof channelId !== 'string' || channelId === '' || typeof messageId !== 'string' || messageId === '') {
+            throw new Error('sync bubble: reaction target required');
+        }
+        this._chatUi.startReaction({ messageId, emoji });
+        const saved = await this._react.run({
+            channel_id: channelId,
+            message_id: messageId,
             emoji,
         });
+        if (saved !== null) {
+            this._chatUi.finishReaction({ messageId });
+            return;
+        }
+        const error = this._react.error;
+        if (error === null || error === '') {
+            throw new Error('sync bubble: reaction failure message required');
+        }
+        this._chatUi.failReaction({ messageId, message: error });
     }
 
     _onTranscribeAudio() {
@@ -1288,18 +1360,8 @@ export class SyncMessageBubble extends PlatformElement {
         const sender = isPlainRecord(message.sender) ? message.sender : null;
         const own = sender !== null && sender.user_id === this.myUserId;
         if (!own) return '';
-        const errorText = typeof message._error === 'string' && message._error !== ''
-            ? message._error
-            : null;
-        if (errorText !== null) {
-            const tip = this.t('message_bubble.send_failed', { error: errorText });
-            return html`<button
-                class="status-failed"
-                title=${tip}
-                aria-label=${this.t('message_bubble.send_failed_action_resend')}
-                @click=${this._onResendFailed}
-            ><platform-icon name="alert-circle" size="13"></platform-icon></button>`;
-        }
+        if (message._pending === true) return html`<platform-icon name="clock" size="11"></platform-icon>`;
+        if (typeof message._error === 'string' && message._error !== '') return '';
         const channelsSlice = this._channelsSel.value;
         const channelId = typeof message.channel_id === 'string' ? message.channel_id : '';
         const readMap = channelId !== '' && channelsSlice && channelsSlice.readByChannelUser
@@ -1324,6 +1386,64 @@ export class SyncMessageBubble extends PlatformElement {
         if (isRead || status === 'read') return html`<platform-icon name="check-double" size="11"></platform-icon>`;
         if (status === 'delivered') return html`<platform-icon name="check" size="11"></platform-icon>`;
         return html`<platform-icon name="check" size="11"></platform-icon>`;
+    }
+
+    _renderDelivery() {
+        const message = this.message;
+        if (!message) return '';
+        const sender = isPlainRecord(message.sender) ? message.sender : null;
+        if (sender === null || sender.user_id !== this.myUserId) return '';
+        const errorText = typeof message._error === 'string' && message._error !== ''
+            ? message._error
+            : null;
+        if (errorText !== null) {
+            return html`<div class="delivery" role="alert">
+                <span class="delivery-failed">${this.t('message_bubble.send_failed_reason', { error: errorText })}</span>
+                <button type="button" class="delivery-retry" @click=${this._onResendFailed}>
+                    ${this.t('message_bubble.send_failed_action_resend')}
+                </button>
+            </div>`;
+        }
+        if (message._pending === true) {
+            return html`<div class="delivery delivery-pending" role="status">
+                <span>${this.t('message_bubble.send_pending')}</span>
+            </div>`;
+        }
+        return '';
+    }
+
+    _renderDeleteStatus() {
+        const message = this.message;
+        if (!message) return '';
+        const messageId = typeof message.message_id === 'string' ? message.message_id : '';
+        if (messageId === '') return '';
+        const slice = this._chatUi.value;
+        if (!slice) return '';
+        if (slice.deletingMessageIds.includes(messageId)) {
+            return html`<div class="delete-status" role="status">${this.t('message_bubble.delete_pending')}</div>`;
+        }
+        const error = slice.deleteErrors[messageId];
+        if (typeof error !== 'string' || error === '') return '';
+        return html`<div class="delete-error" role="alert">${this.t('message_bubble.delete_failed', { error })}</div>`;
+    }
+
+    _renderReactionStatus() {
+        const message = this.message;
+        if (!message) return '';
+        const messageId = typeof message.message_id === 'string' ? message.message_id : '';
+        if (messageId === '') return '';
+        const slice = this._chatUi.value;
+        if (!slice) return '';
+        const pending = slice.reactionPending[messageId];
+        if (typeof pending === 'string' && pending !== '') {
+            return html`<div class="reaction-pending" role="status">
+                <span class="reaction-pending-emoji">${pending}</span>
+                <span>${this.t('message_bubble.reaction_pending')}</span>
+            </div>`;
+        }
+        const error = slice.reactionErrors[messageId];
+        if (typeof error !== 'string' || error === '') return '';
+        return html`<div class="reaction-error" role="alert">${this.t('message_bubble.reaction_failed', { error })}</div>`;
     }
 
     _onResendFailed(e: Event) {
@@ -1469,15 +1589,20 @@ export class SyncMessageBubble extends PlatformElement {
             >
                 ${selectionMode ? html`<span class="check"><input type="checkbox" .checked=${!!selected} /></span>` : ''}
                 ${!isOwn ? html`<div class="avatar-slot">${this._renderAvatar()}</div>` : ''}
-                <div class="bubble">
-                    ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}</div>` : ''}
-                    ${this._renderForwarded()}
-                    ${this._renderReplyQuote()}
-                    ${bodyMain}
-                    ${this._renderTailRow()}
-                    <span class="quick-reactions">
-                        ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
-                    </span>
+                <div class="bubble-stack">
+                    <div class="bubble">
+                        ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}</div>` : ''}
+                        ${this._renderForwarded()}
+                        ${this._renderReplyQuote()}
+                        ${bodyMain}
+                        ${this._renderTailRow()}
+                        <span class="quick-reactions">
+                            ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
+                        </span>
+                    </div>
+                    ${this._renderDelivery()}
+                    ${this._renderDeleteStatus()}
+                    ${this._renderReactionStatus()}
                 </div>
             </div>
         `;

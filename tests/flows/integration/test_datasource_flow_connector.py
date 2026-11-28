@@ -53,7 +53,7 @@ async def test_flow_connector_query_writes_datasource_result(
             "entry": "stamp",
             "nodes": {
                 "stamp": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "python",
                     "code": _STAMP_CODE,
                 }
@@ -127,7 +127,7 @@ async def test_flow_connector_test_introspect_execute(
             "entry": "stamp",
             "nodes": {
                 "stamp": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "python",
                     "code": _STAMP_CODE,
                 }

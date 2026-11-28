@@ -42,15 +42,15 @@ def _e2e_router_flow_create_payload(flow_id: str) -> dict[str, Any]:
         "entry": "classifier",
         "nodes": {
             "classifier": {
-                "type": "code",
+                "node_type": "code",
                 "code": "\nasync def run(args, state):\n    content = state.get('content', '')\n    if 'urgent' in content.lower():\n        state['route'] = 'urgent'\n    else:\n        state['route'] = 'normal'\n    return state\n",
             },
             "urgent_handler": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    state['response'] = 'URGENT: Processing immediately!'\n    return state",
             },
             "normal_handler": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    state['response'] = 'Normal: Added to queue'\n    return state",
             },
         },
@@ -140,11 +140,11 @@ class TestE2EFlowCreationViaAPI:
                 "entry": "init",
                 "nodes": {
                     "init": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return state",
                     },
                     "process": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    company = state['variables']['e2e_company_name']\n    state['response'] = f'Hello from {company}!'\n    return state",
                     },
                 },
@@ -241,11 +241,11 @@ class TestE2EInterruptInCodeNode:
                 "entry": "ask_name",
                 "nodes": {
                     "ask_name": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if state.get('user_name'):\n        return state\n    if state.get('asked_name'):\n        state['user_name'] = state.get('content', '')\n        return state\n    state['asked_name'] = True\n    raise FlowInterrupt(question='Как вас зовут?')\n",
                     },
                     "greet": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    name = state.get('user_name', 'Guest')\n    state['response'] = f'Привет, {name}!'\n    return state\n",
                     },
                 },
@@ -269,11 +269,11 @@ class TestE2EInterruptInCodeNode:
                 "entry": "ask_name",
                 "nodes": {
                     "ask_name": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if state.get('user_name'):\n        return state\n    if state.get('asked_name'):\n        state['user_name'] = state.get('content', '')\n        return state\n    state['asked_name'] = True\n    raise FlowInterrupt(question='Как вас зовут?')\n",
                     },
                     "greet": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    name = state.get('user_name', 'Guest')\n    state['response'] = f'Привет, {name}!'\n    return state\n",
                     },
                 },
@@ -321,11 +321,11 @@ class TestE2EInterruptInCodeNodeV2:
                 "entry": "ask_name",
                 "nodes": {
                     "ask_name": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    # Не используем ключ user_name: в state['variables'] уже есть user_name из JWT\n    # (flow_variables_from_request_context), иначе interrupt никогда не сработает.\n    variables = state['variables']\n    if 'interrupt_demo_name' in variables:\n        return state\n\n    content = state['content']\n    if content != 'Start':\n        variables['interrupt_demo_name'] = content\n        return state\n\n    raise FlowInterrupt(question='Как вас зовут?')\n",
                     },
                     "greet": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    name = state['variables']['interrupt_demo_name']\n    state['response'] = f'Привет, {name}!'\n    return state\n",
                     },
                 },
@@ -382,14 +382,14 @@ class TestE2EExternalAPIWithVarAuth:
                 "entry": "call_api",
                 "nodes": {
                     "call_api": {
-                        "type": "external_api",
+                        "node_type": "external_api",
                         "url": "http://example.com/api/data",
                         "method": "GET",
                         "headers": {"Authorization": "@var:e2e_api_token"},
                         "state_mapping": {"api_result": "response.data"},
                     },
                     "format_result": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    result = state.get('api_result', 'No data')\n    state['response'] = f'API returned: {result}'\n    return state\n",
                     },
                 },
@@ -417,19 +417,19 @@ class TestE2EMultipleInterruptScenarios:
                 "entry": "classifier",
                 "nodes": {
                     "classifier": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    content = state.get('content', '').lower()\n    if 'order' in content:\n        state['route'] = 'order'\n    elif 'support' in content:\n        state['route'] = 'support'\n    else:\n        state['route'] = 'general'\n    return state\n",
                     },
                     "order_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if 'order_id' in state:\n        state['response'] = f\"Заказ {state['order_id']} найден!\"\n        return state\n    if state.get('was_interrupted_order'):\n        state['order_id'] = state.get('content', '')\n        state['response'] = f\"Заказ {state['order_id']} найден!\"\n        return state\n    state['was_interrupted_order'] = True\n    raise FlowInterrupt(question='Введите номер заказа:')\n",
                     },
                     "support_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if 'problem' in state:\n        state['response'] = f\"Создан тикет по проблеме: {state['problem']}\"\n        return state\n    if state.get('was_interrupted_support'):\n        state['problem'] = state.get('content', '')\n        state['response'] = f\"Создан тикет по проблеме: {state['problem']}\"\n        return state\n    state['was_interrupted_support'] = True\n    raise FlowInterrupt(question='Опишите вашу проблему:')\n",
                     },
                     "general_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    state['response'] = 'Добро пожаловать! Напишите \"order\" или \"support\".'\n    return state\n",
                     },
                 },
@@ -492,19 +492,19 @@ class TestE2EMultipleInterruptScenarios:
                 "entry": "classifier",
                 "nodes": {
                     "classifier": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    content = state.get('content', '').lower()\n    if 'order' in content:\n        state['route'] = 'order'\n    elif 'support' in content:\n        state['route'] = 'support'\n    else:\n        state['route'] = 'general'\n    return state\n",
                     },
                     "order_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if 'order_id' in state:\n        state['response'] = f\"Заказ {state['order_id']} найден!\"\n        return state\n    if state.get('was_interrupted_order'):\n        state['order_id'] = state.get('content', '')\n        state['response'] = f\"Заказ {state['order_id']} найден!\"\n        return state\n    state['was_interrupted_order'] = True\n    raise FlowInterrupt(question='Введите номер заказа:')\n",
                     },
                     "support_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if 'problem' in state:\n        state['response'] = f\"Создан тикет по проблеме: {state['problem']}\"\n        return state\n    if state.get('was_interrupted_support'):\n        state['problem'] = state.get('content', '')\n        state['response'] = f\"Создан тикет по проблеме: {state['problem']}\"\n        return state\n    state['was_interrupted_support'] = True\n    raise FlowInterrupt(question='Опишите вашу проблему:')\n",
                     },
                     "general_handler": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    state['response'] = 'Добро пожаловать! Напишите \"order\" или \"support\".'\n    return state\n",
                     },
                 },
@@ -637,12 +637,12 @@ class TestE2EExternalA2AInFlow:
                 "entry": "call_remote",
                 "nodes": {
                     "call_remote": {
-                        "type": "remote_flow",
+                        "node_type": "remote_flow",
                         "url": "http://external-agent:8080",
                         "branch_id": "default",
                     },
                     "process_result": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    agent_response = state.get('response', '')\n    state['response'] = f'Agent said: {agent_response}'\n    return state\n",
                     },
                 },
@@ -700,15 +700,15 @@ class TestE2EFullScenario:
                 "entry": "welcome",
                 "nodes": {
                     "welcome": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    greeting = state.get('variables', {}).get('greeting', 'Hello')\n    state['welcome_msg'] = greeting\n    return state\n",
                     },
                     "ask_action": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    if 'action' in state:\n        return state\n    if state.get('asked_action'):\n        state['action'] = state.get('content', '').lower()\n        return state\n    state['asked_action'] = True\n    raise FlowInterrupt(question=state['welcome_msg'] + ' Что вы хотите сделать?')\n",
                     },
                     "process_action": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    action = state.get('action', '')\n    if 'calc' in action:\n        state['response'] = 'Калькулятор: 2+2=4'\n    elif 'help' in action:\n        state['response'] = 'Помощь: напишите calc или help'\n    else:\n        state['response'] = f'Неизвестное действие: {action}'\n    return state\n",
                     },
                 },

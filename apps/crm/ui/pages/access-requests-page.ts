@@ -75,20 +75,21 @@ export class CRMAccessRequestsPage extends PlatformPage {
 
             .breadcrumbs-wrap {
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0;
                 margin-top: var(--space-2);
                 margin-bottom: var(--space-2);
             }
 
             .header-wrap {
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0;
             }
 
             .filters {
                 display: flex;
                 gap: var(--space-2);
-                padding: 0 var(--space-4) var(--space-3);
+                padding: 0;
+                margin-bottom: var(--space-3);
             }
             .chip {
                 padding: 6px 14px;
@@ -112,7 +113,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
             .body {
                 flex: 1;
                 min-height: 0;
-                padding: 0 var(--space-4) var(--space-4);
+                padding: 0;
                 overflow-y: auto;
             }
 
@@ -251,34 +252,20 @@ export class CRMAccessRequestsPage extends PlatformPage {
 
             @media (max-width: 767px) {
                 :host {
-                    padding: 0;
                     box-sizing: border-box;
-                }
-                .breadcrumbs-wrap {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-                }
-                .header-wrap {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding-top: var(--island-page-inset-compact);
+                    padding-bottom: var(--island-page-inset-compact);
+                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
                 }
                 .page-subtitle-mobile {
                     display: block;
                     flex-shrink: 0;
                     margin: 0 0 var(--space-2);
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding: 0;
                     font-size: var(--text-sm);
                     color: var(--text-secondary);
                     line-height: 1.4;
-                }
-                .filters {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-                }
-                .body {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
                 }
             }
         `,

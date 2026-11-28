@@ -1,0 +1,312 @@
+/**
+ * Проверка произношения: ожидание, отказ с причиной и подтверждённый результат.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
+import commonEn from '../../../../core/i18n/translations/en/common.json' with { type: 'json' };
+import { companyVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources/voice-providers-catalog.resource.js';
+import {
+    companyVoiceProvidersLoadOp,
+    companyVoiceProvidersUpsertOp,
+    companyVoiceProvidersRemoveOp,
+} from '@platform/lib/events/resources/voice-company-providers.resource.js';
+import {
+    companyPronunciationRulesLoadOp,
+    companyPronunciationRuleCreateOp,
+    companyPronunciationRuleUpdateOp,
+    companyPronunciationRuleDeleteOp,
+    companyPronunciationRuleTestOp,
+} from '@platform/lib/events/resources/voice-company-pronunciation-rules.resource.js';
+import '../../../../apps/frontend/ui/pages/company-voice-providers/company-voice-providers-page.js';
+
+const SHOT_PENDING = '/tmp/voice-test-pending.png';
+const SHOT_FAILED = '/tmp/voice-test-failed.png';
+const SHOT_OK = '/tmp/voice-test-ok.png';
+const SHOT_BAD = '/tmp/voice-test-bad-body.png';
+const SHOT_FLAG = '/tmp/voice-test-missing-changed.png';
+
+type VoicePage = HTMLElement & {
+    _testText: string;
+    _testResult: { original: string; transformed: string; changed: boolean } | null;
+    requestUpdate: () => Promise<unknown>;
+};
+
+type TestMode = 'slow-fail' | 'fail' | 'ok' | 'bad-body' | 'missing-changed';
+
+const realFetch = window.fetch;
+let testMode: TestMode = 'fail';
+let testCalls = 0;
+let badBody: unknown = {};
+
+function seedFrontend() {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...previous, frontend: frontendEn, common: commonEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'en', default_namespace: 'frontend' },
+        { source: 'system' },
+    );
+}
+
+function seedCompany() {
+    getPlatformBus().dispatch(
+        CoreEvents.AUTH_LOGIN_SUCCEEDED,
+        { user: { user_id: 'u-1', company_id: 'co_1', name: 'Анна Соколова' } },
+        { source: 'local' },
+    );
+}
+
+function stubFetch() {
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('/pronunciation-rules/test')) {
+            testCalls += 1;
+            if (testMode === 'slow-fail') {
+                await new Promise((resolve) => { setTimeout(resolve, 800); });
+            }
+            if (testMode === 'ok' || testMode === 'missing-changed') {
+                const body = testMode === 'ok'
+                    ? { original: 'Хуманитик', transformed: 'Хьюманитик', changed: true }
+                    : { original: 'Хуманитик', transformed: 'Хуманитик' };
+                return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            if (testMode === 'bad-body') {
+                return new Response(JSON.stringify(badBody), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                });
+            }
+            return new Response(JSON.stringify({ detail: 'rules engine down' }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+        if (url.includes('/pronunciation-rules')) {
+            return new Response(JSON.stringify({ items: [] }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+        return realFetch(input, init);
+    };
+}
+
+function page(): VoicePage {
+    const el = document.querySelector('frontend-company-voice-providers-page');
+    if (!(el instanceof HTMLElement) || el.shadowRoot === null) {
+        throw new Error('voice providers page required');
+    }
+    return el as VoicePage;
+}
+
+function testCard(): HTMLElement {
+    const card = [...page().shadowRoot!.querySelectorAll('.pron-card')]
+        .find((el) => el.textContent?.includes('Test rules'));
+    if (!(card instanceof HTMLElement)) throw new Error('pronunciation test card required');
+    return card;
+}
+
+function testButton(): HTMLElement {
+    const button = [...testCard().querySelectorAll('glass-button')]
+        .find((el) => el.textContent?.includes('Test'));
+    if (!(button instanceof HTMLElement)) throw new Error('test button required');
+    return button;
+}
+
+async function shoot(path: string) {
+    const card = testCard();
+    const top = card.getBoundingClientRect().top;
+    if (top < 8 || top > 48) {
+        window.scrollTo(0, window.scrollY + top - 16);
+        await elementUpdated(page());
+    }
+    const box = card.getBoundingClientRect();
+    const height = Math.min(box.height, window.innerHeight - box.top - 8);
+    if (box.width < 200 || height < 80 || box.top < 0) {
+        throw new Error(`voice test clip ${box.width}x${height} at ${box.top}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height,
+    });
+}
+
+describe('voice pronunciation test failure', function () {
+    this.timeout(30_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        bootstrapTestBus({
+            factories: [
+                companyVoiceProvidersCatalogLoadOp,
+                companyVoiceProvidersLoadOp,
+                companyVoiceProvidersUpsertOp,
+                companyVoiceProvidersRemoveOp,
+                companyPronunciationRulesLoadOp,
+                companyPronunciationRuleCreateOp,
+                companyPronunciationRuleUpdateOp,
+                companyPronunciationRuleDeleteOp,
+                companyPronunciationRuleTestOp,
+            ],
+        });
+        setDefaultI18nNamespace('frontend');
+        seedFrontend();
+        seedCompany();
+        testMode = 'slow-fail';
+        testCalls = 0;
+        stubFetch();
+        await ensureTokensLoaded();
+        await setViewport({ width: 1100, height: 980 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        window.fetch = realFetch;
+        fixtureCleanup();
+    });
+
+    it('отказ оставляет причину, успех возвращает результат', async () => {
+        const stage = await fixture<TestEl>(html`
+            <div style="width:760px;">
+                <frontend-company-voice-providers-page></frontend-company-voice-providers-page>
+            </div>
+        `);
+        seedFrontend();
+        await elementUpdated(page());
+        await waitUntil(
+            () => (page().shadowRoot?.textContent ?? '').includes('Pronunciation'),
+            'voice tabs ready',
+            { timeout: 4000 },
+        );
+        const tab = [...page().shadowRoot!.querySelectorAll('button')].find((el) => el.textContent?.includes('Pronunciation'));
+        if (!(tab instanceof HTMLButtonElement)) throw new Error('pronunciation tab required');
+        tab.click();
+        await elementUpdated(page());
+        await waitUntil(() => testCard().textContent?.includes('Test rules') === true, 'test card ready', { timeout: 4000 });
+
+        expect(testButton().hasAttribute('disabled')).to.equal(true);
+        page()._testText = '';
+        await page().requestUpdate();
+        await elementUpdated(page());
+        testButton().click();
+        expect(testCalls).to.equal(0);
+
+        page()._testResult = { original: 'старое', transformed: 'старое', changed: false };
+        page()._testText = 'Хуманитик';
+        await page().requestUpdate();
+        await elementUpdated(page());
+        expect(page().shadowRoot?.querySelector('.test-result')).to.not.equal(null);
+
+        testButton().click();
+        await waitUntil(
+            () => testCard().querySelector('platform-spinner') instanceof HTMLElement
+                && page().shadowRoot?.querySelector('.test-result') === null,
+            'test pending',
+            { timeout: 4000 },
+        );
+        expect(page().shadowRoot?.querySelector('.test-error')).to.equal(null);
+        await shoot(SHOT_PENDING);
+
+        await waitUntil(
+            () => (testCard().textContent ?? '').includes('Failed: rules engine down'),
+            'test failed',
+            { timeout: 4000 },
+        );
+        expect(page().shadowRoot?.querySelector('.test-result')).to.equal(null);
+        const error = page().shadowRoot?.querySelector('.test-error');
+        if (!(error instanceof HTMLElement)) throw new Error('test error required');
+        expect(error.getAttribute('role')).to.equal('alert');
+        expect(getComputedStyle(error).color).to.not.equal('');
+        await shoot(SHOT_FAILED);
+
+        testMode = 'ok';
+        testButton().click();
+        await waitUntil(
+            () => (page().shadowRoot?.textContent ?? '').includes('Хьюманитик')
+                && page().shadowRoot?.querySelector('.test-error') === null,
+            'test succeeded',
+            { timeout: 4000 },
+        );
+        const card = page().shadowRoot?.querySelector('.test-result');
+        if (!(card instanceof HTMLElement)) throw new Error('confirmed result required');
+        expect(card.classList.contains('result-changed')).to.equal(true);
+        expect(card.textContent).to.contain('Хуманитик');
+        await shoot(SHOT_OK);
+        expect(testCalls).to.equal(2);
+        void stage;
+    });
+
+    it('кривое тело 200 остаётся ошибкой, отсутствие changed — не смена', async () => {
+        testMode = 'bad-body';
+        badBody = { original: 12, transformed: null };
+        await fixture<TestEl>(html`
+            <div style="width:760px;">
+                <frontend-company-voice-providers-page></frontend-company-voice-providers-page>
+            </div>
+        `);
+        seedFrontend();
+        await elementUpdated(page());
+        await waitUntil(
+            () => (page().shadowRoot?.textContent ?? '').includes('Pronunciation'),
+            'voice tabs ready',
+            { timeout: 4000 },
+        );
+        const tab = [...page().shadowRoot!.querySelectorAll('button')].find((el) => el.textContent?.includes('Pronunciation'));
+        if (!(tab instanceof HTMLButtonElement)) throw new Error('pronunciation tab required');
+        tab.click();
+        await elementUpdated(page());
+        await waitUntil(() => testCard().textContent?.includes('Test rules') === true, 'test card ready', { timeout: 4000 });
+
+        page()._testResult = { original: 'старое', transformed: 'старое', changed: false };
+        page()._testText = 'Хуманитик';
+        await page().requestUpdate();
+        await elementUpdated(page());
+
+        const expectBadBody = async () => {
+            testButton().click();
+            await waitUntil(
+                () => (testCard().textContent ?? '').includes('original and transformed required'),
+                'bad body failed',
+                { timeout: 4000 },
+            );
+            expect(page().shadowRoot?.querySelector('.test-result')).to.equal(null);
+        };
+        await expectBadBody();
+        await shoot(SHOT_BAD);
+
+        badBody = {};
+        await expectBadBody();
+        badBody = ['Хуманитик'];
+        await expectBadBody();
+
+        testMode = 'missing-changed';
+        testButton().click();
+        await waitUntil(
+            () => page().shadowRoot?.querySelector('.test-result') instanceof HTMLElement
+                && page().shadowRoot?.querySelector('.test-error') === null,
+            'missing changed flag',
+            { timeout: 4000 },
+        );
+        const card = page().shadowRoot?.querySelector('.test-result');
+        if (!(card instanceof HTMLElement)) throw new Error('unchanged result required');
+        expect(card.classList.contains('result-changed')).to.equal(false);
+        expect(card.textContent).to.contain('Text unchanged — no rules matched');
+        expect(card.textContent).to.contain('Хуманитик');
+        await shoot(SHOT_FLAG);
+    });
+});

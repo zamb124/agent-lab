@@ -25,7 +25,7 @@ export class FlowUITaskControls extends LitElement {
             background: color-mix(in srgb, var(--flow-ui-panel-strong, var(--flow-ui-panel)) 92%, transparent);
             color: var(--flow-ui-text); box-shadow: var(--flow-ui-panel-shadow);
         }
-        button:disabled { opacity: .72; cursor: default; }
+        button:disabled { opacity: var(--opacity-disabled); cursor: default; }
         .ring { position: absolute; inset: 5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--flow-ui-accent) 22%, transparent); border-top-color: var(--flow-ui-accent); animation: spin .75s linear infinite; }
         .stop { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
         @keyframes spin { to { transform: rotate(360deg); } }

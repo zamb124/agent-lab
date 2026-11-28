@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import Field, TypeAdapter, model_validator
 
+from core.a2a.client_tools import ClientToolCallSpec
 from core.clients.llm.messages import LLMToolCall
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
@@ -20,6 +21,7 @@ class InterruptKind(StrEnum):
     OPERATOR_TASK = "operator_task"
     OAUTH_REQUIRED = "oauth_required"
     HANDOFF = "handoff"
+    CLIENT_TOOLS = "client_tools"
 
 
 class HandoffMode(StrEnum):
@@ -100,8 +102,25 @@ class HandoffInterrupt(StrictBaseModel):
     depth: int = Field(default=0, ge=0, description="Глубина handoff-цепочки для UI")
 
 
+class ClientToolsInterrupt(StrictBaseModel):
+    """Пауза до исполнения локальных инструментов клиентским мостом (desktop companion).
+
+    Вся параллельная волна ``local_*`` вызовов паркуется одним батчем: клиент
+    исполняет каждый ``calls`` элемент на своей машине и возвращает результаты
+    одним сообщением ``application/vnd.platform.client-tool-results+json``.
+    """
+
+    kind: Literal[InterruptKind.CLIENT_TOOLS] = InterruptKind.CLIENT_TOOLS
+    question: str = Field(..., min_length=1, description="Текст для UI конечного пользователя")
+    calls: list[ClientToolCallSpec] = Field(..., min_length=1)
+
+
 InterruptBody = Annotated[
-    UserMessageInterrupt | OperatorTaskInterrupt | OAuthInterrupt | HandoffInterrupt,
+    UserMessageInterrupt
+    | OperatorTaskInterrupt
+    | OAuthInterrupt
+    | HandoffInterrupt
+    | ClientToolsInterrupt,
     Field(discriminator="kind"),
 ]
 
@@ -174,6 +193,7 @@ __all__ = [
     "OperatorTaskInterrupt",
     "OAuthInterrupt",
     "HandoffInterrupt",
+    "ClientToolsInterrupt",
     "InterruptBody",
     "InterruptSystemContext",
     "InterruptData",

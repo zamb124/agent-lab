@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.src.services.browser_preview import (
+    BrowserPreviewSessions,
     browser_preview_active_session_key,
     create_browser_preview_token,
-    get_active_browser_session_for_task,
 )
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -86,7 +86,7 @@ async def test_get_active_browser_session_for_task_reads_redis(unique_id: str) -
     key = browser_preview_active_session_key(task_id)
     _ = await redis.set(key, session_id, ttl=300)
     try:
-        loaded = await get_active_browser_session_for_task(task_id)
+        loaded = await BrowserPreviewSessions(redis).active_session(task_id)
         assert loaded == session_id
     finally:
         _ = await redis.delete(key)

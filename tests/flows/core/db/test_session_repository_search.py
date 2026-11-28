@@ -121,10 +121,10 @@ class TestDurableWorkflowSessionSearch:
             ),
         di=di)
 
-        sessions, total = await runtime.search_sessions(limit=500)
+        page = await runtime.search_sessions(limit=500)
 
-        assert total >= 2
-        session_ids = [s.session_id for s in sessions]
+        assert page.total >= 2
+        session_ids = [s.session_id for s in page.items]
         assert session1_id in session_ids
         assert session2_id in session_ids
 
@@ -140,11 +140,11 @@ class TestDurableWorkflowSessionSearch:
         await save_test_state(create_test_state(session1_id, target_user), di=di)
         await save_test_state(create_test_state(session2_id, f"other_user_{unique_id}"), di=di)
 
-        sessions, total = await runtime.search_sessions(user_id=target_user, limit=100)
+        page = await runtime.search_sessions(user_id=target_user, limit=100)
 
-        assert total == 1
-        assert sessions[0].session_id == session1_id
-        assert sessions[0].user_id == target_user
+        assert page.total == 1
+        assert page.items[0].session_id == session1_id
+        assert page.items[0].user_id == target_user
 
     @pytest.mark.asyncio
     async def test_search_by_flow_id(self, app, unique_id, di):
@@ -159,11 +159,11 @@ class TestDurableWorkflowSessionSearch:
         await save_test_state(create_test_state(session1_id, f"user1_{unique_id}"), di=di)
         await save_test_state(create_test_state(session2_id, f"user2_{unique_id}"), di=di)
 
-        sessions, total = await runtime.search_sessions(flow_id=target_flow, limit=100)
+        page = await runtime.search_sessions(flow_id=target_flow, limit=100)
 
-        assert total == 1
-        assert sessions[0].session_id == session1_id
-        assert sessions[0].flow_id == target_flow
+        assert page.total == 1
+        assert page.items[0].session_id == session1_id
+        assert page.items[0].flow_id == target_flow
 
     @pytest.mark.asyncio
     async def test_search_by_branch_id(self, app, unique_id, di):
@@ -182,10 +182,10 @@ class TestDurableWorkflowSessionSearch:
             create_test_state(session2_id, f"user2_{unique_id}", branch_id=other_branch_id),
         di=di)
 
-        sessions, total = await runtime.search_sessions(branch_id=target_branch_id, limit=100)
+        page = await runtime.search_sessions(branch_id=target_branch_id, limit=100)
 
-        assert total == 1
-        assert sessions[0].session_id == session1_id
+        assert page.total == 1
+        assert page.items[0].session_id == session1_id
 
     @pytest.mark.asyncio
     async def test_search_by_date_range(self, app, unique_id, di):
@@ -211,15 +211,15 @@ class TestDurableWorkflowSessionSearch:
         await set_instance_time(session_in_range_id, date_in_range, di=di)
         await set_instance_time(session_new_id, date_new, di=di)
 
-        sessions, total = await runtime.search_sessions(
+        page = await runtime.search_sessions(
             user_id=base_user,
             date_from=date_from,
             date_to=date_to,
             limit=100,
         )
 
-        assert total == 1
-        assert sessions[0].session_id == session_in_range_id
+        assert page.total == 1
+        assert page.items[0].session_id == session_in_range_id
 
     @pytest.mark.asyncio
     async def test_search_combined_filters(self, app, unique_id, di):
@@ -236,14 +236,14 @@ class TestDurableWorkflowSessionSearch:
         await save_test_state(create_test_state(session2_id, target_user), di=di)
         await save_test_state(create_test_state(session3_id, f"other_user_{unique_id}"), di=di)
 
-        sessions, total = await runtime.search_sessions(
+        page = await runtime.search_sessions(
             user_id=target_user,
             flow_id=target_flow,
             limit=100,
         )
 
-        assert total == 1
-        assert sessions[0].session_id == session1_id
+        assert page.total == 1
+        assert page.items[0].session_id == session1_id
 
     @pytest.mark.asyncio
     async def test_search_pagination(self, app, unique_id, di):
@@ -257,26 +257,26 @@ class TestDurableWorkflowSessionSearch:
                 create_test_state(f"{flow_id}:session_{i}_{unique_id}", base_user),
             di=di)
 
-        page1, total1 = await runtime.search_sessions(user_id=base_user, limit=2, offset=0)
-        page2, total2 = await runtime.search_sessions(user_id=base_user, limit=2, offset=2)
+        page1 = await runtime.search_sessions(user_id=base_user, limit=2, offset=0)
+        page2 = await runtime.search_sessions(user_id=base_user, limit=2, offset=2)
 
-        assert total1 == total2 == 5
-        assert len(page1) == 2
-        assert len(page2) == 2
-        assert {s.session_id for s in page1}.isdisjoint({s.session_id for s in page2})
+        assert page1.total == page2.total == 5
+        assert len(page1.items) == 2
+        assert len(page2.items) == 2
+        assert {s.session_id for s in page1.items}.isdisjoint({s.session_id for s in page2.items})
 
     @pytest.mark.asyncio
     async def test_search_empty_result(self, app, unique_id, di):
         _ = app
         runtime = di.workflow_runtime
 
-        sessions, total = await runtime.search_sessions(
+        page = await runtime.search_sessions(
             user_id=f"nonexistent_user_{unique_id}",
             limit=100,
         )
 
-        assert total == 0
-        assert sessions == []
+        assert page.total == 0
+        assert page.items == []
 
     @pytest.mark.asyncio
     async def test_search_ordering(self, app, unique_id, di):
@@ -298,10 +298,10 @@ class TestDurableWorkflowSessionSearch:
         await set_instance_time(session2_id, now - timedelta(hours=1), di=di)
         await set_instance_time(session3_id, now, di=di)
 
-        sessions, total = await runtime.search_sessions(user_id=base_user, limit=100)
+        page = await runtime.search_sessions(user_id=base_user, limit=100)
 
-        assert total == 3
-        assert [s.session_id for s in sessions] == [
+        assert page.total == 3
+        assert [s.session_id for s in page.items] == [
             session3_id,
             session2_id,
             session1_id,

@@ -257,8 +257,9 @@ def wiki_args_model_for(method: str) -> WikiArgsModel:
     raise ValueError(f"Unknown wiki capability method: {method}")
 
 
-def _wiki_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
-    client = WikiClient()
+def _wiki_method_call(
+    client: WikiClient, method: str, args: BaseModel
+) -> Awaitable[JsonObject]:
     if isinstance(args, WikiEmptyArgs):
         if method == "list_tree":
             return client.list_tree()
@@ -320,7 +321,9 @@ def _wiki_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
     raise ValueError(f"Unsupported wiki capability invoke: {method}")
 
 
-async def invoke_wiki_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_wiki_client(
+    client: WikiClient, method: str, kwargs: JsonObject
+) -> JsonValue:
     """Parse kwargs with the method's model and call WikiClient (Context must be active)."""
     args_model = wiki_args_model_for(method)
     try:
@@ -328,6 +331,6 @@ async def invoke_wiki_client(method: str, kwargs: JsonObject) -> JsonValue:
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     try:
-        return await _wiki_method_call(method, args)
+        return await _wiki_method_call(client, method, args)
     except ServiceClientError as exc:
         raise ValueError(str(exc)) from exc

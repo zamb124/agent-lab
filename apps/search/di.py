@@ -19,9 +19,7 @@ from apps.search.services.provider_availability import ProviderAvailabilityStore
 from apps.search.services.search_index_service import SearchIndexService
 from apps.search.services.serp_cache import SerpCacheService
 from core.clients.browser_fetch_client import BrowserFetchClient
-from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
-from core.clients.service_client import ServiceClient
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 
@@ -44,11 +42,6 @@ def crawl_config(settings: SearchSettings) -> SearchCrawlConfig:
 @recipe
 def crawl_enrichment_config(crawl_config: SearchCrawlConfig) -> SearchCrawlEnrichmentConfig:
     return crawl_config.enrichment
-
-
-@recipe
-def rag_client(service_client: ServiceClient) -> RagClient:
-    return RagClient(service_client)
 
 
 @recipe
@@ -92,7 +85,6 @@ SEARCH_RECIPES = (
     search_index_provider_config,
     crawl_config,
     crawl_enrichment_config,
-    rag_client,
     provider_availability_store,
     serp_cache_service,
     crawl_fetch_service,

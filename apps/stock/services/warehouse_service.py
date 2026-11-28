@@ -161,6 +161,21 @@ class WarehouseService:
         цепочка «товар → тип хранения → склад» всегда кончается здесь;
         незаданная стратегия — ошибка конфигурации, а не дефолт.
         """
+        # Виртуальный контур проверяется до первой записи: создание
+        # неатомарно (дерево локаций — отдельные insert'ы), иначе
+        # отказ оставлял бы склад-сироту без authz-дефолтов и типов
+        # операций, навсегда блокируя код склада на компании.
+        supplier = await StockLocation.virtual_by_usage(
+            company_id, StockLocationUsage.PARTNER, StockPartnerRole.VENDOR
+        )
+        customer = await StockLocation.virtual_by_usage(
+            company_id, StockLocationUsage.PARTNER, StockPartnerRole.CUSTOMER
+        )
+        if supplier is None or customer is None:
+            raise _conflict(
+                "Virtual locations missing; run stock/company/init first",
+                "company_not_initialized",
+            )
         preset = layout_preset
         now = utcnow()
         warehouse_id = generate_id("whs")
@@ -198,17 +213,6 @@ class WarehouseService:
             )
         except UniqueViolationError as exc:
             raise _conflict("Warehouse code already exists", "warehouse_code_conflict") from exc
-        supplier = await StockLocation.virtual_by_usage(
-            company_id, StockLocationUsage.PARTNER, StockPartnerRole.VENDOR
-        )
-        customer = await StockLocation.virtual_by_usage(
-            company_id, StockLocationUsage.PARTNER, StockPartnerRole.CUSTOMER
-        )
-        if supplier is None or customer is None:
-            raise _conflict(
-                "Virtual locations missing; run stock/company/init first",
-                "company_not_initialized",
-            )
         # Приёмка ставит товар на входную зону пресета (дебаркадер),
         # отгрузка отбирает из основного запаса; межзональную логистику
         # дают маршруты (StockRoute) — см. раздел сценариев в stock.mdc.
@@ -266,11 +270,9 @@ class WarehouseService:
     async def list_warehouses(
         self, *, company_id: str, limit: int, offset: int
     ) -> OffsetPage[StockWarehouse]:
-        rows = await StockWarehouse.list_by_code_asc(
+        return await StockWarehouse.page_by_code_asc(
             company_id, limit=limit, offset=offset
         )
-        total = await StockWarehouse.count_for_company(company_id)
-        return OffsetPage(items=rows, total=total, limit=limit, offset=offset)
 
     async def get_warehouse(
         self, *, company_id: str, warehouse_id: str
@@ -370,13 +372,13 @@ class WarehouseService:
         limit: int,
         offset: int,
     ) -> OffsetPage[StockTransfer]:
-        rows = await StockTransfer.list_by_created_at_desc(
-            company_id, warehouse_id=warehouse_id, state=state, limit=limit, offset=offset
+        return await StockTransfer.page_by_created_at_desc(
+            company_id,
+            warehouse_id=warehouse_id,
+            state=state,
+            limit=limit,
+            offset=offset,
         )
-        total = await StockTransfer.count_by_warehouse_and_state(
-            company_id, warehouse_id=warehouse_id, state=state
-        )
-        return OffsetPage(items=rows, total=total, limit=limit, offset=offset)
 
     async def list_moves_by_created_at_desc(
         self,

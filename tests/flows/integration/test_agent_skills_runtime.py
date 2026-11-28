@@ -22,6 +22,9 @@ from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
+from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.di import require_di
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
@@ -34,6 +37,9 @@ from tests.flows.agent_skills_harness import (
     mock_load_skill_then_calculator,
 )
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+
+_PEER_CLIENTS = (FilesClient(ServiceClient()),)
+
 
 _EMPTY_SCHEMA: JsonObject = {
     "type": "object",
@@ -80,7 +86,8 @@ def _tool_names(runner: LlmNodeRunner) -> set[str]:
 async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
     app: FastAPI,
     mock_llm_with_queue,
-    unique_id: str, di,
+    unique_id: str,
+    di,
 ) -> None:
     company_id = f"company_rt_{unique_id}"
     skill_id = f"calc-skill-{unique_id}"
@@ -111,7 +118,7 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
         )
         node_config = NodeConfig(
             node_id=f"node_{unique_id}",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Skill runner",
             description="",
             prompt="Load the skill then calculate.",
@@ -131,7 +138,18 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
             node_config=node_config,
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
         assert "load_agent_skill" in _tool_names(runner)
@@ -143,12 +161,9 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
         host = runner.agent_skill_host
         assert host is not None
         assert any(
-            block.stable_key == f"agent_skills.body.{skill_id}"
-            for block in host.context_blocks
+            block.stable_key == f"agent_skills.body.{skill_id}" for block in host.context_blocks
         )
-        tool_messages = [
-            msg for msg in state.messages if getattr(msg, "role", None) is not None
-        ]
+        tool_messages = [msg for msg in state.messages if getattr(msg, "role", None) is not None]
         joined = " ".join(
             str(part.root.text)
             for msg in tool_messages
@@ -163,7 +178,8 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
     app: FastAPI,
     mock_llm_with_queue,
     mock_llm_capture,
-    unique_id: str, di,
+    unique_id: str,
+    di,
 ) -> None:
     """Doctrine: call[0] без unlocked tool, call[1] с ним после load_agent_skill."""
     company_id = f"company_schema_{unique_id}"
@@ -215,7 +231,7 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
         )
         node_config = NodeConfig(
             node_id=f"node_{unique_id}",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Skill schema rebuild",
             description="",
             prompt="Load the skill then calculate.",
@@ -235,7 +251,18 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
             node_config=node_config,
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
         await _consume_runner(runner, state, content="compute")
@@ -258,7 +285,7 @@ async def test_no_agent_skills_does_not_inject_meta_tools(
     di = _flows_di(app)
     node_config = NodeConfig(
         node_id=f"node_{unique_id}",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="No skills",
         description="",
         prompt="Hi",
@@ -272,7 +299,18 @@ async def test_no_agent_skills_does_not_inject_meta_tools(
         node_id=node_config.node_id,
         config=cast(JsonObject, node_config.model_dump(mode="json")),
         node_config=node_config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
     tools = await node.get_tools(state)
     names = {tool.name for tool in tools}
@@ -292,7 +330,8 @@ async def test_load_agent_skill_without_host_raises(unique_id: str, di) -> None:
 async def test_depends_on_merge_unlocks_child_tool(
     app: FastAPI,
     mock_llm_with_queue,
-    unique_id: str, di,
+    unique_id: str,
+    di,
 ) -> None:
     company_id = f"company_dep_{unique_id}"
     parent_id = f"parent-{unique_id}"
@@ -328,22 +367,18 @@ async def test_depends_on_merge_unlocks_child_tool(
             [
                 {
                     "type": "tool_calls",
-                    "calls": [
-                        {"tool": "load_agent_skill", "args": {"agent_skill_id": parent_id}}
-                    ],
+                    "calls": [{"tool": "load_agent_skill", "args": {"agent_skill_id": parent_id}}],
                 },
                 {
                     "type": "tool_calls",
-                    "calls": [
-                        {"tool": "load_agent_skill", "args": {"agent_skill_id": child_id}}
-                    ],
+                    "calls": [{"tool": "load_agent_skill", "args": {"agent_skill_id": child_id}}],
                 },
                 {"type": "text", "content": "loaded"},
             ]
         )
         node_config = NodeConfig(
             node_id=f"node_{unique_id}",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Depends",
             description="",
             prompt="Load parent then child.",
@@ -363,7 +398,18 @@ async def test_depends_on_merge_unlocks_child_tool(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
             node_config=node_config,
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
         await _consume_runner(runner, state)
@@ -399,9 +445,7 @@ async def test_live_catalog_update_seen_on_next_load(
         )
         host = AgentSkillRuntimeHost(
             attached_ids=frozenset({skill_id}),
-            index_entries=tuple(
-                await AgentSkill.resolve_index([skill_id])
-            ),
+            index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
         state = make_skill_state(flow_id=f"live_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
@@ -429,9 +473,7 @@ async def test_live_catalog_update_seen_on_next_load(
         )
         host2 = AgentSkillRuntimeHost(
             attached_ids=frozenset({skill_id}),
-            index_entries=tuple(
-                await AgentSkill.resolve_index([skill_id])
-            ),
+            index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
         with agent_skill_runtime_host_scope(host2):
             second = await load_agent_skill.run({"agent_skill_id": skill_id}, state)
@@ -497,24 +539,22 @@ async def test_read_reference_requires_loaded_skill(di, unique_id: str) -> None:
         )
         host = AgentSkillRuntimeHost(
             attached_ids=frozenset({skill_id}),
-            index_entries=tuple(
-                await AgentSkill.resolve_index([skill_id])
-            ),
+            index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
         state = make_skill_state(flow_id=f"ref_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             with pytest.raises(ValueError, match="not loaded"):
-                await read_agent_skill_reference.run(
+                await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
                     {"agent_skill_id": skill_id, "file_id": record.file_id},
                     state,
                 )
             await load_agent_skill.run({"agent_skill_id": skill_id}, state)
-            by_id = await read_agent_skill_reference.run(
+            by_id = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
                 {"agent_skill_id": skill_id, "file_id": record.file_id},
                 state,
             )
             assert by_id["content"] == "# ref"
-            by_name = await read_agent_skill_reference.run(
+            by_name = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
                 {
                     "agent_skill_id": skill_id,
                     "original_name": record.original_name,

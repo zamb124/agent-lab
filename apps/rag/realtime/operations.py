@@ -27,11 +27,11 @@ from apps.rag.namespace_access import (
     validate_rag_user_metadata,
 )
 from apps.rag.tasks.task_names import RAG_INDEX_DOCUMENT_S3
+from core.ai.platform_config import require_ai_platform
 from core.ai.rerank_client import AIRerankerClientError
 from core.authz.models import AuthzObject
 from core.billing.service import BillingService
 from core.context import require_active_company, require_context
-from core.db.models.rag import DocumentProcessingStatus
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.models import FileRecord
 from core.logging import get_logger
@@ -41,6 +41,7 @@ from core.pagination import OffsetPage
 from core.rag.base_provider import BaseRAGProvider, validate_metadata_filters
 from core.rag.factory import get_rag_provider
 from core.rag.models import (
+    DocumentProcessingStatus,
     RAGDocument,
     RAGDocumentContent,
     RAGGlobalSearchRequest,
@@ -475,7 +476,9 @@ async def op_search_defaults(
     _ = payload, user
     company_id = require_active_company().company_id
     await di.authz_service.require_can_view(AuthzObject.company(company_id))
-    return resolve_platform_search_options(settings=get_rag_settings())
+    return resolve_platform_search_options(
+        document_indexing=require_ai_platform().rag.document_indexing
+    )
 
 
 async def op_search_namespace(
@@ -494,7 +497,7 @@ async def op_search_namespace(
     rag_provider, provider_name = _resolve_provider(payload.provider, billing_service=di.billing_service)
     settings = get_rag_settings()
     resolved_search_options = resolve_platform_search_options(
-        settings=settings,
+        document_indexing=require_ai_platform().rag.document_indexing,
         overrides=filter_search_request_options(payload),
         per_channel_top_k=payload.per_channel_top_k,
     )
@@ -557,7 +560,7 @@ async def op_search_global(
     rag_provider, provider_name = _resolve_provider(payload.provider, billing_service=di.billing_service)
     settings = get_rag_settings()
     resolved_search_options = resolve_platform_search_options(
-        settings=settings,
+        document_indexing=require_ai_platform().rag.document_indexing,
         overrides=filter_search_request_options(payload),
         per_channel_top_k=payload.per_channel_top_k,
     )

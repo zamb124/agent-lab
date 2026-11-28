@@ -24,7 +24,7 @@ import './platform-icon.js';
 import './platform-spinner.js';
 
 export interface GeoAddressItem {
-    id: number;
+    geo_address_id: number;
     display_name: string;
     city: string;
     street: string;
@@ -387,12 +387,12 @@ export class PlatformZoneAddressPanel extends PlatformElement {
     }
 
     private _renderRow(item: GeoAddressItem): TemplateResult {
-        const hovered = item.id === this._hoveredId;
+        const hovered = item.geo_address_id === this._hoveredId;
         return html`
             <div
                 class="row ${hovered ? 'hovered' : ''}"
-                data-address-id=${item.id}
-                @mouseenter=${() => this._setHover(item.id, item)}
+                data-address-id=${item.geo_address_id}
+                @mouseenter=${() => this._setHover(item.geo_address_id, item)}
                 @mouseleave=${() => this._setHover(null)}
             >
                 <platform-icon name="pin" size="14"></platform-icon>

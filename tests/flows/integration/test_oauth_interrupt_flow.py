@@ -36,7 +36,7 @@ def _build_flow_config(flow_id: str) -> FlowConfig:
         entry="main",
         nodes={
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Ты ассистент. Используй gdocs_create_document для создания документа.",
                 "tools": [
                     {"tool_id": "gdocs_create_document"},

@@ -18,6 +18,7 @@ from apps.flows.src.runtime.nodes import (
     LlmNode,
 )
 from apps.flows.src.state import ExecutionState
+from core.config import get_settings
 from tests.flows.durable_runtime_harness import run_node, workflow_state
 
 
@@ -33,7 +34,12 @@ def make_state(unique_id: str, *, flow_id: str, **kwargs) -> ExecutionState:
 
 
 def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
-    return CodeNode(node_id=node_id, config={"type": "code", **config}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return CodeNode(
+        node_id=node_id,
+        config={"node_type": "code", **config},
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+    )
 
 
 async def run_single_node(
@@ -163,8 +169,19 @@ class TestLlmNodeOutputMapping:
 
         node = LlmNode(
             node_id="test_agent",
-            config={"type": "llm_node", "prompt": "You are a helpful assistant"},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": "llm_node", "prompt": "You are a helpful assistant"},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         state = make_state(unique_id, flow_id="test_agent_output_mapping", content="Hello")
@@ -182,11 +199,22 @@ class TestLlmNodeOutputMapping:
         node = LlmNode(
             node_id="test_agent",
             config={
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "You are a helpful assistant",
                 "output_mapping": {"response": "agent_answer"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         state = make_state(unique_id, flow_id="test_agent_output_mapping", content="Hello")
@@ -209,7 +237,7 @@ class TestLlmNodeStructuredOutput:
         node = LlmNode(
             node_id="test_agent",
             config={
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Extract user info from message",
                 "structured_output": True,
                 "output_schema": {
@@ -218,7 +246,18 @@ class TestLlmNodeStructuredOutput:
                     "required": ["name", "age"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         state = make_state(
@@ -242,7 +281,7 @@ class TestLlmNodeStructuredOutput:
         node = LlmNode(
             node_id="test_agent",
             config={
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Extract user info",
                 "structured_output": True,
                 "output_schema": {
@@ -252,10 +291,23 @@ class TestLlmNodeStructuredOutput:
                 },
                 "output_mapping": {"name": "user_name", "score": "user_score"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
-        state = make_state(unique_id, flow_id="test_agent_structured_output", content="Extract info")
+        state = make_state(
+            unique_id, flow_id="test_agent_structured_output", content="Extract info"
+        )
         result = await run_single_node(di, node, state)
 
         assert result.user_name == "Alice"
@@ -327,7 +379,8 @@ async def run(args, state):
 """
         node = code_node(
             di,
-            node_id="test_func", config={"code": code, "output_mapping": {"data": "response_data"}}
+            node_id="test_func",
+            config={"code": code, "output_mapping": {"data": "response_data"}},
         )
 
         state = make_state(unique_id, flow_id="test_func_output_mapping")
@@ -455,7 +508,9 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(unique_id, flow_id="execution_state_return_output_mapping", existing="value")
+        state = make_state(
+            unique_id, flow_id="execution_state_return_output_mapping", existing="value"
+        )
         result = await run_single_node(di, node, state)
 
         # Все поля сохранились

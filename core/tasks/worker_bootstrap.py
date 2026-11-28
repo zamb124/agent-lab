@@ -14,12 +14,18 @@ from typing import Protocol
 from taskiq import TaskiqState
 from taskiq_redis import RedisStreamBroker
 
-from core.clients.llm.mock import configure_mock_llm_redis, get_or_create_global_mock_llm
+from core.clients.llm.mock import get_or_create_global_mock_llm
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings
 from core.config.testing import is_testing
 from core.di.kit import ProcessIdentity, Recipe, ServiceDi
 from core.di.platform import PlatformDi
+from core.di.platform_ai import bind_ai_platform
+from core.di.platform_brand import bind_brand_resolver
+from core.di.platform_push import bind_push_channels
+from core.di.platform_redis import bind_platform_redis_stores
+from core.di.platform_tokens import bind_token_services
+from core.di.platform_voice import bind_voice_resolver
 from core.di.process import open_di
 from core.di.state import clear_task_di, set_task_di
 from core.events import store_registered_platform_events
@@ -50,10 +56,7 @@ def init_worker_testing_mock_llm(redis_client: RedisClient, *, service_name: str
     """В TESTING подключает process-local MockLLM к Redis-очереди ``test_scope``."""
     if not is_testing():
         return
-    _ = get_or_create_global_mock_llm("mock-gpt-4")
-    mock_llm = configure_mock_llm_redis(redis_client)
-    if mock_llm is None:
-        raise RuntimeError(f"{service_name}: MockLLM is not registered for Redis")
+    _ = get_or_create_global_mock_llm("mock-gpt-4", redis_client=redis_client)
     logger.info("worker.mock_llm_configured", service=service_name)
 
 
@@ -111,8 +114,25 @@ def build_worker(
         await recovery_handler()
         init_worker_tracing(service_name)
         initialize_default_processors()
+        worker_lifecycle = lifecycle
+        if issubclass(di_class, PlatformDi):
+            worker_lifecycle = (
+                bind_platform_redis_stores,
+                bind_voice_resolver,
+                bind_brand_resolver,
+                bind_ai_platform,
+                bind_token_services,
+                bind_push_channels,
+                *lifecycle,
+            )
         di = await stack.enter_async_context(
-            open_di(di_class, settings=settings, identity=identity, database=database, lifecycle=lifecycle)
+            open_di(
+                di_class,
+                settings=settings,
+                identity=identity,
+                database=database,
+                lifecycle=worker_lifecycle,
+            )
         )
         if isinstance(di, PlatformDi):
             init_worker_testing_mock_llm(di.redis_client, service_name=service_name)

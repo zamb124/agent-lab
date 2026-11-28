@@ -19,6 +19,7 @@ from core.ai.resolver import (
     COST_ORIGIN_PLATFORM,
     resolve_ai_model,
 )
+from core.types import JsonObject
 
 _COMPANY_CONTROLLED_FIELDS = {
     "provider",
@@ -53,9 +54,7 @@ def llm_capability_from_node_config(node_config: NodeConfig | None) -> AICapabil
         return AICapability(cap_value)
     except ValueError as exc:
         node_id = node_config.node_id if node_config is not None else "<unknown>"
-        raise ValueError(
-            f"LlmNode {node_id}: unknown llm_capability {cap_value!r}"
-        ) from exc
+        raise ValueError(f"LlmNode {node_id}: unknown llm_capability {cap_value!r}") from exc
 
 
 def _base_config(node_config: NodeConfig | None) -> NodeLLMConfig:
@@ -93,7 +92,9 @@ def _apply_resolved_custom_llm(
     resolved: ResolvedAIModel,
 ) -> NodeLLMConfig:
     if resolved.model is None:
-        raise ValueError(f"capability {resolved.capability.value}: resolved custom LLM model is empty")
+        raise ValueError(
+            f"capability {resolved.capability.value}: resolved custom LLM model is empty"
+        )
     data = base.model_dump(mode="python", exclude_none=True)
     data.update(
         {
@@ -156,18 +157,101 @@ def _fallback_models_billing_resource(
     return "llm:company_fallback_policy"
 
 
+_IMAGE_CAPABILITIES = frozenset({AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT})
+
+
+def _image_node_names_a_model(base: NodeLLMConfig) -> bool:
+    return base.provider is not None or base.model is not None
+
+
+def _resolve_image_effective(
+    node_config: NodeConfig | None,
+    base: NodeLLMConfig,
+    capability: AICapability,
+) -> EffectiveLLMConfig:
+    """Нода с provider и model перекрывает консоль. Пустая нода берёт консоль, затем платформу."""
+    if _image_node_names_a_model(base):
+        if base.provider is None or base.model is None:
+            node_id = node_config.node_id if node_config is not None else "<unknown>"
+            raise ValueError(
+                f"LlmNode {node_id}: image override requires both llm.provider and llm.model"
+            )
+        _reject_node_fallbacks(node_config, base)
+        if base.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+            resolved_custom = resolve_ai_model(
+                capability,
+                selection=AISelection(provider=base.provider, model=base.model),
+                include_platform_default=False,
+            )
+            if resolved_custom is None:
+                raise ValueError(
+                    f"capability {capability.value}: custom provider {base.provider!r} "
+                    + "could not be resolved"
+                )
+            return EffectiveLLMConfig(
+                config=_apply_resolved_custom_llm(base, resolved_custom),
+                capability=capability,
+                cost_origin=resolved_custom.cost_origin,
+                billing_resource_name=resolved_custom.billing_resource_name,
+                source="flow_custom_provider_ref",
+            )
+        return EffectiveLLMConfig(
+            config=base,
+            capability=capability,
+            cost_origin=COST_ORIGIN_PLATFORM,
+            billing_resource_name=None,
+            source="flow_explicit_primary",
+        )
+
+    resolved_company = resolve_ai_model(capability, include_platform_default=False)
+    if resolved_company is not None:
+        return EffectiveLLMConfig(
+            config=_apply_resolved_company_llm(base, resolved_company),
+            capability=capability,
+            cost_origin=resolved_company.cost_origin,
+            billing_resource_name=(
+                resolved_company.billing_resource_name
+                if resolved_company.cost_origin == COST_ORIGIN_COMPANY
+                else None
+            ),
+            source="company_capability",
+        )
+
+    resolved_platform = resolve_ai_model(capability, include_platform_default=True)
+    if (
+        resolved_platform is None
+        or resolved_platform.provider is None
+        or resolved_platform.model is None
+    ):
+        node_id = node_config.node_id if node_config is not None else "<unknown>"
+        raise ValueError(
+            f"LlmNode {node_id}: no company override and no platform default "
+            + f"for capability={capability.value}"
+        )
+    return EffectiveLLMConfig(
+        config=_apply_resolved_company_llm(base, resolved_platform),
+        capability=capability,
+        cost_origin=resolved_platform.cost_origin,
+        billing_resource_name=None,
+        source="platform_default",
+    )
+
+
 def resolve_effective_llm_config_for_node(
     node_config: NodeConfig | None,
 ) -> EffectiveLLMConfig:
     """Разрешает единственный LLM config, который flows runtime может исполнять.
 
-    Company capability override всегда побеждает. provider/model и fallback_models
-    из flow/node/resource никогда не перекрывают company settings. Без company
-    override authored primary provider/model должны быть заданы явно, а node
-    fallback_models отклоняются fail-closed.
+    Chat и соседние LLM-capability: company override побеждает, поля ноды его не
+    перекрывают. Без company override provider и model ноды обязательны.
+
+    image_gen и image_edit: явные provider и model ноды перекрывают консоль.
+    Пустая нода берёт company override, затем платформенный image_gen.model.
     """
     capability = llm_capability_from_node_config(node_config)
     base = _base_config(node_config)
+    if capability in _IMAGE_CAPABILITIES:
+        return _resolve_image_effective(node_config, base, capability)
 
     resolved_company = resolve_ai_model(capability, include_platform_default=False)
     if resolved_company is not None:
@@ -214,8 +298,46 @@ def resolve_effective_llm_config_for_node(
     )
 
 
+def resolved_image_model(effective: EffectiveLLMConfig) -> ResolvedAIModel:
+    """Модель, которую image-нода уже выбрала: нода, консоль или платформа."""
+    if effective.capability not in _IMAGE_CAPABILITIES:
+        raise ValueError(
+            f"resolved_image_model requires image capability, got {effective.capability.value}"
+        )
+    provider = effective.config.provider
+    model = effective.config.model
+    if provider is None or model is None:
+        raise ValueError(
+            f"capability {effective.capability.value}: resolved image provider and model are required"
+        )
+    if effective.cost_origin == "company":
+        cost_origin = "company"
+    elif effective.cost_origin == "platform":
+        cost_origin = "platform"
+    else:
+        raise ValueError(
+            f"capability {effective.capability.value}: cost_origin {effective.cost_origin!r} is unknown"
+        )
+    headers: JsonObject = {}
+    for header_name, header_value in (effective.config.extra_request_headers or {}).items():
+        headers[header_name] = header_value
+    body: JsonObject = dict(effective.config.extra_request_body or {})
+    return ResolvedAIModel(
+        capability=effective.capability,
+        provider=provider,
+        model=model,
+        api_key=effective.config.api_key,
+        base_url=effective.config.base_url,
+        folder_id=effective.config.folder_id,
+        headers=headers,
+        body=body,
+        cost_origin=cost_origin,
+    )
+
+
 __all__ = [
     "EffectiveLLMConfig",
     "llm_capability_from_node_config",
     "resolve_effective_llm_config_for_node",
+    "resolved_image_model",
 ]

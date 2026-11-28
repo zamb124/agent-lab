@@ -53,7 +53,9 @@ class TablesSchemaArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     file_id: str = Field(description="file_id of the DataTable (.sqlite) file")
-    table_name: str | None = Field(None, description="Table to create; omit to only read the schema")
+    table_name: str | None = Field(
+        None, description="Table to create; omit to only read the schema"
+    )
     columns: list[DataTableColumnSpec] | None = Field(
         None,
         description="Column definitions; a single-item list on an existing table adds one column",
@@ -101,10 +103,6 @@ def _dump(payload: BaseModel, label: str) -> JsonObject:
     return require_json_object(payload.model_dump(mode="json"), label)
 
 
-def _client() -> DataTableClient:
-    return DataTableClient()
-
-
 @tool(
     name="tables_create",
     description=(
@@ -123,10 +121,12 @@ async def tables_create(
     scope: DataTableScopeArg = "flow_session",
     table_name: str = "data",
     original_name: str | None = None,
+    *,
+    data_table_client: DataTableClient,
 ) -> JsonObject:
     flow_id = state.session_flow_id
     filename = original_name if original_name is not None else f"{name}.sqlite"
-    record = await _client().create(
+    record = await data_table_client.create(
         original_name=filename,
         scope=scope,
         flow_id=flow_id,
@@ -135,7 +135,7 @@ async def tables_create(
     )
     file_ref = FileRef.model_validate(record)
     upsert_state_file(state, file_ref)
-    snapshot = await _client().snapshot(record.file_id)
+    snapshot = await data_table_client.snapshot(record.file_id)
     return require_json_object(
         {
             "file_id": record.file_id,
@@ -154,9 +154,11 @@ async def tables_create(
     parameters_model=TablesFileIdArgs,
     permission=_PERM,
 )
-async def tables_list(file_id: str, state: ExecutionState) -> JsonObject:
+async def tables_list(
+    file_id: str, state: ExecutionState, *, data_table_client: DataTableClient
+) -> JsonObject:
     _ = state
-    snapshot = await _client().snapshot(file_id)
+    snapshot = await data_table_client.snapshot(file_id)
     return _dump(snapshot, "tables_list.result")
 
 
@@ -175,9 +177,11 @@ async def tables_schema(
     state: ExecutionState,
     table_name: str | None = None,
     columns: list[DataTableColumnSpec] | None = None,
+    *,
+    data_table_client: DataTableClient,
 ) -> JsonObject:
     _ = state
-    client = _client()
+    client = data_table_client
     if table_name is None:
         snapshot = await client.get_schema(file_id)
         return _dump(snapshot, "tables_schema.result")
@@ -214,9 +218,11 @@ async def tables_schema(
     parameters_model=TablesQueryArgs,
     permission=_PERM,
 )
-async def tables_query(file_id: str, sql: str, state: ExecutionState) -> JsonObject:
+async def tables_query(
+    file_id: str, sql: str, state: ExecutionState, *, data_table_client: DataTableClient
+) -> JsonObject:
     _ = state
-    result = await _client().query(file_id, sql)
+    result = await data_table_client.query(file_id, sql)
     return _dump(result, "tables_query.result")
 
 
@@ -232,9 +238,11 @@ async def tables_insert(
     table_name: str,
     rows: list[JsonObject],
     state: ExecutionState,
+    *,
+    data_table_client: DataTableClient,
 ) -> JsonObject:
     _ = state
-    row_ids = await _client().insert_rows(file_id, table_name, rows)
+    row_ids = await data_table_client.insert_rows(file_id, table_name, rows)
     return require_json_object({"row_ids": row_ids}, "tables_insert.result")
 
 
@@ -251,9 +259,11 @@ async def tables_update(
     row_id: int,
     values: JsonObject,
     state: ExecutionState,
+    *,
+    data_table_client: DataTableClient,
 ) -> JsonObject:
     _ = state
-    await _client().update_row(file_id, table_name, row_id, values)
+    await data_table_client.update_row(file_id, table_name, row_id, values)
     return require_json_object({"status": "updated"}, "tables_update.result")
 
 
@@ -269,9 +279,11 @@ async def tables_delete_rows(
     table_name: str,
     row_ids: list[int],
     state: ExecutionState,
+    *,
+    data_table_client: DataTableClient,
 ) -> JsonObject:
     _ = state
-    deleted = await _client().delete_rows(file_id, table_name, row_ids)
+    deleted = await data_table_client.delete_rows(file_id, table_name, row_ids)
     return require_json_object({"deleted": deleted}, "tables_delete_rows.result")
 
 

@@ -52,6 +52,7 @@ from apps.flows.src.runtime.agent_skill_runtime import (
 from apps.flows.src.runtime.effective_llm_config import (
     EffectiveLLMConfig,
     resolve_effective_llm_config_for_node,
+    resolved_image_model,
 )
 from apps.flows.src.runtime.exception_policy import (
     is_tool_arg_validation_error,
@@ -68,6 +69,7 @@ from apps.flows.src.runtime.llm_context_memory import (
 )
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import (
+    ClientToolsInterrupt,
     ExecutionExceptionRecord,
     ExecutionState,
     InterruptPathItem,
@@ -87,6 +89,10 @@ from apps.flows.src.streaming import BaseEmitter
 from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tools.base import BaseTool, OpenAIToolSchema, ToolArguments, sanitize_tool_name
 from core.a2a import (
+    CLIENT_TOOL_SUPERSEDED_CONTENT,
+    CLIENT_TOOL_USER_CANCELLED_CONTENT,
+    ClientToolCallSpec,
+    ClientToolResultItem,
     get_part_text,
     mapping_from_struct,
     message_from_json_dict,
@@ -94,8 +100,8 @@ from core.a2a import (
     part_has_text,
 )
 from core.ai.providers import AICapability
-from core.ai.runtime import create_llm_client_from_call_config
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
+from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
     LLMClient,
     LLMStreamIdleTimeoutError,
@@ -108,8 +114,8 @@ from core.clients.llm.mock_control import (
     resolve_llm_node_mock,
     resolve_tool_mock_result,
 )
-from core.clients.nano_banana import NanoBananaClient
 from core.clients.redis_client import RedisClient
+from core.config.models import ImageGenConfig
 from core.context import get_context
 from core.errors import FlowExecutionError, ToolExecutionError
 from core.files.file_ref import stored_file_ref
@@ -163,6 +169,7 @@ from core.variables import VariableResolver
 from .base_runner import BaseLlmNodeRunner, LlmNodeRunnerHost
 
 logger = get_logger(__name__)
+
 
 def _runtime_message(value: Message | JsonObject) -> Message:
     if isinstance(value, Message):
@@ -306,7 +313,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     """
 
     MAX_ITERATIONS: ClassVar[int] = 25
-    MAX_STREAM_IDLE_RETRIES: ClassVar[int] = 4  # При idle timeout 10с — макс 50с ожидания (5 попыток × 10с)
+    MAX_STREAM_IDLE_RETRIES: ClassVar[int] = (
+        4  # При idle timeout 10с — макс 50с ожидания (5 попыток × 10с)
+    )
     tools: list[BaseTool]
 
     def __init__(
@@ -320,7 +329,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         workflow_runtime: DurableWorkflowRuntime,
         memory_store: LLMContextMemoryStore,
         text_transform_service: TextTransformService,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
+        image_gen: ImageGenConfig,
         emitter_factory: EmitterFactory,
         redis_client: RedisClient,
         tool_registry: ToolRegistryProtocol,
@@ -338,12 +348,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self.memory_store: LLMContextMemoryStore = memory_store
         self.text_transform_service: TextTransformService = text_transform_service
-        self.billing_service: BillingService = billing_service
+        self.llm_runtime: LLMRuntime = llm_runtime
+        self.image_gen: ImageGenConfig = image_gen
         self.emitter_factory: EmitterFactory = emitter_factory
         self.redis_client: RedisClient = redis_client
         self.tool_registry: ToolRegistryProtocol = tool_registry
         self.llm_context_policy: LLMContextProfile | None = llm_context_policy
-        self.llm_context_source_registry: LLMContextSourceRegistry | None = llm_context_source_registry
+        self.llm_context_source_registry: LLMContextSourceRegistry | None = (
+            llm_context_source_registry
+        )
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
@@ -476,7 +489,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 error=str(exc),
             )
             if not completed_failed:
-                raise RuntimeError(f"Failed to mark memory write activity as failed: {activity_id!r}") from exc
+                raise RuntimeError(
+                    f"Failed to mark memory write activity as failed: {activity_id!r}"
+                ) from exc
             raise
 
         state_delta = build_state_delta(before_state, state)
@@ -492,7 +507,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             result_json=result_json,
         )
         if not completed_ok:
-            raise RuntimeError(f"Failed to mark memory write activity as completed: {activity_id!r}")
+            raise RuntimeError(
+                f"Failed to mark memory write activity as completed: {activity_id!r}"
+            )
         logger.info(
             "llm_context.memory_write_completed",
             memory_id=result.memory_id,
@@ -616,9 +633,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
     @staticmethod
     def _format_tool_error_content(tool_name: str, exc: BaseException) -> str:
-        return (
-            f"Ошибка инструмента '{tool_name}': {type(exc).__name__}: {exc}"
-        )
+        return f"Ошибка инструмента '{tool_name}': {type(exc).__name__}: {exc}"
 
     def _messages_for_llm_context(self, state: ExecutionState) -> list[Message]:
         if self.llm_node is not None:
@@ -656,32 +671,43 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         interrupt_path = InterruptManager.get_interrupt_path(state)
 
         if interrupt_path:
-            if user_content:
-                await self._handle_resume(
-                    state, user_content, interrupt_path, context_id, task_id
+            resume_interrupt_body = state.interrupt.body if state.interrupt is not None else None
+            if isinstance(resume_interrupt_body, ClientToolsInterrupt):
+                # Волна local_* закрывается целиком: результатами клиента либо
+                # синтетической отменой при текстовом перехвате сессии.
+                await self._handle_client_tools_resume(
+                    state,
+                    resume_interrupt_body,
+                    user_content,
+                    emitter=emitter,
+                    context_id=context_id,
+                    task_id=task_id,
                 )
+                await self._checkpoint_state(state)
+            elif user_content:
+                await self._handle_resume(state, user_content, interrupt_path, context_id, task_id)
                 await self._checkpoint_state(state)
             else:
                 InterruptManager.clear_interrupt_path(state)
         elif user_content:
             if not _user_message_already_in_task(state.messages, user_content, task_id):
                 state.messages.append(
-                    build_user_message(
-                        user_content, sid, context_id=context_id, task_id=task_id
-                    )
+                    build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
                 )
                 await self._checkpoint_state(state)
 
         effective_llm = resolve_effective_llm_config_for_node(self.node_config)
         if effective_llm.capability in {AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT}:
             await self._run_image_gen(
-                state, user_content, context_id=context_id, task_id=task_id
+                state,
+                user_content,
+                effective_llm=effective_llm,
+                context_id=context_id,
+                task_id=task_id,
             )
             return
 
-        async for event in self._react_loop(
-            state, llm_node_label, context_id, task_id, emitter
-        ):
+        async for event in self._react_loop(state, llm_node_label, context_id, task_id, emitter):
             yield event
 
     async def _run_image_gen(
@@ -689,6 +715,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         state: ExecutionState,
         user_content: str,
         *,
+        effective_llm: EffectiveLLMConfig,
         context_id: str,
         task_id: str,
     ) -> None:
@@ -715,13 +742,22 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             and bool(ref.file_id.strip())
             and ref.content_type.startswith("image/")
         ]
-        file_ids = await NanoBananaClient(self.billing_service).generate_images(
-            prompt=prompt,
-            reference_file_ids=[ref.file_id for ref in references if ref.file_id is not None]
-            or None,
-            num_images=1,
-            is_editing=bool(references),
+        require_image_gen_enabled(self.image_gen, usage="llm_node")
+        client = ImageGenClient(self.llm_runtime, self.image_gen)
+        resolved = resolved_image_model(effective_llm)
+        reference_ids = tuple(
+            ref.file_id
+            for ref in references
+            if ref.file_id is not None and ref.file_id.strip() != ""
         )
+        if reference_ids:
+            image_result = await client.edit(
+                ImageGenSpec(prompt=prompt, references=reference_ids),
+                resolved=resolved,
+            )
+        else:
+            image_result = await client.generate(ImageGenSpec(prompt=prompt), resolved=resolved)
+        file_ids = image_result.file_ids
         if not file_ids:
             raise FlowExecutionError(
                 message=f"LLM node '{sid}': image_gen returned no files",
@@ -734,9 +770,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             upsert_state_file(state, stored_file_ref(record))
         response = json.dumps({"file_ids": file_ids}, ensure_ascii=False)
         state.messages.append(
-            build_assistant_message(
-                response, sid, None, context_id=context_id, task_id=task_id
-            )
+            build_assistant_message(response, sid, None, context_id=context_id, task_id=task_id)
         )
         state.response = response
         await self._checkpoint_state(state)
@@ -752,9 +786,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         return result
 
     async def _active_execution_branch_id(self, state: ExecutionState) -> str:
-        position = await self.workflow_runtime.get_active_execution_position(
-            state.session_id
-        )
+        position = await self.workflow_runtime.get_active_execution_position(state.session_id)
         if position is None:
             raise RuntimeError(
                 f"Workflow instance is required before scheduling LLM activity: {state.session_id!r}"
@@ -765,7 +797,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         """Возвращает конфигурацию ReAct цикла."""
         if self.node_config and self.node_config.react:
             react = self.node_config.react
-            return react.loop_mode, react.exit_tool, react.max_iterations, react.strict, react.reminder_message
+            return (
+                react.loop_mode,
+                react.exit_tool,
+                react.max_iterations,
+                react.strict,
+                react.reminder_message,
+            )
         return ReactLoopMode.AUTO, "finish", self.MAX_ITERATIONS, True, None
 
     def _find_exit_tool_call(
@@ -810,10 +848,91 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         return
                 break
         state.messages.append(
-            build_assistant_message(
-                "", sid, [tool_call], context_id=context_id, task_id=task_id
-            )
+            build_assistant_message("", sid, [tool_call], context_id=context_id, task_id=task_id)
         )
+
+    def _tool_result_already_written(
+        self,
+        state: ExecutionState,
+        tool_call_id: str,
+    ) -> bool:
+        """Проверяет, что tool_result с этим tool_call_id уже записан в messages (каналом или replay)."""
+        for msg in reversed(state.messages):
+            metadata = _get_message_metadata(msg)
+            written_id = metadata.get("tool_call_id")
+            if isinstance(written_id, str) and written_id == tool_call_id:
+                return True
+        return False
+
+    async def _handle_client_tools_resume(
+        self,
+        state: ExecutionState,
+        body: ClientToolsInterrupt,
+        user_content: str,
+        *,
+        emitter: BaseEmitter | None,
+        context_id: str,
+        task_id: str | None,
+    ) -> None:
+        """Закрывает припаркованную волну local_* вызовов целиком.
+
+        Инвариант: у каждого tool_call припаркованной волны появляется парный tool_result —
+        из результатов клиентского моста либо синтетической отменой (текстовый перехват,
+        пустой resume, частичный батч). Без этого LLM-провайдер отклонил бы историю
+        с незакрытыми tool_calls ошибкой 400.
+        """
+        sid = self._source_node_id()
+        results_by_id: dict[str, ClientToolResultItem] = {}
+        for raw in state.client_tool_results or []:
+            item = (
+                raw
+                if isinstance(raw, ClientToolResultItem)
+                else ClientToolResultItem.model_validate(raw)
+            )
+            if item.tool_call_id not in results_by_id:
+                results_by_id[item.tool_call_id] = item
+
+        logger.info(
+            "llm.client_tools_resume",
+            expected=len(body.calls),
+            received=len(results_by_id),
+            user_takeover=bool(user_content),
+        )
+
+        for spec in body.calls:
+            if self._tool_result_already_written(state, spec.tool_call_id):
+                continue
+            item = results_by_id.get(spec.tool_call_id)
+            if item is not None:
+                content = item.content
+                for file_ref in item.files:
+                    upsert_state_file(state, file_ref)
+            else:
+                content = CLIENT_TOOL_USER_CANCELLED_CONTENT
+            state.messages.append(
+                build_tool_result_message(
+                    spec.tool_call_id,
+                    content,
+                    sid,
+                    context_id=context_id,
+                    task_id=task_id,
+                )
+            )
+            if emitter is not None:
+                await emitter.emit_tool_result(spec.name, content, spec.tool_call_id)
+
+        if user_content and not _user_message_already_in_task(
+            state.messages, user_content, task_id
+        ):
+            state.messages.append(
+                build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
+            )
+
+        state.client_tool_results = None
+        InterruptManager.clear_interrupt_path(state)
+        # Волна закрыта целиком — прерывание потреблено (flow.run его для
+        # ClientToolsInterrupt не очищает: body нужен этому диспетчеру).
+        InterruptManager.clear_interrupt(state)
 
     async def _handle_resume(
         self,
@@ -870,27 +989,34 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                             extra_parts=_tool_result_extra_parts(tr),
                         )
                     )
+                state.hitl_handoff_correlation_id = None
                 InterruptManager.clear_interrupt_path(state)
             except FlowInterrupt as e:
-                InterruptManager.apply_interrupt(
-                    state, e.body, tool_call, e.correlation_id
-                )
+                InterruptManager.apply_interrupt(state, e.body, tool_call, e.correlation_id)
                 await self._checkpoint_state(state)
                 raise
         else:
-            self._ensure_assistant_tool_calls(
-                state, tool_call_id, tool_call, context_id, task_id
-            )
-            state.messages.append(
-                build_tool_result_message(
-                    tool_call_id,
-                    user_answer,
-                    sid,
-                    context_id=context_id,
-                    task_id=task_id,
+            self._ensure_assistant_tool_calls(state, tool_call_id, tool_call, context_id, task_id)
+            if self._tool_result_already_written(state, tool_call_id):
+                # Клиентская волна local_* уже закрыта каналом (результаты клиента или
+                # синтетическая отмена): текст пользователя — новая реплика диалога,
+                # а не результат инструмента.
+                if not _user_message_already_in_task(state.messages, user_answer, task_id):
+                    state.messages.append(
+                        build_user_message(user_answer, sid, context_id=context_id, task_id=task_id)
+                    )
+            else:
+                state.messages.append(
+                    build_tool_result_message(
+                        tool_call_id,
+                        user_answer,
+                        sid,
+                        context_id=context_id,
+                        task_id=task_id,
+                    )
                 )
-            )
 
+        state.hitl_handoff_correlation_id = None
         InterruptManager.clear_interrupt_path(state)
         await self._checkpoint_state(state)
 
@@ -938,7 +1064,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if actx is None or actx.active_company is None:
             raise ValueError("Context with active_company is required for the LLM node")
         if not str(actx.user.user_id).strip():
-            raise ValueError("Context with user is required for the LLM node (billing and notifications)")
+            raise ValueError(
+                "Context with user is required for the LLM node (billing and notifications)"
+            )
         mock_llm_client = await resolve_llm_node_mock(
             self.redis_client, state.session_id, self._source_node_id()
         )
@@ -960,7 +1088,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "llm.response_format",
             )
             schema_properties = output_schema.get("properties")
-            schema_keys = list(schema_properties.keys()) if isinstance(schema_properties, dict) else []
+            schema_keys = (
+                list(schema_properties.keys()) if isinstance(schema_properties, dict) else []
+            )
             logger.info(
                 "llm.structured_output",
                 node=llm_node_label,
@@ -976,14 +1106,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         exit_tool_obj = self._find_tool_by_react_role(ReactToolRole.EXIT)
         exit_tool_name = (exit_tool_obj.name if exit_tool_obj else None) or exit_tool
 
-        system_msg = build_system_message(
-            system_prompt, context_id=context_id, task_id=task_id
-        )
+        system_msg = build_system_message(system_prompt, context_id=context_id, task_id=task_id)
 
         iteration = 0
         final_response = ""
 
-        async with tracer.llm_node_span(llm_node_label, model=model, trace_ctx=trace_ctx) as llm_node_span:
+        async with tracer.llm_node_span(
+            llm_node_label, model=model, trace_ctx=trace_ctx
+        ) as llm_node_span:
             try:
                 while iteration < max_iterations:
                     iteration += 1
@@ -993,7 +1123,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     if tools_schema is not None:
                         tools_schema = self._build_tools_schema()
 
-                    logger.debug("flows.llm.react_iteration", llm_node=llm_node_label, iteration=iteration)
+                    logger.debug(
+                        "flows.llm.react_iteration", llm_node=llm_node_label, iteration=iteration
+                    )
 
                     messages = self._messages_for_llm_context(state)
 
@@ -1035,7 +1167,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                             },
                         ) as llm_span:
                             llm_messages_for_trace = self._messages_to_dict(llm_messages)
-                            tracer.record_llm_request(llm_span, llm_messages_for_trace, tools_schema, response_format)
+                            tracer.record_llm_request(
+                                llm_span, llm_messages_for_trace, tools_schema, response_format
+                            )
 
                             try:
                                 async for event in self._call_llm(
@@ -1067,9 +1201,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         yield event
 
                                     if isinstance(event, TaskStatusUpdateEvent):
-                                        if (
-                                            event.status.message
-                                            and event.status.message.HasField("metadata")
+                                        if event.status.message and event.status.message.HasField(
+                                            "metadata"
                                         ):
                                             md = _get_message_metadata(event.status.message)
                                             tc = _get_tool_calls_metadata(md, "llm.event.metadata")
@@ -1106,7 +1239,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
                         if tool_calls:
                             tool_names = [tc.name for tc in tool_calls]
-                            logger.info("flows.llm.tools_requested", llm_node=llm_node_label, tool_names=tool_names)
+                            logger.info(
+                                "flows.llm.tools_requested",
+                                llm_node=llm_node_label,
+                                tool_names=tool_names,
+                            )
 
                             exit_call = self._find_exit_tool_call(tool_calls, exit_tool_name)
 
@@ -1114,7 +1251,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 exit_args = exit_call.arguments
                                 exit_tool = next(t for t in self.tools if t.name == exit_tool_name)
                                 result = await exit_tool.run(exit_args, state)
-                                final_response = str(result) if not isinstance(result, str) else result
+                                final_response = (
+                                    str(result) if not isinstance(result, str) else result
+                                )
 
                                 logger.info(
                                     "llm.exit_tool",
@@ -1133,7 +1272,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 )
 
                                 exit_call_id = exit_call.id
-                                await emitter.emit_tool_call(exit_tool_name, exit_args, exit_call_id)
+                                await emitter.emit_tool_call(
+                                    exit_tool_name, exit_args, exit_call_id
+                                )
 
                                 state.messages.append(
                                     build_tool_result_message(
@@ -1144,7 +1285,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         task_id=task_id,
                                     )
                                 )
-                                await emitter.emit_tool_result(exit_tool_name, final_response, exit_call_id)
+                                await emitter.emit_tool_result(
+                                    exit_tool_name, final_response, exit_call_id
+                                )
                                 state.response = final_response
                                 InterruptManager.clear_interrupt_path(state)
                                 await self._checkpoint_state(state)
@@ -1194,11 +1337,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     )
                                     tool_call_id = tr["tool_call_id"]
                                     tool_name = next(
-                                        (
-                                            tc.name
-                                            for tc in tool_calls
-                                            if tc.id == tool_call_id
-                                        ),
+                                        (tc.name for tc in tool_calls if tc.id == tool_call_id),
                                         "unknown",
                                     )
                                     await emitter.emit_tool_result(
@@ -1257,7 +1396,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                             # Структурированный вывод — всегда завершаем после первого ответа
                             if structured_output and output_schema:
                                 try:
-                                    parsed_output = parse_json_value(content, "llm.structured_output")
+                                    parsed_output = parse_json_value(
+                                        content, "llm.structured_output"
+                                    )
                                     state.set_structured_output_result(parsed_output)
                                     final_response = content
                                     parsed_output_keys: list[str] = (
@@ -1268,15 +1409,24 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     logger.info(
                                         "flows.llm.structured_output_received",
                                         llm_node=llm_node_label,
-                                        output_keys=parsed_output_keys or type(parsed_output).__name__,
+                                        output_keys=parsed_output_keys
+                                        or type(parsed_output).__name__,
                                     )
                                 except ValueError as e:
-                                    logger.error("flows.llm.structured_output_parse_failed", llm_node=llm_node_label, error=str(e))
+                                    logger.error(
+                                        "flows.llm.structured_output_parse_failed",
+                                        llm_node=llm_node_label,
+                                        error=str(e),
+                                    )
                                     final_response = content
 
                                 state.messages.append(
                                     build_assistant_message(
-                                        final_response, sid, None, context_id=context_id, task_id=task_id
+                                        final_response,
+                                        sid,
+                                        None,
+                                        context_id=context_id,
+                                        task_id=task_id,
                                     )
                                 )
                                 InterruptManager.clear_interrupt_path(state)
@@ -1334,7 +1484,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name=exit_tool_name,
                                 )
                                 state.messages.append(
-                                    build_assistant_message(content, sid, None, context_id=context_id, task_id=task_id)
+                                    build_assistant_message(
+                                        content, sid, None, context_id=context_id, task_id=task_id
+                                    )
                                 )
 
                                 if reason_tool_name:
@@ -1383,7 +1535,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     )
             except FlowInterrupt:
                 await self._checkpoint_state(state)
-                tracer.record_state_snapshot(llm_node_span, state.model_dump(mode="json", exclude_none=False))
+                tracer.record_state_snapshot(
+                    llm_node_span, state.model_dump(mode="json", exclude_none=False)
+                )
                 raise
             finally:
                 if iteration > 0:
@@ -1400,7 +1554,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     )
                 if final_response:
                     state.response = final_response
-                    tracer.record_state_snapshot(llm_node_span, state.model_dump(mode="json", exclude_none=False))
+                    tracer.record_state_snapshot(
+                        llm_node_span, state.model_dump(mode="json", exclude_none=False)
+                    )
                     await self._close_context_memory_window(state)
                     await self._checkpoint_state(state)
 
@@ -1471,9 +1627,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         max_tok = llm_config.max_tokens
         if mock_llm_client is not None:
             return mock_llm_client, max_tok
-        llm = create_llm_client_from_call_config(
+        llm = self.llm_runtime.client_from_call_config(
             llm_config,
-            billing_service=self.billing_service,
             variables=state.variables,
             fallback_models=llm_config.fallback_models,
             cost_origin=effective_llm.cost_origin,
@@ -1500,6 +1655,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         (до MAX_STREAM_IDLE_RETRIES раз). Это прозрачно для вызывающего
         кода — он получает чанки, как если бы retry не было.
         """
+
         async def _stream_cancel_poll() -> bool:
             token = get_cancellation_token()
             if token is None:
@@ -1530,10 +1686,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     "iteration": iteration,
                     "attempt": attempt,
                     "messages": self._messages_to_dict(messages),
-                    "tools": [
-                        require_json_object(tool, "llm.tool_schema")
-                        for tool in tools or []
-                    ],
+                    "tools": [require_json_object(tool, "llm.tool_schema") for tool in tools or []],
                     "response_format": response_format,
                     "max_tokens": max_tok,
                 },
@@ -1668,6 +1821,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         # Собираем результаты и мержим state
         tool_results: list[ToolResultPayload] = []
         deferred_interrupt: FlowInterrupt | None = None
+        client_tool_interrupts: list[FlowInterrupt] = []
         deferred_error: Exception | None = None
         for tc, result, state_copy in zip(tool_calls, results, state_copies):
             tool_name = tc.name
@@ -1680,24 +1834,21 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     raise result
                 if isinstance(result, FlowInterrupt):
                     result.tool_call = result.tool_call or tc
-                    deferred_interrupt = deferred_interrupt or result
+                    if isinstance(result.body, ClientToolsInterrupt):
+                        client_tool_interrupts.append(result)
+                    else:
+                        deferred_interrupt = deferred_interrupt or result
                     continue
                 if isinstance(result, ToolExecutionError):
                     deferred_error = deferred_error or result
                     continue
                 enabled, allow_types = self._exception_policy_from_node_config()
-                if should_absorb_exception(
-                    result, enabled=enabled, allow_types=allow_types
-                ):
-                    self._record_tool_exception(
-                        state, tool_name, tool_call_id, result
-                    )
+                if should_absorb_exception(result, enabled=enabled, allow_types=allow_types):
+                    self._record_tool_exception(state, tool_name, tool_call_id, result)
                     tool_results.append(
                         {
                             "tool_call_id": tool_call_id,
-                            "content": self._format_tool_error_content(
-                                tool_name, result
-                            ),
+                            "content": self._format_tool_error_content(tool_name, result),
                         }
                     )
                     continue
@@ -1762,12 +1913,80 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
             tool_results.extend(result)
 
+        pending_interrupt: FlowInterrupt | None = None
         if deferred_interrupt is not None:
-            raise deferred_interrupt
+            # HITL-прерывание (ask_user/operator/handoff) важнее клиентского батча:
+            # локальные вызовы волны закрываются синтетической отменой, чтобы у каждого
+            # tool_call припаркованного assistant-сообщения был парный tool_result.
+            for client_interrupt in client_tool_interrupts:
+                superseded_body = client_interrupt.body
+                if not isinstance(superseded_body, ClientToolsInterrupt):
+                    raise TypeError("client interrupt body must be ClientToolsInterrupt")
+                for spec in superseded_body.calls:
+                    tool_results.append(
+                        {
+                            "tool_call_id": spec.tool_call_id,
+                            "content": CLIENT_TOOL_SUPERSEDED_CONTENT,
+                        }
+                    )
+            pending_interrupt = deferred_interrupt
+        elif client_tool_interrupts:
+            # Вся клиентская волна паркуется одним батч-прерыванием: клиент исполнит
+            # все вызовы за один round-trip и вернёт результаты одним сообщением.
+            merged_calls: list[ClientToolCallSpec] = []
+            merged_question = ""
+            for client_interrupt in client_tool_interrupts:
+                body = client_interrupt.body
+                if not isinstance(body, ClientToolsInterrupt):
+                    raise TypeError("client interrupt body must be ClientToolsInterrupt")
+                merged_calls.extend(body.calls)
+                if not merged_question:
+                    merged_question = body.question
+            first_client_interrupt = client_tool_interrupts[0]
+            pending_interrupt = FlowInterrupt(
+                body=ClientToolsInterrupt(question=merged_question, calls=merged_calls),
+                tool_call=first_client_interrupt.tool_call,
+                correlation_id=first_client_interrupt.correlation_id,
+            )
+
+        if pending_interrupt is not None:
+            # Результаты серверных тулов этой волны обязаны попасть в state.messages
+            # до парковки: иначе assistant.tool_calls остался бы без парных результатов.
+            await self._write_interrupted_wave_tool_results(
+                state, tool_results, tool_calls, emitter
+            )
+            raise pending_interrupt
         if deferred_error is not None:
             raise deferred_error
 
         return tool_results
+
+    async def _write_interrupted_wave_tool_results(
+        self,
+        state: ExecutionState,
+        tool_results: list[ToolResultPayload],
+        tool_calls: list[LLMToolCall],
+        emitter: BaseEmitter | None,
+    ) -> None:
+        """Сохраняет результаты завершившихся тулов прерванной волны в state.messages и стрим."""
+        sid = self._source_node_id()
+        for tr in tool_results:
+            state.messages.append(
+                build_tool_result_message(
+                    tr["tool_call_id"],
+                    tr["content"],
+                    sid,
+                    context_id=state.context_id,
+                    task_id=state.task_id,
+                    extra_parts=_tool_result_extra_parts(tr),
+                )
+            )
+            if emitter is not None:
+                result_tool_name = next(
+                    (tc.name for tc in tool_calls if tc.id == tr["tool_call_id"]),
+                    "unknown",
+                )
+                await emitter.emit_tool_result(result_tool_name, tr["content"], tr["tool_call_id"])
 
     async def _execute_single_tool(
         self,
@@ -1788,18 +2007,12 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "Tool not found. Flow must be fully inline with all tools loaded."
             )
             enabled, allow_types = self._exception_policy_from_node_config()
-            if should_absorb_exception(
-                not_found, enabled=enabled, allow_types=allow_types
-            ):
-                self._record_tool_exception(
-                    state, tool_name, tool_call_id, not_found
-                )
+            if should_absorb_exception(not_found, enabled=enabled, allow_types=allow_types):
+                self._record_tool_exception(state, tool_name, tool_call_id, not_found)
                 return [
                     {
                         "tool_call_id": tool_call_id,
-                        "content": self._format_tool_error_content(
-                            tool_name, not_found
-                        ),
+                        "content": self._format_tool_error_content(tool_name, not_found),
                     }
                 ]
             raise ToolExecutionError(tool_name, not_found)
@@ -1918,7 +2131,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
                 tool_duration = (time.time() - tool_start) * 1000
                 tracer.record_tool_result(tool_span, message_result, tool_duration)
-                tracer.record_state_snapshot(tool_span, state.model_dump(mode="json", exclude_none=False))
+                tracer.record_state_snapshot(
+                    tool_span, state.model_dump(mode="json", exclude_none=False)
+                )
                 state_delta = build_state_delta(before_tool_state, state)
                 tool_result_content = _format_tool_result_content(message_result)
                 completed = await runtime.record_activity_completed(
@@ -1932,7 +2147,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     },
                 )
                 if not completed:
-                    raise RuntimeError(f"Failed to mark tool activity as completed: {activity_id!r}")
+                    raise RuntimeError(
+                        f"Failed to mark tool activity as completed: {activity_id!r}"
+                    )
 
                 payload: ToolResultPayload = {
                     "tool_call_id": tool_call_id,
@@ -1964,15 +2181,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     e, enabled=enabled, allow_types=allow_types
                 )
                 if absorb:
-                    self._record_tool_exception(
-                        state, tool_name, tool_call_id, e
-                    )
+                    self._record_tool_exception(state, tool_name, tool_call_id, e)
                     return [
                         {
                             "tool_call_id": tool_call_id,
-                            "content": self._format_tool_error_content(
-                                tool_name, e
-                            ),
+                            "content": self._format_tool_error_content(tool_name, e),
                         }
                     ]
                 raise ToolExecutionError(tool_name, e)
@@ -2029,13 +2242,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             variables=resolved_vars,
             trace_ctx=trace_ctx,
         ) as span:
-            rendered_prompt = VariableResolver.render_template(prompt_template, local_vars=variables)
+            rendered_prompt = VariableResolver.render_template(
+                prompt_template, local_vars=variables
+            )
 
             if self.llm_node:
                 rendered_prompt = await self.llm_node.after_prompt_render(rendered_prompt, state)
 
             tracer.record_prompt_result(span, rendered_prompt)
-            self._save_prompt_to_history(state, prompt_template, rendered_prompt, resolved_vars, node_id)
+            self._save_prompt_to_history(
+                state, prompt_template, rendered_prompt, resolved_vars, node_id
+            )
 
         return rendered_prompt
 
@@ -2056,7 +2273,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 return
 
         safe_vars: JsonObject = {
-            k: v for k, v in variables.items()
+            k: v
+            for k, v in variables.items()
             if isinstance(v, (str, int, float, bool)) or v is None
         }
 

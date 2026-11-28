@@ -175,7 +175,7 @@ async def _create_code_flow(client: AsyncClient, flow_id: str) -> None:
             "entry": "echo",
             "nodes": {
                 "echo": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": (
                         "async def run(args, state):\n"
                         "    content = state['content']\n"
@@ -200,7 +200,7 @@ async def _create_slow_flow(client: AsyncClient, flow_id: str) -> None:
             "entry": "slow",
             "nodes": {
                 "slow": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": (
                         "import asyncio\n"
                         "async def run(args, state):\n"
@@ -406,7 +406,7 @@ async def _create_direct_node_case(
                 "type": "node",
                 "node": {
                     "node_id": "direct_eval_node",
-                    "type": "code",
+                    "node_type": "code",
                     "language": "python",
                     "code": (
                         "async def run(args, state):\n"
@@ -1435,7 +1435,7 @@ class TestEvaluationLabAPI:
                     type="node",
                     node={
                         "node_id": "inline_input",
-                        "type": NodeType.LLM_NODE.value,
+                        "node_type": NodeType.LLM_NODE.value,
                         "prompt": "Inline input prompt",
                     },
                 ),
@@ -1451,7 +1451,7 @@ class TestEvaluationLabAPI:
 
             stored_node = NodeConfig(
                 node_id=f"stored_judge_{unique_id}",
-                type=NodeType.LLM_NODE,
+                node_type=NodeType.LLM_NODE,
                 prompt="Stored judge prompt",
             )
             _ = await NodeConfig.set(stored_node)
@@ -1468,7 +1468,7 @@ class TestEvaluationLabAPI:
                         rubric_version_id="rubric-version",
                         judge_node={
                             "node_id": "inline_judge",
-                            "type": NodeType.LLM_NODE.value,
+                            "node_type": NodeType.LLM_NODE.value,
                             "prompt": "Inline judge prompt",
                         },
                     ),
@@ -2757,7 +2757,7 @@ class TestEvaluationLabAPI:
                                 "type": "node",
                                 "node": {
                                     "node_id": "input_generator",
-                                    "type": "llm_node",
+                                    "node_type": "llm_node",
                                     "prompt": "Generate concise evaluation input",
                                 },
                             },
@@ -2767,7 +2767,7 @@ class TestEvaluationLabAPI:
                                     "rubric_version_id": rubric.version.rubric_version_id,
                                     "judge_node": {
                                         "node_id": "judge_node",
-                                        "type": "llm_node",
+                                        "node_type": "llm_node",
                                         "prompt": "Score strictly as JSON only",
                                     },
                                 }
@@ -2809,7 +2809,7 @@ class TestEvaluationLabAPI:
                     type="node",
                     node={
                         "node_id": "default_input_generator",
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                     },
                 ),
                 state,
@@ -2925,14 +2925,14 @@ class TestEvaluationLabAPI:
             assert flow is not None
             nodes = dict(flow.nodes or {})
             nodes["eval_judge"] = {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Flow Judge",
                 "prompt": "Flow-owned judge prompt. Call the judgment tool once.",
                 "store": {"evaluation_role": "judge"},
                 "llm": {"temperature": 0.0},
             }
             nodes["eval_tester"] = {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Flow Tester",
                 "prompt": "Generate one short user message.",
                 "store": {"evaluation_role": "tester"},

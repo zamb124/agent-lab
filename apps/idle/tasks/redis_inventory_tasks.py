@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from apps.idle.di import Di
 from apps.idle.tasks.task_names import TASK_REDIS_INVENTORY_TICK
-from core.redis_inventory.service import run_redis_inventory_tick
 from core.tasks import platform_task
 
 
@@ -11,9 +11,11 @@ from core.tasks import platform_task
 async def redis_inventory_tick(
     schedule_task_id: str | None = None,
     company_id: str | None = None,
+    *,
+    di: Di,
 ) -> dict[str, int | float | bool]:
     _ = schedule_task_id, company_id
-    result = await run_redis_inventory_tick()
+    result = await di.redis_inventory_service.run_tick()
     return {
         "domain_dbsize": result.domain_db.dbsize,
         "broker_dbsize": result.broker_db.dbsize,

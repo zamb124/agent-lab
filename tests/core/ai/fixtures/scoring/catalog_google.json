@@ -375,7 +375,7 @@
       "id": "models/gemini-2.5-flash-image",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana"
+      "display_name": "gemini-2.5-flash-image"
     }
   },
   {
@@ -579,7 +579,7 @@
       "id": "models/gemini-3-pro-image-preview",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana Pro"
+      "display_name": "gemini-3-pro-image-preview"
     }
   },
   {
@@ -613,41 +613,7 @@
       "id": "models/gemini-3-pro-image",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana Pro"
-    }
-  },
-  {
-    "provider": "google",
-    "model_id": "nano-banana-pro-preview",
-    "capabilities": [
-      "llm_chat",
-      "llm_summarize",
-      "llm_format_markdown",
-      "llm_codegen"
-    ],
-    "input_modalities": [],
-    "output_modalities": [],
-    "supported_parameters": [],
-    "context_length": null,
-    "created": null,
-    "native_dimension": null,
-    "storage_dimension": null,
-    "mrl_output_dimension": null,
-    "supports_tools": false,
-    "supports_structured_output": false,
-    "is_free": null,
-    "free_reason": null,
-    "free_policy": null,
-    "pricing": null,
-    "artificial_analysis": null,
-    "availability_status": "unknown",
-    "metadata_status": "discovered",
-    "last_seen_at": null,
-    "raw": {
-      "id": "models/nano-banana-pro-preview",
-      "object": "model",
-      "owned_by": "google",
-      "display_name": "Nano Banana Pro"
+      "display_name": "gemini-3-pro-image"
     }
   },
   {
@@ -681,7 +647,7 @@
       "id": "models/gemini-3.1-flash-image-preview",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana 2"
+      "display_name": "gemini-3.1-flash-image-preview"
     }
   },
   {
@@ -715,7 +681,7 @@
       "id": "models/gemini-3.1-flash-image",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana 2"
+      "display_name": "gemini-3.1-flash-image"
     }
   },
   {
@@ -749,7 +715,7 @@
       "id": "models/gemini-3.1-flash-lite-image",
       "object": "model",
       "owned_by": "google",
-      "display_name": "Nano Banana 2 Lite"
+      "display_name": "gemini-3.1-flash-lite-image"
     }
   },
   {

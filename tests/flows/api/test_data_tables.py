@@ -31,7 +31,7 @@ async def test_flow_asset_data_table_create_office_roundtrip_and_export(
             "name": f"DataTable {unique_id}",
             "entry": "main",
             "nodes": {
-                "main": {"type": "llm_node", "prompt": "Test data table flow.", "tools": []}
+                "main": {"node_type": "llm_node", "prompt": "Test data table flow.", "tools": []}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         },

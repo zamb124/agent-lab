@@ -80,7 +80,9 @@ router = APIRouter(tags=["mail"])
 def _raise_http_for_mail_error(error: Exception) -> NoReturn:
     if isinstance(error, MailConnectionNotFoundError):
         raise HTTPException(status_code=404, detail=str(error)) from error
-    if isinstance(error, (MailBindingNotFoundError, MailMessageNotFoundError, MailMailboxNotFoundError)):
+    if isinstance(
+        error, (MailBindingNotFoundError, MailMessageNotFoundError, MailMailboxNotFoundError)
+    ):
         raise HTTPException(status_code=404, detail=str(error)) from error
     if isinstance(
         error,
@@ -110,7 +112,8 @@ def _raise_http_for_mail_error(error: Exception) -> NoReturn:
 @router.get("/connection", response_model=CompanyMailConnection)
 async def get_mail_connection(di: Di) -> CompanyMailConnection:
     try:
-        connection = await di.mail_service.get_connection()
+        company_id = _require_company_context()
+        connection = await di.mail_service.get_connection(company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     if connection is None:
@@ -124,8 +127,9 @@ async def put_mail_connection(
     di: Di,
 ) -> CompanyMailConnection:
     try:
-        await di.mail_service.require_company_admin()
-        connection = await di.mail_service.upsert_connection(payload)
+        company_id = _require_company_context()
+        await di.mail_service.require_company_admin(company_id)
+        connection = await di.mail_service.upsert_connection(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return connection
@@ -134,8 +138,9 @@ async def put_mail_connection(
 @router.get("/bindings", response_model=ListResponse[MailboxBinding])
 async def list_mail_bindings(di: Di) -> ListResponse[MailboxBinding]:
     try:
-        await di.mail_service.require_company_admin()
-        bindings = await di.mail_service.list_bindings()
+        company_id = _require_company_context()
+        await di.mail_service.require_company_admin(company_id)
+        bindings = await di.mail_service.list_bindings(company_id)
         items = [await di.mail_service.public_binding(item) for item in bindings]
     except Exception as exc:
         _raise_http_for_mail_error(exc)
@@ -147,9 +152,10 @@ async def list_my_mail_bindings(
     di: Di,
 ) -> MailboxBindingsMeResponse:
     try:
-        bindings = await di.mail_service.list_my_bindings()
+        company_id = _require_company_context()
+        bindings = await di.mail_service.list_my_bindings(company_id)
         items = [await di.mail_service.public_binding(item) for item in bindings]
-        can_admin = await di.mail_service.check_company_admin()
+        can_admin = await di.mail_service.check_company_admin(company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return MailboxBindingsMeResponse(items=items, can_admin=can_admin)
@@ -161,8 +167,9 @@ async def create_mail_binding(
     di: Di,
 ) -> MailboxBinding:
     try:
-        await di.mail_service.require_company_admin()
-        binding = await di.mail_service.bind_mailbox(payload)
+        company_id = _require_company_context()
+        await di.mail_service.require_company_admin(company_id)
+        binding = await di.mail_service.bind_mailbox(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -174,7 +181,8 @@ async def connect_personal_mail_binding(
     di: Di,
 ) -> MailboxBinding:
     try:
-        binding = await di.mail_service.connect_personal_mailbox(payload)
+        company_id = _require_company_context()
+        binding = await di.mail_service.connect_personal_mailbox(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -201,7 +209,10 @@ async def healthcheck_mail_binding(
     di: Di,
 ) -> MailServerHealth:
     try:
-        return await di.mail_service.healthcheck_binding(mailbox_binding_id, payload)
+        company_id = _require_company_context()
+        return await di.mail_service.healthcheck_binding(
+            mailbox_binding_id, payload, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -213,7 +224,10 @@ async def patch_mail_binding(
     di: Di,
 ) -> MailboxBinding:
     try:
-        binding = await di.mail_service.patch_binding(mailbox_binding_id, payload)
+        company_id = _require_company_context()
+        binding = await di.mail_service.patch_binding(
+            mailbox_binding_id, payload, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -225,7 +239,10 @@ async def set_default_mail_binding(
     di: Di,
 ) -> MailboxBinding:
     try:
-        binding = await di.mail_service.set_default_binding(mailbox_binding_id)
+        company_id = _require_company_context()
+        binding = await di.mail_service.set_default_binding(
+            mailbox_binding_id, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -237,7 +254,8 @@ async def delete_mail_binding(
     di: Di,
 ) -> None:
     try:
-        await di.mail_service.unbind_mailbox(mailbox_binding_id)
+        company_id = _require_company_context()
+        await di.mail_service.unbind_mailbox(mailbox_binding_id, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -251,7 +269,10 @@ async def autolink_mail_binding_calendar(
     di: Di,
 ) -> MailboxBinding:
     try:
-        binding = await di.mail_service.relink_mailbox_calendar(mailbox_binding_id)
+        company_id = _require_company_context()
+        binding = await di.mail_service.relink_mailbox_calendar(
+            mailbox_binding_id, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -266,7 +287,10 @@ async def unlink_mail_binding_calendar(
     di: Di,
 ) -> MailboxBinding:
     try:
-        binding = await di.mail_service.unlink_mailbox_calendar(mailbox_binding_id)
+        company_id = _require_company_context()
+        binding = await di.mail_service.unlink_mailbox_calendar(
+            mailbox_binding_id, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
@@ -278,7 +302,8 @@ async def list_mail_folders(
     mailbox_binding_id: Annotated[str, Query(min_length=1)],
 ) -> MailFolderListResult:
     try:
-        return await di.mail_service.list_folders(mailbox_binding_id)
+        company_id = _require_company_context()
+        return await di.mail_service.list_folders(mailbox_binding_id, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -289,7 +314,10 @@ async def ensure_mail_folders(
     di: Di,
 ) -> MailFolderListResult:
     try:
-        return await di.mail_service.ensure_standard_folders(payload.mailbox_binding_id)
+        company_id = _require_company_context()
+        return await di.mail_service.ensure_standard_folders(
+            payload.mailbox_binding_id, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -300,7 +328,8 @@ async def reorder_mail_folders(
     di: Di,
 ) -> MailFolderListResult:
     try:
-        return await di.mail_service.reorder_folders(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.reorder_folders(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -311,7 +340,8 @@ async def list_mail_messages(
     di: Di,
 ) -> MailMessageListResult:
     try:
-        return await di.mail_service.list_messages(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.list_messages(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -322,7 +352,8 @@ async def search_mail_messages(
     di: Di,
 ) -> MailMessageListResult:
     try:
-        return await di.mail_service.search_messages(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.search_messages(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -333,7 +364,8 @@ async def sync_mail_now(
     di: Di,
 ) -> MailSyncNowResult:
     try:
-        return await di.mail_service.request_sync_now(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.request_sync_now(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -344,7 +376,8 @@ async def get_mail_thread(
     di: Di,
 ) -> MailThreadResult:
     try:
-        result = await di.mail_service.get_thread(payload)
+        company_id = _require_company_context()
+        result = await di.mail_service.get_thread(payload, company_id=company_id)
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
             raise MailConfigError("active_company is required for mail operations")
@@ -368,10 +401,12 @@ async def get_mail_message(
     folder: Annotated[str, Query()] = "INBOX",
 ) -> InboundMailMessage:
     try:
+        company_id = _require_company_context()
         result = await di.mail_service.get_message(
             mailbox_binding_id=mailbox_binding_id,
             uid=uid,
             folder=folder,
+            company_id=company_id,
         )
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
@@ -393,7 +428,8 @@ async def mark_mail_message_unseen(
     di: Di,
 ) -> MailMessageFlagResult:
     try:
-        result = await di.mail_service.mark_message_unseen_local(payload)
+        company_id = _require_company_context()
+        result = await di.mail_service.mark_message_unseen_local(payload, company_id=company_id)
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
             raise MailConfigError("active_company is required for mail operations")
@@ -414,7 +450,8 @@ async def mark_mail_message_seen(
     di: Di,
 ) -> MailMessageFlagResult:
     try:
-        result = await di.mail_service.mark_message_seen_local(payload)
+        company_id = _require_company_context()
+        result = await di.mail_service.mark_message_seen_local(payload, company_id=company_id)
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
             raise MailConfigError("active_company is required for mail operations")
@@ -467,7 +504,7 @@ async def move_mail_message(
 ) -> MailMessageMoveResult:
     try:
         company_id = _require_company_context()
-        result = await di.mail_service.move_message_local(payload)
+        result = await di.mail_service.move_message_local(payload, company_id=company_id)
         await enqueue_mail_move(
             company_id=company_id,
             payload=payload.model_dump(mode="json"),
@@ -485,7 +522,9 @@ async def trash_mail_message(
     try:
         company_id = _require_company_context()
         trash = await di.mail_service.resolve_folder_name_for_role(
-            payload.mailbox_binding_id, MailFolderRole.TRASH
+            payload.mailbox_binding_id,
+            MailFolderRole.TRASH,
+            company_id=company_id,
         )
         move_payload = MailMessageMovePayload(
             mailbox_binding_id=payload.mailbox_binding_id,
@@ -493,7 +532,7 @@ async def trash_mail_message(
             uid=payload.uid,
             destination_folder=trash,
         )
-        result = await di.mail_service.move_message_local(move_payload)
+        result = await di.mail_service.move_message_local(move_payload, company_id=company_id)
         await enqueue_mail_trash(
             company_id=company_id,
             payload=payload.model_dump(mode="json"),
@@ -511,7 +550,9 @@ async def archive_mail_message(
     try:
         company_id = _require_company_context()
         archive = await di.mail_service.resolve_folder_name_for_role(
-            payload.mailbox_binding_id, MailFolderRole.ARCHIVE
+            payload.mailbox_binding_id,
+            MailFolderRole.ARCHIVE,
+            company_id=company_id,
         )
         move_payload = MailMessageMovePayload(
             mailbox_binding_id=payload.mailbox_binding_id,
@@ -519,7 +560,7 @@ async def archive_mail_message(
             uid=payload.uid,
             destination_folder=archive,
         )
-        result = await di.mail_service.move_message_local(move_payload)
+        result = await di.mail_service.move_message_local(move_payload, company_id=company_id)
         await enqueue_mail_archive(
             company_id=company_id,
             payload=payload.model_dump(mode="json"),
@@ -536,7 +577,7 @@ async def delete_mail_message(
 ) -> MailMessageFlagResult:
     try:
         company_id = _require_company_context()
-        result = await di.mail_service.delete_message_local(payload)
+        result = await di.mail_service.delete_message_local(payload, company_id=company_id)
         await enqueue_mail_delete(
             company_id=company_id,
             payload=payload.model_dump(mode="json"),
@@ -553,7 +594,7 @@ async def star_mail_message(
 ) -> MailMessageStarResult:
     try:
         company_id = _require_company_context()
-        result = await di.mail_service.star_message_local(payload)
+        result = await di.mail_service.star_message_local(payload, company_id=company_id)
         await enqueue_mail_star(
             company_id=company_id,
             payload=payload.model_dump(mode="json"),
@@ -569,7 +610,8 @@ async def rag_index_mail_message(
     di: Di,
 ) -> MailMessageRagIndexResult:
     try:
-        return await di.mail_service.request_rag_index(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.request_rag_index(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -580,7 +622,8 @@ async def save_mail_draft(
     di: Di,
 ) -> MailDraftSaveResult:
     try:
-        return await di.mail_service.save_draft(payload)
+        company_id = _require_company_context()
+        return await di.mail_service.save_draft(payload, company_id=company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -594,7 +637,10 @@ async def list_mail_binding_members(
     di: Di,
 ) -> ListResponse[MailboxBindingMember]:
     try:
-        items = await di.mail_service.list_binding_members_by_user_id_asc(mailbox_binding_id)
+        company_id = _require_company_context()
+        items = await di.mail_service.list_binding_members_by_user_id_asc(
+            mailbox_binding_id, company_id=company_id
+        )
         return ListResponse(items=items)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
@@ -610,7 +656,10 @@ async def add_mail_binding_member(
     di: Di,
 ) -> MailboxBindingMember:
     try:
-        return await di.mail_service.add_binding_member(mailbox_binding_id, payload)
+        company_id = _require_company_context()
+        return await di.mail_service.add_binding_member(
+            mailbox_binding_id, payload, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -622,7 +671,10 @@ async def remove_mail_binding_member(
     di: Di,
 ) -> None:
     try:
-        await di.mail_service.remove_binding_member(mailbox_binding_id, user_id)
+        company_id = _require_company_context()
+        await di.mail_service.remove_binding_member(
+            mailbox_binding_id, user_id, company_id=company_id
+        )
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 
@@ -630,8 +682,9 @@ async def remove_mail_binding_member(
 @router.post("/connection/healthcheck", response_model=MailServerHealth)
 async def mail_connection_healthcheck(di: Di) -> MailServerHealth:
     try:
-        await di.mail_service.require_company_admin()
-        return await di.mail_service.healthcheck()
+        company_id = _require_company_context()
+        await di.mail_service.require_company_admin(company_id)
+        return await di.mail_service.healthcheck(company_id)
     except Exception as exc:
         _raise_http_for_mail_error(exc)
 

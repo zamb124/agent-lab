@@ -71,23 +71,26 @@ function _toastOnActiveTaskConflict(ctx: EffectCtx, err: unknown, event: Platfor
     if (conflict) {
         ctx.dispatch(
             CoreEvents.UI_TOAST_SHOW,
-            { i18n_key: alreadyRunningKey },
+            { type: 'warning', i18n_key: alreadyRunningKey },
             { causation_id: event.id },
         );
         return;
     }
     const detailText = _httpErrorDetailText(err);
-    if (detailText !== null) {
+    const message = detailText !== null
+        ? detailText
+        : (err instanceof Error && err.message.length > 0 ? err.message : null);
+    if (message !== null) {
         ctx.dispatch(
             CoreEvents.UI_TOAST_SHOW,
-            { message: detailText },
+            { type: 'error', message },
             { causation_id: event.id },
         );
         return;
     }
     ctx.dispatch(
         CoreEvents.UI_TOAST_SHOW,
-        { i18n_key: failedKey },
+        { type: 'error', i18n_key: failedKey },
         { causation_id: event.id },
     );
 }

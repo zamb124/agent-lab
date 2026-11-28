@@ -65,7 +65,7 @@ def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_sco
             created=1,
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Small 8B"},
+            payload={"name": "Small 8B"},
         ),
         AIModelRecord(
             provider="openrouter",
@@ -78,7 +78,7 @@ def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_sco
             created=1,
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Large 120B"},
+            payload={"name": "Large 120B"},
         ),
         AIModelRecord(
             provider="openrouter",
@@ -96,7 +96,7 @@ def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_sco
             output_modalities=("text",),
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Free Router"},
+            payload={"name": "Free Router"},
         ),
     ]
     records = sort_platform_free_records(
@@ -172,7 +172,7 @@ def test_catalog_bothub_record_preserves_capability_metadata_from_adapter_sync()
                 context_length=131072,
                 is_free=True,
                 free_reason="zero_price_catalog",
-                raw={"label": "llama-3.3-70B Instruct Free", "maxTokens": 8192},
+                payload={"label": "llama-3.3-70B Instruct Free", "maxTokens": 8192},
             )
         ],
         settings=_settings_stub(),
@@ -203,7 +203,7 @@ def test_platform_free_model_cache_roundtrips_provider_and_capability_metadata()
                 created=42,
                 is_free=True,
                 free_reason="zero_price_catalog",
-                raw={"name": "Vendor 70B"},
+                payload={"name": "Vendor 70B"},
             )
         ],
         settings=_settings_stub(),
@@ -277,7 +277,7 @@ def test_compute_platform_free_record_scores_uses_aa_and_overlay() -> None:
         supported_parameters=("tools",),
         is_free=True,
         free_reason="zero_price_catalog",
-        raw={"name": "Hy3 295B"},
+        payload={"name": "Hy3 295B"},
         artificial_analysis=ArtificialAnalysisIndices(
             intelligence_index=71.0,
             model_permaslug="tencent/hy3",
@@ -409,7 +409,7 @@ def test_account_free_tier_includes_all_text_chat_catalog_models() -> None:
                 output_modalities=("text",),
                 context_length=131072,
                 supported_parameters=("tools",),
-                raw={"name": "llama-3.1-8b-instant"},
+                payload={"name": "llama-3.1-8b-instant"},
             ),
             AIModelRecord(
                 provider="groq",

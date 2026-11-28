@@ -171,12 +171,9 @@ class PlatformEventConsumerService:
         try:
             payload = WorkItemAssignedEventPayload.model_validate(event.payload)
         except ValidationError as exc:
-            logger.error(
-                "platform_event.work_item_assigned_payload_invalid",
-                event_id=event.event_id,
-                error=str(exc),
-            )
-            return
+            raise ValueError(
+                f"work item assigned payload is invalid: {event.event_id}"
+            ) from exc
         item = payload.work_item
         if not isinstance(item.assignment, UsersAssignment):
             return
@@ -189,22 +186,14 @@ class PlatformEventConsumerService:
             return
         text = item.title if not item.description else f"{item.title}\n\n{item.description}"
         for employee_user_id in employee_user_ids:
-            try:
-                _ = await self._employee_inbox.dispatch_work_item_assigned(
-                    company_id=item.company_id,
-                    employee_user_id=employee_user_id,
-                    sender_user_id=payload.assigned_by_user_id,
-                    work_item_id=item.work_item_id,
-                    text=text,
-                )
-            except Exception as exc:
-                logger.error(
-                    "platform_event.employee_work_item_dispatch_failed",
-                    work_item_id=item.work_item_id,
-                    employee_user_id=employee_user_id,
-                    error=str(exc),
-                    exc_info=True,
-                )
+            _ = await self._employee_inbox.dispatch_work_item_assigned(
+                event_id=event.event_id,
+                company_id=item.company_id,
+                employee_user_id=employee_user_id,
+                sender_user_id=payload.assigned_by_user_id,
+                work_item_id=item.work_item_id,
+                text=text,
+            )
 
     async def _route_sync_message_created(self, event: PlatformEvent) -> None:
         """DM или @mention flow-сотрудника в sync → employee inbox."""
@@ -239,36 +228,25 @@ class PlatformEventConsumerService:
                 continue
             if not (is_direct or employee_user_id in mentioned):
                 continue
-            try:
-                _ = await self._employee_inbox.dispatch_sync_message(
-                    company_id=event.company_id,
-                    employee_user_id=employee_user_id,
-                    sender_user_id=sender_user_id,
-                    channel_id=channel_id,
-                    message_id=message_id,
-                    text=text,
-                    files=_sync_message_files(payload),
-                )
-            except Exception as exc:
-                logger.error(
-                    "platform_event.employee_sync_dispatch_failed",
-                    channel_id=channel_id,
-                    employee_user_id=employee_user_id,
-                    error=str(exc),
-                    exc_info=True,
-                )
+            _ = await self._employee_inbox.dispatch_sync_message(
+                event_id=event.event_id,
+                company_id=event.company_id,
+                employee_user_id=employee_user_id,
+                sender_user_id=sender_user_id,
+                channel_id=channel_id,
+                message_id=message_id,
+                text=text,
+                files=_sync_message_files(payload),
+            )
 
     async def _route_work_item_completed(self, event: PlatformEvent) -> None:
         """HITL resume: completed WorkItem с binding в hooks → durable resume."""
         try:
             payload = WorkItemEventPayload.model_validate(event.payload)
         except ValidationError as exc:
-            logger.error(
-                "platform_event.work_item_completed_payload_invalid",
-                event_id=event.event_id,
-                error=str(exc),
-            )
-            return
+            raise ValueError(
+                f"work item completed payload is invalid: {event.event_id}"
+            ) from exc
         item = payload.work_item
         completed_hooks = item.hooks_for(WorkItemHookEvent.COMPLETED)
         if not completed_hooks:
@@ -277,21 +255,12 @@ class PlatformEventConsumerService:
         for hook in completed_hooks:
             if not hook.binding:
                 continue
-            try:
-                await self._hitl_work_item_service.resume_from_completion(
-                    work_item_id=item.work_item_id,
-                    binding=hook.binding,
-                    resolution=resolution,
-                    company_id=item.company_id,
-                )
-            except Exception as exc:
-                logger.error(
-                    "platform_event.hitl_resume_failed",
-                    work_item_id=item.work_item_id,
-                    event_id=event.event_id,
-                    error=str(exc),
-                    exc_info=True,
-                )
+            await self._hitl_work_item_service.resume_from_completion(
+                work_item_id=item.work_item_id,
+                binding=hook.binding,
+                resolution=resolution,
+                company_id=item.company_id,
+            )
 
 
 __all__ = ["FLOWS_PLATFORM_EVENTS_GROUP", "PlatformEventConsumerService"]

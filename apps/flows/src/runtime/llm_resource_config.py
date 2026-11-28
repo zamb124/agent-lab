@@ -29,7 +29,7 @@ async def infer_unique_llm_resource_key_from_merged_maps(
     Если в merge (flow → skill → node) ровно один ключ с типом LLM — возвращает его идентификатор.
     Иначе None (0 или несколько LLM).
 
-    Inline: ResourceReference.type == llm. Reference: тип shared из ResourceDefinition.get.
+    Inline: ResourceReference.resource_type == llm. Reference: тип shared из ResourceDefinition.get.
     """
     merged = merge_flow_skill_node_resource_maps(
         flow_resources, skill_resources, node_resources_raw
@@ -38,7 +38,7 @@ async def infer_unique_llm_resource_key_from_merged_maps(
     for key, ref_raw in merged.items():
         ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
         if ref.is_inline:
-            if ref.type == ResourceType.LLM:
+            if ref.resource_type == ResourceType.LLM:
                 llm_keys.append(key)
             continue
         resource_id = ref.resource_id
@@ -47,7 +47,7 @@ async def infer_unique_llm_resource_key_from_merged_maps(
         definition = await ResourceDefinition.get(
             ResourceDefinition.resource_row_id_for_active_company(resource_id)
         )
-        if definition is not None and definition.type == ResourceType.LLM:
+        if definition is not None and definition.resource_type == ResourceType.LLM:
             llm_keys.append(key)
     if len(llm_keys) != 1:
         return None
@@ -82,8 +82,8 @@ async def resolve_llm_config_with_resource_key(
     ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
 
     if ref.is_inline:
-        if ref.type != ResourceType.LLM:
-            raise ValueError(f"Resource '{key}': expected type llm, got {ref.type!r}")
+        if ref.resource_type != ResourceType.LLM:
+            raise ValueError(f"Resource '{key}': expected resource_type llm, got {ref.resource_type!r}")
         if ref.config is None:
             raise ValueError(f"Resource '{key}': inline LLM without config")
         base_cfg = LLMResourceConfig.model_validate(ref.config)
@@ -96,9 +96,9 @@ async def resolve_llm_config_with_resource_key(
         )
         if definition is None:
             raise ValueError(f"Shared resource '{resource_id}' not found in the database")
-        if definition.type != ResourceType.LLM:
+        if definition.resource_type != ResourceType.LLM:
             raise ValueError(
-                f"Resource '{key}': shared '{resource_id}' is not LLM, got {definition.type!r}"
+                f"Resource '{key}': shared '{resource_id}' is not LLM, got {definition.resource_type!r}"
             )
         merged_dict = definition.config
         if ref.config:

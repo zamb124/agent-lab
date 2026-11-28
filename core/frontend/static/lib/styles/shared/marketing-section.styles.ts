@@ -633,10 +633,10 @@ export const marketingContentStyles = css`
     }
 
     .marketing-content-section-label {
-        font-size: var(--text-sm);
+        font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: var(--tracking-wide);
         color: var(--text-tertiary);
         margin: 0 0 var(--space-4);
     }

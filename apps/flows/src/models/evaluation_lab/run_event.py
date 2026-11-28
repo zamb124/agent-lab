@@ -89,7 +89,7 @@ class EvaluationRunEvent(CompanyScopedModel):
             if locked is None:
                 raise ValueError(f"Evaluation run not found: {event.run_id}")
             stored = event.model_copy(update={"sequence": await cls.next_after_latest_sequence_desc(event.run_id)})
-            _ = await cls.set(stored)
+            _ = await cls.objects.create(instance=stored)
         return stored
 
 class EvaluationRunEventsPage(StrictBaseModel):

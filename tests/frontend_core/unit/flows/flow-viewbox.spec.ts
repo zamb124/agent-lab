@@ -25,10 +25,10 @@ describe('flows viewbox helpers', () => {
     it('grows canvas node height for visible tool rows', () => {
         const tools = Array.from({ length: 9 }, (_, i) => ({
             tool_id: `tool_${i}`,
-            type: 'code',
+            node_type: 'code',
             code: 'async def run(args, state):\n    return {}',
         }));
-        expect(getNodeCanvasHeight({ type: 'llm_node', tools })).toBe(FLOW_NODE_H + CHIP_ROW_H * 3);
+        expect(getNodeCanvasHeight({ node_type: 'llm_node', tools })).toBe(FLOW_NODE_H + CHIP_ROW_H * 3);
     });
 
     it('wheel zoom factor scales continuously with small trackpad deltas', () => {
@@ -63,7 +63,7 @@ describe('flows viewbox helpers', () => {
     });
 
     it('computeFitViewBox expands bbox for virtual START/END extent', () => {
-        const nodes = [{ pos_x: 100, pos_y: 50, type: 'llm_node', tools: [] }];
+        const nodes = [{ pos_x: 100, pos_y: 50, node_type: 'llm_node', tools: [] }];
         const vb = computeFitViewBox(nodes);
         if (vb === null) throw new Error('computeFitViewBox returned null');
         const contentMinX = 100 - FLOW_TERMINAL_EXTENT - FIT_VIEW_PADDING;

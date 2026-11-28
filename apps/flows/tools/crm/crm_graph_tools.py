@@ -35,9 +35,10 @@ async def crm_list_relationships(
     cursor: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_relationships(
+    return await crm_client.list_relationships(
         entity_id=entity_id,
         namespace=namespace,
         limit=limit,
@@ -54,9 +55,9 @@ async def crm_list_relationships(
     tags=_TAGS,
     parameters_model=CrmDeleteRelationshipArgs,
 )
-async def crm_delete_relationship(relationship_id: str, *, state: ExecutionState) -> JsonObject:
+async def crm_delete_relationship(relationship_id: str, *, state: ExecutionState, crm_client: CrmClient) -> JsonObject:
     _ = state
-    return await CrmClient().delete_relationship(relationship_id)
+    return await crm_client.delete_relationship(relationship_id)
 
 
 @tool(
@@ -73,9 +74,10 @@ async def crm_list_relationship_types(
     offset: int = 0,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_relationship_types(limit=limit, offset=offset)
+    return await crm_client.list_relationship_types(limit=limit, offset=offset)
 
 
 @tool(
@@ -94,9 +96,10 @@ async def crm_entity_related(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().entity_related(
+    return await crm_client.entity_related(
         entity_id=entity_id,
         direction=direction,
         relationship_type=relationship_type,
@@ -120,9 +123,10 @@ async def crm_shortest_path(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().shortest_path(
+    return await crm_client.shortest_path(
         from_entity_id=from_entity_id,
         to_entity_id=to_entity_id,
         max_depth=max_depth,

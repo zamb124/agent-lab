@@ -95,7 +95,7 @@ class FeedService:
             subtitle=payload.subtitle,
             product_ids=list(payload.product_ids),
             category_id=payload.category_id,
-            limit=payload.limit,
+            item_limit=payload.limit,
             sort=await ShopShelf.next_sort_by_sort_desc(shop_id),
             is_active=True,
             created_at=now,
@@ -122,6 +122,8 @@ class FeedService:
         product_ids = list(payload.product_ids) if payload.product_ids is not None else list(shelf.product_ids)
         category_id = payload.category_id if "category_id" in patch else shelf.category_id
         await self._validate_shelf_source(shop_id, shelf.kind, product_ids, category_id)
+        if "limit" in patch:
+            patch["item_limit"] = patch.pop("limit")
         for field, value in patch.items():
             setattr(shelf, field, value)
         shelf.updated_at = utcnow()
@@ -193,22 +195,22 @@ class FeedService:
         рендерится только после авторизации.
         """
         if shelf.kind == ShopShelfKind.MANUAL or shelf.kind == ShopShelfKind.UPSELL:
-            return list(shelf.product_ids)[: shelf.limit]
+            return list(shelf.product_ids)[: shelf.item_limit]
         if shelf.kind == ShopShelfKind.CATEGORY:
             products = await ShopProduct.list_by_category_by_sort_asc(
                 shop_id, shelf.category_id
             )
-            return [p.product_id for p in products][: shelf.limit]
+            return [p.product_id for p in products][: shelf.item_limit]
         if shelf.kind == ShopShelfKind.NEW:
             products = await ShopProduct.list_available_by_shop_by_sort_asc(shop_id)
             fresh = sorted(products, key=lambda p: p.created_at, reverse=True)
-            return [p.product_id for p in fresh[: shelf.limit]]
+            return [p.product_id for p in fresh[: shelf.item_limit]]
         if shelf.kind == ShopShelfKind.HITS:
-            return await self._hits_product_ids(shop_id, shelf.limit)
+            return await self._hits_product_ids(shop_id, shelf.item_limit)
         if shelf.kind == ShopShelfKind.COMEBACK:
             products = await ShopProduct.list_by_shop_by_sort_asc(shop_id)
             back = [p for p in products if not p.is_available]
-            return [p.product_id for p in back[: shelf.limit]]
+            return [p.product_id for p in back[: shelf.item_limit]]
         if shelf.kind == ShopShelfKind.USUAL or shelf.kind == ShopShelfKind.FAVORITES:
             return []
         return []
@@ -220,9 +222,7 @@ class FeedService:
         не-cancelled магазина → сумма ``qty`` по ``product_id``.
         """
         since = utcnow() - timedelta(days=_HITS_WINDOW_DAYS)
-        orders = await ShopOrder.objects.filter(
-            shop_id=shop_id, created_at__gte=since
-        ).all()
+        orders = await ShopOrder.list_for_shop_created_since(shop_id, since)
         live = [o for o in orders if o.status != ShopOrderStatus.CANCELLED]
         if not live:
             return []
@@ -256,7 +256,7 @@ class FeedService:
             subtitle=payload.subtitle,
             image_file_id=payload.image_file_id,
             link=payload.link,
-            window=dict(payload.window),
+            display_window=dict(payload.window),
             sort=await ShopBanner.next_sort_by_sort_desc(shop_id),
             is_active=True,
             created_at=now,
@@ -278,6 +278,8 @@ class FeedService:
         if payload.link is not None:
             self._validate_banner_link(payload.link)
         patch: dict[str, JsonValue] = payload.model_dump(exclude_unset=True)
+        if "window" in patch:
+            patch["display_window"] = patch.pop("window")
         for field, value in patch.items():
             setattr(banner, field, value)
         banner.updated_at = utcnow()
@@ -419,7 +421,7 @@ class FeedService:
         shelves = await ShopShelf.list_by_shop_by_sort_asc(shop_id)
         limit = next(
             (
-                s.limit
+                s.item_limit
                 for s in shelves
                 if s.kind is ShopShelfKind.USUAL and s.is_active
             ),

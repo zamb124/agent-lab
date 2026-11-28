@@ -622,6 +622,133 @@ export interface ChildWorkflowLink {
 }
 
 /**
+ * Один вызов локального инструмента, который клиент исполняет на своей машине.
+ */
+export interface ClientToolCallSpec {
+    "tool_call_id": string;
+    "name": string;
+    "arguments"?: Record<string, JsonValue> | undefined;
+    /**
+     * LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения
+     */
+    "node_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolClaimPayload
+ */
+export interface ClientToolClaimPayload {
+    "task_id": string;
+    "device_name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolClaimResponse
+ */
+export interface ClientToolClaimResponse {
+    "granted": boolean;
+    "claimed_by"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Один вызов parked-волны — ровно wire-форма ClientToolCallSpec для компаньона.
+ */
+export interface ClientToolPendingCall {
+    "tool_call_id": string;
+    "name": string;
+    "arguments"?: Record<string, JsonValue> | undefined;
+    "node_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Pending-запись + статус claim для UI устройства.
+ */
+export interface ClientToolPendingItem {
+    "record": ClientToolPendingRecord;
+    "claimed_by"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Пarked client-tools волна, доступная для подхвата устройством владельца.
+ */
+export interface ClientToolPendingRecord {
+    "task_id": string;
+    "context_id": string;
+    "session_id": string;
+    "flow_id": string;
+    "user_id": string;
+    "company_id": string;
+    "question"?: string | undefined;
+    "calls": ClientToolPendingCall[];
+    "created_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolPendingResponse
+ */
+export interface ClientToolPendingResponse {
+    "items"?: ClientToolPendingItem[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolReleasePayload
+ */
+export interface ClientToolReleasePayload {
+    "task_id": string;
+    "device_name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolReleaseResponse
+ */
+export interface ClientToolReleaseResponse {
+    "released": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * Результат одного вызова: текст для LLM и файлы, поднятые клиентом в платформу.
+ */
+export interface ClientToolResultItem {
+    "tool_call_id": string;
+    /**
+     * Текст результата для LLM; при is_error — понятное описание ошибки/отказа
+     */
+    "content": string;
+    "is_error"?: boolean | undefined;
+    /**
+     * Файлы, которые клиент поднял в платформенный Files API (local_upload_file)
+     */
+    "files"?: FileRef[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Пауза до исполнения локальных инструментов клиентским мостом (desktop companion).
+ * 
+ * Вся параллельная волна ``local_*`` вызовов паркуется одним батчем: клиент
+ * исполняет каждый ``calls`` элемент на своей машине и возвращает результаты
+ * одним сообщением ``application/vnd.platform.client-tool-results+json``.
+ */
+export interface ClientToolsInterrupt {
+    "kind"?: "client_tools" | undefined;
+    /**
+     * Текст для UI конечного пользователя
+     */
+    "question": string;
+    "calls": ClientToolCallSpec[];
+    [key: string]: unknown;
+}
+
+/**
  * CodeAgentCopyTreeRequest
  */
 export interface CodeAgentCopyTreeRequest {
@@ -3243,6 +3370,10 @@ export interface ExecutionState {
      */
     "ui_action"?: FlowUIAction | null | undefined;
     /**
+     * Результаты локальных инструментов текущего хода от клиентского моста (transient input)
+     */
+    "client_tool_results"?: ClientToolResultItem[] | null | undefined;
+    /**
      * Блоки, отрендеренные агентом, по целям рендера (slot_id)
      */
     "ui_slots"?: Record<string, (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[]> | undefined;
@@ -3648,7 +3779,7 @@ export interface FlowMetadataResponse {
  */
 export interface FlowNodeTypeCard {
     "category": string;
-    "type": string;
+    "node_type": string;
     "name": string;
     "icon": string;
     "description": string;
@@ -3697,7 +3828,7 @@ export interface FlowReloadFromBundleRequest {
  * FlowResourceTypeCard
  */
 export interface FlowResourceTypeCard {
-    "type": string;
+    "resource_type": string;
     "name": string;
     "icon": string;
     "description": string;
@@ -3713,7 +3844,7 @@ export interface FlowResponse {
     "version"?: string | undefined;
     "name": string;
     "description": string | null;
-    "type"?: FlowType | null | undefined;
+    "flow_type"?: FlowType | null | undefined;
     "entry"?: string | null | undefined;
     "nodes"?: Record<string, Record<string, JsonValue>> | null | undefined;
     "edges"?: Edge[] | null | undefined;
@@ -3800,7 +3931,7 @@ export interface FlowStoreBundleResponse {
  */
 export interface FlowToolReference {
     "tool_id": string;
-    "type"?: "flow" | undefined;
+    "node_type"?: "flow" | undefined;
     "flow_id": string;
     "branch_id"?: string | undefined;
     "call_type"?: NodeToolCallType | undefined;
@@ -5023,7 +5154,7 @@ export interface FlowsFlowVersionPayload {
  * FlowsListPayload
  */
 export interface FlowsListPayload {
-    "type"?: FlowType | null | undefined;
+    "flow_type"?: FlowType | null | undefined;
     "limit"?: number | undefined;
     "offset"?: number | undefined;
     [key: string]: unknown;
@@ -5064,7 +5195,7 @@ export interface GraphNodeConfig {
     /**
      * Тип runtime-ноды
      */
-    "type": NodeType;
+    "node_type": NodeType;
     /**
      * ID библиотечной ноды-шаблона
      */
@@ -5377,7 +5508,7 @@ export interface IntegrationDeletedResponse {
  * Корневая модель прерывания в ExecutionState.
  */
 export interface InterruptData {
-    "body": UserMessageInterrupt | OperatorTaskInterrupt | OAuthInterrupt | HandoffInterrupt;
+    "body": UserMessageInterrupt | OperatorTaskInterrupt | OAuthInterrupt | HandoffInterrupt | ClientToolsInterrupt;
     "system"?: InterruptSystemContext | undefined;
     "correlation_id"?: string | null | undefined;
     [key: string]: unknown;
@@ -6117,7 +6248,7 @@ export interface NodeConfig {
     /**
      * Тип ноды - NodeType Enum
      */
-    "type": NodeType;
+    "node_type": NodeType;
     "node_row_id"?: string | undefined;
     /**
      * Название ноды
@@ -7142,7 +7273,7 @@ export interface ResourceDefinition {
     /**
      * Тип ресурса
      */
-    "type": ResourceType;
+    "resource_type": ResourceType;
     /**
      * Конфигурация ресурса
      */
@@ -7192,7 +7323,7 @@ export interface ResourceIdPayload {
 export interface ResourceListPayload {
     "limit"?: number | undefined;
     "offset"?: number | undefined;
-    "type"?: ResourceType | null | undefined;
+    "resource_type"?: ResourceType | null | undefined;
     [key: string]: unknown;
 }
 
@@ -7200,12 +7331,12 @@ export interface ResourceListPayload {
  * Ссылка на ресурс в FlowConfig/NodeConfig.
  * 
  * Может быть:
- * 1. Inline - type + config (полное определение)
+ * 1. Inline - resource_type + config (полное определение)
  * 2. Reference - resource_id (ссылка на shared ресурс из БД)
  * 3. Reference с override - resource_id + config (ссылка + переопределение)
  * 
  * Примеры:
- * - Inline: {"type": "llm", "config": {"provider": "openrouter", "model": "..."}}
+ * - Inline: {"resource_type": "llm", "config": {"provider": "openrouter", "model": "..."}}
  * - Reference: {"resource_id": "company_llm"}
  * - Override: {"resource_id": "gpt4", "config": {"temperature": 0.3}}
  */
@@ -7213,7 +7344,7 @@ export interface ResourceReference {
     /**
      * Тип ресурса (для inline)
      */
-    "type"?: ResourceType | null | undefined;
+    "resource_type"?: ResourceType | null | undefined;
     /**
      * ID shared ресурса из БД
      */
@@ -7492,10 +7623,21 @@ export interface SuperstepStartedPayload {
 }
 
 /**
+ * TemplateCategoryInfo
+ */
+export interface TemplateCategoryInfo {
+    "id": string;
+    "title": string;
+    "description"?: string | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * TemplatesResponse
  */
 export interface TemplatesResponse {
     "templates": CodeTemplate[];
+    "categories"?: TemplateCategoryInfo[] | undefined;
     [key: string]: unknown;
 }
 
@@ -8323,6 +8465,9 @@ export interface FlowsCommandMap {
     "flows/browser_preview/takeover_release_requested": { payload: BrowserPreviewSessionPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/takeover_requested": { payload: BrowserPreviewTakeoverPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/text_requested": { payload: BrowserPreviewTextPayload; result: ControlOkResponse },
+    "flows/client_tools/claim_requested": { payload: ClientToolClaimPayload; result: ClientToolClaimResponse },
+    "flows/client_tools/pending_requested": { payload: EmptyPayload; result: ClientToolPendingResponse },
+    "flows/client_tools/release_requested": { payload: ClientToolReleasePayload; result: ClientToolReleaseResponse },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
     "flows/code/execute_requested": { payload: ExecuteRequest; result: ExecuteResponse },
@@ -8572,6 +8717,15 @@ export interface FlowsEventMap {
     "flows/browser_preview/text_failed": PlatformCommandEventPayload,
     "flows/browser_preview/text_requested": PlatformCommandEventPayload,
     "flows/browser_preview/text_succeeded": PlatformCommandEventPayload,
+    "flows/client_tools/claim_failed": PlatformCommandEventPayload,
+    "flows/client_tools/claim_requested": PlatformCommandEventPayload,
+    "flows/client_tools/claim_succeeded": PlatformCommandEventPayload,
+    "flows/client_tools/pending_failed": PlatformCommandEventPayload,
+    "flows/client_tools/pending_requested": PlatformCommandEventPayload,
+    "flows/client_tools/pending_succeeded": PlatformCommandEventPayload,
+    "flows/client_tools/release_failed": PlatformCommandEventPayload,
+    "flows/client_tools/release_requested": PlatformCommandEventPayload,
+    "flows/client_tools/release_succeeded": PlatformCommandEventPayload,
     "flows/code/documentation_failed": PlatformCommandEventPayload,
     "flows/code/documentation_requested": PlatformCommandEventPayload,
     "flows/code/documentation_succeeded": PlatformCommandEventPayload,

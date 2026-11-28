@@ -193,10 +193,10 @@ export class CRMSidebar extends PlatformElement {
 
             .nav-section { margin-bottom: var(--space-6); }
             .nav-title {
-                font-size: 12px;
-                font-weight: 600;
+                font-size: var(--text-xs);
+                font-weight: var(--font-semibold);
                 text-transform: uppercase;
-                letter-spacing: 0.08em;
+                letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary);
                 margin-bottom: var(--space-3);
                 padding: 0 var(--space-3);

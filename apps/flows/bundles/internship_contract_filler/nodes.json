@@ -1,7 +1,6 @@
 [
   {
     "id": "internship_contract_filler_main",
-    "type": "llm_node",
     "name": "Агент заполнения договора стажировки",
     "description": "Собирает обязательные поля и формирует заполненный договор стажировки по DOCX шаблону.",
     "prompt": "prompts/main.md",
@@ -54,6 +53,7 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   }
 ]

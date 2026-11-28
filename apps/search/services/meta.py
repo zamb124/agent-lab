@@ -23,7 +23,6 @@ from apps.search.services.index_resolver import preprocess_meta_search_request
 from apps.search.services.provider_availability import ProviderAvailabilityStore
 from apps.search.services.serp_cache import SerpCacheMissError, SerpCacheService
 from core.ai.runtime import rerank_scores
-from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.service import BALANCE_BLOCK_OPERATION_SEARCH, BillingService
 from core.config import get_settings
 from core.models.billing_models import UsageType
@@ -492,23 +491,13 @@ class MetaSearchService:
                 credential_source=credential_source,
                 billing_resource_name=f"search:{provider_id}",
             )
-        try:
-            await self._billing_service.require_balance_for_billable_operation(
-                company.company_id,
-                user_id,
-                operation_code=BALANCE_BLOCK_OPERATION_SEARCH,
-                notification_service="frontend",
-                cost_origin="platform",
-            )
-        except BillingBalanceBlockedError as exc:
-            return MetaSearchProviderStatus(
-                ok=False,
-                error=str(exc),
-                skipped=True,
-                skip_reason="billing balance blocked",
-                credential_source=credential_source,
-                billing_resource_name=f"search:{provider_id}",
-            )
+        await self._billing_service.require_balance_for_billable_operation(
+            company.company_id,
+            user_id,
+            operation_code=BALANCE_BLOCK_OPERATION_SEARCH,
+            notification_service="frontend",
+            cost_origin="platform",
+        )
         return None
 
     async def _search_provider(

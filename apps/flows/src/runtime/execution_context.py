@@ -17,6 +17,7 @@ from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.runners.remote import RemoteCodeRunner
 from apps.flows.src.state import ExecutionState
 from core.capabilities import CAPABILITY_LANGUAGE_SET
+from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_value
 
 
@@ -155,7 +156,7 @@ class FlowExecutionContext:
         execution_branch_id: str | None = None,
         limit: int = 200,
         offset: int = 0,
-    ) -> tuple[list[WorkflowEventRecord], int]:
+    ) -> OffsetPage[WorkflowEventRecord]:
         return await self._workflow_runtime.get_state_history(
             session_id,
             execution_branch_id=execution_branch_id,

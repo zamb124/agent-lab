@@ -14,7 +14,6 @@ import json
 import math
 from typing import Literal
 
-from oxyde import execute_raw
 from pydantic import BaseModel
 
 from apps.geo.config import GeoSettings
@@ -26,7 +25,8 @@ from apps.geo.models.api import (
     GeoRouteResponse,
 )
 from apps.geo.models.geo_import_state import GeoImportState
-from apps.geo.services.routing.builder import MODE_COLUMNS
+from apps.geo.models.geo_road_edge import GeoRoadEdge
+from apps.geo.models.geo_road_vertex import GeoRoadVertex
 from apps.geo.services.routing.engine import (
     EdgePoint,
     GeoRoutingEngine,
@@ -55,31 +55,6 @@ def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 # Плечи пути приходят из движка массивами: edge_id / доля / направление.
 # Геометрия и дистанция собираются тем же выражением, что было в TRSP:
 # substring доли ребра, reverse для обратного направления, LineMerge.
-_LEGS_SQL = """
-    WITH legs AS (
-        SELECT l.ord, e.geom, e.length_m, l.frac_from, l.frac_to, l.backward
-        FROM UNNEST(
-               string_to_array($1, ',')::bigint[],
-               string_to_array($2, ',')::float8[],
-               string_to_array($3, ',')::float8[],
-               string_to_array($4, ',')::bool[])
-             WITH ORDINALITY AS l(edge_id, frac_from, frac_to, backward, ord)
-        JOIN geo_road_edges e ON e.id = l.edge_id AND e.generation = $5
-    )
-    SELECT COUNT(*) AS legs,
-           COALESCE(SUM(l.length_m * (l.frac_to - l.frac_from)), 0) AS distance_m,
-           ST_AsGeoJSON(
-               ST_LineMerge(ST_Collect(
-                   CASE WHEN l.backward
-                        THEN ST_Reverse(ST_LineSubstring(l.geom, l.frac_from, l.frac_to))
-                        ELSE ST_LineSubstring(l.geom, l.frac_from, l.frac_to)
-                   END ORDER BY l.ord
-               ))
-           )::text AS geometry
-    FROM legs l
-"""
-
-
 class _SnapRow(BaseModel):
     source: int
     target: int
@@ -133,28 +108,15 @@ class GeoRoutingService:
         дистанция в метрах одним рядом geography; из концов выбирается
         ближайший. Пешеход/самокат так не «прилипают» к магистрали.
         """
-        cost_col, rcost_col = MODE_COLUMNS[mode]
-        rows = await execute_raw(
-            f"""
-            SELECT source, target, src_lat, src_lng, dst_lat, dst_lng,
-                   ST_Distance(
-                       geom::geography,
-                       ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
-                   ) AS dist_m
-            FROM geo_road_edges
-            WHERE generation = $3 AND ({cost_col} > 0 OR {rcost_col} > 0)
-            ORDER BY geom <-> ST_SetSRID(ST_MakePoint($1, $2), 4326)
-            LIMIT 1
-            """,
-            [lng, lat, generation],
-            using="geo",
+        row = await GeoRoadEdge.nearest_passable_ends(
+            lng=lng, lat=lat, generation=generation, mode=mode
         )
-        if not rows:
+        if row is None:
             raise PlatformUnavailableError(
                 f"Road graph has no {mode}-passable edges — run OSM import",
                 error_code="geo_import_unavailable",
             )
-        edge = _SnapRow.model_validate(rows[0])
+        edge = _SnapRow.model_validate(row)
         if edge.dist_m > self._settings.snap_max_distance_m:
             raise GeoRoutingError(
                 "point_too_far_from_road",
@@ -174,41 +136,15 @@ class GeoRoutingService:
         Стоимости ребра возвращаются вместе со snap — виртуальные входы
         движка тарифицируют пройденную долю.
         """
-        cost_col, rcost_col = MODE_COLUMNS[mode]
-        rows = await execute_raw(
-            f"""
-            SELECT id AS edge_id, source, target, fraction, dist_m,
-                   {cost_col} AS cost, {rcost_col} AS rcost,
-                   ST_X(snap_pt) AS sx, ST_Y(snap_pt) AS sy,
-                   ST_X(to_pt) - ST_X(snap_pt) AS tx,
-                   ST_Y(to_pt) - ST_Y(snap_pt) AS ty
-            FROM (
-                SELECT e.id, e.source, e.target, e.geom,
-                       e.{cost_col}, e.{rcost_col},
-                       ST_LineLocatePoint(e.geom, q.g) AS fraction,
-                       ST_Distance(e.geom::geography, q.g::geography) AS dist_m,
-                       ST_LineInterpolatePoint(e.geom,
-                           GREATEST(ST_LineLocatePoint(e.geom, q.g) - 0.001, 0.0)
-                       ) AS snap_pt,
-                       ST_LineInterpolatePoint(e.geom,
-                           LEAST(ST_LineLocatePoint(e.geom, q.g) + 0.001, 1.0)
-                       ) AS to_pt
-                FROM geo_road_edges e,
-                     (SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326) AS g) q
-                WHERE e.generation = $3 AND ({cost_col} > 0 OR {rcost_col} > 0)
-                ORDER BY e.geom <-> q.g
-                LIMIT 1
-            ) s
-            """,
-            [lng, lat, generation],
-            using="geo",
+        row = await GeoRoadEdge.nearest_passable_edge(
+            lng=lng, lat=lat, generation=generation, mode=mode
         )
-        if not rows:
+        if row is None:
             raise PlatformUnavailableError(
                 f"Road graph has no {mode}-passable edges — run OSM import",
                 error_code="geo_import_unavailable",
             )
-        snap = _EdgeSnap.model_validate(rows[0])
+        snap = _EdgeSnap.model_validate(row)
         if snap.dist_m > self._settings.snap_max_distance_m:
             raise GeoRoutingError(
                 "point_too_far_from_road",
@@ -287,18 +223,14 @@ class GeoRoutingService:
         self, path: PathResult, generation: int
     ) -> _RouteRow:
         """Геометрия и дистанция пути по плечам движка — PostGIS-сборка."""
-        rows = await execute_raw(
-            _LEGS_SQL,
-            [
-                ",".join(str(leg.edge_id) for leg in path.legs),
-                ",".join(str(leg.frac_from) for leg in path.legs),
-                ",".join(str(leg.frac_to) for leg in path.legs),
-                ",".join("t" if leg.backward else "f" for leg in path.legs),
-                generation,
-            ],
-            using="geo",
+        row = await GeoRoadEdge.assemble_legs(
+            edge_ids=",".join(str(leg.edge_id) for leg in path.legs),
+            frac_from=",".join(str(leg.frac_from) for leg in path.legs),
+            frac_to=",".join(str(leg.frac_to) for leg in path.legs),
+            backward=",".join("t" if leg.backward else "f" for leg in path.legs),
+            generation=generation,
         )
-        return _RouteRow.model_validate(rows[0])
+        return _RouteRow.model_validate(row)
 
     async def matrix(
         self,
@@ -401,23 +333,12 @@ class GeoRoutingService:
         node_ids = await asyncio.to_thread(
             self._engine.reachable, g, start_vid, minutes * 60
         )
-        rows = await execute_raw(
-            """
-            SELECT COUNT(*) AS vertices,
-                   CASE WHEN COUNT(*) >= 3
-                        THEN ST_AsGeoJSON(ST_ConcaveHull(ST_Collect(v.geom), 0.85))::text
-                        ELSE ST_AsGeoJSON(
-                            (ST_Buffer(ST_Collect(v.geom)::geography, 50))::geometry
-                        )::text
-                   END AS polygon
-            FROM geo_road_vertices v
-            WHERE v.generation = $2
-              AND v.node_id = ANY(string_to_array($1, ',')::bigint[])
-            """,
-            [",".join(str(n) for n in node_ids), generation],
-            using="geo",
+        row = _IsochroneRow.model_validate(
+            await GeoRoadVertex.hull_for_nodes(
+                node_ids=",".join(str(n) for n in node_ids),
+                generation=generation,
+            )
         )
-        row = _IsochroneRow.model_validate(rows[0])
         return GeoIsochroneResponse(
             polygon=json.loads(row.polygon) if row.polygon else None,
             reachable_vertices=row.vertices,

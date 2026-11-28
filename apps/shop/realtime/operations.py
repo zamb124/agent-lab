@@ -554,7 +554,7 @@ def _shelf_response(shelf: ShopShelf) -> ShopShelfResponse:
         subtitle=shelf.subtitle,
         product_ids=list(shelf.product_ids),
         category_id=shelf.category_id,
-        limit=shelf.limit,
+        limit=shelf.item_limit,
         sort=shelf.sort,
         is_active=shelf.is_active,
     )
@@ -568,7 +568,7 @@ def _banner_response(banner: ShopBanner) -> ShopBannerResponse:
         subtitle=banner.subtitle,
         image_file_id=banner.image_file_id,
         link=banner.link,
-        window=dict(banner.window),
+        window=dict(banner.display_window),
         sort=banner.sort,
         is_active=banner.is_active,
     )
@@ -1254,14 +1254,14 @@ async def op_orders_list(
     _ = user
     try:
         shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-        orders, total = await di.order_service.list_orders(
+        page = await di.order_service.list_orders(
             shop, status=payload.status, limit=payload.limit, offset=payload.offset
         )
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     return OffsetPage(
-        items=[await di.order_service.order_response(o) for o in orders],
-        total=total,
+        items=[await di.order_service.order_response(order) for order in page.items],
+        total=page.total,
         limit=payload.limit,
         offset=payload.offset,
     )
@@ -1355,7 +1355,7 @@ async def op_domains_provision(payload: ShopDomainIdPayload, *, user: User, di: 
     _ = user
     task = await enqueue(SHOP_PROVISION_DOMAIN, shop_domain_id=payload.shop_domain_id)
     _ = await task.wait_result(timeout=di.settings.taskiq_wait_timeout)
-    record = await ShopDomain.objects.filter(shop_domain_id=payload.shop_domain_id).get_or_none()
+    record = await ShopDomain.get_by_id(payload.shop_domain_id)
     if record is None:
         raise_not_found(PlatformNotFoundError("Domain not found", error_code="domain_not_found"))
     return record
@@ -1446,14 +1446,16 @@ async def op_public_my_orders_list(
     """Сквозная история заказов покупателя по всем витринам платформы."""
     _ = user
     customer = require_customer()
-    orders, shops, items_by_order, total = await di.order_service.list_customer_orders(
+    history = await di.order_service.list_customer_orders(
         customer.customer_id,
         statuses=_my_statuses(payload),
         limit=payload.limit,
         offset=payload.offset,
     )
+    shops = history.shops
+    items_by_order = history.items_by_order
     feedbacks = await di.feed_service.feedback_by_order_ids(
-        [o.shop_order_id for o in orders]
+        [order.shop_order_id for order in history.page.items]
     )
     return OffsetPage(
         items=[
@@ -1475,9 +1477,9 @@ async def op_public_my_orders_list(
                     else None
                 ),
             )
-            for order in orders
+            for order in history.page.items
         ],
-        total=total,
+        total=history.page.total,
         limit=payload.limit,
         offset=payload.offset,
     )
@@ -2052,7 +2054,7 @@ def _promo_response(promo: ShopPromo) -> ShopPromoResponse:
         sort=promo.sort,
         priority=promo.priority,
         stacking=str(promo.stacking),
-        window=promo.window,
+        window=promo.active_window,
         condition=promo.condition,
         action=promo.action,
     )

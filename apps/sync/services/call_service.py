@@ -42,51 +42,20 @@ from apps.sync.realtime.handlers import (
     channel_recipient_user_ids,
     maybe_start_speech_to_chat_poll,
 )
-from apps.sync.services.livekit_client import LiveKitClient
-from apps.sync.services.message_service import SyncMessageService, send_message
+from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
+from apps.sync.services.livekit_client import livekit_client, livekit_public_url
+from apps.sync.services.message_service import send_message
 from apps.sync.services.recording_service import SyncCallRecordingService
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from apps.sync.services.turn import generate_turn_credentials
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
-from core.config import BaseSettings, get_settings
+from core.config.models import CallsConfig
 from core.events import publish_events
 from core.events.contract import PlatformEvent
-from core.files.service import FilesService
-from core.logging import get_logger
 from core.pagination import ListResponse
-from core.platform_brand.resolver import resolve_context_host, resolve_livekit_public_url
-from core.utils.domain import is_local
 from core.websocket import WsCommandError
-
-logger = get_logger(__name__)
-
-
-def livekit_client(settings: BaseSettings, billing_service: BillingService) -> LiveKitClient:
-    return LiveKitClient(
-        url=settings.calls.livekit_url,
-        api_key=settings.calls.livekit_api_key,
-        api_secret=settings.calls.livekit_api_secret,
-        billing_service=billing_service,
-    )
-
-
-def livekit_public_url(settings: BaseSettings) -> str:
-    host = resolve_context_host()
-    if host is not None and not is_local(host):
-        try:
-            return resolve_livekit_public_url(host)
-        except ValueError as exc:
-            logger.info(
-                "sync_livekit_public_url_host_unresolved",
-                host=host,
-                error=str(exc),
-            )
-    configured = settings.calls.livekit_public_url or settings.calls.livekit_url
-    if str(configured).strip() == "":
-        raise ValueError("calls.livekit_public_url or calls.livekit_url must be configured")
-    return str(configured).strip()
 
 
 async def _post_call_boundary_message(
@@ -135,16 +104,16 @@ class SyncCallService:
         authz: AuthzService,
         channel_access: SyncChannelAccessService,
         call_recording_service: SyncCallRecordingService,
-        files_service: FilesService,
-        message_service: SyncMessageService,
+        speech_to_chat_poll: SpeechToChatPoll,
         billing_service: BillingService,
+        calls: CallsConfig,
     ) -> None:
         self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
         self._recordings: SyncCallRecordingService = call_recording_service
-        self._files: FilesService = files_service
-        self._messages: SyncMessageService = message_service
+        self._speech: SpeechToChatPoll = speech_to_chat_poll
         self._billing_service: BillingService = billing_service
+        self._calls: CallsConfig = calls
 
     async def invite(
         self,
@@ -161,6 +130,7 @@ class SyncCallService:
                 channel_access=self._channel_access,
                 authz=self._authz,
                 billing_service=self._billing_service,
+                calls=self._calls,
                 resolve_user=True,
             )
         except PermissionError as exc:
@@ -186,7 +156,7 @@ class SyncCallService:
                 started_read,
                 company_id=company_id,
                 recipient_user_ids=member_ids,
-                channel_type=invite_channel.type,
+                channel_type=invite_channel.channel_type,
             ),
         )
         if len(member_ids) <= 1:
@@ -274,9 +244,9 @@ class SyncCallService:
                 actor_user_id=user_id,
                 company_id=company_id,
                 channel_access=self._channel_access,
-                files_service=self._files,
-                message_service=self._messages,
+                speech_to_chat_poll=self._speech,
                 billing_service=self._billing_service,
+                calls=self._calls,
             )
         except ValueError as exc:
             raise WsCommandError("conflict", str(exc), error_code="conflict") from exc
@@ -290,9 +260,7 @@ class SyncCallService:
                 sender_user_id=out.created_by_user_id,
                 company_id=company_id,
             )
-            recipients = await channel_recipient_user_ids(
-                self._channel_access, out.channel_id
-            )
+            recipients = await channel_recipient_user_ids(self._channel_access, out.channel_id)
             hangup_channel = await SyncChannel.get(out.channel_id)
             if hangup_channel is None:
                 raise WsCommandError(
@@ -305,7 +273,7 @@ class SyncCallService:
                     boundary_read,
                     company_id=company_id,
                     recipient_user_ids=recipients,
-                    channel_type=hangup_channel.type,
+                    channel_type=hangup_channel.channel_type,
                 ),
             )
         await publish_events(events)
@@ -343,7 +311,6 @@ class SyncCallService:
         company_id: str,
         user_id: str,
     ) -> tuple[str, str]:
-        settings = get_settings()
         try:
             call = await SyncCall.require_company_call(call_id, company_id)
         except ValueError as exc:
@@ -368,19 +335,18 @@ class SyncCallService:
                 f"No access to call channel {call_id}.",
                 error_code="forbidden",
             )
-        access_token = livekit_client(settings, self._billing_service).generate_token(
+        access_token = livekit_client(self._calls, self._billing_service).generate_token(
             room_name=call.livekit_room_name, identity=user_id
         )
-        return access_token, livekit_public_url(settings)
+        return access_token, livekit_public_url(self._calls)
 
     async def turn_credentials(self, *, user_id: str) -> TurnCredentials:
-        settings = get_settings()
         return generate_turn_credentials(
             user_id=user_id,
-            turn_host=settings.calls.turn_host,
-            turn_port=settings.calls.turn_port,
-            turn_secret=settings.calls.turn_secret,
-            ttl=settings.calls.turn_credential_ttl,
+            turn_host=self._calls.turn_host,
+            turn_port=self._calls.turn_port,
+            turn_secret=self._calls.turn_secret,
+            ttl=self._calls.turn_credential_ttl,
         )
 
     async def transfer_admin(
@@ -433,9 +399,7 @@ class SyncCallService:
         recipients = await channel_recipient_user_ids(self._channel_access, out.channel_id)
         await publish_events(
             [
-                event_call_admin_changed(
-                    out, company_id=company_id, recipient_user_ids=recipients
-                ),
+                event_call_admin_changed(out, company_id=company_id, recipient_user_ids=recipients),
             ]
         )
         return out

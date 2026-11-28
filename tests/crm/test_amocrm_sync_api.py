@@ -99,7 +99,7 @@ async def test_amocrm_sync_active_conflict(
         company_id="system",
         namespace=ns,
         user_id=system_user_id,
-        data={"provider_id": "amocrm", "job": "entities", "stats": {}},
+        payload={"provider_id": "amocrm", "job": "entities", "stats": {}},
         started_at=now,
         created_at=now,
         updated_at=now,

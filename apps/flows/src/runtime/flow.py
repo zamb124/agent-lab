@@ -66,7 +66,11 @@ from apps.flows.src.runtime.state_diff import (
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.cancellation import FlowCancelled, check_cancellation
 from apps.flows.src.state.execution_state import ExecutionStateValue
-from apps.flows.src.state.interrupt import HandoffInterrupt, OperatorTaskInterrupt
+from apps.flows.src.state.interrupt import (
+    ClientToolsInterrupt,
+    HandoffInterrupt,
+    OperatorTaskInterrupt,
+)
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.mutation_policy import (
     should_skip_field_on_runtime_node_state_merge,
@@ -405,6 +409,13 @@ class Flow:
             ir = state.interrupt
             if isinstance(ir.body, HandoffInterrupt):
                 state.interrupt = None
+                state.hitl_handoff_correlation_id = None
+            elif isinstance(ir.body, ClientToolsInterrupt):
+                # Прерывание клиентской волны НЕ очищается здесь: раннер читает
+                # body в resume-диспетчере и закрывает все вызовы батча результатами
+                # клиента или синтетической отменой, после чего сам очищает interrupt —
+                # иначе незакрытые tool_calls сломали бы историю LLM.
+                state.hitl_handoff_correlation_id = None
             elif ir.correlation_id is not None and isinstance(
                 ir.body, OperatorTaskInterrupt
             ):
@@ -412,6 +423,7 @@ class Flow:
                 state.interrupt = None
             elif state.content:
                 state.interrupt = None
+                state.hitl_handoff_correlation_id = None
         elif not state.current_nodes:
             state.current_nodes = [self.entry]
         state.remote_wait = None
@@ -1098,15 +1110,15 @@ class Flow:
 
     @staticmethod
     def _node_type_from_config(node: BaseNode) -> str:
-        node_type = node.config.get("type")
+        node_type = node.config.get("node_type")
         if not isinstance(node_type, str) or not node_type:
-            raise TypeError("node.config.type must be a non-empty string")
+            raise TypeError("node.config.node_type must be a non-empty string")
         return node_type
 
     def _record_node_call(self, state: ExecutionState, node_id: str, node_type: str) -> None:
         """Записывает вызов ноды в историю."""
         if node_id not in state.node_history:
-            state.node_history[node_id] = {"type": node_type, "calls": []}
+            state.node_history[node_id] = {"node_type": node_type, "calls": []}
 
         node_history = state.node_history[node_id]
         calls = node_history.get("calls")

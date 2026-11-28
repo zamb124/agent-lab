@@ -97,9 +97,9 @@ export const SAMPLE_DATAFLOW_NODES = {
 };
 
 export const SAMPLE_BRANCH_NODES = {
-    code_1: { type: 'code', name: 'Code', language: 'python', code: 'async def run(a,s): return {}' },
-    llm_1: { type: 'llm_node', name: 'LLM', prompt: '{topic}' },
-    broken_1: { type: 'llm_node', name: 'Broken', prompt: '{topic}' },
+    code_1: { node_type: 'code', name: 'Code', language: 'python', code: 'async def run(a,s): return {}' },
+    llm_1: { node_type: 'llm_node', name: 'LLM', prompt: '{topic}' },
+    broken_1: { node_type: 'llm_node', name: 'Broken', prompt: '{topic}' },
 };
 
 export const SAMPLE_BRANCH_EDGES = [

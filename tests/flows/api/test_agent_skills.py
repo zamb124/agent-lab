@@ -22,6 +22,8 @@ from apps.flows.src.services.platform_assistant_skills import PLATFORM_ASSISTANT
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
 from core.authz.company_sync import sync_company_member_roles
+from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
 from core.context import clear_context, get_context, set_context
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
@@ -30,6 +32,9 @@ from core.models.identity_models import Company, User
 from core.ui_document.document import FlowUISkillActivity
 from tests.flows._flow_ui import conversation_blocks
 from tests.flows.agent_skills_harness import company_scope
+
+_PEER_CLIENTS = (FilesClient(ServiceClient()),)
+
 
 
 def _company_context(company_id: str, unique_id: str) -> Context:
@@ -476,7 +481,7 @@ async def test_read_agent_skill_reference_returns_utf8(
         )
         with agent_skill_runtime_host_scope(host):
             await load_agent_skill.run({"agent_skill_id": skill_id}, state)
-            result = await read_agent_skill_reference.run(
+            result = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
                 {
                     "agent_skill_id": skill_id,
                     "file_id": record.file_id,

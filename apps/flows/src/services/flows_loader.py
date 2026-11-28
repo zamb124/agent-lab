@@ -278,7 +278,7 @@ class FlowsLoader:
         if isinstance(tool, dict):
             tool_payload = tool
             tool_id = tool_payload.get("tool_id")
-            exec_kind = tool_payload.get("type")
+            exec_kind = tool_payload.get("node_type")
             code_mode = tool_payload.get("code_mode")
 
             if exec_kind == "llm_node" or tool_payload.get("prompt"):
@@ -313,7 +313,7 @@ class FlowsLoader:
     def _collect_reference_ids_from_nodes(self, nodes: dict[str, JsonObject]) -> set[str]:
         reference_ids: set[str] = set()
         for node_id, node_config in nodes.items():
-            if node_config.get("type") == "code":
+            if node_config.get("node_type") == "code":
                 tool_id = node_config.get("tool_id")
                 if isinstance(tool_id, str) and tool_id and not node_config.get("code"):
                     reference_ids.add(tool_id)
@@ -560,14 +560,14 @@ class FlowsLoader:
             if "llm_context" in raw_node:
                 llm_context = LLMContextPatch.model_validate(raw_node["llm_context"])
 
-            node_type = raw_node.get("type")
+            node_type = raw_node.get("node_type")
             if not isinstance(node_type, str) or not node_type.strip():
-                raise ValueError(f"Node '{node_id}' in {nodes_path} requires 'type' field")
+                raise ValueError(f"Node '{node_id}' in {nodes_path} requires 'node_type' field")
 
             node_config = NodeConfig.model_validate(
                 {
                     "node_id": node_id,
-                    "type": node_type,
+                    "node_type": node_type,
                     "name": raw_node.get("name", node_id),
                     "description": str(raw_node.get("description") or ""),
                     "prompt": raw_node.get("prompt", ""),
@@ -710,7 +710,7 @@ class FlowsLoader:
             if isinstance(tool, str):
                 result.append(ToolReference(tool_id=tool))
             elif isinstance(tool, dict):
-                if tool.get("type") == "flow":
+                if tool.get("node_type") == "flow":
                     result.append(FlowToolReference.model_validate(tool))
                 else:
                     result.append(ToolReference.model_validate(tool))
@@ -815,7 +815,7 @@ class FlowsLoader:
 
         # Базовые данные из nodes.json
         merged: JsonObject = {
-            "type": cached_node.type,
+            "node_type": cached_node.node_type,
             "name": cached_node.name,
             "description": cached_node.description,
             "prompt": cached_node.prompt,
@@ -954,7 +954,7 @@ class FlowsLoader:
         default_llm = require_json_object(self._defaults.get("llm", {}), "registry.defaults.llm")
 
         for node_id, node_config in nodes.items():
-            if node_config.get("type") == "llm_node":
+            if node_config.get("node_type") == "llm_node":
                 # Не применяем дефолтные llm если нода ссылается на node_id
                 # В этом случае llm уже замержен в _merge_node_with_cache
                 if node_config.get("node_id"):
@@ -974,7 +974,7 @@ class FlowsLoader:
         3. Для code-node templates с tool_id подтягивает пользовательский code template
         """
         for node_id, node_config in nodes.items():
-            node_type = node_config.get("type")
+            node_type = node_config.get("node_type")
 
             # Для нод типа code с tool_id - инлайним код
             if node_type == "code":
@@ -1054,7 +1054,7 @@ class FlowsLoader:
         elif isinstance(tool, dict):
             tool_payload = tool
             tool_id = tool_payload.get("tool_id")
-            exec_kind = tool_payload.get("type")
+            exec_kind = tool_payload.get("node_type")
             code_mode = tool_payload.get("code_mode")
 
             # Если это llm_node (агент как инструмент) - рекурсивно инлайним его tools
@@ -1149,7 +1149,7 @@ class FlowsLoader:
         """
         result: JsonObject = {
             "tool_id": node_config.node_id,
-            "type": node_config.type,
+            "node_type": node_config.node_type,
             "name": node_config.name,
             "description": node_config.description,
             "prompt": node_config.prompt,
@@ -1191,7 +1191,7 @@ class FlowsLoader:
             result["tools"] = inlined_tools
 
             # Валидируем уникальность reason/exit tools
-            if node_config.type == "llm_node":
+            if node_config.node_type == "llm_node":
                 self._validate_llm_node_tools(node_config.node_id, inlined_tools)
 
         logger.debug(
@@ -1323,9 +1323,14 @@ class FlowsLoader:
             )
 
         # Возвращаем статистику
+        tool_count = sum(
+            1
+            for entry in self._bundle_registry.tools
+            if not should_filter or entry.public
+        )
         stats = {
             "flows": len(loaded_flow_ids),
-            "tools": 0,  # TODO: если нужна отдельная загрузка tools
+            "tools": tool_count,
             "nodes": len(self._loaded_nodes),
         }
 

@@ -20,6 +20,7 @@ from core.types import JsonObject
 from tests.office.helpers import upload_office_file_bytes
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e_worker import (
+    ui_e2e_company_id,
     ui_e2e_scope_headers,
     ui_e2e_worker_id,
 )
@@ -939,7 +940,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
         "entry": "intake",
         "nodes": {
             "intake": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Разбор обращения",
                 "prompt": "Ты ассистент продаж. Разбери входящее обращение клиента: тема, срочность, имя и контакт. Спроси недостающее через ask_user.",
                 "tools": [{"tool_id": "ask_user"}],
@@ -949,7 +950,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "pos_y": 260,
             },
             "search_kb": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Поиск по базе знаний",
                 "code": "async def run(args, state):\n    state['kb_context'] = state.get('kb_context', '')\n    return state",
                 "language": "python",
@@ -957,7 +958,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "pos_y": 120,
             },
             "qualify": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Квалификация лида",
                 "code": "async def run(args, state):\n    state['qualified'] = bool(state.get('contact'))\n    return state",
                 "language": "python",
@@ -965,7 +966,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "pos_y": 400,
             },
             "draft_reply": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Черновик ответа",
                 "prompt": "Подготовь вежливый черновик ответа клиенту по данным обращения и базе знаний.",
                 "tools": [{"tool_id": "ask_user"}],
@@ -975,7 +976,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "pos_y": 180,
             },
             "create_deal": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Создать сделку в CRM",
                 "code": "async def run(args, state):\n    state['deal_created'] = True\n    return state",
                 "language": "python",
@@ -983,7 +984,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "pos_y": 420,
             },
             "notify": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Уведомить в Sync",
                 "code": "async def run(args, state):\n    state['notified'] = True\n    return state",
                 "language": "python",
@@ -1072,7 +1073,194 @@ async def _seed_rag(token: str) -> dict[str, Any]:
 # === Orchestrator ===
 
 
-async def seed_service_content(*, token: str, member_token: str | None = None) -> dict[str, Any]:
+async def _seed_stock(token: str, stock_di: Any = None) -> dict[str, Any]:
+    """Розничный склад электроники: топология РЦ, товары, приёмки со
+    стадиями, перемещения — реальные остатки и valuation-слои."""
+    if stock_di is not None:
+        # Виртуальный контур компании обязателен до первого склада
+        # (idle-init в shots-прогоне не успевает/не зовётся) — как seed_demo_shops.
+        company = await Company.get(ui_e2e_company_id())
+        user = await User.get(owner_user_id())
+        if company is not None and user is not None:
+            ctx = build_job_context(
+                company=company,
+                user=user,
+                host=f"{company.subdomain}.lvh.me",
+                trace_id=f"shots-seed-stock:{ui_e2e_company_id()}",
+                session_id=f"shots-seed-stock:{ui_e2e_company_id()}",
+                channel="test",
+            )
+            _ = set_context(ctx)
+            try:
+                await stock_di.company_init_service.init_company_stock(
+                    company_id=ui_e2e_company_id()
+                )
+            finally:
+                clear_context()
+    async with api_client("stock", token) as client:
+        # --- склад RETAIL ---
+        warehouses = await _get(client, "/stock/api/v1/warehouses", params={"limit": 100})
+        warehouse_id = ""
+        for w in warehouses.get("items", []):
+            if isinstance(w, dict) and w.get("code") == "RETAIL":
+                warehouse_id = str(w.get("warehouse_id") or "")
+                break
+        if not warehouse_id:
+            wh = await _post(
+                client,
+                "/stock/api/v1/warehouses",
+                {
+                    "code": "RETAIL",
+                    "name": "Розничный склад",
+                    "layout_preset": "distribution_center",
+                    "removal_strategy": "fifo",
+                },
+            )
+            warehouse_id = str(wh.get("warehouse_id"))
+
+        # --- ЕИ: штуки ---
+        uoms = await _get(client, "/stock/api/v1/uoms")
+        uom_id = ""
+        for u in uoms.get("items", []):
+            if isinstance(u, dict) and str(u.get("name", "")).lower() in ("шт", "шт.", "pcs", "units", "unit"):
+                uom_id = str(u.get("uom_id") or u.get("id") or "")
+                break
+        if not uom_id and uoms.get("items"):
+            first = uoms["items"][0]
+            uom_id = str(first.get("uom_id") or first.get("id") or "")
+        if not uom_id:
+            raise RuntimeError("stock seed: no uom available")
+
+        # --- товары розницы ---
+        products_spec = [
+            ("Смартфон Aurora X5 128GB", "EL-PHN-001", 42990, "Электроника", ["4601234567891"]),
+            ("Смартфон Aurora X5 256GB", "EL-PHN-002", 48990, "Электроника", ["4601234567892"]),
+            ("Ноутбук Vector Pro 14", "EL-NBK-001", 89990, "Ноутбуки", ["4601234567893"]),
+            ("Ноутбук Vector Air 13", "EL-NBK-002", 74990, "Ноутбуки", ["4601234567894"]),
+            ("Наушники PulseBuds Pro", "EL-AUD-001", 12990, "Аудио", ["4601234567895"]),
+            ("Колонка WaveBox Mini", "EL-AUD-002", 6990, "Аудио", ["4601234567896"]),
+            ("Умные часы Chrono S2", "EL-WCH-001", 18990, "Носимые", ["4601234567897"]),
+            ("Планшет Slate Tab 11", "EL-TAB-001", 34990, "Планшеты", ["4601234567898"]),
+            ("Зарядная станция VoltHub 65W", "EL-ACC-001", 3490, "Аксессуары", ["4601234567899"]),
+            ("Кабель USB-C braided 2м", "EL-ACC-002", 1290, "Аксессуары", ["4601234567900"]),
+            ("Монитор UltraView 27 4K", "EL-MON-001", 32990, "Мониторы", ["4601234567901"]),
+            ("Клавиатура MechType K87", "EL-ACC-003", 8990, "Аксессуары", ["4601234567902"]),
+        ]
+        existing_products = await _get(
+            client, "/stock/api/v1/products", params={"limit": 500}
+        )
+        by_sku = {
+            str(pr.get("sku")): str(pr.get("product_id") or pr.get("id") or "")
+            for pr in existing_products.get("items", [])
+            if isinstance(pr, dict) and pr.get("sku")
+        }
+        product_ids: dict[str, str] = {}
+        for name, sku, price, category, barcodes in products_spec:
+            pid = by_sku.get(sku, "")
+            if not pid:
+                created = await _post(
+                    client,
+                    "/stock/api/v1/products",
+                    {
+                        "name": name,
+                        "sku": sku,
+                        "uom_id": uom_id,
+                        "valuation_method": "fifo",
+                        "standard_price": price,
+                        "tracking": "none",
+                        "is_storable": True,
+                        "category": category,
+                        "barcodes": barcodes,
+                    },
+                )
+                pid = str(created.get("product_id") or created.get("id") or "")
+            product_ids[sku] = pid
+
+        # --- типы операций склада ---
+        op_types = await _get(
+            client, "/stock/api/v1/operation-types", params={"warehouse_id": warehouse_id}
+        )
+        incoming_id = ""
+        outgoing_id = ""
+        for op in op_types.get("items", []):
+            if not isinstance(op, dict):
+                continue
+            if op.get("code") == "incoming":
+                incoming_id = str(op.get("operation_type_id") or op.get("id") or "")
+            elif op.get("code") == "outgoing":
+                outgoing_id = str(op.get("operation_type_id") or op.get("id") or "")
+
+        # --- приёмки: validate даёт остатки и valuation ---
+        transfers_existing = await _get(
+            client,
+            "/stock/api/v1/transfers",
+            params={"warehouse_id": warehouse_id, "limit": 200},
+        )
+        existing_origins = {
+            str(t.get("origin_document_id"))
+            for t in transfers_existing.get("items", [])
+            if isinstance(t, dict) and t.get("origin_document_id")
+        }
+        receipts = [
+            ("PO-2024-118", [("EL-PHN-001", 24, 38500), ("EL-PHN-002", 12, 44100), ("EL-AUD-001", 60, 9400)]),
+            ("PO-2024-121", [("EL-NBK-001", 8, 78500), ("EL-TAB-001", 15, 29900), ("EL-WCH-001", 20, 15200)]),
+            ("PO-2024-125", [("EL-ACC-001", 80, 2400), ("EL-ACC-002", 150, 700), ("EL-AUD-002", 40, 4900), ("EL-MON-001", 10, 27500), ("EL-ACC-003", 25, 6800), ("EL-NBK-002", 6, 64000)]),
+        ]
+        for origin, lines in receipts:
+            if origin in existing_origins:
+                continue
+            moves = [
+                {
+                    "product_id": product_ids[sku],
+                    "product_qty": qty,
+                    "uom_id": uom_id,
+                    "unit_price": price,
+                }
+                for sku, qty, price in lines
+            ]
+            transfer = await _post(
+                client,
+                "/stock/api/v1/transfers",
+                {
+                    "warehouse_id": warehouse_id,
+                    "operation_type_id": incoming_id,
+                    "origin_document_type": "purchase_order",
+                    "origin_document_id": origin,
+                    "moves": moves,
+                },
+            )
+            tid = str(transfer.get("transfer_id") or transfer.get("id") or "")
+            await _post(client, f"/stock/api/v1/transfers/{tid}/confirm", {})
+            await _post(client, f"/stock/api/v1/transfers/{tid}/assign", {})
+            await _post(client, f"/stock/api/v1/transfers/{tid}/validate", {"transfer_id": tid})
+
+        # --- исходящая в работе: собранный, но не отгруженный заказ ---
+        if "SO-2024-340" not in existing_origins and outgoing_id:
+            moves = [
+                {"product_id": product_ids["EL-PHN-001"], "product_qty": 2, "uom_id": uom_id},
+                {"product_id": product_ids["EL-AUD-001"], "product_qty": 1, "uom_id": uom_id},
+                {"product_id": product_ids["EL-ACC-002"], "product_qty": 3, "uom_id": uom_id},
+            ]
+            transfer = await _post(
+                client,
+                "/stock/api/v1/transfers",
+                {
+                    "warehouse_id": warehouse_id,
+                    "operation_type_id": outgoing_id,
+                    "origin_document_type": "sales_order",
+                    "origin_document_id": "SO-2024-340",
+                    "priority": 5,
+                    "moves": moves,
+                },
+            )
+            tid = str(transfer.get("transfer_id") or transfer.get("id") or "")
+            await _post(client, f"/stock/api/v1/transfers/{tid}/confirm", {})
+            await _post(client, f"/stock/api/v1/transfers/{tid}/assign", {})
+
+        return {"warehouse_id": warehouse_id}
+
+
+async def seed_service_content(*, token: str, member_token: str | None = None, stock_di: Any = None) -> dict[str, Any]:
     seeds: dict[str, Any] = {}
     results = await asyncio.gather(
         _seed_crm(token),
@@ -1082,9 +1270,10 @@ async def seed_service_content(*, token: str, member_token: str | None = None) -
         _seed_office(token),
         _seed_flows(token),
         _seed_rag(token),
+        _seed_stock(token, stock_di),
         return_exceptions=True,
     )
-    keys = ("crm", "sync", "worktracker", "wiki", "office", "flows", "rag")
+    keys = ("crm", "sync", "worktracker", "wiki", "office", "flows", "rag", "stock")
     for key, res in zip(keys, results):
         if isinstance(res, BaseException):
             seeds[key] = {"error": f"{type(res).__name__}: {res}"}

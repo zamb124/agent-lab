@@ -1496,7 +1496,7 @@ class TestLlmNode:
             json={
                 "node_type": "llm_node",
                 "node_config": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You are a helpful assistant.",
                     "tools": [],
                     "llm": {"model": "gpt-4o", "temperature": 0.2},
@@ -1952,7 +1952,7 @@ class TestDatasourceNode:
             json={
                 "node_type": "datasource",
                 "node_config": {
-                    "type": "datasource",
+                    "node_type": "datasource",
                     "connector_id": "postgres",
                     "datasource_id": customer_datasource.datasource_id,
                     "datasource_operation": "introspect",
@@ -1980,7 +1980,7 @@ class TestDatasourceNode:
             json={
                 "node_type": "datasource",
                 "node_config": {
-                    "type": "datasource",
+                    "node_type": "datasource",
                     "connector_id": "postgres",
                     "datasource_id": customer_datasource.datasource_id,
                     "datasource_operation": "query",
@@ -2014,7 +2014,7 @@ class TestDatasourceNode:
             json={
                 "node_type": "datasource",
                 "node_config": {
-                    "type": "datasource",
+                    "node_type": "datasource",
                     "connector_id": "postgres",
                     "datasource_id": customer_datasource.datasource_id,
                     "datasource_operation": "execute",
@@ -2045,7 +2045,7 @@ class TestDatasourceNode:
             json={
                 "node_type": "datasource",
                 "node_config": {
-                    "type": "datasource",
+                    "node_type": "datasource",
                     "connector_id": "postgres",
                     "datasource_id": "",
                     "datasource_operation": "query",

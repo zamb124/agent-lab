@@ -12,11 +12,10 @@
   "entry": "classifier",
   "nodes": {
     "classifier": {
-      "type": "code",
-      "code": "async def run(args, state):\n    content = state.get('content', '').lower()\n    if 'заказ' in content or 'order' in content:\n        state['route'] = 'order'\n    elif 'жалоб' in content or 'complaint' in content:\n        state['route'] = 'complaint'\n    elif 'кот' in content or 'кошка' in content or 'cat' in content:\n        state['route'] = 'cat'\n    elif 'привет' in content or 'hello' in content:\n        state['route'] = 'greeting'\n    elif (\n        'takeover' in content\n        or 'перехват' in content\n        or 'handover' in content\n    ):\n        state['route'] = 'takeover'\n    elif (\n        'оператор' in content\n        or 'operator' in content\n        or 'hitl' in content\n        or 'human' in content\n        or 'живой человек' in content\n    ):\n        state['route'] = 'operator'\n    else:\n        state['route'] = 'general'\n    return state"
+      "code": "async def run(args, state):\n    content = state.get('content', '').lower()\n    if 'заказ' in content or 'order' in content:\n        state['route'] = 'order'\n    elif 'жалоб' in content or 'complaint' in content:\n        state['route'] = 'complaint'\n    elif 'кот' in content or 'кошка' in content or 'cat' in content:\n        state['route'] = 'cat'\n    elif 'привет' in content or 'hello' in content:\n        state['route'] = 'greeting'\n    elif (\n        'takeover' in content\n        or 'перехват' in content\n        or 'handover' in content\n    ):\n        state['route'] = 'takeover'\n    elif (\n        'оператор' in content\n        or 'operator' in content\n        or 'hitl' in content\n        or 'human' in content\n        or 'живой человек' in content\n    ):\n        state['route'] = 'operator'\n    else:\n        state['route'] = 'general'\n    return state",
+      "node_type": "code"
     },
     "order_processor": {
-      "type": "llm_node",
       "llm": {
         "model": "auto",
         "temperature": 0.2,
@@ -27,10 +26,10 @@
         {
           "tool_id": "ask_user"
         }
-      ]
+      ],
+      "node_type": "llm_node"
     },
     "complaint_processor": {
-      "type": "llm_node",
       "llm": {
         "model": "auto",
         "temperature": 0.2,
@@ -41,10 +40,10 @@
         {
           "tool_id": "ask_user"
         }
-      ]
+      ],
+      "node_type": "llm_node"
     },
     "general_processor": {
-      "type": "llm_node",
       "llm": {
         "model": "auto",
         "temperature": 0.2,
@@ -132,38 +131,39 @@
           },
           "code": "using System.Collections.Generic;\nusing System.Threading.Tasks;\n\nTask<object?> BuildFooter(Dictionary<string, object?> args, Dictionary<string, object?> state)\n{\n    var channel = args.TryGetValue(\"channel\", out var raw) && raw is not null ? raw.ToString() : \"chat\";\n    var footer = \"Ответ подготовлен для \" + channel;\n    state[\"graph_reply_footer\"] = footer;\n    return Task.FromResult<object?>(new Dictionary<string, object?> { [\"language\"] = \"csharp\", [\"footer\"] = footer });\n}\n"
         }
-      ]
+      ],
+      "node_type": "llm_node"
     },
     "cat_fact_api": {
-      "type": "external_api",
       "url": "https://catfact.ninja/fact",
-      "method": "GET"
+      "method": "GET",
+      "node_type": "external_api"
     },
     "greeting_node": {
-      "type": "code",
-      "code": "async def run(args, state):\n    greeting = state.get('demo_greeting') or state.get('company_name', 'Компания')\n    limit = state.get('order_limit', '100')\n    state['response'] = f'Привет! {greeting}! Лимит заказов: {limit}'\n    return state"
+      "code": "async def run(args, state):\n    greeting = state.get('demo_greeting') or state.get('company_name', 'Компания')\n    limit = state.get('order_limit', '100')\n    state['response'] = f'Привет! {greeting}! Лимит заказов: {limit}'\n    return state",
+      "node_type": "code"
     },
     "prepare_user_data": {
-      "type": "code",
-      "code": "async def run(args, state):\n    state['user_data_prepared'] = True\n    return state"
+      "code": "async def run(args, state):\n    state['user_data_prepared'] = True\n    return state",
+      "node_type": "code"
     },
     "hitl_queue_demo": {
-      "type": "hitl_node",
       "work_queue_slug": "example_hitl",
       "handoff_task_title": "example_graph: запрос оператора",
       "handoff_user_message": "Запрос передан в демо-очередь (example_hitl). Ожидайте ответа специалиста.",
-      "handoff_mode": "single_reply"
+      "handoff_mode": "single_reply",
+      "node_type": "hitl_node"
     },
     "hitl_takeover_demo": {
-      "type": "hitl_node",
       "work_queue_slug": "example_hitl",
       "handoff_task_title": "example_graph: перехват диалога оператором",
       "handoff_user_message": "Диалог передан оператору. Вы общаетесь с живым человеком.",
-      "handoff_mode": "takeover"
+      "handoff_mode": "takeover",
+      "node_type": "hitl_node"
     },
     "formatter": {
-      "type": "code",
-      "code": "async def format_response(state):\n    route = state.get('route', 'unknown')\n    possible_fields = {\n        'greeting': ['greeting_message', 'response'],\n        'order': ['order_total', 'response'],\n        'cat': ['cat_fact', 'response'],\n        'operator': ['response'],\n    }\n    fields_to_check = possible_fields.get(route, ['response'])\n    response = ''\n    for field in fields_to_check:\n        value = state.get(field)\n        if value is not None:\n            response = str(value)\n            break\n    state['response'] = f'[{route.upper()}] {response}'\n    state['processed'] = True\n    return state\n\nasync def run(args, state):\n    return await format_response(state)"
+      "code": "async def format_response(state):\n    route = state.get('route', 'unknown')\n    possible_fields = {\n        'greeting': ['greeting_message', 'response'],\n        'order': ['order_total', 'response'],\n        'cat': ['cat_fact', 'response'],\n        'operator': ['response'],\n    }\n    fields_to_check = possible_fields.get(route, ['response'])\n    response = ''\n    for field in fields_to_check:\n        value = state.get(field)\n        if value is not None:\n            response = str(value)\n            break\n    state['response'] = f'[{route.upper()}] {response}'\n    state['processed'] = True\n    return state\n\nasync def run(args, state):\n    return await format_response(state)",
+      "node_type": "code"
     }
   },
   "edges": [
@@ -484,18 +484,18 @@
       "entry": "classifier",
       "nodes": {
         "classifier": {
-          "type": "code",
-          "code": "async def run(args, state):\n    content = state.get('content', '').lower()\n    if 'заказ' in content or 'order' in content:\n        state['route'] = 'order'\n    elif (\n        'оператор' in content\n        or 'operator' in content\n        or 'hitl' in content\n        or 'human' in content\n    ):\n        state['route'] = 'operator'\n    else:\n        state['route'] = 'general'\n    return state"
+          "code": "async def run(args, state):\n    content = state.get('content', '').lower()\n    if 'заказ' in content or 'order' in content:\n        state['route'] = 'order'\n    elif (\n        'оператор' in content\n        or 'operator' in content\n        or 'hitl' in content\n        or 'human' in content\n    ):\n        state['route'] = 'operator'\n    else:\n        state['route'] = 'general'\n    return state",
+          "node_type": "code"
         },
         "complaint_processor": {
-          "type": "llm_node",
           "prompt": "Ты общий процессор. Ответь на вопрос.",
           "llm": {
             "model": "auto",
             "temperature": 0.2,
             "provider": "linnex_llm"
           },
-          "tools": []
+          "tools": [],
+          "node_type": "llm_node"
         }
       },
       "nodes_mode": "merge",

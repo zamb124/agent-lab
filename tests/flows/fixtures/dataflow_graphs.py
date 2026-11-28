@@ -31,7 +31,7 @@ def variables(payload: dict[str, object]) -> dict[str, FlowVariableConfig]:
 
 def node_of(node_type: NodeType | str, node_id: str = "n1", **kwargs: object) -> dict[str, object]:
     base: dict[str, object] = {
-        "type": str(node_type.value if isinstance(node_type, NodeType) else node_type)
+        "node_type": str(node_type.value if isinstance(node_type, NodeType) else node_type)
     }
     base.update(kwargs)
     return {node_id: base}
@@ -44,7 +44,7 @@ def chain(
     edges_payload: list[dict[str, object]] = []
     for nid in node_ids:
         nodes_payload[nid] = (
-            {"type": node_type, "prompt": "ok"} if node_type == "llm_node" else {"type": node_type}
+            {"node_type": node_type, "prompt": "ok"} if node_type == "llm_node" else {"node_type": node_type}
         )
     for idx in range(len(node_ids) - 1):
         edges_payload.append({"from_node": node_ids[idx], "to_node": node_ids[idx + 1]})
@@ -54,10 +54,10 @@ def chain(
 def diamond() -> tuple[dict[str, object], list[dict[str, object]]]:
     return (
         {
-            "a": {"type": "code", "language": "python", "code": "async def run(a,s): return {}"},
-            "b": {"type": "llm_node", "prompt": "{x}"},
-            "c": {"type": "llm_node", "prompt": "{y}"},
-            "d": {"type": "llm_node", "prompt": "{z}"},
+            "a": {"node_type": "code", "language": "python", "code": "async def run(a,s): return {}"},
+            "b": {"node_type": "llm_node", "prompt": "{x}"},
+            "c": {"node_type": "llm_node", "prompt": "{y}"},
+            "d": {"node_type": "llm_node", "prompt": "{z}"},
         },
         [
             {"from_node": "a", "to_node": "b"},
@@ -93,7 +93,7 @@ def inspect(
         triggers=triggers(triggers_payload or {}),
         sample_state=cast(JsonObject | None, sample_state),
         observed_runs=cast(JsonObject, observed_runs or {}),
-        nodes=nodes(nodes_payload or {"n1": {"type": "llm_node", "prompt": "hi"}}),
+        nodes=nodes(nodes_payload or {"n1": {"node_type": "llm_node", "prompt": "hi"}}),
         edges=edges(edges_payload or []),
         interface=interface,
     )
@@ -127,42 +127,42 @@ def graph_issue_assert(result: Any, code: str) -> None:
 
 
 MINIMAL_NODE_CONFIGS: dict[str, dict[str, object]] = {
-    NodeType.LLM_NODE.value: {"type": "llm_node", "prompt": "Hello"},
+    NodeType.LLM_NODE.value: {"node_type": "llm_node", "prompt": "Hello"},
     NodeType.CODE.value: {
-        "type": "code",
+        "node_type": "code",
         "language": "python",
         "code": "async def run(args, state):\n    return {}",
     },
-    NodeType.FLOW.value: {"type": "flow", "flow_id": "nested_flow"},
+    NodeType.FLOW.value: {"node_type": "flow", "flow_id": "nested_flow"},
     NodeType.REMOTE_FLOW.value: {
-        "type": "remote_flow",
+        "node_type": "remote_flow",
         "url": "https://example.test/a2a",
         "branch_id": "default",
     },
     NodeType.CODE_AGENT.value: {
-        "type": "code_agent",
+        "node_type": "code_agent",
         "language": "python",
         "invoke_kind": "cli",
         "catalog_id": "cat_code_agent",
         "invoke_argv": ["python", "main.py"],
     },
     NodeType.EXTERNAL_API.value: {
-        "type": "external_api",
+        "node_type": "external_api",
         "url": "https://example.test",
         "method": "GET",
     },
-    NodeType.MCP.value: {"type": "mcp", "server_id": "srv", "tool_name": "tool"},
+    NodeType.MCP.value: {"node_type": "mcp", "server_id": "srv", "tool_name": "tool"},
     NodeType.DATASOURCE.value: {
-        "type": "datasource",
+        "node_type": "datasource",
         "connector_id": "postgres",
         "datasource_id": "ds1",
         "datasource_operation": "query",
         "sql": "SELECT 1",
     },
-    NodeType.CHANNEL.value: {"type": "channel", "channel": "telegram", "action": "send"},
-    NodeType.HITL_NODE.value: {"type": "hitl_node", "work_queue_slug": "ops"},
+    NodeType.CHANNEL.value: {"node_type": "channel", "channel": "telegram", "action": "send"},
+    NodeType.HITL_NODE.value: {"node_type": "hitl_node", "work_queue_slug": "ops"},
     NodeType.REFLECTION.value: {
-        "type": "reflection",
+        "node_type": "reflection",
         "llm": {"model": "mock-gpt-4", "temperature": 0.0},
         "critic_policy": {
             "policy_id": "final-answer-safety",
@@ -180,5 +180,5 @@ MINIMAL_NODE_CONFIGS: dict[str, dict[str, object]] = {
             "block_on_severities": ["error", "critical"],
         },
     },
-    NodeType.RESOURCE.value: {"type": "resource"},
+    NodeType.RESOURCE.value: {"node_type": "resource"},
 }

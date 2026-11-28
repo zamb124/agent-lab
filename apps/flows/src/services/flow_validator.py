@@ -52,7 +52,7 @@ def _is_evaluation_node(cfg: JsonObject) -> bool:
 
 def _is_non_execution_graph_node(cfg: JsonObject) -> bool:
     """Resource или evaluation — не участвуют в walk/terminal/unreachable."""
-    if cfg.get("type") == "resource":
+    if cfg.get("node_type") == "resource":
         return True
     return _is_evaluation_node(cfg)
 
@@ -297,7 +297,7 @@ class FlowValidator:
                     )
                 elif from_node and from_node in node_ids:
                     source_cfg = nodes.get(from_node) or {}
-                    if source_cfg.get("type") == "reflection":
+                    if source_cfg.get("node_type") == "reflection":
                         allowed = _reflection_exit_ids(source_cfg)
                         if from_port not in allowed:
                             result.add_error(
@@ -320,7 +320,7 @@ class FlowValidator:
                 if nid not in node_ids:
                     continue
                 ncfg = nodes.get(nid) or {}
-                if ncfg.get("type") == "resource":
+                if ncfg.get("node_type") == "resource":
                     result.add_error(
                         code="edge_involves_resource_node",
                         message=f"Ребро не может соединяться с нодой type=resource ('{nid}')",
@@ -388,7 +388,7 @@ class FlowValidator:
     ) -> None:
         """Error, если у reflection есть исходящие, но не покрыты все exits policy."""
         for node_id, cfg in nodes.items():
-            if cfg.get("type") != "reflection":
+            if cfg.get("node_type") != "reflection":
                 continue
             allowed = _reflection_exit_ids(cfg)
             covered: set[str] = set()
@@ -566,11 +566,11 @@ class FlowValidator:
     ) -> None:
         """Валидация ссылок на flows, tools, ноды."""
         for node_id, config in nodes.items():
-            node_type = config.get("type")
+            node_type = config.get("node_type")
             if not node_type:
                 result.add_error(
-                    code="missing_type",
-                    message=f"Node '{node_id}' requires 'type' field",
+                    code="missing_node_type",
+                    message=f"Node '{node_id}' requires 'node_type' field",
                     node_id=node_id,
                 )
                 continue
@@ -974,7 +974,7 @@ class FlowValidator:
         """Список messages_filter у llm_node должен ссылаться только на node_id из этого графа."""
         node_ids = set(nodes.keys())
         for nid, cfg in nodes.items():
-            if cfg.get("type") != "llm_node":
+            if cfg.get("node_type") != "llm_node":
                 continue
             mf = cfg.get("messages_filter", "all")
             if not isinstance(mf, list):
@@ -1027,7 +1027,7 @@ class FlowValidator:
     ) -> None:
         """hitl_node: задан источник очереди (work_queue_slug или input_mapping.assignee_queue)."""
         for nid, cfg in nodes.items():
-            if cfg.get("type") != "hitl_node":
+            if cfg.get("node_type") != "hitl_node":
                 continue
             slug = cfg.get("work_queue_slug")
             has_slug = isinstance(slug, str) and bool(slug.strip())

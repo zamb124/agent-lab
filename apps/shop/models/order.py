@@ -16,6 +16,7 @@ from apps.shop.models.enums import (
     ShopOrderStatus,
 )
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject
 
 _PUBLIC_CODE_ALPHABET = string.ascii_uppercase + string.digits
@@ -115,6 +116,12 @@ class ShopOrder(PlatformModel):
         ).get_or_none()
 
     @classmethod
+    async def list_for_shop_created_since(cls, shop_id: str, created_at: datetime) -> list[Self]:
+        if shop_id == "":
+            raise ValueError("shop_id is required")
+        return await cls.objects.filter(shop_id=shop_id, created_at__gte=created_at).all()
+
+    @classmethod
     async def list_by_shop_by_created_desc(
         cls,
         shop_id: str,
@@ -135,6 +142,31 @@ class ShopOrder(PlatformModel):
         if status is not None:
             qs = qs.filter(status=status)
         return await qs.count()
+
+    @classmethod
+    async def page_by_shop_by_created_at_desc(
+        cls,
+        shop_id: str,
+        *,
+        status: ShopOrderStatus | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> OffsetPage[ShopOrder]:
+        """Окно заказов витрины, ORDER BY created_at DESC. total — число заказов фильтра. status is None не фильтрует. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_by_shop_by_created_desc(
+            shop_id, status=status, limit=limit, offset=offset
+        )
+        total = await cls.count_by_shop(shop_id, status=status)
+        return OffsetPage[ShopOrder](
+            items=[ShopOrder.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def list_by_customer_by_created_desc(
@@ -159,6 +191,31 @@ class ShopOrder(PlatformModel):
         if statuses:
             qs = qs.filter(status__in=statuses)
         return await qs.count()
+
+    @classmethod
+    async def page_by_customer_by_created_at_desc(
+        cls,
+        customer_id: str,
+        *,
+        statuses: list[ShopOrderStatus] | None = None,
+        limit: int = 30,
+        offset: int = 0,
+    ) -> OffsetPage[ShopOrder]:
+        """Окно заказов покупателя по всем витринам, ORDER BY created_at DESC. total — число заказов фильтра. Пустой список статусов не фильтрует. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_by_customer_by_created_desc(
+            customer_id, statuses=statuses, limit=limit, offset=offset
+        )
+        total = await cls.count_by_customer(customer_id, statuses=statuses)
+        return OffsetPage[ShopOrder](
+            items=[ShopOrder.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def list_by_customer_shop_by_created_desc(

@@ -19,6 +19,12 @@ use crate::workspace_jail::WorkspaceJail;
 pub const CLIENT_TOOL_USER_REJECTED_CONTENT: &str =
     "[cancelled] Пользователь отклонил выполнение действия на своём компьютере. Не повторяй вызов без явной просьбы пользователя.";
 
+/// Wire-паритет с core/a2a/client_tools.py CLIENT_TOOL_USER_CANCELLED_CONTENT:
+/// синтетический результат на каждый вызов прерванной волны — LLM обязана
+/// видеть tool_result на каждый tool_call, волна не зависает сервером.
+pub const CLIENT_TOOL_USER_CANCELLED_CONTENT: &str =
+    "[cancelled] Выполнение на компьютере пользователя отменено: пользователь продолжил диалог текстом вместо ожидания локальных инструментов.";
+
 // ---------- Wire-типы IPC ----------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

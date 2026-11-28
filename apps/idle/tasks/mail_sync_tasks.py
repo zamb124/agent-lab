@@ -5,9 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 import httpx2
 
@@ -132,8 +130,8 @@ async def _send_new_mail_notifications(
                 f"mail:notify:{binding.company_id}:{user_id}:"
                 f"{binding.mailbox_binding_id}:{message.uid}"
             )
-            existing = await di.shared_storage.get(key=dedup_key)
-            if existing is not None:
+            claimed = await di.redis_client.set_nx(dedup_key, "1", dedup_ttl_seconds)
+            if not claimed:
                 continue
             from_display = message.from_address if message.from_address is not None else "—"
             subject_display = message.subject if message.subject is not None else "(no subject)"
@@ -146,44 +144,43 @@ async def _send_new_mail_notifications(
             }
             if message.message_id is not None:
                 notify_data["message_id"] = message.message_id
-            await notify_user(
-                user_id=user_id,
-                notification=Notification(
-                    type=NotificationType.MAIL_NEW_MESSAGE,
-                    title="Новое письмо",
-                    message=f"{from_display}: {subject_display}",
-                    title_i18n_key="mail:notifications.new_message_title",
-                    message_i18n_key="mail:notifications.new_message_message",
-                    title_i18n_vars={},
-                    message_i18n_vars={
-                        "from": from_display,
-                        "subject": subject_display,
-                        "email_address": binding.email_address,
-                    },
-                    service="mail",
-                    data=notify_data,
-                    action_url="#mail",
-                    action_label="Открыть письмо",
-                    action_label_i18n_key="mail:notifications.open_message",
-                    actions=[
-                        NotificationAction(
-                            label="Открыть письмо",
-                            url="#mail",
-                            label_i18n_key="mail:notifications.open_message",
-                            data={
-                                "mailbox_binding_id": binding.mailbox_binding_id,
-                                "uid": message.uid,
-                                "folder_role": "inbox",
-                            },
-                        )
-                    ],
-                ),
-            )
-            _ = await di.shared_storage.set(
-                key=dedup_key,
-                value=json.dumps({"sent_at": datetime.now(timezone.utc).isoformat()}),
-                ttl=dedup_ttl_seconds,
-            )
+            try:
+                await notify_user(
+                    user_id=user_id,
+                    notification=Notification(
+                        type=NotificationType.MAIL_NEW_MESSAGE,
+                        title="Новое письмо",
+                        message=f"{from_display}: {subject_display}",
+                        title_i18n_key="mail:notifications.new_message_title",
+                        message_i18n_key="mail:notifications.new_message_message",
+                        title_i18n_vars={},
+                        message_i18n_vars={
+                            "from": from_display,
+                            "subject": subject_display,
+                            "email_address": binding.email_address,
+                        },
+                        service="mail",
+                        data=notify_data,
+                        action_url="#mail",
+                        action_label="Открыть письмо",
+                        action_label_i18n_key="mail:notifications.open_message",
+                        actions=[
+                            NotificationAction(
+                                label="Открыть письмо",
+                                url="#mail",
+                                label_i18n_key="mail:notifications.open_message",
+                                data={
+                                    "mailbox_binding_id": binding.mailbox_binding_id,
+                                    "uid": message.uid,
+                                    "folder_role": "inbox",
+                                },
+                            )
+                        ],
+                    ),
+                )
+            except Exception:
+                _ = await di.redis_client.delete(dedup_key)
+                raise
             sent += 1
     await _publish_message_upserted(
         di=di, binding=binding, messages=messages

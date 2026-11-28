@@ -77,7 +77,7 @@ export class OfficeCatalogActionsMenu extends PlatformElement {
                 background: var(--glass-solid-medium);
             }
             .item:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .item.danger {

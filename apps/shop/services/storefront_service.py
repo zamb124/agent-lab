@@ -279,7 +279,7 @@ class StorefrontService:
                     "subtitle": banner.subtitle,
                     "image_file_id": banner.image_file_id,
                     "link": banner.link,
-                    "window": dict(banner.window),
+                    "window": dict(banner.display_window),
                 }
                 for banner in banners
             ],

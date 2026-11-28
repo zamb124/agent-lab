@@ -1,7 +1,7 @@
 """
 OpenAI-compatible LLM proxy для OnlyOffice AI и guest code_agent.
 
-Тонкий HTTP adapter: parse OpenAI request → route → LLMClient / Lara A2A / NanoBanana
+Тонкий HTTP adapter: parse OpenAI request → route → LLMClient / Lara A2A / ImageGenClient
 → OpenAI response codec. Execution-логика (messages, tools, LLM fallback chain,
 billing spans) — только в ``LLMClient`` / ``core.ai``.
 """
@@ -61,10 +61,10 @@ from core.ai.providers import (
 )
 from core.ai.requirements import AISelection
 from core.ai.resolver import COST_ORIGIN_PLATFORM, resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
+from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.billing.exceptions import BillingBalanceBlockedError
-from core.billing.service import BillingService
+from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm.client import LLMClient
 from core.clients.llm.context_layer import openai_messages_to_a2a_messages
 from core.clients.llm.messages import LLMToolCall
@@ -79,11 +79,9 @@ from core.clients.llm.openai_api_codec import (
     sse_data_line,
     sse_done_line,
 )
-from core.clients.nano_banana import NanoBananaClient
 from core.clients.redis_client import RedisClient
+from core.config.models import ImageGenConfig
 from core.context import get_context
-from core.db.storage import SharedStorage
-from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
 from core.files.service import FilesService
@@ -403,11 +401,10 @@ async def _prepare_llm_proxy_client(
     *,
     body: OpenAIChatCompletionsRequest,
     resolved: ResolvedAIModel,
-    billing_service: BillingService,
+    llm_runtime: LLMRuntime,
 ) -> LLMClient | MockLLM:
-    llm = create_llm_client_from_ai_model(
+    llm = llm_runtime.client_from_ai_model(
         resolved,
-        billing_service=billing_service,
         max_tokens=body.max_tokens,
         temperature=body.temperature,
         top_p=body.top_p,
@@ -530,11 +527,7 @@ def _llm_proxy_pool_exhausted(exc: Exception) -> bool:
     if not isinstance(exc, RuntimeError):
         return False
     error_text = str(exc).lower()
-    return (
-        "cooldown" in error_text
-        or "нет доступных" in error_text
-        or "free-pool" in error_text
-    )
+    return "cooldown" in error_text or "нет доступных" in error_text or "free-pool" in error_text
 
 
 def _is_rate_limit_error(exc: Exception, *, provider: str) -> bool:
@@ -625,9 +618,7 @@ async def _iter_llm_proxy_content_deltas(
                             state.content_parts.append(text)
                             yield text
             if isinstance(event, TaskStatusUpdateEvent) and event.HasField("status"):
-                if event.status.HasField("message") and event.status.message.HasField(
-                    "metadata"
-                ):
+                if event.status.HasField("message") and event.status.message.HasField("metadata"):
                     metadata = mapping_from_struct(event.status.message.metadata)
                     _apply_status_metadata(state, metadata)
     except Exception as exc:
@@ -735,9 +726,7 @@ async def _stream_llm_proxy_sse(
                 completion_id=completion_id,
                 model_id=response_model_id,
                 delta={
-                    "content": (
-                        "Модель не вернула ответ. Попробуйте ещё раз или смените модель."
-                    ),
+                    "content": ("Модель не вернула ответ. Попробуйте ещё раз или смените модель."),
                 },
             )
         )
@@ -750,9 +739,7 @@ async def _stream_llm_proxy_sse(
                 input_tokens=state.input_tokens,
                 output_tokens=state.output_tokens,
                 cost_origin=(
-                    llm.billing.cost_origin
-                    if isinstance(llm, LLMClient)
-                    else COST_ORIGIN_PLATFORM
+                    llm.billing.cost_origin if isinstance(llm, LLMClient) else COST_ORIGIN_PLATFORM
                 ),
             ),
         )
@@ -793,16 +780,16 @@ async def _stream_lara_sse(*, model_id: str, content: str) -> AsyncIterator[byte
     yield sse_done_line()
 
 
-async def _file_id_to_b64_json(shared_storage: SharedStorage, file_id: str) -> str:
-    file_payload = await shared_storage.get(f"file:{file_id}")
-    if file_payload is None:
+async def _file_id_to_b64_json(files_service: FilesService, file_id: str) -> str:
+    try:
+        file_record = await files_service.get(file_id)
+    except ValueError as exc:
         raise WsCommandError(
             "upstream",
             f"generated file {file_id} not found",
             error_code="generated_file_not_found",
             error_params={"file_id": file_id},
-        )
-    file_record = FileRecord.model_validate_json(file_payload)
+        ) from exc
     if file_record.company_id is None or file_record.company_id == "":
         raise WsCommandError(
             "upstream",
@@ -864,13 +851,12 @@ async def dispatch_chat_completions(
     flow_factory: FlowFactoryProtocol,
     tool_registry: ToolRegistryProtocol,
     projection_service: A2ATaskProjectionService,
-    shared_storage: SharedStorage,
     channel_registry: ChannelRegistryProtocol,
     mail_service: MailService,
     flow_ui_share_service: FlowUIShareService,
     hitl_conversation_service: HitlConversationService,
     files_service: FilesService,
-    billing_service: BillingService,
+    llm_runtime: LLMRuntime,
 ) -> JSONResponse | StreamingResponse:
     if not body.messages:
         raise WsCommandError(
@@ -911,7 +897,6 @@ async def dispatch_chat_completions(
             flow_factory=flow_factory,
             tool_registry=tool_registry,
             projection_service=projection_service,
-            shared_storage=shared_storage,
             channel_registry=channel_registry,
             mail_service=mail_service,
             flow_ui_share_service=flow_ui_share_service,
@@ -946,7 +931,11 @@ async def dispatch_chat_completions(
         )
 
     resolved = _resolve_llm_proxy_model(requested_model)
-    llm = await _prepare_llm_proxy_client(body=body, resolved=resolved, billing_service=billing_service)
+    llm = await _prepare_llm_proxy_client(
+        body=body,
+        resolved=resolved,
+        llm_runtime=llm_runtime,
+    )
 
     response_model_id = requested_model
     if body.stream:
@@ -1007,8 +996,9 @@ async def dispatch_chat_completions(
 async def dispatch_images_generations(
     *,
     body: OpenAIImagesGenerationsRequest,
-    shared_storage: SharedStorage,
-    billing_service: BillingService,
+    files_service: FilesService,
+    llm_runtime: LLMRuntime,
+    image_gen: ImageGenConfig,
 ) -> JSONResponse:
     _ = body.size
     model_id = body.model.strip() if body.model.strip() else IMAGE_AUTO_MODEL_ID
@@ -1026,17 +1016,12 @@ async def dispatch_images_generations(
             error_code="image_gen_n_invalid",
         )
 
-    resolved = resolve_ai_model(AICapability.IMAGE_GEN, include_platform_default=True)
-    if resolved is None:
-        raise WsCommandError(
-            "unavailable",
-            "image_gen is unavailable for the company",
-            error_code="image_gen_unavailable",
-        )
-
-    client = NanoBananaClient(billing_service)
     try:
-        file_ids = await client.generate_images(prompt=body.prompt, num_images=num_images)
+        require_image_gen_enabled(image_gen, usage="images.generations")
+        image_result = await ImageGenClient(llm_runtime, image_gen).generate(
+            ImageGenSpec(prompt=body.prompt, count=num_images)
+        )
+        file_ids = image_result.file_ids
     except BillingBalanceBlockedError as exc:
         raise WsCommandError(
             "forbidden",
@@ -1060,8 +1045,16 @@ async def dispatch_images_generations(
     data_items: list[JsonObject] = []
     for file_id in file_ids:
         if response_format == "b64_json":
-            data_items.append({"b64_json": await _file_id_to_b64_json(shared_storage, file_id)})
+            data_items.append({"b64_json": await _file_id_to_b64_json(files_service, file_id)})
         else:
-            data_items.append({"url": f"file:{file_id}"})
+            try:
+                record = await files_service.get(file_id)
+            except ValueError as exc:
+                raise WsCommandError(
+                    "upstream",
+                    f"generated file {file_id} not found",
+                    error_code="generated_file_not_found",
+                    error_params={"file_id": file_id},
+                ) from exc
+            data_items.append({"url": record.url})
     return JSONResponse({"created": int(time.time()), "data": data_items})
-

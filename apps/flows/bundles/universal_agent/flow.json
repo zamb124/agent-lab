@@ -18,7 +18,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "name": "Универсальный агент",
       "prompt": "prompts/main.md",
       "llm": {
@@ -31,7 +30,8 @@
         "calculator",
         "sandbox_codegen"
       ],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [

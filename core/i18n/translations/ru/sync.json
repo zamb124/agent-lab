@@ -150,8 +150,9 @@
         "voice_failed": "Не удалось начать запись.",
         "reply_to": "Ответ {name}",
         "editing": "Редактирование",
-        "over_limit": "Слишком длинное сообщение (макс {max})",
-        "send_failed_default": "Не удалось отправить сообщение"
+        "edit_pending": "Сохраняем…",
+        "edit_failed": "Не удалось сохранить: {error}",
+        "over_limit": "Слишком длинное сообщение (макс {max})"
     },
     "channel_picker": {
         "adhoc_description": "Создаётся служебный канал встречи и сразу запускается видеозвонок. Канал скрыт в списках.",
@@ -171,10 +172,16 @@
         "err_message_not_found": "Сообщение {{id}} не найдено в доступной истории.",
         "err_history_limit": "Превышен лимит дозагрузки истории для перехода к сообщению.",
         "loading_messages": "Загрузка сообщений…",
+        "load_failed": "Не удалось загрузить сообщения: {error}",
         "empty_messages": "Сообщений пока нет.",
         "loading_history": "Подгружаем историю…",
+        "older_failed": "Не удалось подгрузить историю: {error}",
         "empty": "Нет сообщений",
         "unread_jump_title": "{count} новых сообщений — листать вниз"
+    },
+    "channel_page": {
+        "read_pending": "Отмечаем прочитанным…",
+        "read_failed": "Не удалось отметить прочитанным: {error}"
     },
     "bubble": {
         "profile_title": "Профиль",
@@ -552,8 +559,14 @@
     "message_bubble": {
         "action_transcribe": "Расшифровать",
         "transcribe_processing": "Расшифровка…",
+        "send_pending": "Отправляется…",
         "send_failed": "Не доставлено: {error}. Нажмите, чтобы повторить.",
-        "send_failed_action_resend": "Повторить отправку"
+        "send_failed_reason": "Не доставлено: {error}",
+        "send_failed_action_resend": "Повторить отправку",
+        "delete_pending": "Удаляется…",
+        "delete_failed": "Не удалось удалить: {error}",
+        "reaction_pending": "Сохраняем реакцию…",
+        "reaction_failed": "Не удалось сохранить реакцию: {error}"
     },
     "channel_modal": {
         "title_create": "Создать канал",

@@ -19,8 +19,7 @@ from typing import Any
 import pytest
 from oxyde import execute_raw
 
-from core.db.models.rag import VectorDocument
-from core.rag.models import RAGSearchOptions
+from core.rag.models import RAGSearchOptions, VectorDocument
 from core.rag_indexing_schema import SearchChannelsDefaults
 from core.types import require_json_object
 
@@ -846,7 +845,7 @@ async def _insert_vector_row(
     _ = await execute_raw(
         """
         INSERT INTO vector_documents (
-            id, namespace_id, company_id, document_id, document_name, content,
+            vector_document_id, namespace_id, company_id, document_id, document_name, content,
             embedding_model, chunk_index, total_chunks, metadata, created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 1, '{}'::jsonb, $8, $8)
         """,
@@ -1007,7 +1006,7 @@ async def test_delete_orphan_company_chunks_removes_null_and_empty(
     await _delete_orphans_until_suffix_gone(rag_provider_pgvector, rag_company_id)
 
     left_rows = await execute_raw(
-        "SELECT id FROM vector_documents WHERE id LIKE $1",
+        "SELECT vector_document_id FROM vector_documents WHERE vector_document_id LIKE $1",
         [f"%_{rag_company_id}"],
         using="rag",
     )
@@ -1043,7 +1042,7 @@ async def test_delete_orphan_company_chunks_keeps_owned_rows(
                              embedding_model=None)
     _ = await rag_provider_pgvector.delete_orphan_company_chunks(limit=1000)
     kept = await execute_raw(
-        "SELECT id FROM vector_documents WHERE id = $1",
+        "SELECT vector_document_id FROM vector_documents WHERE vector_document_id = $1",
         [f"only_keep_{rag_company_id}"],
         using="rag",
     )
@@ -1080,7 +1079,7 @@ async def test_write_reembed_chunk_embeddings_updates_vector_and_model(
         """
         SELECT embedding_model, embedding IS NOT NULL AS has_embedding
         FROM vector_documents
-        WHERE id = $1
+        WHERE vector_document_id = $1
         """,
         [chunk_id],
         using="rag",

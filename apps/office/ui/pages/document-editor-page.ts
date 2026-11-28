@@ -72,7 +72,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 flex-wrap: wrap;
                 align-items: center;
                 gap: var(--space-3);
-                padding: 0.5rem 0.875rem;
+                padding: var(--space-2) var(--space-3);
                 background: var(--documents-stage-bar-bg);
                 border-bottom: 1px solid var(--documents-stage-bar-border);
                 backdrop-filter: blur(16px) saturate(140%);
@@ -85,10 +85,10 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 2rem;
-                height: 2rem;
+                width: var(--space-8);
+                height: var(--space-8);
                 border: none;
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -103,19 +103,19 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 flex: 1;
                 min-width: 0;
                 font-size: var(--text-base);
-                font-weight: 500;
+                font-weight: var(--font-medium);
                 color: var(--text-primary);
-                letter-spacing: -0.01em;
+                letter-spacing: var(--tracking-tight);
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
             .stage-chip {
                 flex-shrink: 0;
-                padding: 0.25rem 0.625rem;
-                border-radius: 999px;
+                padding: var(--space-1) var(--space-3);
+                border-radius: var(--radius-full);
                 font-size: var(--text-xs);
-                font-weight: 500;
+                font-weight: var(--font-medium);
                 background: var(--documents-stage-chip-bg);
                 color: var(--text-secondary);
                 transition: background 180ms ease, color 180ms ease;
@@ -131,9 +131,9 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 display: inline-flex;
                 flex-wrap: wrap;
                 align-items: center;
-                gap: 4px;
-                margin-right: 4px;
-                padding-right: 10px;
+                gap: var(--space-1);
+                margin-right: var(--space-1);
+                padding-right: var(--space-3);
                 border-right: 1px solid var(--documents-stage-bar-border);
                 flex: 1 1 auto;
                 min-width: 0;
@@ -143,17 +143,17 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 2rem;
-                height: 1.75rem;
-                padding: 0 0.625rem;
+                min-width: var(--space-8);
+                height: var(--space-8);
+                padding: 0 var(--space-3);
                 border: none;
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
                 font: inherit;
                 font-size: var(--text-xs);
-                font-weight: 600;
+                font-weight: var(--font-semibold);
                 transition: background 160ms ease, color 160ms ease;
             }
             .stage-view-btn:hover {
@@ -168,7 +168,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 flex: 1;
                 display: flex;
                 min-height: 0;
-                padding: 0.5rem 0.625rem 0.625rem;
+                padding: var(--space-2) var(--space-3) var(--space-3);
                 box-sizing: border-box;
             }
             :host([embedded]) .editor-area,
@@ -194,15 +194,15 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 flex: 1;
                 display: flex;
                 flex-direction: column;
-                gap: 0.75rem;
-                padding: 2.5rem 2rem;
+                gap: var(--space-3);
+                padding: var(--space-10) var(--space-8);
                 border-radius: var(--documents-stage-host-radius);
                 background: var(--documents-stage-host-bg);
                 box-shadow: var(--documents-stage-host-shadow);
             }
             .skeleton-line {
-                height: 0.75rem;
-                border-radius: 999px;
+                height: var(--space-3);
+                border-radius: var(--radius-full);
                 background: var(--documents-stage-skeleton);
                 background-size: 200% 100%;
                 animation: skeleton-shimmer 1.2s ease-in-out infinite;
@@ -212,8 +212,8 @@ export class OfficeDocumentEditorPage extends PlatformPage {
             .skeleton-line.w40 { width: 40%; }
             .skeleton-page {
                 flex: 1;
-                margin-top: 1rem;
-                border-radius: 4px;
+                margin-top: var(--space-4);
+                border-radius: var(--radius-sm);
                 background: var(--documents-stage-paper);
                 box-shadow: var(--documents-stage-host-shadow);
                 position: relative;

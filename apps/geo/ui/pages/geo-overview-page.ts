@@ -77,7 +77,6 @@ export class GeoOverviewPage extends PlatformPage {
                 <platform-breadcrumbs></platform-breadcrumbs>
             </div>
             <page-header
-                dense
                 title=${this.t('overview.header_title')}
             ></page-header>
             <div class="map-wrap">

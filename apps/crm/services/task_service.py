@@ -23,10 +23,7 @@ from apps.crm.models.relationship import Relationship
 from apps.crm.models.task import CRMTask
 from apps.crm.services.crm_task_broadcast import broadcast_crm_task_updated_for_user
 from apps.crm.services.entity_service import EntityService
-from apps.crm.services.knowledge_import_text_redis import (
-    delete_pending_import_text,
-    store_pending_import_text,
-)
+from apps.crm.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.crm.services.knowledge_text_split import validate_chunk_max_chars
 from apps.crm.services.note_markdown_format_schedule import (
     ActiveTaskExistsError,
@@ -146,8 +143,10 @@ class TaskService:
     def __init__(
         self,
         entity_service: EntityService,
+        import_texts: KnowledgeImportTextStore,
     ) -> None:
         self._entity_service: EntityService = entity_service
+        self._import_texts: KnowledgeImportTextStore = import_texts
 
     def _get_company_id(self) -> str:
         ctx = get_context()
@@ -188,7 +187,7 @@ class TaskService:
         namespace: str,
     ) -> None:
         """Бросает ValueError если уже есть активная (pending/running) задача того же типа с теми же ключами."""
-        existing = await CRMTask.latest_active_by_data_keys_created_at_desc(
+        existing = await CRMTask.latest_active_by_payload_keys_created_at_desc(
             task_type, data_key_values, namespace, self._get_company_id()
         )
         if existing is not None:
@@ -234,7 +233,7 @@ class TaskService:
         sha: str | None = None
         if has_text:
             sha = hashlib.sha256(text_raw.encode("utf-8")).hexdigest()
-            await store_pending_import_text(task_id, text_raw)
+            await self._import_texts.store(task_id, text_raw)
 
         row = CRMTask(
             task_id=task_id,
@@ -245,7 +244,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=ns,
             user_id=self._get_user_id(),
-            data={
+            payload={
                 "mode": mode,
                 "source_file_ids": file_ids,
                 "source_text_sha256": sha,
@@ -268,7 +267,7 @@ class TaskService:
             row = await CRMTask.create(row)
         except Exception:
             if has_text:
-                await delete_pending_import_text(task_id)
+                await self._import_texts.delete(task_id)
             raise
 
         ctx = get_context()
@@ -295,7 +294,7 @@ class TaskService:
                 error_message=str(exc),
             )
             if has_text:
-                await delete_pending_import_text(task_id)
+                await self._import_texts.delete(task_id)
             raise
 
         await CRMTask.patch_progress(
@@ -343,7 +342,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=ns,
             user_id=self._get_user_id(),
-            data={"provider_id": pid, "job": job, "stats": {}},
+            payload={"provider_id": pid, "job": job, "stats": {}},
         )
         row = await CRMTask.create(row)
 
@@ -428,7 +427,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=namespace,
             user_id=self._get_user_id(),
-            data={
+            payload={
                 "note_id": note_id,
                 "note_name": note_name,
                 "mode": mode,
@@ -503,7 +502,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=namespace,
             user_id=self._get_user_id(),
-            data={
+            payload={
                 "note_id": note_id,
                 "note_name": note.name or "",
             },
@@ -583,12 +582,12 @@ class TaskService:
                 limit=limit,
                 offset=offset,
             )
-        return await (
-            CRMTask.query_namespace_tasks(self._get_company_id(), ns, task_type)
-            .order_by("-created_at")
-            .limit(limit)
-            .offset(offset)
-            .all()
+        return await CRMTask.list_namespace_by_created_at_desc(
+            self._get_company_id(),
+            ns,
+            task_type,
+            limit=limit,
+            offset=offset,
         )
 
     async def count_tasks(
@@ -606,7 +605,7 @@ class TaskService:
                 task_type=task_type,
                 note_id=note_id,
             )
-        return await CRMTask.query_namespace_tasks(self._get_company_id(), ns, task_type).count()
+        return await CRMTask.count_namespace(self._get_company_id(), ns, task_type)
 
     async def request_cancel(self, task_id: str) -> CRMTask:
         row = await self.get_task(task_id)
@@ -659,7 +658,7 @@ class TaskService:
                 row.task_type in ("note_analyze", "note_analysis_draft_repair")
                 and row.status == "failed"
             ):
-                raw_note = row.data.get("note_id")
+                raw_note = row.payload.get("note_id")
                 note_id = raw_note if isinstance(raw_note, str) and raw_note else None
                 if note_id:
                     company_row = await Company.get(row.company_id)
@@ -699,8 +698,8 @@ class TaskService:
             raise ValueError("Task is already rolled back")
         if row.status == "running":
             raise ValueError("Wait for completion or cancel the task before rollback")
-        created_entity_ids = _task_data_str_list(row.data, "created_entity_ids")
-        created_relationship_ids = _task_data_str_list(row.data, "created_relationship_ids")
+        created_entity_ids = _task_data_str_list(row.payload, "created_entity_ids")
+        created_relationship_ids = _task_data_str_list(row.payload, "created_relationship_ids")
         if not created_entity_ids and not created_relationship_ids:
             raise ValueError("No created entities or relationships to roll back")
 
@@ -736,8 +735,8 @@ class TaskService:
             raise ValueError(
                 f"Created-entity list is available for statuses completed, failed, cancelled; current {row.status}"
             )
-        raw_ids = _task_data_str_list(row.data, "created_entity_ids")
-        rel_n = len(_task_data_str_list(row.data, "created_relationship_ids"))
+        raw_ids = _task_data_str_list(row.payload, "created_entity_ids")
+        rel_n = len(_task_data_str_list(row.payload, "created_relationship_ids"))
         if len(raw_ids) == 0 and rel_n == 0:
             raise ValueError("Task has no created entities or relationships")
 
@@ -758,8 +757,8 @@ class TaskService:
             task_id=row.task_id,
             namespace=row.namespace,
             status=row.status,
-            review_completed_at=_task_data_optional_str(row.data, "review_completed_at"),
-            relationships_created_count=_task_data_int(row.data, "relationships_created_count", 0),
+            review_completed_at=_task_data_optional_str(row.payload, "review_completed_at"),
+            relationships_created_count=_task_data_int(row.payload, "relationships_created_count", 0),
             entities=items,
             missing_entity_ids=missing,
         )
@@ -772,23 +771,23 @@ class TaskService:
             raise ValueError("Only the task initiator can confirm review")
         if row.task_type != "knowledge_import":
             raise ValueError("Review is available only for knowledge_import tasks")
-        if row.data.get("review_completed_at") is not None:
+        if row.payload.get("review_completed_at") is not None:
             return row
         if row.status not in ("completed", "failed", "cancelled"):
             raise ValueError(
                 f"Confirmation is available for statuses completed, failed, cancelled; current {row.status}"
             )
-        ent_n = len(_task_data_str_list(row.data, "created_entity_ids"))
-        rel_n = len(_task_data_str_list(row.data, "created_relationship_ids"))
+        ent_n = len(_task_data_str_list(row.payload, "created_entity_ids"))
+        rel_n = len(_task_data_str_list(row.payload, "created_relationship_ids"))
         if ent_n == 0 and rel_n == 0:
             raise ValueError("No created entities or relationships to confirm review")
         now = datetime.now(UTC)
         await CRMTask.patch_progress(
             task_id,
             row.company_id,
-            data_patch={"review_completed_at": now.isoformat()},
+            payload_patch={"review_completed_at": now.isoformat()},
         )
-        row.data["review_completed_at"] = now.isoformat()
+        row.payload["review_completed_at"] = now.isoformat()
         return row
 
     # ── Дневная / периодическая сводка ─────────────────────────────────────────────────
@@ -813,7 +812,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=ns,
             user_id=self._get_user_id(),
-            data={"date_str": date_str, "reason": reason},
+            payload={"date_str": date_str, "reason": reason},
         )
         row = await CRMTask.create(row)
 
@@ -881,7 +880,7 @@ class TaskService:
             company_id=self._get_company_id(),
             namespace=ns,
             user_id=self._get_user_id(),
-            data={"date_from": date_from, "date_to": date_to, "reason": reason},
+            payload={"date_from": date_from, "date_to": date_to, "reason": reason},
         )
         row = await CRMTask.create(row)
 
@@ -957,7 +956,7 @@ class TaskService:
                 raise ValueError(f"Retry for type '{source_task.task_type}' is not supported")
 
     async def _retry_knowledge_import(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         return await self.start_knowledge_import(
             namespace=source_task.namespace,
             mode=_task_data_import_mode(data, "mode", "notes_only"),
@@ -969,7 +968,7 @@ class TaskService:
         )
 
     async def _retry_note_analyze(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         note_id = _task_data_required_str(data, "note_id")
         note = await self._entity_service.get_entity(note_id)
         if note is None:
@@ -989,17 +988,17 @@ class TaskService:
         )
 
     async def _retry_note_analysis_draft_repair(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         note_id = _task_data_required_str(data, "note_id")
         return await self.start_note_analysis_draft_repair(note_id=note_id)
 
     async def _retry_note_markdown_format(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         note_id = _task_data_required_str(data, "note_id")
         return await self.start_note_markdown_format(note_id=note_id)
 
     async def _retry_daily_summary(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         date_str = _task_data_required_str(data, "date_str")
         return await self.start_daily_summary(
             namespace=source_task.namespace,
@@ -1008,7 +1007,7 @@ class TaskService:
         )
 
     async def _retry_period_summary(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         date_from = _task_data_required_str(data, "date_from")
         date_to = _task_data_required_str(data, "date_to")
         return await self.start_period_summary(
@@ -1019,7 +1018,7 @@ class TaskService:
         )
 
     async def _retry_namespace_integration_job(self, source_task: CRMTask) -> CRMTask:
-        data = source_task.data
+        data = source_task.payload
         provider_raw = data.get("provider_id")
         job_raw = data.get("job")
         if not isinstance(provider_raw, str) or not provider_raw.strip():

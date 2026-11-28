@@ -10,6 +10,7 @@ export const JSON_MEDIA_TYPE = 'application/json';
 export const JSON_PATCH_MEDIA_TYPE = 'application/json-patch+json';
 export const FLOW_UI_MEDIA_TYPE = 'application/vnd.platform.ui+json';
 export const FLOW_UI_ACTION_MEDIA_TYPE = 'application/vnd.platform.ui-action+json';
+export const CLIENT_TOOL_RESULTS_MEDIA_TYPE = 'application/vnd.platform.client-tool-results+json';
 
 export const STATE_ARTIFACT_ID = 'state';
 export const UI_ARTIFACT_ID = 'ui';

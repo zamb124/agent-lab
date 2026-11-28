@@ -319,7 +319,7 @@ async def test_worker_python_docx_is_read_by_typescript(
         "entry": "python_node",
         "nodes": {
             "python_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "import base64\n"
@@ -340,7 +340,7 @@ async def test_worker_python_docx_is_read_by_typescript(
                 ),
             },
             "typescript_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "typescript",
                 "code": (
                     "async function run(args: Record<string, unknown>, state: Record<string, any>) {\n"

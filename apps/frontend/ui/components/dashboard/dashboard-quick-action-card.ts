@@ -43,31 +43,49 @@ export class DashboardQuickActionCard extends PlatformElement {
             :host { display: block; }
             button {
                 width: 100%;
+                padding: 0;
+                border: none;
+                background: transparent;
+                color: var(--text-primary);
+                text-align: left;
+                cursor: pointer;
+                font: inherit;
+                border-radius: var(--radius-lg);
+            }
+            .qa-surface {
                 display: flex;
                 align-items: flex-start;
                 gap: var(--space-4);
+                width: 100%;
+                box-sizing: border-box;
                 padding: var(--space-5);
                 border-radius: var(--radius-lg);
                 background: var(--glass-solid-medium);
                 backdrop-filter: blur(var(--glass-blur-medium));
                 -webkit-backdrop-filter: blur(var(--glass-blur-medium));
                 border: 1px solid var(--glass-border-subtle);
-                color: var(--text-primary);
-                text-align: left;
-                cursor: pointer;
-                font: inherit;
-                transition: transform var(--motion-duration-layout) var(--motion-ease-standard),
-                            border-color var(--motion-duration-layout) var(--motion-ease-standard),
-                            box-shadow var(--motion-duration-layout) var(--motion-ease-standard);
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard),
+                            border-color var(--motion-duration-micro) var(--motion-ease-standard),
+                            box-shadow var(--motion-duration-micro) var(--motion-ease-standard);
             }
-            button:hover {
-                transform: translateY(-3px);
-                border-color: var(--glass-border-glow);
-                box-shadow: var(--glass-shadow-strong);
+            @media (hover: hover) {
+                button:hover .qa-surface {
+                    transform: translateY(-3px);
+                    border-color: var(--glass-border-glow);
+                    box-shadow: var(--glass-shadow-strong);
+                }
+            }
+            button:active .qa-surface {
+                transform: translateY(-1px) scale(0.99);
             }
             button:focus-visible {
                 outline: 2px solid var(--accent);
                 outline-offset: 2px;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .qa-surface { transition: none; }
+                button:hover .qa-surface,
+                button:active .qa-surface { transform: none; }
             }
             .icon {
                 width: 44px;
@@ -120,12 +138,14 @@ export class DashboardQuickActionCard extends PlatformElement {
                     style="--card-tone: ${tone}"
                     @click=${this._onClick}
                     @keydown=${this._onKeyDown}>
-                <span class="icon">
-                    <platform-icon name=${this.icon} size="22"></platform-icon>
-                </span>
-                <span class="body">
-                    <span class="title">${this.title}</span>
-                    <span class="description">${this.description}</span>
+                <span class="qa-surface">
+                    <span class="icon">
+                        <platform-icon name=${this.icon} size="22"></platform-icon>
+                    </span>
+                    <span class="body">
+                        <span class="title">${this.title}</span>
+                        <span class="description">${this.description}</span>
+                    </span>
                 </span>
             </button>
         `;

@@ -91,7 +91,7 @@ export class ShopOrdersPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; height: 100%; overflow: hidden; }
-            .wrap { height: 100%; display: flex; flex-direction: column; padding: var(--space-5) var(--space-6) 0; }
+            .wrap { height: 100%; display: flex; flex-direction: column; padding: var(--island-page-inset) var(--island-page-inset) 0; }
             .board {
                 flex: 1;
                 min-height: 0;

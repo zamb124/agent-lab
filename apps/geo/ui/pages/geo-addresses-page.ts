@@ -275,7 +275,6 @@ export class GeoAddressesPage extends PlatformPage {
                 <platform-breadcrumbs></platform-breadcrumbs>
             </div>
             <page-header
-                dense
                 title=${this.t('addresses.header_title')}
             ></page-header>
             <div class="tabs">

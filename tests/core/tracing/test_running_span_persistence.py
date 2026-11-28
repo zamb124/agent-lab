@@ -40,22 +40,26 @@ async def test_traced_operation_writes_running_row_then_final_row(
         event_type="test.worker",
         operation_category="sync_command",
     ):
-        rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+        rows = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
             service_name=svc,
             operation_name=op,
             limit=10,
         )
+        ).items
         assert len(rows) == 1
         running = rows[0]
         assert running.status == "RUNNING"
         assert running.end_time is None
         assert running.duration_ms is None
 
-    rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+    rows = (
+        await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
         service_name=svc,
         operation_name=op,
         limit=10,
     )
+    ).items
     assert len(rows) == 1
     final = rows[0]
     assert final.span_id == running.span_id

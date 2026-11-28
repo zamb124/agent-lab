@@ -12,8 +12,10 @@ from apps.flows.src.resources.rag_resource import RAGResource
 from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
 from apps.flows.src.runtime.llm_context_memory_store import llm_context_memory_namespace_id
 from apps.flows.src.state import ExecutionState
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.context import get_context
-from core.db.models.rag import VectorDocument
+from core.rag.models import VectorDocument
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.flows.durable_runtime_harness import run_flow
 
@@ -97,7 +99,7 @@ def agent_node(
     agent_skills: list[str] | None = None,
 ) -> dict[str, Any]:
     node: dict[str, Any] = {
-        "type": "llm_node",
+        "node_type": "llm_node",
         "name": "Context Layer E2E Agent",
         "prompt": prompt,
         "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
@@ -125,10 +127,10 @@ def single_node_flow(
 ) -> FlowConfig:
     resources: dict[str, Any] = {}
     if llm_context is not None:
-        resources["ctx"] = {"type": "llm_context", "config": llm_context}
+        resources["ctx"] = {"resource_type": "llm_context", "config": llm_context}
     if rag_namespace is not None and collection_id is not None:
         resources["kb"] = {
-            "type": "rag",
+            "resource_type": "rag",
             "config": rag_config(namespace=rag_namespace, collection_id=collection_id),
         }
     return FlowConfig(
@@ -161,6 +163,7 @@ async def index_rag_document(
         billing_service=di.billing_service,
         company_id="system",
         search_options={"channels": {"semantic": True, "lexical": True}, "rerank": False},
+        rag_client=RagClient(ServiceClient()),
     )
     await rag.add_document(
         f"doc-{marker}",
@@ -296,7 +299,7 @@ async def store_context_resource(
     await ResourceDefinition.set(
         ResourceDefinition(
             resource_id=resource_id,
-            type=ResourceType.LLM_CONTEXT,
+            resource_type=ResourceType.LLM_CONTEXT,
             name="Shared context profile",
             config=config,
         )

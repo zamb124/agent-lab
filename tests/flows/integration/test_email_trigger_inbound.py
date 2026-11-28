@@ -20,6 +20,7 @@ from apps.flows.src.triggers.handlers.email import (
     dispatch_email_triggers_for_messages,
     email_trigger_run_id,
 )
+from core.config import get_settings
 from core.config.models import MailConfig
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
@@ -59,6 +60,7 @@ def _mail_service_with_port(di, port: RecordingMailServerPort) -> MailService:
         mail_config=MailConfig(),
         port_override=port,
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

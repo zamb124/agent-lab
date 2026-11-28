@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.extract_cache import (
     extract_cache_key,
@@ -25,6 +27,9 @@ from tests.core.files.corpus.read_helpers import (
     store_corpus_in_files_service,
 )
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _TEXT = "fake-text.txt"
 _CSV = "stanley-cups.csv"
@@ -153,7 +158,7 @@ async def test_read_file_tool_missing_name_returns_error_result(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id="test_user")
     payload = require_json_object(
-        await read_file.run({"names": ["definitely-missing.txt", file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": ["definitely-missing.txt", file_ref.original_name]}, state),
         "read_file.missing",
     )
     assert payload["success"] is True

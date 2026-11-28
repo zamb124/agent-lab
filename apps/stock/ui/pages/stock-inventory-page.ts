@@ -185,7 +185,6 @@ export class StockInventoryPage extends PlatformPage {
         return html`
             <page-header
                 title=${this.t('inventory.title')}
-                dense
             >
                 <platform-button slot="actions" variant="primary" density="compact" ?disabled=${quants.length === 0}
                     ?loading=${this._applyOp.busy} @click=${() => this._applyAll()}>

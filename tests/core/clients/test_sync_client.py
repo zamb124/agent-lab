@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 from httpx2 import AsyncClient
 
-from core.clients.service_client import ServiceClientError
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.sync_client import SyncClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -92,7 +92,7 @@ async def test_sync_client_list_channels_send_and_list_messages(
         assert mr.status_code in (200, 201), mr.text
 
     with _employee_context(user=employee, company=company):
-        client = SyncClient()
+        client = SyncClient(ServiceClient())
         channels = await client.list_channels(namespace=namespace, limit=50, offset=0)
         items = channels.get("items")
         assert isinstance(items, list)
@@ -154,4 +154,4 @@ async def test_sync_client_send_non_member_denied(
     )
     with _employee_context(user=outsider, company=company):
         with pytest.raises(ServiceClientError):
-            _ = await SyncClient().send_message(channel_id, text="should be denied")
+            _ = await SyncClient(ServiceClient()).send_message(channel_id, text="should be denied")

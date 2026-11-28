@@ -13,6 +13,9 @@ from oxyde import Index as OxydeIndex
 from oxyde import Q
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
+from core.documents.names import autorename, name_key, validate_original_name
+from core.errors.boundary import PlatformConflictError
+from core.files.create_spec import FileSourceKind
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
 from core.files.urls import files_download_url
 from core.models.platform_model import PlatformModel
@@ -39,6 +42,7 @@ class AudioTranscriptionStatus(str, Enum):
 
 
 STT_FAILED_ERROR_CODE = "stt_failed"
+_NAME_ATTEMPTS = 50
 
 
 class FileRecord(PlatformModel):
@@ -241,6 +245,49 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
+    async def alive_in_catalog_by_name_key(cls, catalog_id: str, name_key: str) -> Self | None:
+        """Живой файл каталога с этим ключом имени. Нет строки — None."""
+        return await cls.objects.filter(
+            catalog_id=catalog_id,
+            name_key=name_key,
+            deleted_at=None,
+        ).get_or_none()
+
+    @classmethod
+    async def mark_authz_synced(cls, file_id: str, synced_at: datetime) -> None:
+        _ = await cls.objects.filter(file_id=file_id).update(authz_synced_at=synced_at)
+
+    @classmethod
+    async def list_with_catalog_by_created_at_asc(cls, *, limit: int) -> list[Self]:
+        """Файлы с catalog_id, ORDER BY created_at ASC, не больше limit."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        return await (
+            cls.objects.filter(catalog_id__isnull=False)
+            .order_by("created_at")
+            .limit(limit)
+            .all()
+        )
+
+    @classmethod
+    async def list_alive_by_original_name_by_created_at_desc(
+        cls, company_id: str, original_name: str, *, limit: int
+    ) -> list[Self]:
+        """Живые файлы компании с этим именем, ORDER BY created_at DESC."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        return await (
+            cls.objects.filter(
+                company_id=company_id,
+                original_name=original_name,
+                deleted_at__isnull=True,
+            )
+            .order_by("-created_at")
+            .limit(limit)
+            .all()
+        )
+
+    @classmethod
     async def list_alive_in_catalog_by_updated_at_desc(cls, *, company_id: str, catalog_id: str) -> list[Self]:
         """Живые файлы каталога, ORDER BY updated_at DESC. Предела нет. Пустые поля не проверяются."""
         return await (
@@ -380,6 +427,50 @@ class FileRecord(PlatformModel):
             .order_by("-deleted_at")
             .all()
         )
+
+    @classmethod
+    async def claim_catalog_name(
+        cls,
+        record: Self,
+        *,
+        company_id: str,
+        catalog_id: str,
+        original_name: str,
+        source_kind: FileSourceKind,
+        conflict: str,
+        dedupe_identical: bool,
+    ) -> Self:
+        """Занимает имя в каталоге. fail и replace при занятом имени — PlatformConflictError."""
+        checked_name = validate_original_name(original_name)
+        for attempt in range(_NAME_ATTEMPTS):
+            candidate = checked_name if attempt == 0 else autorename(checked_name, attempt)
+            key = name_key(candidate)
+            existing = await cls.alive_in_catalog_by_name_key(catalog_id, key)
+            if existing is not None:
+                if (
+                    dedupe_identical
+                    and existing.source_kind == source_kind.value
+                    and existing.checksum is not None
+                    and existing.checksum == record.checksum
+                ):
+                    return existing
+                if conflict == "fail":
+                    raise PlatformConflictError(f"name already exists: {candidate}")
+                if conflict == "replace" and attempt == 0:
+                    raise PlatformConflictError(f"replace target: {existing.file_id}")
+                continue
+            stored = record.model_copy(
+                update={
+                    "original_name": candidate,
+                    "source_kind": source_kind.value,
+                    "catalog_id": catalog_id,
+                    "name_key": key,
+                    "company_id": company_id,
+                }
+            )
+            _ = await cls.set(stored)
+            return stored
+        raise PlatformConflictError(f"could not place {checked_name}")
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_storage_location(self, handler: SerializerFunctionWrapHandler) -> JsonObject:

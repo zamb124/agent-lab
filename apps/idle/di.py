@@ -1,28 +1,42 @@
 """DI idle_worker: очереди ``idle`` и ``a2a_push``."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
+from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.llm_models_service import LLMModelsService
-from core.clients.scheduler_client import SchedulerClient
+from core.billing.span_billing_settlement import SpanBillingSettlement
+from core.clients.redis_client import BrokerRedisClient
 from core.clients.service_client import ServiceClient
-from core.db.storage import SharedStorage
+from core.config.models import TasksConfig
 from core.di import recipe
 from core.di.boundary import http_di, task_di
 from core.di.platform import PlatformDi
 from core.files.purge import FilePurgeService
+from core.payments import PaymentService
+from core.redis_inventory.service import RedisInventoryService
+from core.scheduler.platform_schedules_gc import PlatformSchedulesGcService
 from core.short_links import ShortLinkService
 
 
 @recipe
-def scheduler_client(service_client: ServiceClient) -> SchedulerClient:
-    return SchedulerClient(service_client=service_client)
+async def broker_redis_client(tasks: TasksConfig) -> AsyncIterator[BrokerRedisClient]:
+    if tasks.broker_url.strip() == "":
+        raise ValueError("tasks.broker_url is required")
+    client = BrokerRedisClient(tasks.broker_url)
+    yield client
+    await client.close()
 
 
-class IdleDi(PlatformDi, recipes=(scheduler_client,)):
+class IdleDi(PlatformDi, recipes=(broker_redis_client,)):
     file_purge_service: FilePurgeService
     llm_models_service: LLMModelsService
+    payment_service: PaymentService
+    platform_free_models_cache: PlatformFreeModelsCache
+    platform_schedules_gc_service: PlatformSchedulesGcService
+    redis_inventory_service: RedisInventoryService
     service_client: ServiceClient
-    shared_storage: SharedStorage
+    span_billing_settlement: SpanBillingSettlement
     short_link_service: ShortLinkService
 
 

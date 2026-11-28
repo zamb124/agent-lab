@@ -31,11 +31,10 @@ from apps.sync.models.company_members import CompanyMemberRead
 from apps.sync.models.message import SyncMessage
 from apps.sync.models.threads import SyncThread
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
-from apps.sync.ws_presence import batch_peer_presence
+from apps.sync.ws_presence import SyncPresenceService
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
-from core.config import get_settings
 from core.events import publish_events
 from core.logging import get_logger
 from core.models.identity_models import Company, User
@@ -102,8 +101,8 @@ async def _update_channel_row(
         entity.transcribe_voice_messages = data["transcribe_voice_messages"]
     if "speech_to_chat_enabled" in data:
         entity.speech_to_chat_enabled = data["speech_to_chat_enabled"]
-    _ = await entity.save(using="sync")
-    return channel_read_entity_minimal(entity)
+    saved = await SyncChannel.save_changed(entity)
+    return channel_read_entity_minimal(saved)
 
 
 async def _find_existing_direct_for_pair(
@@ -123,7 +122,7 @@ async def _find_existing_direct_for_pair(
         offset=0,
     )
     for ch in candidates:
-        if ch.type != ChannelType.DIRECT.value:
+        if ch.channel_type != ChannelType.DIRECT.value:
             continue
         if ch.namespace != namespace:
             continue
@@ -205,7 +204,7 @@ async def _create_channel_row(
         channel_id=channel_id,
         company_id=company_id,
         namespace=namespace,
-        type=body.type.value,
+        channel_type=body.type.value,
         name=body.name,
         is_private=body.is_private,
         created_at=datetime.now(tz=UTC),
@@ -251,10 +250,12 @@ class SyncChannelService:
         authz: AuthzService,
         channel_access: SyncChannelAccessService,
         namespaces: NamespaceService,
+        presence: SyncPresenceService,
     ) -> None:
         self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
         self._namespaces: NamespaceService = namespaces
+        self._presence: SyncPresenceService = presence
 
     async def filter_visible(
         self,
@@ -572,14 +573,8 @@ class SyncChannelService:
         all_member_uids = [uid for uid in company.members if uid != user_id]
         total = len(all_member_uids)
         member_uids = all_member_uids[offset : offset + limit]
-        settings = get_settings()
-        redis_url = settings.database.redis_url
-        if not redis_url:
-            raise WsCommandError(
-                "internal", "database.redis_url is not set.", error_code="internal"
-            )
         presence_map, users_by_id = await asyncio.gather(
-            batch_peer_presence(redis_url, member_uids),
+            self._presence.peer_presence(member_uids),
             User.get_many(member_uids),
         )
         items: list[CompanyMemberRead] = []

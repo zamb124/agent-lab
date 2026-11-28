@@ -69,12 +69,12 @@ export class DashboardStatTile extends PlatformElement {
                 color: var(--tile-tone);
                 flex-shrink: 0;
             }
-            .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+            .body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
             .label {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
             }
             .value {
                 font-size: var(--text-xl);

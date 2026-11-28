@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.db.models.rag import DocumentProcessingStatus
+from core.rag.models import DocumentProcessingStatus
 
 
 @pytest.mark.asyncio

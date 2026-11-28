@@ -36,17 +36,15 @@ from apps.sync.models.calls import (
 )
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channels import ChannelType
-from apps.sync.realtime.speech_to_chat_workflow import stop_speech_egresses_for_call_room
-from apps.sync.services.livekit_client import LiveKitClient
+from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
+from apps.sync.services.livekit_client import livekit_client
 from apps.sync.services.livekit_usage_spans import trace_livekit_room_session_usage
-from apps.sync.services.message_service import SyncMessageService
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
-from core.config import get_settings
+from core.config.models import CallsConfig
 from core.events.contract import PlatformEvent
-from core.files.service import FilesService
 from core.logging import get_logger
 from core.models.identity_models import User
 
@@ -129,6 +127,7 @@ async def handle_call_invite(
     channel_access: SyncChannelAccessService,
     authz: AuthzService,
     billing_service: BillingService,
+    calls: CallsConfig,
     resolve_user: bool = False,
 ) -> tuple[CallRead, list[PlatformEvent]]:
     """Создаёт звонок и событие call.incoming только для участников канала."""
@@ -156,16 +155,8 @@ async def handle_call_invite(
 
     livekit_room_name: str | None = None
     if mode == "sfu":
-        settings = get_settings()
-        lk = LiveKitClient(
-            url=settings.calls.livekit_url,
-            api_key=settings.calls.livekit_api_key,
-            api_secret=settings.calls.livekit_api_secret,
-            billing_service=billing_service,
-        )
-        persistent = await SyncCallLink.find_persistent_for_channel(
-            company_id, payload.channel_id
-        )
+        lk = livekit_client(calls, billing_service)
+        persistent = await SyncCallLink.find_persistent_for_channel(company_id, payload.channel_id)
         if persistent is not None:
             # Та же комната, что у гостевой ссылки без call_id (join / op_calls_join_accept).
             livekit_room_name = f"link-{persistent.link_token[:16]}"
@@ -212,7 +203,7 @@ async def handle_call_invite(
         if creator is not None:
             caller_display_name = creator.name
     channel_display_name: str | None = None
-    if ch_entity.type != ChannelType.DIRECT.value:
+    if ch_entity.channel_type != ChannelType.DIRECT.value:
         raw_name = ch_entity.name
         if isinstance(raw_name, str) and raw_name.strip() != "":
             channel_display_name = raw_name
@@ -223,7 +214,7 @@ async def handle_call_invite(
         recipient_user_ids=member_ids,
         initiator_user_id=actor_user_id,
         caller_display_name=caller_display_name,
-        incoming_channel_kind=ch_entity.type,
+        incoming_channel_kind=ch_entity.channel_type,
         channel_display_name=channel_display_name,
     )
 
@@ -263,23 +254,25 @@ async def handle_call_accept(
         await SyncCall.require_company_call(payload.call_id, company_id), participants
     )
 
-    recipients = await _call_event_recipients(
-        channel_access, channel_id=call.channel_id
+    recipients = await _call_event_recipients(channel_access, channel_id=call.channel_id)
+    return (
+        call_read,
+        [
+            event_call_accepted(
+                payload.call_id,
+                actor_user_id,
+                company_id=company_id,
+                recipient_user_ids=recipients,
+            ),
+            event_call_participant_joined(
+                payload.call_id,
+                actor_user_id,
+                company_id=company_id,
+                recipient_user_ids=recipients,
+            ),
+        ],
+        bool(became_active and was_ringing),
     )
-    return call_read, [
-        event_call_accepted(
-            payload.call_id,
-            actor_user_id,
-            company_id=company_id,
-            recipient_user_ids=recipients,
-        ),
-        event_call_participant_joined(
-            payload.call_id,
-            actor_user_id,
-            company_id=company_id,
-            recipient_user_ids=recipients,
-        ),
-    ], bool(became_active and was_ringing)
 
 
 async def handle_call_decline(
@@ -300,9 +293,7 @@ async def handle_call_decline(
     participants = await SyncCallParticipant.list_unordered_for_call(payload.call_id)
     call_read = call_read_from_entities(call, participants)
 
-    recipients = await _call_event_recipients(
-        channel_access, channel_id=call.channel_id
-    )
+    recipients = await _call_event_recipients(channel_access, channel_id=call.channel_id)
     return call_read, [
         event_call_declined(
             payload.call_id,
@@ -319,9 +310,9 @@ async def handle_call_hangup(
     actor_user_id: str,
     company_id: str,
     channel_access: SyncChannelAccessService,
-    files_service: FilesService,
-    message_service: SyncMessageService,
+    speech_to_chat_poll: SpeechToChatPoll,
     billing_service: BillingService,
+    calls: CallsConfig,
 ) -> tuple[CallRead, list[PlatformEvent], bool]:
     """Третий элемент: звонок полностью завершён (последний участник вышел)."""
     call = await SyncCall.require_company_call(payload.call_id, company_id)
@@ -340,9 +331,7 @@ async def handle_call_hangup(
     participants = await SyncCallParticipant.list_unordered_for_call(payload.call_id)
     active_count = sum(1 for p in participants if p.status == "joined")
 
-    recipients = await _call_event_recipients(
-        channel_access, channel_id=call.channel_id
-    )
+    recipients = await _call_event_recipients(channel_access, channel_id=call.channel_id)
     events: list[PlatformEvent] = [
         event_call_participant_left(
             payload.call_id,
@@ -356,22 +345,13 @@ async def handle_call_hangup(
     if active_count == 0:
         await SyncCall.mark_call_status(payload.call_id, "ended", ended_at=now)
         if call.mode == "sfu" and call.livekit_room_name:
-            await stop_speech_egresses_for_call_room(
+            await speech_to_chat_poll.stop_egresses(
                 call_id=payload.call_id,
                 company_id=company_id,
                 room_name=call.livekit_room_name,
                 actor_user_id=actor_user_id,
-                files_service=files_service,
-                message_service=message_service,
-                billing_service=billing_service,
             )
-            settings = get_settings()
-            lk = LiveKitClient(
-                url=settings.calls.livekit_url,
-                api_key=settings.calls.livekit_api_key,
-                api_secret=settings.calls.livekit_api_secret,
-                billing_service=billing_service,
-            )
+            lk = livekit_client(calls, billing_service)
             try:
                 await lk.delete_room(
                     call.livekit_room_name,
@@ -380,7 +360,11 @@ async def handle_call_hangup(
                 )
             except TwirpError as exc:
                 if exc.code in (TwirpErrorCode.NOT_FOUND, TwirpErrorCode.FAILED_PRECONDITION):
-                    logger.warning("sync.livekit.delete_room.room.code", room=call.livekit_room_name, code=exc.code)
+                    logger.warning(
+                        "sync.livekit.delete_room.room.code",
+                        room=call.livekit_room_name,
+                        code=exc.code,
+                    )
                 else:
                     raise
             except aiohttp.ClientError as exc:

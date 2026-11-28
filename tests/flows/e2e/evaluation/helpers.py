@@ -33,7 +33,7 @@ async def create_echo_flow(client: AsyncClient, flow_id: str) -> None:
             "entry": "echo",
             "nodes": {
                 "echo": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": (
                         "async def run(args, state):\n"
                         "    content = state['content']\n"
@@ -91,7 +91,7 @@ async def ensure_judge_and_tester_nodes(
     tester_llm: Mapping[str, object] | None = None,
 ) -> None:
     judge_node: dict[str, object] = {
-        "type": "llm_node",
+        "node_type": "llm_node",
         "name": "Evaluation Judge",
         "prompt": judge_prompt,
         "store": {"evaluation_role": "judge"},
@@ -99,7 +99,7 @@ async def ensure_judge_and_tester_nodes(
     if judge_llm is not None:
         judge_node["llm"] = dict(judge_llm)
     tester_node: dict[str, object] = {
-        "type": "llm_node",
+        "node_type": "llm_node",
         "name": "Evaluation Tester",
         "prompt": tester_prompt,
         "store": {"evaluation_role": "tester"},

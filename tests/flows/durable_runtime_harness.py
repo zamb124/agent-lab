@@ -140,7 +140,7 @@ async def run_node(
 
 
 def _node_type(config: JsonObject) -> str:
-    node_type = config.get("type")
+    node_type = config.get("node_type")
     if not isinstance(node_type, str) or not node_type.strip():
-        raise ValueError("node.config.type must be a non-empty string")
+        raise ValueError("node.config.node_type must be a non-empty string")
     return node_type

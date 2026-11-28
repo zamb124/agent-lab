@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 from apps.flows.config import FlowSettings, get_settings  # noqa: E402
-from apps.flows.di import FlowsDi  # noqa: E402
+from apps.flows.di import FlowsDi, bind_browser_preview_sessions  # noqa: E402
 from apps.flows.realtime.command_router import FLOWS_OPERATIONS  # noqa: E402
 from apps.flows.src.api import (  # noqa: E402
     a2a_router,
@@ -35,26 +35,10 @@ from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
 from apps.flows.src.api.v1.llm_proxy import router as llm_proxy_router  # noqa: E402
 from apps.flows.src.llm_proxy import proxy as llm_proxy  # noqa: E402
 from apps.flows.src.middleware.embed_dynamic_cors import EmbedDynamicCorsMiddleware  # noqa: E402
-from apps.flows.src.services.demo_company_variables import seed_demo_company_variables  # noqa: E402
 from apps.flows.src.services.flow_access_service import FlowAccessService  # noqa: E402
 from apps.flows.src.services.flow_factory import FlowFactory  # noqa: E402
-from apps.flows.src.services.flows_loader import (  # noqa: E402
-    load_flows_to_db,
-    load_tools_to_db,
-)
-from apps.flows.src.services.hitl_demo_queue import (  # noqa: E402
-    ensure_example_hitl_queue,
-    hitl_demo_operator_user_ids,
-)
 from apps.flows.src.services.landing_bundle_dev_sync import (  # noqa: E402
     sync_landing_public_demo_flows_from_bundles,
-)
-from apps.flows.src.services.mcp_sync import (  # noqa: E402
-    ensure_default_mcp_servers_for_company,
-    sync_auto_mcp_servers_for_company,
-)
-from apps.flows.src.services.platform_assistant_skills import (  # noqa: E402
-    seed_platform_assistant_skills,
 )
 from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW  # noqa: E402
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate  # noqa: E402
@@ -62,37 +46,20 @@ from apps.flows.src.triggers.dev_polling import start_dev_polling, stop_dev_poll
 from core.api.integrations import set_flow_resume_handler  # noqa: E402
 from core.app import create_service_app  # noqa: E402
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir  # noqa: E402
-from core.authz.service import AuthzService  # noqa: E402
-from core.clients.llm.mock import (  # noqa: E402
-    configure_mock_llm_redis,
-    get_or_create_global_mock_llm,
-)
+from core.clients.llm.mock import get_or_create_global_mock_llm  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
-from core.context import reset_context, set_context  # noqa: E402
-from core.db.advisory_lock import session_advisory_lock  # noqa: E402
-from core.db.storage import SharedStorage  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
-from core.identity.company_membership import ensure_system_actor_membership  # noqa: E402
 from core.logging import get_logger  # noqa: E402
-from core.models.context_models import Context  # noqa: E402
-from core.models.i18n_models import Language  # noqa: E402
-from core.models.identity_models import Company, User  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
 from core.tasks import enqueue  # noqa: E402
-from core.variables.service import VariablesService  # noqa: E402
 from core.websocket import WsCommandError  # noqa: E402
-from core.worktracker.service import WorkItemService  # noqa: E402
 
 # side-effect: register platform event catalog types
 _ = importlib.import_module("apps.flows.src.events")
 
 logger = get_logger(__name__)
-
-_BUNDLE_SEED_LOCK_KEY = "flows.bundle_seed"
-# Воркер ждёт, пока другой процесс сидирует каталог bundles.
-_BUNDLE_SEED_LOCK_WAIT_SECONDS = 300.0
 
 # CORS для A2A/embed с другого порта (CRM :8003 → flows :8001): credentials несовместимы с Allow-Origin: *.
 _FLOWS_DEV_CORS_ORIGIN_REGEX = (
@@ -100,100 +67,6 @@ _FLOWS_DEV_CORS_ORIGIN_REGEX = (
     r"|"
     r"^https?://([a-z0-9-]+\.)*lvh\.me(:\d+)?$"
 )
-
-
-async def seed_testing_bundle(
-    shared_storage: SharedStorage,
-    files_service: FilesService,
-    flow_access_service: FlowAccessService,
-    variables_service: VariablesService,
-    authz_service: AuthzService,
-    work_item_service: WorkItemService,
-) -> None:
-    """Сид каталога flows для тест-контура: маркер до лока, повторная проверка внутри.
-
-    Запускается из ``boot_flows`` (self-healing) и из ``scripts.testing.service_seed``
-    в ``stack up`` — там он один раз готовит данные до спауна N granian-воркеров,
-    иначе каждый воркер встаёт в очередь на ``pg_advisory_lock``.
-    """
-    system_context = Context(
-        user=User(user_id="system", name="System", groups=["admin"]),
-        host="system",
-        session_id="system-startup",
-        channel="system",
-        language=Language.RU,
-        active_company=Company(
-            company_id="system",
-            name="System",
-            subdomain="system",
-        ),
-        user_companies=[],
-        trace_id="system:startup",
-    )
-    startup_context = set_context(system_context)
-    try:
-        seed_marker = await shared_storage.get("flows:testing_bundle_seed")
-        if seed_marker == "done":
-            logger.info("flows.startup.seed_already_done")
-            return
-        async with session_advisory_lock(
-            get_settings().database.flows_url, _BUNDLE_SEED_LOCK_KEY, wait_timeout=_BUNDLE_SEED_LOCK_WAIT_SECONDS
-        ):
-            # Пока ждали лок, сид мог завершить другой процесс — повторная проверка.
-            seed_marker = await shared_storage.get("flows:testing_bundle_seed")
-            if seed_marker == "done":
-                logger.info("flows.startup.seed_already_done")
-                return
-            # Гранты системного актора — roster + FGA вместе: FGA-only грант
-            # стирается roster-sync'ом (middleware рождает system с ролью guest).
-            await ensure_system_actor_membership(authz=authz_service, company_id="system")
-            loaded_tools = await load_tools_to_db(
-                flow_access_service=flow_access_service,
-            )
-            logger.info("flows.startup.tools_loaded", tools=loaded_tools)
-            logger.info("flows.bundles.testing.true")
-            loaded_flow_ids = await load_flows_to_db(
-                flow_access_service,
-                files_service=files_service,
-            )
-            logger.info("flows.startup.flows_loaded", flow_ids=loaded_flow_ids)
-            try:
-                _ = await ensure_default_mcp_servers_for_company()
-                synced = await sync_auto_mcp_servers_for_company(
-                    variables_service=variables_service,
-                    flow_access_service=flow_access_service,
-                )
-                logger.info(
-                    "flows.mcp.system.servers.tools",
-                    servers=synced["servers"],
-                    tools=synced["tools"],
-                )
-            except Exception as mcp_err:
-                logger.warning("flows.mcp", mcp_err=mcp_err, exc_info=True)
-            seeded_variables = await seed_demo_company_variables(
-                variables_service,
-                "system",
-            )
-            logger.info("flows.system.count", count=seeded_variables)
-            seeded_skills = await seed_platform_assistant_skills(
-                files_service,
-                "system",
-            )
-            logger.info("flows.platform_assistant", count=seeded_skills)
-            stored_company = await Company.get("system")
-            member_user_ids = (
-                await hitl_demo_operator_user_ids(authz_service, "system")
-                if stored_company is not None
-                else []
-            )
-            await ensure_example_hitl_queue(
-                work_item_service,
-                "system",
-                member_user_ids=member_user_ids,
-            )
-            _ = await shared_storage.set("flows:testing_bundle_seed", '"done"')
-    finally:
-        reset_context(startup_context)
 
 
 async def boot_flows(
@@ -270,15 +143,12 @@ async def boot_flows(
     # Production/dev system bootstrap: idle_worker → POST /internal/company/init → flows_worker.
     # Тяжёлый company/MCP init в HTTP-процессе flows запрещён (healthcheck + ownership).
     # Каталог и системные данные в тест-контуре сеет один процесс —
-    # scripts.testing.service_seed в stack up (peers secrets/realtime должны быть
-    # живы: на спаде старта сид не завершается и каждый из N воркеров встаёт на
-    # pg_advisory_lock). Воркеры сами не сеют и не ждут.
+    # scripts.testing.service_seed в stack up. Воркеры сами не сеют.
 
     if is_testing():
         logger.info("flows.llm.testing")
 
-        _ = get_or_create_global_mock_llm("mock-gpt-4")
-        _ = configure_mock_llm_redis(redis_client)
+        _ = get_or_create_global_mock_llm("mock-gpt-4", redis_client=redis_client)
         logger.info("flows.mockllm.redis.taskiq.worker")
 
     # Telegram Dev Polling (только в development)
@@ -319,7 +189,7 @@ app = create_service_app(
     FlowsDi,
     database="flows_url",
     operations=FLOWS_OPERATIONS,
-    lifecycle=(recipe(bound_tool_authz_gate), recipe(boot_flows)),
+    lifecycle=(bind_browser_preview_sessions, recipe(bound_tool_authz_gate), recipe(boot_flows)),
     services_spa_index=_UI_STATIC_PATH / "index.html",
     routers=[
         api_v1_router,

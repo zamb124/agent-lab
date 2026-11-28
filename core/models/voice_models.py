@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
 from oxyde.exceptions import IntegrityError
-from oxyde.queries.base import SupportsExecute
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from core.models.base import StrictBaseModel
@@ -94,22 +92,6 @@ class CompanyVoiceProvider(PlatformModel):
         return payload
 
     @override
-    async def save(
-        self,
-        *,
-        client: SupportsExecute | None = None,
-        using: str | None = None,
-        update_fields: Iterable[str] | None = None,
-    ) -> Self:
-        if self.company_voice_provider_id == "":
-            if self.company_id == "" or self.provider == "":
-                raise ValueError("company_id and provider are required")
-            self.company_voice_provider_id = f"{self.company_id}:{self.kind}"
-            self.updated_at = datetime.now(timezone.utc)
-            return await type(self).objects.create(instance=self, client=client, using=using)
-        return await super().save(client=client, using=using, update_fields=update_fields)
-
-    @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
         if self.company_id == "" or self.provider == "":
@@ -168,7 +150,7 @@ class CompanyVoiceProvider(PlatformModel):
                 updated_at=now,
             )
             try:
-                _ = await created.save()
+                _ = await cls.objects.create(instance=created)
             except IntegrityError:
                 raced = await cls.by_kind(company_id=company_id, kind=kind)
                 if raced is None:

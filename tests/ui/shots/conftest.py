@@ -278,6 +278,18 @@ async def shots_shop_di(setup_database_before_tests):
 
 
 @pytest_asyncio.fixture(scope="session")
+async def shots_stock_di(setup_database_before_tests):
+    """Session-вариант ``stock_di``: init виртуальных локаций компании в-процессе."""
+    from apps.stock.di import StockDi
+    from apps.stock.main import app as stock_app
+    from core.di import require_di
+
+    _ = setup_database_before_tests
+    async with stock_app.router.lifespan_context(stock_app):
+        yield require_di(stock_app, StockDi)
+
+
+@pytest_asyncio.fixture(scope="session")
 async def geo_directory_ready(setup_database_before_tests) -> None:
     """micro.osm импортирован: тот же тик, что у geo-e2e, через живого geo_worker."""
     from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
@@ -311,6 +323,7 @@ async def marketing_seeded(
     auth_token_system: str,
     auth_token_system_user2: str,
     shots_shop_di,
+    shots_stock_di,
     shop_worker,
     geo_directory_ready,
 ) -> dict[str, object]:
@@ -321,7 +334,8 @@ async def marketing_seeded(
         shots_shop_di, company_id=ui_e2e_company_id(), token=auth_token_system
     )
     seeds = await seed_content.seed_service_content(
-        token=auth_token_system, member_token=auth_token_system_user2
+        token=auth_token_system, member_token=auth_token_system_user2,
+        stock_di=shots_stock_di,
     )
     failed = {
         key: res["error"]

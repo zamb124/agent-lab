@@ -18,6 +18,7 @@ from core.ai.company_settings import CompanyAIProviders, CompanyCustomOpenAIComp
 from core.ai.free_pool import (
     PLATFORM_FREE_MODELS_CACHE_KEY,
     PlatformFreeModelRecord,
+    PlatformFreeModelsCache,
     serialize_platform_free_models,
 )
 from core.ai.llm_models_service import LLMModelsService
@@ -28,6 +29,9 @@ from core.ai.providers import (
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     AICapability,
 )
+from core.clients.redis_client import RedisClient
+from core.clients.scheduler_client import SchedulerClient
+from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.config.models import (
     BothubProviderConfig,
@@ -142,9 +146,18 @@ async def test_linnex_llm_models_are_virtual_and_not_read_from_repository(
             assert restored is True
 
 
-def test_configured_providers_follow_canonical_provider_order(monkeypatch):
-    settings = SimpleNamespace(
-        llm=LLMConfig(
+def _models_service(llm: LLMConfig) -> LLMModelsService:
+    live = get_settings()
+    settings = SimpleNamespace(llm=llm)
+    return LLMModelsService(
+        SchedulerClient(ServiceClient()),
+        PlatformFreeModelsCache(RedisClient(live.database.redis_url), live),
+        settings,
+    )
+
+
+def test_configured_providers_follow_canonical_provider_order():
+    service = _models_service(LLMConfig(
             openrouter=OpenRouterProviderConfig(api_key="test-key"),
             bothub=BothubProviderConfig(api_key="test-key"),
             groq=GroqProviderConfig(api_key="test-key"),
@@ -163,24 +176,20 @@ def test_configured_providers_follow_canonical_provider_order(monkeypatch):
             platform_free_pool=PlatformFreePoolConfig(enabled=True),
         )
     )
-    monkeypatch.setattr("core.ai.llm_models_service.get_settings", lambda: settings)
-
-    assert LLMModelsService.get_configured_providers() == [
+    assert service.get_configured_providers() == [
         LINNEX_LLM_PROVIDER,
         *OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     ]
 
 
-def test_linnex_llm_available_with_account_free_tier_provider(monkeypatch):
-    settings = SimpleNamespace(
-        llm=LLMConfig(
+def test_linnex_llm_available_with_account_free_tier_provider():
+    service = _models_service(
+        LLMConfig(
             groq=GroqProviderConfig(api_key="test-key"),
             platform_free_pool=PlatformFreePoolConfig(enabled=True),
         )
     )
-    monkeypatch.setattr("core.ai.llm_models_service.get_settings", lambda: settings)
-
-    assert LLMModelsService.get_configured_providers() == [
+    assert service.get_configured_providers() == [
         LINNEX_LLM_PROVIDER,
         "groq",
     ]

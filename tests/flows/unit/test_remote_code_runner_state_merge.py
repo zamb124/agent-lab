@@ -23,7 +23,7 @@ def _minimal_state() -> ExecutionState:
 def test_merge_returned_state_fields_ignores_node_history_echo() -> None:
     state = _minimal_state()
     state.node_history["search_answer"] = {
-        "type": "llm_node",
+        "node_type": "llm_node",
         "calls": [{"response": "answer"}],
     }
     state["search_user_query"] = "gamemarkt"

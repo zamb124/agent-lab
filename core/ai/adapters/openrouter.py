@@ -5,9 +5,9 @@ from typing import override
 from core.ai.adapters.catalog_base import string_headers_json
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
 from core.ai.models import AIModelRecord, AIRuntimeEndpoint, ArtificialAnalysisIndices
+from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import AICapability
 from core.ai.scoring import normalize_aa_model_slug
-from core.config import BaseSettings
 from core.config.llm_openai_compat import resolve_provider_openai_v1_base_url
 from core.types import JsonValue, require_json_object
 
@@ -66,7 +66,7 @@ def parse_artificial_analysis_payload(payload: JsonValue) -> dict[str, Artificia
 
 
 class OpenRouterModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
-    def __init__(self, settings: BaseSettings | None = None) -> None:
+    def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("openrouter", settings)
 
     def _extract_embedding_model_records(self, payload: JsonValue) -> list[AIModelRecord]:

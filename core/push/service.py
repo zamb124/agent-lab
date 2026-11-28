@@ -26,15 +26,13 @@ class WebPushService:
         vapid_public_key: str,
         vapid_email: str,
     ) -> None:
+        if vapid_private_key.strip() == "" or vapid_public_key.strip() == "":
+            raise ValueError("WebPushService requires vapid_private_key and vapid_public_key")
+        if vapid_email.strip() == "":
+            raise ValueError("WebPushService requires vapid_email")
         self.vapid_private_key: str = vapid_private_key
         self.vapid_public_key: str = vapid_public_key
         self.vapid_claims: dict[str, str | int] = {"sub": f"mailto:{vapid_email}"}
-        self._initialized: bool = bool(vapid_private_key and vapid_public_key)
-
-    @property
-    def is_configured(self) -> bool:
-        """Проверка конфигурации VAPID"""
-        return self._initialized
 
     async def send_push(
         self,
@@ -52,10 +50,6 @@ class WebPushService:
         Возвращает:
             True если успешно, False если ошибка или подписка истекла
         """
-        if not self._initialized:
-            logger.warning("push.webpushservice")
-            return False
-
         payload: JsonObject = {
             "title": title,
             "message": message,
@@ -134,27 +128,3 @@ class WebPushService:
                 expired_endpoints.append(subscription.endpoint)
 
         return expired_endpoints
-
-
-# Глобальный инстанс
-_web_push_service: WebPushService | None = None
-
-
-def init_web_push_service(
-    vapid_private_key: str,
-    vapid_public_key: str,
-    vapid_email: str,
-) -> WebPushService:
-    """Инициализация глобального сервиса"""
-    global _web_push_service
-    _web_push_service = WebPushService(
-        vapid_private_key=vapid_private_key,
-        vapid_public_key=vapid_public_key,
-        vapid_email=vapid_email,
-    )
-    return _web_push_service
-
-
-def get_web_push_service() -> WebPushService | None:
-    """Получить глобальный сервис"""
-    return _web_push_service

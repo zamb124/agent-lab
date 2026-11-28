@@ -253,10 +253,10 @@ class MailPatchBindingArgs(_BindingArgs):
 class MailHealthcheckArgs(_BindingArgs):
     password: str | None = Field(default=None, description="Новый пароль вместо сохранённого.")
     imap_host: str | None = Field(default=None, description="IMAP-сервер override.")
-    imap_port: int | None = Field(default=None, ge=1, le=65535)
+    imap_port: int | None = Field(default=None, ge=1, le=65535, description="IMAP-порт override.")
     smtp_host: str | None = Field(default=None, description="SMTP-сервер override.")
-    smtp_port: int | None = Field(default=None, ge=1, le=65535)
-    use_ssl: bool | None = Field(default=None)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535, description="SMTP-порт override.")
+    use_ssl: bool | None = Field(default=None, description="SSL override для IMAP и SMTP.")
 
 
 class MailAddMemberArgs(_BindingArgs):
@@ -289,8 +289,8 @@ class MailSearchMessagesArgs(_BindingArgs):
     folder: str | None = Field(
         default=None, description="Ограничить папкой; пусто — по всем."
     )
-    limit: int = Field(default=50, ge=1, le=200)
-    cursor: str | None = Field(default=None)
+    limit: int = Field(default=50, ge=1, le=200, description="Размер страницы.")
+    cursor: str | None = Field(default=None, description="Курсор пагинации из next_cursor.")
 
 
 class MailAttachmentArgs(StrictBaseModel):
@@ -344,8 +344,8 @@ class MailSaveDraftArgs(_BindingArgs):
     body_text: str = Field(default="", description="Текстовая версия.")
     body_html: str | None = Field(default=None, description="HTML-версия.")
     uid: str | None = Field(default=None, description="UID черновика для замены.")
-    in_reply_to: str | None = Field(default=None)
-    references: str | None = Field(default=None)
+    in_reply_to: str | None = Field(default=None, description="In-Reply-To Message-ID.")
+    references: str | None = Field(default=None, description="References header.")
 
     @field_validator("to_addresses", mode="before")
     @classmethod

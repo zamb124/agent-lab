@@ -145,7 +145,7 @@ async def _enqueue_channel_message_notifications(
     if entity is None:
         raise ValueError(f"Channel {channel_id} not found.")
     preview = _notification_preview_from_message(message)
-    is_direct = entity.type == ChannelType.DIRECT.value
+    is_direct = entity.channel_type == ChannelType.DIRECT.value
     if is_direct:
         title = message.sender.display_name
     else:
@@ -518,7 +518,7 @@ async def send_message_with_side_effects(
         message,
         company_id=company_id,
         recipient_user_ids=recipients,
-        channel_type=channel_entity.type,
+        channel_type=channel_entity.channel_type,
         local_id=body.local_id if body.local_id else None,
     )
     events: list[PlatformEvent] = [created_event]
@@ -902,7 +902,7 @@ class SyncMessageService:
                     forwarded_message,
                     company_id=company_id,
                     recipient_user_ids=recipients,
-                    channel_type=dst_ch.type,
+                    channel_type=dst_ch.channel_type,
                 ),
             ]
         )

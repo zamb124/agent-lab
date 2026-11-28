@@ -210,14 +210,14 @@ def _text_chat_record(record: AIModelRecord) -> bool:
 
 
 def _record_max_tokens(record: AIModelRecord) -> int | None:
-    raw_top_provider = record.raw.get("top_provider")
+    raw_top_provider = record.payload.get("top_provider")
     if isinstance(raw_top_provider, dict):
         top_provider = raw_top_provider
         value = _json_int(top_provider.get("max_completion_tokens"))
         if value is not None:
             return value
     for key in ("maxTokens", "max_tokens", "max_completion_tokens", "outputTokenLimit"):
-        value = _json_int(record.raw.get(key))
+        value = _json_int(record.payload.get(key))
         if value is not None:
             return value
     return None
@@ -437,13 +437,6 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
     return records
 
 
-async def read_platform_free_model_records(
-    redis_client: RedisClient,
-) -> list[PlatformFreeModelRecord]:
-    raw_cache_payload = await redis_client.get(PLATFORM_FREE_MODELS_CACHE_KEY)
-    return parse_platform_free_models(raw_cache_payload)
-
-
 def linnex_llms_model_options_from_records(
     records: Iterable[PlatformFreeModelRecord],
 ) -> list[JsonObject]:
@@ -479,32 +472,6 @@ def linnex_llms_model_options_from_records(
     return items
 
 
-async def read_linnex_llms_model_options(
-    redis_client: RedisClient,
-) -> list[JsonObject]:
-    return linnex_llms_model_options_from_records(
-        await read_platform_free_model_records(redis_client)
-    )
-
-
-async def _write_platform_free_models_cache(
-    redis_client: RedisClient,
-    settings: BaseSettings,
-    records: Sequence[PlatformFreeModelRecord],
-) -> None:
-    if not records:
-        raise RuntimeError(
-            'platform free-models: empty records — Redis cache is not overwritten'
-        )
-    redis_ok = await redis_client.set(
-        PLATFORM_FREE_MODELS_CACHE_KEY,
-        serialize_platform_free_models(records),
-        ttl=settings.llm.platform_free_pool.cache_ttl_seconds,
-    )
-    if not redis_ok:
-        raise RuntimeError('failed to write platform free-models cache to Redis')
-
-
 def _cache_result_payload(
     records: Sequence[PlatformFreeModelRecord],
     *,
@@ -523,57 +490,97 @@ def _cache_result_payload(
     }
 
 
-async def refresh_platform_free_models_cache(
-    redis_client: RedisClient,
-    settings: BaseSettings,
-) -> JsonObject:
-    overlays = platform_model_score_overlays(
-        await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
-    )
-    artificial_analysis = await fetch_artificial_analysis_indices(settings)
-    records = await fetch_platform_free_model_records(
-        settings,
-        overlays=overlays,
-        artificial_analysis=artificial_analysis,
-        persist_artificial_analysis=True,
-    )
-    overlay_count = len(overlays)
-    await _write_platform_free_models_cache(redis_client, settings, records)
-    logger.info(
-        "platform_free_models.cache_refreshed",
-        count=len(records),
-        providers=sorted({record.provider for record in records}),
-        overlay_count=overlay_count,
-        ttl_seconds=settings.llm.platform_free_pool.cache_ttl_seconds,
-    )
-    return _cache_result_payload(records, overlay_count=overlay_count)
+class PlatformFreeModelsCache:
+    """Кэш кандидатов free-pool платформы в Redis процесса."""
 
+    def __init__(self, redis_client: RedisClient, settings: BaseSettings) -> None:
+        self._redis: RedisClient = redis_client
+        self._settings: BaseSettings = settings
 
-async def rescore_cached_platform_free_models(
-    redis_client: RedisClient,
-    settings: BaseSettings,
-    *,
-    overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
-) -> JsonObject:
-    resolved_overlays = (
-        overlays
-        if overlays is not None
-        else platform_model_score_overlays(
+    async def read_records(self) -> list[PlatformFreeModelRecord]:
+        return parse_platform_free_models(await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY))
+
+    async def read_linnex_llms_model_options(self) -> list[JsonObject]:
+        return linnex_llms_model_options_from_records(await self.read_records())
+
+    async def configured_catalog_records(self, capability: AICapability) -> list[AIModelRecord]:
+        records: list[AIModelRecord] = []
+        for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
+            if not provider_is_configured_for_free_pool(self._settings, provider_slug):
+                continue
+            provider_records = await AIModelRecord.list_unordered_by_provider_and_capability(
+                provider_slug,
+                capability,
+            )
+            records.extend(provider_records)
+        return records
+
+    async def scored_free_pool_records(
+        self,
+        overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
+    ) -> list[PlatformFreeModelRecord]:
+        return await fetch_platform_free_model_records(self._settings, overlays=overlays)
+
+    async def _write(self, records: Sequence[PlatformFreeModelRecord]) -> None:
+        if not records:
+            raise RuntimeError(
+                'platform free-models: empty records — Redis cache is not overwritten'
+            )
+        redis_ok = await self._redis.set(
+            PLATFORM_FREE_MODELS_CACHE_KEY,
+            serialize_platform_free_models(records),
+            ttl=self._settings.llm.platform_free_pool.cache_ttl_seconds,
+        )
+        if not redis_ok:
+            raise RuntimeError('failed to write platform free-models cache to Redis')
+
+    async def refresh(self) -> JsonObject:
+        settings = self._settings
+        overlays = platform_model_score_overlays(
             await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
         )
-    )
-    records = await fetch_platform_free_model_records(
-        settings,
-        overlays=resolved_overlays,
-    )
-    await _write_platform_free_models_cache(redis_client, settings, records)
-    logger.info(
-        "platform_free_models.cache_rescored",
-        count=len(records),
-        providers=sorted({record.provider for record in records}),
-        overlay_count=len(resolved_overlays),
-    )
-    return _cache_result_payload(records, overlay_count=len(resolved_overlays))
+        artificial_analysis = await fetch_artificial_analysis_indices(settings)
+        records = await fetch_platform_free_model_records(
+            settings,
+            overlays=overlays,
+            artificial_analysis=artificial_analysis,
+            persist_artificial_analysis=True,
+        )
+        overlay_count = len(overlays)
+        await self._write(records)
+        logger.info(
+            "platform_free_models.cache_refreshed",
+            count=len(records),
+            providers=sorted({record.provider for record in records}),
+            overlay_count=overlay_count,
+            ttl_seconds=settings.llm.platform_free_pool.cache_ttl_seconds,
+        )
+        return _cache_result_payload(records, overlay_count=overlay_count)
+
+    async def rescore(
+        self,
+        *,
+        overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
+    ) -> JsonObject:
+        resolved_overlays = (
+            overlays
+            if overlays is not None
+            else platform_model_score_overlays(
+                await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
+            )
+        )
+        records = await fetch_platform_free_model_records(
+            self._settings,
+            overlays=resolved_overlays,
+        )
+        await self._write(records)
+        logger.info(
+            "platform_free_models.cache_rescored",
+            count=len(records),
+            providers=sorted({record.provider for record in records}),
+            overlay_count=len(resolved_overlays),
+        )
+        return _cache_result_payload(records, overlay_count=len(resolved_overlays))
 
 
 __all__ = [
@@ -581,6 +588,7 @@ __all__ = [
     "PLATFORM_FREE_MODELS_CACHE_KEY",
     "PLATFORM_PAID_FALLBACK_SOURCE",
     "PlatformFreeModelRecord",
+    "PlatformFreeModelsCache",
     "catalog_record_map",
     "compute_platform_free_record_scores",
     "fetch_artificial_analysis_indices",
@@ -590,10 +598,6 @@ __all__ = [
     "platform_free_record_from_model_record",
     "platform_free_records_from_model_records",
     "linnex_llms_model_options_from_records",
-    "read_linnex_llms_model_options",
-    "read_platform_free_model_records",
-    "rescore_cached_platform_free_models",
-    "refresh_platform_free_models_cache",
     "serialize_platform_free_models",
     "sort_platform_free_records",
 ]

@@ -41,7 +41,7 @@ async def channel_read_from_entity(
     pids = entity.pinned_message_ids
     peer: UserBrief | None = None
     peer_last_read_at = None
-    if entity.type == ChannelType.DIRECT.value:
+    if entity.channel_type == ChannelType.DIRECT.value:
         member_ids = await channel_access.list_member_user_ids(entity.channel_id)
         others = [uid for uid in member_ids if uid != viewer_user_id]
         if len(others) >= 1:
@@ -59,7 +59,7 @@ async def channel_read_from_entity(
     return ChannelRead(
         channel_id=entity.channel_id,
         namespace=entity.namespace,
-        type=ChannelType(entity.type),
+        type=ChannelType(entity.channel_type),
         name=entity.name,
         is_private=entity.is_private,
         created_at=entity.created_at,
@@ -84,7 +84,7 @@ def channel_read_entity_minimal(entity: SyncChannel) -> ChannelRead:
     return ChannelRead(
         channel_id=entity.channel_id,
         namespace=entity.namespace,
-        type=ChannelType(entity.type),
+        type=ChannelType(entity.channel_type),
         name=entity.name,
         is_private=entity.is_private,
         created_at=entity.created_at,

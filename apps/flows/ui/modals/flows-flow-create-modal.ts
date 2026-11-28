@@ -66,7 +66,7 @@ const FLOW_PRESETS = Object.freeze([
             entry: 'agent',
             nodes: {
                 agent: {
-                    type: 'llm_node',
+                    node_type: 'llm_node',
                     name: 'Agent',
                     config: { prompt: 'You are a helpful AI agent.', tools: [], llm: {} },
                 },
@@ -84,12 +84,12 @@ const FLOW_PRESETS = Object.freeze([
             entry: 'start',
             nodes: {
                 start: {
-                    type: 'code',
+                    node_type: 'code',
                     name: 'Start',
                     config: { ...getBlankCodeNodeConfig(), code: 'async def run(args, state):\n    return state\n' },
                 },
                 end: {
-                    type: 'code',
+                    node_type: 'code',
                     name: 'End',
                     config: { ...getBlankCodeNodeConfig(), code: 'async def run(args, state):\n    return state\n' },
                 },
@@ -107,7 +107,7 @@ const FLOW_PRESETS = Object.freeze([
             entry: 'orchestrator',
             nodes: {
                 orchestrator: {
-                    type: 'llm_node',
+                    node_type: 'llm_node',
                     name: 'Orchestrator',
                     config: { prompt: 'You orchestrate sub-flows. Add sub-flow nodes in the editor.', tools: [], llm: {} },
                 },
@@ -125,11 +125,11 @@ const FLOW_PRESETS = Object.freeze([
             entry: 'compute',
             nodes: {
                 compute: {
-                    type: 'code',
+                    node_type: 'code',
                     name: 'Compute',
                     config: {
                         ...getBlankCodeNodeConfig(),
-                        code: 'async def run(args, state):\n    # TODO: write your logic\n    return state\n',
+                        code: 'async def run(args, state):\n    return state\n',
                     },
                 },
             },
@@ -146,11 +146,11 @@ const FLOW_PRESETS = Object.freeze([
             entry: 'start',
             nodes: {
                 start: {
-                    type: 'code',
+                    node_type: 'code',
                     name: 'Start',
                     config: {
                         ...getBlankCodeNodeConfig(),
-                        code: 'async def run(args, state):\n    # TODO: replace with remote_flow node in editor\n    return state\n',
+                        code: 'async def run(args, state):\n    return state\n',
                     },
                 },
             },

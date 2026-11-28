@@ -14,7 +14,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "name": "Демо-репетитор",
       "prompt": "prompts/main.md",
       "llm": {
@@ -28,7 +27,8 @@
         "create_file",
         "calculator"
       ],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [

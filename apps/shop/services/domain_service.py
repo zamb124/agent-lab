@@ -26,9 +26,7 @@ class DomainService:
 
     async def provision_domain(self, shop_domain_id: str) -> ShopDomain:
         """Проверить DNS и довести запись до ``active``; без DNS — ``awaiting_dns``."""
-        record = await ShopDomain.objects.filter(
-            shop_domain_id=shop_domain_id
-        ).get_or_none()
+        record = await ShopDomain.get_by_id(shop_domain_id)
         if record is None:
             raise PlatformNotFoundError("Domain not found", error_code="domain_not_found")
         if record.status == ShopDomainStatus.ACTIVE:

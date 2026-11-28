@@ -500,7 +500,7 @@ def _inspect_node(
         observed_at = observation_obj.get("observed_at")
     info = DataflowNodeInfo(
         node_id=node_id,
-        node_type=str(node.get("type") or ""),
+        node_type=str(node.get("node_type") or ""),
         input_mapping=input_rows,
         required_inputs=required_inputs,
         reads=reads,
@@ -538,7 +538,7 @@ def _infer_result_keys(node: JsonObject, observation: JsonValue = None) -> list[
                     api_response, "observation.output_state.api_response"
                 )
                 keys.update(key for key in api_response_obj if key)
-    node_type = str(node.get("type") or "")
+    node_type = str(node.get("node_type") or "")
     if node_type in {"llm_node", "flow", "remote_flow", "hitl_node"}:
         keys.add("response")
     if node_type in {
@@ -651,7 +651,7 @@ def _derive_required_inputs(
     Все несоответствия — advisory issues, они не блокируют сохранение.
     """
 
-    node_type = str(node.get("type") or "")
+    node_type = str(node.get("node_type") or "")
     mapped_targets = _input_mapping_targets(input_rows)
     local_variables = node.get("local_variables")
     local_keys: set[str] = (
@@ -908,7 +908,7 @@ def _inspect_reflection_reads(
     node: JsonObject,
     incoming: dict[str, DataflowStateDescriptor],
 ) -> list[DataflowConfigRead]:
-    if str(node.get("type") or "") != "reflection":
+    if str(node.get("node_type") or "") != "reflection":
         return []
     target_path = _reflection_target_state_path(node)
     if target_path is None:
@@ -937,7 +937,7 @@ def _inspect_code_reads(
     incoming: dict[str, DataflowStateDescriptor],
     issues: list[DataflowIssue],
 ) -> list[DataflowConfigRead]:
-    if str(node.get("type") or "") != "code":
+    if str(node.get("node_type") or "") != "code":
         return []
     contract = _code_contract_for_node(node)
     reads: list[DataflowConfigRead] = []
@@ -1000,7 +1000,7 @@ def _infer_node_writes(
     node: JsonObject,
     issues: list[DataflowIssue],
 ) -> list[DataflowStateDescriptor]:
-    node_type = str(node.get("type") or "")
+    node_type = str(node.get("node_type") or "")
     writes: list[DataflowStateDescriptor] = []
 
     def add(
@@ -1288,7 +1288,7 @@ def _infer_llm_tool_writes(
                     )
                 )
                 _append_write_issues(path, f"tool.{tool_name}.state_assignment", issues)
-        tool_type = str(raw_tool_obj.get("type") or "")
+        tool_type = raw_tool_obj.get("node_type")
         if tool_type in {"flow", "llm_node"} and not raw_tool_obj.get("code"):
             issues.append(
                 _issue(

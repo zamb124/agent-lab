@@ -64,10 +64,6 @@ export const mobileStickyHeaderSyncChatHostStyles = css`
             min-height: 0;
         }
 
-        :host .title {
-            font-size: var(--text-base);
-        }
-
         :host .subtitle {
             font-size: var(--text-xs);
             line-height: 1.2;

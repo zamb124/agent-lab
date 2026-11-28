@@ -301,7 +301,16 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .switch-label {
                 font-size: var(--text-sm);
                 color: var(--text-primary);
-                font-weight: 500;
+                font-weight: var(--font-medium);
+            }
+            .tab-count {
+                font-size: var(--text-xs);
+                font-weight: var(--font-semibold);
+                background: var(--accent-subtle);
+                color: var(--accent);
+                border-radius: var(--radius-full);
+                padding: 0 var(--space-2);
+                line-height: 1.4;
             }
 
             .actions-row { display: flex; gap: var(--space-2); }
@@ -321,19 +330,18 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             }
 
             .rule-item:hover { background: var(--glass-solid-strong); }
-            .rule-item.rule-disabled { opacity: 0.45; }
+            .rule-item.rule-disabled { opacity: var(--opacity-disabled); }
             .rule-item.rule-editing { border-color: var(--accent); }
 
             .kind-badge {
                 display: inline-flex;
                 align-items: center;
-                gap: 3px;
-                padding: 3px 8px;
+                gap: var(--space-1);
+                padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-md);
-                font-size: 11px;
+                font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 flex-shrink: 0;
-                min-width: 76px;
             }
 
             .kind-alias  { background: var(--info-bg); color: var(--info); }
@@ -343,12 +351,13 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .rule-mono {
                 font-family: var(--font-mono);
                 font-size: var(--text-sm);
-                padding: 2px 6px;
+                padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-sm);
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
                 flex: 1;
+                min-width: 0;
             }
 
             .rule-pattern     { color: var(--text-secondary); background: var(--glass-solid-medium); }
@@ -360,7 +369,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 color: var(--text-tertiary);
                 flex-shrink: 0;
                 background: var(--glass-solid-medium);
-                padding: 2px 6px;
+                padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-sm);
                 border: 1px solid var(--glass-border-subtle);
             }
@@ -394,10 +403,10 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .result-block:last-child { margin-bottom: 0; }
 
             .result-label {
-                font-size: 11px;
+                font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
-                letter-spacing: 0.06em;
+                letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary);
                 margin-bottom: var(--space-1);
             }
@@ -421,6 +430,12 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-1);
+            }
+
+            .test-error {
+                margin-top: var(--space-3);
+                font-size: var(--text-sm);
+                color: var(--error);
             }
         `,
     ];
@@ -826,9 +841,14 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             text:     this._testText,
             provider: this._testProvider,
         });
-        if (result !== null && result !== undefined) {
-            this._testResult = pronunciationTestResult(result);
+        if (result === null) {
+            const detail = this._rulesTest.error;
+            if (typeof detail !== 'string' || detail.length === 0) {
+                throw new Error('company-voice-providers: pronunciation test failed without an error');
+            }
+            return;
         }
+        this._testResult = pronunciationTestResult(result);
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
@@ -862,7 +882,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     <platform-icon name="edit" size="14"></platform-icon>
                     ${this.t('company_voice_providers_page.tab_pronunciation')}
                     ${this._getRules().length > 0
-                        ? html`<span style="font-size:11px;background:var(--accent-subtle);color:var(--accent);border-radius:99px;padding:1px 7px;font-weight:var(--font-semibold)">${this._getRules().length}</span>`
+                        ? html`<span class="tab-count">${this._getRules().length}</span>`
                         : nothing}
                 </button>
             </div>
@@ -1145,7 +1165,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 ${isEditing ? 'rule-editing' : ''}
             ">
                 <span class="kind-badge ${kindClass(item.kind)}">
-                    <platform-icon name="${kindIcon(item.kind)}" size="11"></platform-icon>
+                    <platform-icon name="${kindIcon(item.kind)}" size="14"></platform-icon>
                     ${item.kind}
                 </span>
                 <span class="rule-mono rule-pattern">${item.pattern}</span>
@@ -1197,6 +1217,9 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                         : html`<platform-icon name="check" size="14"></platform-icon>`}
                     ${this.t('pronunciation_rules_page.test_run')}
                 </glass-button>
+                ${typeof this._rulesTest.error === 'string' && this._rulesTest.error.length > 0 ? html`
+                    <p class="test-error" role="alert">${this.t('action_failed', { detail: this._rulesTest.error }, 'common')}</p>
+                ` : nothing}
                 ${result ? html`
                     <div class="test-result ${result.changed ? 'result-changed' : ''}">
                         <div class="result-block">

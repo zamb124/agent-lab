@@ -22,11 +22,11 @@ from tests.flows.durable_runtime_harness import run_node, workflow_state
 
 
 def code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
-    if "type" in config:
+    if "node_type" in config:
         raise ValueError("test code node config must not override canonical node type")
     return CodeNode(
         node_id=node_id,
-        config={"type": NodeType.CODE.value, **config},
+        config={"node_type": NodeType.CODE.value, **config},
         execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
     )
 
@@ -311,7 +311,7 @@ class TestCreateNodeTool:
         unique_id: str,
     ) -> None:
         node_config: JsonObject = {
-            "type": NodeType.CODE.value,
+            "node_type": NodeType.CODE.value,
             "code": "async def run(args, state):\n    return {'doubled': args['x'] * 2}",
             "parameters_schema": {
                 "type": "object",
@@ -339,7 +339,7 @@ class TestCreateNodeTool:
         unique_id: str,
     ) -> None:
         node_config: JsonObject = {
-            "type": NodeType.CODE.value,
+            "node_type": NodeType.CODE.value,
             "code": (
                 "async def run(args, state):\n"
                 "    return {'formatted_order': f\"{args['prefix']}{args['value']}\"}"

@@ -31,15 +31,13 @@ async def _all_companies() -> list[Company]:
     companies: list[Company] = []
     offset = 0
     while True:
-        page, has_more = (
-            await Company.page_named_after_system_by_name_and_company_id_asc(
-                limit=500, offset=offset
-            )
+        page = await Company.page_named_after_system_by_name_and_company_id_asc(
+            limit=500, offset=offset
         )
-        companies.extend(page)
-        if not has_more:
+        companies.extend(page.items)
+        if page.offset + len(page.items) >= page.total:
             return companies
-        offset += len(page)
+        offset += len(page.items)
 
 
 async def _existing_demo_templates(company_id: str) -> set[str]:

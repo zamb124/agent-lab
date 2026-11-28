@@ -8,7 +8,7 @@ import pytest
 def _llm_resource(resource_id: str, *, name: str) -> dict[str, object]:
     return {
         "resource_id": resource_id,
-        "type": "llm",
+        "resource_type": "llm",
         "name": name,
         "config": {"provider": "openrouter", "model": "openai/gpt-4o"},
     }

@@ -13,18 +13,18 @@ _NODE_ID = st.from_regex(r"[a-z][a-z0-9_]{0,8}", fullmatch=True)
 
 def _minimal_node(node_type: str) -> dict[str, object]:
     if node_type == "llm_node":
-        return {"type": node_type, "prompt": "ok"}
+        return {"node_type": node_type, "prompt": "ok"}
     if node_type == "code":
-        return {"type": node_type, "language": "python", "code": "async def run(a,s): return {}"}
+        return {"node_type": node_type, "language": "python", "code": "async def run(a,s): return {}"}
     if node_type == "external_api":
-        return {"type": node_type, "url": "https://example.test", "method": "GET"}
+        return {"node_type": node_type, "url": "https://example.test", "method": "GET"}
     if node_type == "channel":
-        return {"type": node_type, "channel": "telegram", "action": "send"}
+        return {"node_type": node_type, "channel": "telegram", "action": "send"}
     if node_type == "hitl_node":
-        return {"type": node_type, "work_queue_slug": "ops"}
+        return {"node_type": node_type, "work_queue_slug": "ops"}
     if node_type == "reflection":
         return {
-            "type": node_type,
+            "node_type": node_type,
             "llm": {"model": "mock-gpt-4", "temperature": 0.0},
             "critic_policy": {
                 "policy_id": "fuzz-policy",
@@ -43,18 +43,18 @@ def _minimal_node(node_type: str) -> dict[str, object]:
             },
         }
     if node_type in {"flow", "remote_flow"}:
-        return {"type": node_type, "flow_id": "nested"}
+        return {"node_type": node_type, "flow_id": "nested"}
     if node_type == "mcp":
-        return {"type": node_type, "server_id": "srv", "tool_name": "tool"}
+        return {"node_type": node_type, "server_id": "srv", "tool_name": "tool"}
     if node_type == "datasource":
         return {
-            "type": node_type,
+            "node_type": node_type,
             "connector_id": "postgres",
             "datasource_id": "ds1",
             "datasource_operation": "query",
             "sql": "SELECT 1",
         }
-    return {"type": node_type}
+    return {"node_type": node_type}
 
 
 @settings(max_examples=120, deadline=None)
@@ -94,7 +94,7 @@ def test_inspect_never_crashes_on_random_graph(node_types: dict[str, str], data:
     st.text(max_size=120),
 )
 def test_inspect_llm_prompt_templates(node_ids: dict[str, str], prompt_suffix: str) -> None:
-    nodes_payload = {nid: {"type": "llm_node", "prompt": f"{{topic}} {prompt_suffix}"} for nid in node_ids}
+    nodes_payload = {nid: {"node_type": "llm_node", "prompt": f"{{topic}} {prompt_suffix}"} for nid in node_ids}
     result = inspect(entry=list(node_ids)[0], nodes_payload=nodes_payload, edges_payload=[])
     for info in result.nodes.values():
         assert info.canvas.error_count + info.canvas.warning_count >= 0

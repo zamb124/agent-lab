@@ -50,7 +50,7 @@ from apps.flows.src.files import (
 from apps.flows.src.files.ssrf_fetch import fetch_public_url_bytes
 from apps.flows.src.flow_ui.action import ui_action_from_message
 from apps.flows.src.flow_ui.projection import assert_fields_outside_redacted
-from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection
+from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection, task_from_row
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
@@ -68,13 +68,13 @@ from core.a2a import (
     mapping_from_struct,
     struct_from_mapping,
 )
+from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.authz.service import AuthzService
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.redis_client import RedisClient
 from core.config.testing import is_testing
 from core.context import require_context, set_current_channel
-from core.db.storage import Storage
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, file_id_from_download_url, stored_file_ref
 from core.files.registry import default_retention_for_source
@@ -184,7 +184,6 @@ class A2AChannel(BaseChannel):
         flow_factory: FlowFactoryProtocol,
         tool_registry: ToolRegistryProtocol,
         projection_service: A2ATaskProjectionService,
-        shared_storage: Storage,
         channel_registry: ChannelRegistryProtocol,
         mail_service: MailService,
         flow_ui_share_service: FlowUIShareService,
@@ -203,7 +202,6 @@ class A2AChannel(BaseChannel):
             flow_factory=flow_factory,
             tool_registry=tool_registry,
             projection_service=projection_service,
-            shared_storage=shared_storage,
             channel_registry=channel_registry,
             mail_service=mail_service,
         )
@@ -573,6 +571,7 @@ class A2AChannel(BaseChannel):
         message = params.message
         content = get_message_text(message)
         ui_action = ui_action_from_message(message)
+        client_tool_results_msg = client_tool_results_from_message(message)
         if ui_action is not None and share_grant is not None:
             assert_fields_outside_redacted(ui_action.fields, share_grant.redacted_paths)
 
@@ -593,6 +592,9 @@ class A2AChannel(BaseChannel):
             files_data=files_data,
             ui_action=ui_action,
             share_grant=share_grant,
+            client_tool_results=(
+                client_tool_results_msg.results if client_tool_results_msg is not None else None
+            ),
         )
 
     async def _register_push_from_send_configuration(
@@ -782,7 +784,7 @@ class A2AChannel(BaseChannel):
             # GetTask/CancelTask id may be context_id (same contract as
             # BaseChannel._resolve_session_id_for_a2a_lookup).
             if task is None and params.id == share_context:
-                shared_tasks, _ = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+                shared_tasks = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
                     company_id=company_id,
                     flow_id=self.flow_id,
                     context_id=share_context,
@@ -790,7 +792,7 @@ class A2AChannel(BaseChannel):
                     limit=1,
                     offset=0,
                 )
-                task = shared_tasks[0] if shared_tasks else None
+                task = task_from_row(shared_tasks.items[0]) if shared_tasks.items else None
         else:
             grant = None
             task = await A2ATaskProjection.any_task_for_owner(
@@ -991,7 +993,7 @@ class A2AChannel(BaseChannel):
                 context_id=share_context,
                 require_editor=False,
             )
-            tasks, total = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+            page = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
                 company_id=ctx.active_company.company_id,
                 flow_id=self.flow_id,
                 context_id=share_context,
@@ -1000,7 +1002,7 @@ class A2AChannel(BaseChannel):
                 offset=offset,
             )
         else:
-            tasks, total = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+            page = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
                 company_id=ctx.active_company.company_id,
                 owner_user_id=user_id,
                 flow_id=self.flow_id,
@@ -1010,22 +1012,22 @@ class A2AChannel(BaseChannel):
                 offset=offset,
             )
             context_id = params.context_id.strip() if params.context_id else ""
-            if total == 0 and context_id:
+            if page.total == 0 and context_id:
                 parked = await self._operator_task_interrupt_state(
                     company_id=ctx.active_company.company_id,
                     context_id=context_id,
                 )
                 if parked is not None:
-                    tasks, total = (
-                        await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
-                            company_id=ctx.active_company.company_id,
-                            flow_id=self.flow_id,
-                            context_id=context_id,
-                            task_state=int(params.status) if params.status else None,
-                            limit=page_size,
-                            offset=offset,
-                        )
+                    page = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+                        company_id=ctx.active_company.company_id,
+                        flow_id=self.flow_id,
+                        context_id=context_id,
+                        task_state=int(params.status) if params.status else None,
+                        limit=page_size,
+                        offset=offset,
                     )
+        tasks = [task_from_row(row) for row in page.items]
+        total = page.total
 
         # next_page_token REQUIRED в A2A 1.0 (пустая строка = конец списка)
         response = ListTasksResponse(

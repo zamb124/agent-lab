@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.tools.decorator import tool
 from core.clients.pravo import PravoClient
+from core.clients.rag_client import RagClient
+from core.platform_brand.resolver import require_brand_resolver
 from core.types import JsonObject
 
 _PRAVO_CATALOG_SEARCH_DESCRIPTION = """
@@ -83,7 +85,7 @@ class PravoDocumentRagSearchArgs(BaseModel):
     parameters_model=PravoCatalogSearchArgs,
 )
 async def pravo_catalog_search(keyword: str, page: int = 1) -> JsonObject:
-    hits = await PravoClient().search_catalog(keyword=keyword, page=page)
+    hits = await PravoClient(require_brand_resolver()).search_catalog(keyword=keyword, page=page)
     items: list[JsonObject] = [
         {"title": h.title, "url": h.url, "document_hash": h.document_hash} for h in hits
     ]
@@ -108,12 +110,15 @@ async def pravo_document_rag_search(
     query: str,
     limit: int = 5,
     force_refresh: bool = False,
+    *,
+    rag_client: RagClient,
 ) -> JsonObject:
-    return await PravoClient().document_rag_search(
+    return await PravoClient(require_brand_resolver()).document_rag_search(
         namespace_id=namespace_id,
         collection_id=collection_id,
         document_ref=document_ref,
         query=query,
         limit=limit,
         force_refresh=force_refresh,
+        rag=rag_client,
     )

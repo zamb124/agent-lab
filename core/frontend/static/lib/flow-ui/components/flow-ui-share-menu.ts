@@ -88,7 +88,7 @@ export class FlowUIShareMenu extends LitElement {
         }
         .share-btn.ghost { color: var(--text-secondary); background: transparent; }
         .share-btn.ghost:hover:not(:disabled) { color: var(--text-primary); background: var(--platform-btn-secondary-bg); }
-        .share-btn:disabled { opacity: .5; cursor: wait; }
+        .share-btn:disabled { opacity: var(--opacity-disabled); cursor: wait; }
         .result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
         .result input {
             min-width: 0; height: 36px; padding: 0 14px;
@@ -152,7 +152,7 @@ export class FlowUIShareMenu extends LitElement {
                     <button type="button" class="share-btn secondary" ?disabled=${share.loading} @click=${() => this._createShare('viewer')}>${flowUIText(locale, 'share_view_only')}</button>
                     <button type="button" class="share-btn primary" ?disabled=${share.loading} @click=${() => this._createShare('editor')}>${flowUIText(locale, 'share_can_interact')}</button>
                 </div>
-                ${share.loading ? html`<div class="copy">${flowUIText(locale, 'share_creating')}</div>` : nothing}
+                ${share.loading && share.url === '' ? html`<div class="copy">${flowUIText(locale, 'share_creating')}</div>` : nothing}
                 ${share.url ? html`
                     <div class="result share-result">
                         <input readonly .value=${share.url} aria-label=${flowUIText(locale, 'share_link')}>

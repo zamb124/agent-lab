@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import base64
-import json
 from datetime import UTC, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, Q, atomic, execute_raw
 from oxyde.exceptions import UniqueViolationError
-from oxyde.queries.select import Query
 
 from core.context import require_active_company
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel
-from core.pagination import CursorPage
+from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 
 logger = get_logger(__name__)
@@ -134,39 +131,63 @@ class Relationship(PlatformModel):
         ).get_or_none()
 
     @classmethod
-    def query_touching(cls, entity_id: str) -> Query[Self]:
-        """Рёбра, где сущность — source или target. Фильтра компании нет. Порядка нет."""
-        return cls.objects.filter(
+    async def list_touching_unordered(
+        cls, entity_id: str, *, namespace: str | None = None
+    ) -> list[Self]:
+        """Рёбра, где сущность — source или target. Компания не фильтруется. Порядка нет."""
+        rows = cls.objects.filter(
             Q(source_entity_id=entity_id) | Q(target_entity_id=entity_id)
+        )
+        if namespace is not None:
+            rows = rows.filter(namespace=namespace)
+        return await rows.all()
+
+    @classmethod
+    async def list_touching_in_company_unordered(
+        cls, entity_id: str, company_id: str
+    ) -> list[Self]:
+        """Рёбра сущности в компании. Порядка нет."""
+        return await (
+            cls.objects.filter(
+                Q(source_entity_id=entity_id) | Q(target_entity_id=entity_id)
+            )
+            .filter(company_id=company_id)
+            .all()
         )
 
     @classmethod
-    def query_touching_in_company(
-        cls, entity_id: str, company_id: str
-    ) -> Query[Self]:
-        """Тот же запрос, что query_touching, плюс компания. Порядка нет."""
-        return cls.query_touching(entity_id).filter(company_id=company_id)
+    async def delete_touching_in_company(cls, entity_id: str, company_id: str) -> int:
+        """Удаляет рёбра сущности в компании и возвращает число удалённых строк."""
+        return await (
+            cls.objects.filter(
+                Q(source_entity_id=entity_id) | Q(target_entity_id=entity_id)
+            )
+            .filter(company_id=company_id)
+            .delete()
+        )
 
     @classmethod
-    def _exact_edge(cls, company_id: str, row: Self) -> Query[Self]:
-        return cls.objects.filter(
+    async def ensure_edge(cls, row: Self) -> Self:
+        company_id = require_active_company().company_id
+        existing = await cls.by_namespace_source_target_and_type(
             company_id=company_id,
             source_entity_id=row.source_entity_id,
             target_entity_id=row.target_entity_id,
             relationship_type=row.relationship_type,
             namespace=row.namespace,
         )
-
-    @classmethod
-    async def ensure_edge(cls, row: Self) -> Self:
-        company_id = require_active_company().company_id
-        existing = await cls._exact_edge(company_id, row).get_or_none()
         if existing is not None:
             return existing
         try:
             return await cls.objects.create(instance=row)
         except UniqueViolationError:
-            raced = await cls._exact_edge(company_id, row).get_or_none()
+            raced = await cls.by_namespace_source_target_and_type(
+                company_id=company_id,
+                source_entity_id=row.source_entity_id,
+                target_entity_id=row.target_entity_id,
+                relationship_type=row.relationship_type,
+                namespace=row.namespace,
+            )
             if raced is None:
                 raise
             return raced
@@ -219,23 +240,14 @@ class Relationship(PlatformModel):
         clauses = ["company_id = $1"]
         params: list[str | datetime | int] = [company_id]
         if cursor is not None:
-            payload = parse_json_object(
-                base64.urlsafe_b64decode(cursor.encode()).decode(),
-                "relationship graph cursor",
-            )
-            raw_ts = payload.get("ts")
-            raw_id = payload.get("id")
-            if not isinstance(raw_ts, str) or not isinstance(raw_id, str):
-                raise ValueError("relationship graph cursor has invalid shape")
-            cursor_ts = datetime.fromisoformat(raw_ts)
-            if cursor_ts.tzinfo is None:
-                cursor_ts = cursor_ts.replace(tzinfo=UTC)
+            cursor_ts, raw_id = decode_cursor(cursor)
             params.append(cursor_ts)
             ts_placeholder = f"${len(params)}"
             params.append(raw_id)
             id_placeholder = f"${len(params)}"
             clauses.append(
-                f"(created_at, relationship_id) > ({ts_placeholder}, {id_placeholder})"
+                "(created_at, relationship_id) > ("
+                + f"{ts_placeholder}::timestamp, {id_placeholder})"
             )
         params.append(limit + 1)
         limit_placeholder = f"${len(params)}"
@@ -253,8 +265,7 @@ class Relationship(PlatformModel):
         next_cursor: str | None = None
         if has_more and len(page) > 0:
             last = page[-1]
-            encoded = json.dumps({"ts": last.created_at.isoformat(), "id": last.relationship_id})
-            next_cursor = base64.urlsafe_b64encode(encoded.encode()).decode()
+            next_cursor = encode_cursor(last.created_at, last.relationship_id)
         logger.debug("crm.relationship.graph_loaded", count=len(page), limit=limit)
         return CursorPage[Relationship](items=page, next_cursor=next_cursor, has_more=has_more)
 
@@ -290,7 +301,7 @@ class Relationship(PlatformModel):
     async def delete_loops_and_duplicate_edges(cls, entity_id: str) -> None:
         """В активной компании удаляет петли сущности и лишние рёбра с тем же namespace, концами и типом. Оставляет ребро с наименьшим relationship_id."""
         company_id = require_active_company().company_id
-        rows = await cls.query_touching_in_company(entity_id, company_id).all()
+        rows = await cls.list_touching_in_company_unordered(entity_id, company_id)
         deleted_count = 0
         for relationship in rows:
             if relationship.source_entity_id != relationship.target_entity_id:
@@ -301,7 +312,7 @@ class Relationship(PlatformModel):
             ).delete()
             if deleted > 0:
                 deleted_count += 1
-        rows = await cls.query_touching_in_company(entity_id, company_id).all()
+        rows = await cls.list_touching_in_company_unordered(entity_id, company_id)
         groups: dict[tuple[str, str, str, str], list[Relationship]] = {}
         for relationship in rows:
             key = (

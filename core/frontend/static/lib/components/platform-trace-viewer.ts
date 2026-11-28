@@ -89,7 +89,7 @@ export class PlatformTraceViewer extends PlatformElement {
                 color: var(--platform-btn-primary-text);
             }
             .mode-btn:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
                 transform: none;
             }

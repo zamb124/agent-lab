@@ -13,6 +13,7 @@ import aioimaplib
 import aiosmtplib
 
 from core.imports import typed_view
+from core.logging import get_logger
 from core.mail.exceptions import (
     MailFolderCreateError,
     MailMailboxNotFoundError,
@@ -92,20 +93,25 @@ def _imap_sdk(client: aioimaplib.IMAP4_SSL) -> _ImapSdk:
     return typed_view(client, aioimaplib.IMAP4_SSL, _ImapSdk)
 
 
+_logger = get_logger(__name__)
 _LOGOUT_TIMEOUT_SECONDS = 2.0
 
 
 async def _imap_logout_quietly(client: aioimaplib.IMAP4_SSL) -> None:
-    """LOGOUT — best-effort teardown.
+    """LOGOUT после уже завершённой IMAP-операции.
 
-    Часть серверов не отвечает на LOGOUT (GreenMail) или закрывает сокет
-    первым: операция уже завершена, и ожидание/ошибка ответа не должны
-    превращать её в failure. Реальный баг, пойманный wire-тестом.
+    GreenMail и часть серверов не отвечают на LOGOUT или закрывают сокет
+    первыми. Таймаут и обрыв — конец сессии, не ошибка уже выполненной
+    операции. Любая другая ошибка протокола всплывает.
     """
     try:
         _ = await asyncio.wait_for(client.logout(), timeout=_LOGOUT_TIMEOUT_SECONDS)
-    except Exception:
-        pass
+    except (TimeoutError, OSError) as exc:
+        _logger.info(
+            "imap.logout_closed",
+            error_type=type(exc).__name__,
+            detail=_io_error_detail(exc),
+        )
 
 
 def _io_error_detail(exc: Exception) -> str:

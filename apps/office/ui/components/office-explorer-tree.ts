@@ -66,9 +66,9 @@ export class OfficeExplorerTree extends PlatformElement {
             }
             .head-title {
                 font-size: var(--text-xs);
-                font-weight: 700;
+                font-weight: var(--font-bold);
                 text-transform: uppercase;
-                letter-spacing: 0.04em;
+                letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary);
             }
             .head-actions {
@@ -79,8 +79,8 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 1.75rem;
-                height: 1.75rem;
+                width: var(--space-8);
+                height: var(--space-8);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
                 background: var(--glass-solid-subtle);
@@ -108,8 +108,8 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 1.5rem;
-                height: 1.75rem;
+                width: var(--space-6);
+                height: var(--space-8);
                 border: none;
                 background: transparent;
                 color: var(--text-tertiary);
@@ -135,7 +135,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 background: transparent;
                 color: var(--text-primary);
                 font-size: var(--text-sm);
-                font-weight: 500;
+                font-weight: var(--font-medium);
                 transition: var(--motion-transition-interactive);
             }
             .treeitem:hover {
@@ -145,7 +145,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 background: var(--documents-selected-bg);
                 border-color: var(--documents-selected-stroke);
                 color: var(--documents-selected-text);
-                font-weight: 600;
+                font-weight: var(--font-semibold);
             }
             .treeitem.drop-target {
                 border-color: var(--accent);
@@ -201,8 +201,8 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 1.75rem;
-                height: 1.75rem;
+                width: var(--space-8);
+                height: var(--space-8);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
                 background: var(--glass-solid-subtle);
@@ -214,7 +214,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 border-color: var(--accent);
             }
             .children {
-                margin-left: var(--documents-tree-indent, 0.75rem);
+                margin-left: var(--space-3);
             }
 
         `,
@@ -331,7 +331,7 @@ export class OfficeExplorerTree extends PlatformElement {
         });
     }
 
-    private _renderCatalogNode(catalog: CatalogRecord, catalogChildrenMap: Map<string, CatalogRecord[]>, depth: number): TemplateResult {
+    private _renderCatalogNode(catalog: CatalogRecord, catalogChildrenMap: Map<string, CatalogRecord[]>): TemplateResult {
         const storedChildren = catalogChildrenMap.get(catalog.catalog_id);
         const childCatalogs = storedChildren === undefined ? [] : storedChildren;
         const hasChildren = childCatalogs.length > 0;
@@ -340,7 +340,7 @@ export class OfficeExplorerTree extends PlatformElement {
         const dropTarget = this._dropTargetCatalogId === catalog.catalog_id;
         const ragEnabled = catalog.rag_index_enabled === true;
         return html`
-            <div class="tree-row" style="padding-left: ${depth * 12}px">
+            <div class="tree-row">
                 <button
                     class="toggle ${expanded ? 'expanded' : ''}"
                     type="button"
@@ -395,7 +395,7 @@ export class OfficeExplorerTree extends PlatformElement {
             </div>
             ${expanded ? html`
                 <div class="children">
-                    ${childCatalogs.map((child: CatalogRecord) => this._renderCatalogNode(child, catalogChildrenMap, depth + 1))}
+                    ${childCatalogs.map((child: CatalogRecord) => this._renderCatalogNode(child, catalogChildrenMap))}
                 </div>
             ` : null}
         `;
@@ -419,7 +419,7 @@ export class OfficeExplorerTree extends PlatformElement {
             <div class="list" role="tree">
                 ${roots.length === 0 ? html`
                     <platform-empty-state icon="folder" title=${this.t('explorer.noCatalogsInline')}></platform-empty-state>
-                ` : roots.map((catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap, 0))}
+                ` : roots.map((catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap))}
             </div>
             <office-catalog-context-menu
                 .x=${menu ? menu.x : 0}

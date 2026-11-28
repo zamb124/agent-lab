@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from core.clients.service_client import ServiceClient
 from core.rag.models import (
+    RAGDocument,
     RAGDocumentContent,
     RAGIngestTextResponse,
     RAGMetadata,
@@ -31,8 +32,8 @@ def _json_object_response(value: JsonValue, *, operation: str) -> JsonObject:
 class RagClient:
     """HTTP-клиент к сервису rag; контекст пользователя/компании — из заголовков ServiceClient."""
 
-    def __init__(self, http: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = http or ServiceClient()
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     @staticmethod
     def files_download_url_path(document_id: str) -> str:
@@ -61,6 +62,34 @@ class RagClient:
             ),
             operation="create_namespace",
         )
+
+    async def list_documents(self, namespace_id: str, *, limit: int = 200) -> list[RAGDocument]:
+        """Все документы namespace. Страницы идут, пока offset не догонит total."""
+        if limit < 1 or limit > 1000:
+            raise ValueError("limit must be 1..1000")
+        collected: list[RAGDocument] = []
+        offset = 0
+        seg = quote(namespace_id, safe="")
+        while True:
+            payload = _json_object_response(
+                await self._http.get(
+                    "rag",
+                    f"{RAG_API_V1_PREFIX}/namespaces/{seg}/documents",
+                    params={"offset": str(offset), "limit": str(limit)},
+                ),
+                operation="list_documents",
+            )
+            raw_items = payload.get("items")
+            if not isinstance(raw_items, list):
+                raise ValueError("RAG list_documents items must be a list")
+            page = [RAGDocument.model_validate(item) for item in raw_items]
+            total = payload.get("total")
+            if not isinstance(total, int):
+                raise ValueError("RAG list_documents total must be an int")
+            collected.extend(page)
+            offset += len(page)
+            if len(page) == 0 or offset >= total:
+                return collected
 
     async def ingest_text(
         self,

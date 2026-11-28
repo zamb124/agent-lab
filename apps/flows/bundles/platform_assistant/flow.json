@@ -15,7 +15,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "node_id": "platform_assistant_main",
       "agent_skills": [
         "console-platform",
@@ -34,7 +33,8 @@
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     }
   },
   "edges": [

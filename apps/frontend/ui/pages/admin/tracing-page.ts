@@ -148,7 +148,7 @@ export class FrontendTracingPage extends PlatformPage {
             }
             th {
                 color: var(--text-tertiary); font-size: var(--text-xs);
-                text-transform: uppercase; letter-spacing: 0.05em;
+                text-transform: uppercase; letter-spacing: var(--tracking-wide);
             }
             td { color: var(--text-primary); font-size: var(--text-xs); }
             tr.row { cursor: pointer; }

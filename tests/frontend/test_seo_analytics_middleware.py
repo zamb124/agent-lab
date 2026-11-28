@@ -81,13 +81,13 @@ def _visit_fields(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
 
 @pytest.mark.asyncio
 async def test_visit_logged_with_dimensions(caplog: pytest.LogCaptureFixture) -> None:
-    calls = await _run(_scope("/products/rag", referer="https://google.com/q"))
+    calls = await _run(_scope("/products/documents", referer="https://google.com/q"))
     assert len(calls) == 1
     fields_list = _visit_fields(caplog)
     assert len(fields_list) == 1
     fields = fields_list[0]
     assert fields["surface"] == "page"
-    assert fields["path"] == "/products/rag"
+    assert fields["path"] == "/products/documents"
     assert fields["ua_family"] == "chrome"
     assert fields["bot"] is False
     assert fields["referer"] == "google.com"
@@ -117,7 +117,7 @@ async def test_bot_visit_classified(caplog: pytest.LogCaptureFixture) -> None:
 async def test_non_visit_skipped(
     scope_kwargs: dict[str, Any], caplog: pytest.LogCaptureFixture,
 ) -> None:
-    calls = await _run(_scope("/products/rag", **scope_kwargs))
+    calls = await _run(_scope("/products/documents", **scope_kwargs))
     assert len(calls) == 1  # запрос проходит дальше, просто без визита
     assert _visit_fields(caplog) == []
 

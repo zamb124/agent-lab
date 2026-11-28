@@ -13,7 +13,7 @@
  */
 
 import { createAsyncOp } from '../index.js';
-import { httpRequest } from '../http.js';
+import { httpRequest, HttpError } from '../http.js';
 import { isPlainRecord } from '../payload.js';
 
 type JsonObject = Record<string, unknown>;
@@ -257,7 +257,11 @@ export const companyPronunciationRuleTestOp = createAsyncOp({
             },
         });
         if (!isPlainRecord(response) || typeof response.original !== 'string' || typeof response.transformed !== 'string') {
-            throw new Error('company_pronunciation_rule_test: original and transformed required');
+            throw new HttpError(
+                'company_pronunciation_rule_test: original and transformed required',
+                502,
+                response,
+            );
         }
         return {
             original: response.original,

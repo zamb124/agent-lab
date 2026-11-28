@@ -264,6 +264,48 @@ export class WikiSidebar extends PlatformElement {
                 padding: 0 var(--space-2) var(--space-4);
             }
 
+            .move-pending,
+            .delete-pending,
+            .move-error,
+            .delete-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                margin: 0 var(--space-2) var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+
+            .move-pending,
+            .delete-pending {
+                align-items: center;
+                background: color-mix(in srgb, var(--wiki-accent) 14%, transparent);
+                color: var(--text-secondary);
+            }
+
+            .move-pending .spin,
+            .delete-pending .spin {
+                width: 14px;
+                height: 14px;
+                flex-shrink: 0;
+                border: 2px solid color-mix(in srgb, var(--wiki-accent) 30%, transparent);
+                border-top-color: var(--wiki-accent);
+                border-radius: 50%;
+                animation: wiki-move-spin 0.7s linear infinite;
+            }
+
+            .move-error,
+            .delete-error {
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+            }
+
+            @keyframes wiki-move-spin {
+                to { transform: rotate(360deg); }
+            }
+
             platform-empty-state { padding: var(--space-4) var(--space-3); }
 
             /* В свёрнутой полосе 72px дерево и селектор пространства не читаются:
@@ -273,6 +315,10 @@ export class WikiSidebar extends PlatformElement {
             platform-service-sidebar[collapsed] .section-title,
             platform-service-sidebar[collapsed] .section-toggle,
             platform-service-sidebar[collapsed] .recent,
+            platform-service-sidebar[collapsed] .move-pending,
+            platform-service-sidebar[collapsed] .move-error,
+            platform-service-sidebar[collapsed] .delete-pending,
+            platform-service-sidebar[collapsed] .delete-error,
             platform-service-sidebar[collapsed] .tree-wrap,
             platform-service-sidebar[collapsed] .empty,
             platform-service-sidebar[collapsed] platform-deployment-version {
@@ -485,15 +531,36 @@ export class WikiSidebar extends PlatformElement {
                 title: this.t('page.delete_confirm_title'),
                 variant: 'danger',
                 confirmVariant: 'danger',
+                confirmText: this.t('tree_menu.delete'),
             });
             if (!confirmed) {
                 return;
             }
-            await this._deletePage.run({ wiki_page_id: id });
+            const removed = await this._deletePage.run({ wiki_page_id: id });
+            if (removed === null) {
+                if (this._deletePageFailure() === null) {
+                    throw new Error('wiki-sidebar: delete failure message required');
+                }
+                return;
+            }
             await this._pages.load();
             return;
         }
         throw new Error(`wiki-sidebar: неизвестное действие дерева ${action}`);
+    }
+
+    private _deletePageFailure(): string | null {
+        if (this._deletePage.busy) return null;
+        const message = this._deletePage.error;
+        if (message === null) return null;
+        const request = this._deletePage.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || typeof request.payload.wiki_page_id !== 'string') {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-sidebar: delete failure message required');
+        }
+        return message;
     }
 
     private async _onTreeMove(event: CustomEvent<{ id?: unknown; parent_id?: unknown; position?: string; target_id?: unknown }>): Promise<void> {
@@ -504,12 +571,30 @@ export class WikiSidebar extends PlatformElement {
         const nextPosition = position === 'inside'
             ? 0
             : Math.max(0, position === 'after' ? targetIndex + 1 : targetIndex);
-        await this._movePage.run({
+        const moved = await this._movePage.run({
             wiki_page_id: id,
             parent_page_id: parentId,
             position: nextPosition,
         });
+        if (moved === null) {
+            if (this._movePageFailure() === null) {
+                throw new Error('wiki-sidebar: move failure message required');
+            }
+            return;
+        }
         await this._pages.load();
+    }
+
+    private _movePageFailure(): string | null {
+        if (this._movePage.busy) return null;
+        const message = this._movePage.error;
+        if (message === null) return null;
+        const request = this._movePage.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        if (message.length === 0) {
+            throw new Error('wiki-sidebar: move failure message required');
+        }
+        return message;
     }
 
     override render() {
@@ -595,6 +680,16 @@ export class WikiSidebar extends PlatformElement {
                 ` : ''}
 
                 <div class="section-title">${this.t('sidebar.pages')}</div>
+                ${this._movePage.busy
+                    ? html`<div class="move-pending" role="status"><span class="spin"></span><span>${this.t('move.submitting')}</span></div>`
+                    : this._movePageFailure() !== null
+                        ? html`<div class="move-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._movePageFailure()}</span></div>`
+                        : ''}
+                ${this._deletePage.busy
+                    ? html`<div class="delete-pending" role="status"><span class="spin"></span><span>${this.t('page.deleting')}</span></div>`
+                    : this._deletePageFailure() !== null
+                        ? html`<div class="delete-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._deletePageFailure()}</span></div>`
+                        : ''}
                 <div class="tree-wrap">
                     ${nodes.length === 0
                         ? html`<platform-empty-state

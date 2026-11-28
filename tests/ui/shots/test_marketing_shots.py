@@ -461,3 +461,54 @@ async def test_shot_land_product_shop(shot_anonymous_page: Page, save_shot) -> N
     )
     await dismiss_cookie_banner(shot_anonymous_page)
     await save_shot(shot_anonymous_page, "land-product-shop")
+
+# === Stock ===
+
+
+async def test_shot_stock_home(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    await _goto(shot_desktop_page, f"{api_origin('stock')}/stock/", settle_ms=3000)
+    await save_shot(shot_desktop_page, "stock-home")
+
+
+async def test_shot_stock_products(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    await _goto(
+        shot_desktop_page, f"{api_origin('stock')}/stock/products",
+        settle_ms=3000,
+    )
+    await save_shot(shot_desktop_page, "stock-products")
+
+
+async def test_shot_stock_valuation(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    await _goto(
+        shot_desktop_page, f"{api_origin('stock')}/stock/valuation/journal",
+        settle_ms=3000,
+    )
+    await save_shot(shot_desktop_page, "stock-valuation")
+
+# === Console dashboard: витрина сервисов ===
+
+
+async def test_shot_console_dashboard(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    await _goto(
+        shot_desktop_page, f"{api_origin('frontend')}/dashboard",
+        settle_ms=3500,
+    )
+    await save_shot(shot_desktop_page, "console-dashboard")
+
+
+async def test_shot_console_dashboard_mobile(
+    shot_mobile_page: Page, marketing_seeded, save_shot
+) -> None:
+    await _goto(
+        shot_mobile_page, f"{api_origin('frontend')}/dashboard",
+        settle_ms=3500,
+    )
+    await save_shot(shot_mobile_page, "console-dashboard-mobile")

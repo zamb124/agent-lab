@@ -86,7 +86,7 @@ export class PlatformSwitch extends PlatformElement {
             }
 
             :host([disabled]) .switch {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
 

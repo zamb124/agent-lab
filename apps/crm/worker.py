@@ -21,7 +21,6 @@ import importlib
 from apps.crm.services.task_service import TaskService
 from apps.crm.di import CrmDi
 from apps.worker_manifest import wire_worker
-from core.billing.service import BillingService
 from core.di import recipe
 from core.files.reader.service import FileReader
 from core.files.service import FilesService
@@ -36,11 +35,11 @@ _ = importlib.import_module("apps.crm.events")
 
 async def configure_crm_file_reader(
     files_service: FilesService,
-    billing_service: BillingService,
+    text_transform_service: TextTransformService,
 ) -> None:
     """Persist ассетов FileReader и text transform тем же процессом, что HTTP."""
     FileReader.configure_asset_persist(files_service)
-    FileReader.configure_text_transform(TextTransformService(billing_service))
+    FileReader.configure_text_transform(text_transform_service)
 
 
 async def reconcile_crm_worker_tasks(task_service: TaskService) -> None:

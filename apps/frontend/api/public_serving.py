@@ -20,6 +20,7 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     PlainTextResponse,
+    RedirectResponse,
     Response,
 )
 
@@ -392,6 +393,12 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
     if full_path == "en" or full_path.startswith("en/"):
         locale = "en"
         path = full_path[2:].strip("/") if len(full_path) > 2 else ""
+
+    # Продукт RAG выведен из витрины: его покрывают Документы.
+    if path == "products/rag":
+        prefix = "/en" if locale == "en" else ""
+        return RedirectResponse(url=f"{prefix}/products/documents", status_code=301)
+
     page = public_page_for_path(path)
     # Снапшот — основной ответ публичной страницы для всех (не только ботов).
     # ?spa_shell=1 — собственный fetch пререндера, иначе цикл.

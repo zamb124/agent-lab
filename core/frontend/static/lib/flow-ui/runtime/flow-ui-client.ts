@@ -7,6 +7,7 @@
 
 import { isPlainRecord } from '../../events/payload.js';
 import {
+    buildClientToolResultsMessage,
     a2aEndpointUrl,
     buildCancelTaskBody,
     buildListTasksBody,
@@ -35,6 +36,23 @@ import { taskInterrupt } from './operator-handoff-from-task.js';
 
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
 
+export interface ClientToolCallSpecWire {
+    tool_call_id: string;
+    name: string;
+    arguments: Record<string, unknown>;
+    node_id: string;
+}
+
+export interface ClientToolsInterruptWire {
+    kind: 'client_tools';
+    question: string;
+    calls: ClientToolCallSpecWire[];
+}
+
+export interface ClientToolExecutionOutcome {
+    results: { tool_call_id: string; content: string; is_error?: boolean; files?: { file_id?: string | null; url?: string; original_name?: string; content_type?: string }[] }[];
+}
+
 export interface FlowUIClientOptions {
     baseUrl: string;
     flowId?: string;
@@ -45,6 +63,10 @@ export interface FlowUIClientOptions {
     getVariables?: () => Record<string, unknown> | null;
     getBreakpoints?: () => Record<string, boolean> | null;
     store?: FlowUIStore;
+    /** Мост локальных инструментов (Tauri desktop); в браузере не задаётся. */
+    onClientTools?: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
+    /** Потолок раундов «прерывание → исполнение → результаты» подряд (защита от циклов). */
+    maxClientToolRounds?: number;
 }
 
 export type FlowUiClientEventType = 'frame' | 'task' | 'ui' | 'state' | 'error';
@@ -103,6 +125,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export class FlowUIClient {
+    private readonly _onClientTools: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
+    private readonly _maxClientToolRounds: number;
     /**
      * @param {{
      *   baseUrl: string,
@@ -143,6 +167,10 @@ export class FlowUIClient {
         this._getVariables = typeof options.getVariables === 'function' ? options.getVariables : () => null;
         this._getBreakpoints = typeof options.getBreakpoints === 'function' ? options.getBreakpoints : () => null;
         this.store = options.store instanceof FlowUIStore ? options.store : new FlowUIStore();
+        this._onClientTools = typeof options.onClientTools === 'function' ? options.onClientTools : null;
+        this._maxClientToolRounds = typeof options.maxClientToolRounds === 'number' && options.maxClientToolRounds > 0
+            ? Math.floor(options.maxClientToolRounds)
+            : 50;
         this._listeners = new Map();
         this._streamAbort = null;
         this._tailAbort = null;
@@ -321,7 +349,10 @@ export class FlowUIClient {
             }
             if (this.store.pending !== null) this.store.setPending(null);
         }
-        const task = this.store.task(this.store.activeTaskId);
+        let task = this.store.task(this.store.activeTaskId);
+        if (task && this._onClientTools !== null && this._clientToolsInterruptOf(task) !== null) {
+            task = await this._drainClientToolRounds(task);
+        }
         if (task) this._tailIfOpen(task);
         return task;
     }
@@ -382,6 +413,111 @@ export class FlowUIClient {
         if (this._tailAbort !== null) this._tailAbort.abort();
         this._tailAbort = null;
         this._tailTaskId = '';
+    }
+
+    /** platform_interrupt.body.kind === 'client_tools' у parked Task после завершения стрима. */
+    private _clientToolsInterruptOf(task: A2aAccumulatedTask | null | undefined): ClientToolsInterruptWire | null {
+        if (task === null || task === undefined) return null;
+        const status = task.status;
+        if (!isPlainRecord(status)) return null;
+        if (statusState(status) !== 'TASK_STATE_INPUT_REQUIRED') return null;
+        const message = frameRecord(status.message, 'status.message');
+        const metadata = message === undefined ? undefined : frameRecord(message.metadata, 'status.message.metadata');
+        const interrupt = metadata === undefined ? undefined : frameRecord(metadata.platform_interrupt, 'platform_interrupt');
+        const body = interrupt === undefined ? undefined : frameRecord(interrupt.body, 'platform_interrupt.body');
+        if (body === undefined || body.kind !== 'client_tools') return null;
+        if (!Array.isArray(body.calls) || body.calls.length === 0) {
+            throw new Error('flow-ui: client_tools interrupt requires non-empty calls');
+        }
+        const calls: ClientToolCallSpecWire[] = body.calls.map((raw: unknown, index: number) => {
+            const spec = frameRecord(raw, `calls[${index}]`);
+            if (spec === undefined || typeof spec.tool_call_id !== 'string' || spec.tool_call_id === ''
+                || typeof spec.name !== 'string' || spec.name === ''
+                || typeof spec.node_id !== 'string' || spec.node_id === '') {
+                throw new Error('flow-ui: client_tools call spec requires tool_call_id, name and node_id');
+            }
+            return {
+                tool_call_id: spec.tool_call_id,
+                name: spec.name,
+                arguments: isPlainRecord(spec.arguments) ? spec.arguments : {},
+                node_id: spec.node_id,
+            };
+        });
+        return {
+            kind: 'client_tools',
+            question: typeof body.question === 'string' ? body.question : '',
+            calls,
+        };
+    }
+
+    /**
+     * Припаркованный client_tools interrupt активной задачи — публично для waiting-чипа
+     * ленты: браузер без clientToolsHandler показывает, что волна ждёт исполнения
+     * на компьютере пользователя (companion подхватывает через dispatch).
+     */
+    parkedClientToolsInterrupt(): ClientToolsInterruptWire | null {
+        return this._clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
+    }
+
+    /**
+     * Цикл «прерывание client_tools → исполнение в мосте → отправка результатов».
+     * Каждый раунд — отдельный streaming-ход в ту же durable-сессию.
+     */
+    private async _drainClientToolRounds(task: A2aAccumulatedTask | null): Promise<A2aAccumulatedTask | null> {
+        let current = task;
+        for (let round = 0; round < this._maxClientToolRounds; round += 1) {
+            const interrupt = this._clientToolsInterruptOf(current);
+            if (interrupt === null || this._onClientTools === null) return current;
+            const outcome = await this._onClientTools(interrupt);
+            if (!isPlainRecord(outcome) || !Array.isArray(outcome.results) || outcome.results.length === 0) {
+                throw new Error('flow-ui: onClientTools must resolve with non-empty results');
+            }
+            current = await this._sendClientToolResults(outcome.results);
+        }
+        throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
+    }
+
+    private async _sendClientToolResults(
+        results: ClientToolExecutionOutcome['results'],
+    ): Promise<A2aAccumulatedTask | null> {
+        if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
+        const message = buildClientToolResultsMessage({
+            contextId: this.store.contextId,
+            taskId: this.store.activeTaskId,
+            results,
+        });
+        const body = buildSendMessageBody(message, {
+            streaming: true,
+            branchId: this.target.branchId,
+            variables: this._getVariables(),
+            breakpoints: this._getBreakpoints(),
+        });
+        const abort = new AbortController();
+        this._streamAbort = abort;
+        this.store.setStreaming(true);
+        this.stopTail();
+        try {
+            await consumeA2AStream(
+                { url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal: abort.signal },
+                (frame: unknown) => {
+                    if (!abort.signal.aborted) this.applyFrame(requireFrame(frame));
+                },
+            );
+        } catch (error) {
+            if (!flowUIIsAbortError(error)) {
+                this.store.setError(error);
+                this._emit('error', error);
+                throw error;
+            }
+        } finally {
+            if (this._streamAbort === abort) {
+                this._streamAbort = null;
+                this.store.setStreaming(false);
+            }
+        }
+        const nextTask = this.store.task(this.store.activeTaskId);
+        if (nextTask) this._tailIfOpen(nextTask);
+        return nextTask;
     }
 
     async cancel() {

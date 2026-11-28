@@ -34,11 +34,10 @@ from typing import (
 from a2a.types import Message, Part, Role
 from botocore.exceptions import ClientError
 
-from core.ai.runtime import create_vision_llm_client, resolve_vision_ai_model
+from core.ai.runtime import resolve_vision_ai_model
 from core.context import get_context
 from core.data_tables.sqlite_format import summarize_sqlite_bytes
 from core.files.checksum import compute_content_checksum_sha256
-from core.files.default_storage import get_default_storage
 from core.files.file_ref import FileRef, FileRefSource, file_id_from_download_url
 from core.files.media.transcriber import MediaTranscriber
 from core.files.models import FileRecord
@@ -63,6 +62,7 @@ from core.files.reader.models import (
 )
 from core.files.reader.vision import prepare_visual_payload
 from core.files.service import FilesService
+from core.files.storage import FileStorage
 from core.files.types import FileCategory, extensions_for
 from core.http import get_httpx_client
 from core.imports import lazy_module, module_sdk, typed_view
@@ -340,7 +340,7 @@ def _s3_error_code(exc: Exception) -> str | None:
 
 
 async def _read_stored_file_by_id(file_id: str) -> tuple[bytes, str]:
-    storage = get_default_storage()
+    storage = FileStorage()
     record = await storage.get(file_id)
     if record is None:
         raise FileReadError(f"File not found in storage: {file_id}")
@@ -828,10 +828,7 @@ async def run_vision_on_image_bytes(
         ],
     )
     resolved_llm = resolve_vision_ai_model(vision_model)
-    llm = create_vision_llm_client(
-        resolved_llm,
-        billing_service=FileReader.require_text_transform().billing_service,
-    )
+    llm = FileReader.require_text_transform().llm_runtime.vision_client(resolved_llm)
     actx = get_context()
     if actx is None or actx.active_company is None:
         raise ValueError("Context with active_company is required for vision image reading")

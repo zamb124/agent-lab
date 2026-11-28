@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest_asyncio
 from httpx2 import AsyncClient
 
 from apps.shop.di import ShopDi
@@ -585,8 +586,12 @@ class TestCatalog:
 
 
 class TestMenuImportDraft:
+    @pytest_asyncio.fixture
+    async def di(self, shop_di):
+        return shop_di
+
     async def test_publish_updates_match_and_creates_new(
-        self, shop_client: AsyncClient, shop_di: ShopDi, unique_id: str
+        self, shop_client: AsyncClient, di: ShopDi, unique_id: str
     ) -> None:
         """Черновик из секций агента: совпавшее имя обновляет листинг, новое создаёт."""
         from apps.shop.models.shop import Shop
@@ -598,7 +603,7 @@ class TestMenuImportDraft:
         stored = await Shop.get(shop["shop_id"])
         assert stored is not None
         compote_name = f"Компот {unique_id[:6]}"
-        draft = await shop_di.menu_import_service.store_agent_payload(
+        draft = await di.menu_import_service.store_agent_payload(
             stored.company_id,
             shop["shop_id"],
             {

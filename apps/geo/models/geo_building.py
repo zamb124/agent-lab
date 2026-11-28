@@ -13,8 +13,11 @@ from datetime import UTC, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
+from oxyde import execute_raw
 
+from apps.geo.models.sql_row import sql_count
 from core.models.platform_model import PlatformModel
+from core.types import JsonObject, require_json_object
 
 
 class GeoBuilding(PlatformModel):
@@ -27,7 +30,7 @@ class GeoBuilding(PlatformModel):
         is_table: bool = True
         table_name: str = "geo_buildings"
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_building_id: int | None = DbField(default=None, db_pk=True)
     cadastral_number: str = DbField(max_length=32, unique=True)
     address: str = DbField(default="", db_type="TEXT")
     lat: float = DbField()
@@ -70,3 +73,53 @@ class GeoBuilding(PlatformModel):
         existing.updated_at = datetime.now(UTC)
         _ = await existing.save()
         return existing
+
+    @classmethod
+    async def count_source_in_region(cls, *, source: str, region: str) -> int:
+        if source == "":
+            raise ValueError("source is required")
+        rows = await execute_raw(
+            "SELECT count(*)::bigint AS c FROM geo_buildings"
+            + " WHERE source = $1 AND region = $2",
+            [source, region],
+            using="geo",
+        )
+        if not rows:
+            raise RuntimeError("geo building count returned no row")
+        return sql_count(require_json_object(rows[0], "geo building count"), "geo building")
+
+    @classmethod
+    async def count_rows(cls) -> int:
+        rows = await execute_raw(
+            "SELECT count(*)::bigint AS c FROM geo_buildings",
+            [],
+            using="geo",
+        )
+        if not rows:
+            raise RuntimeError("geo building count returned no row")
+        return sql_count(require_json_object(rows[0], "geo building count"), "geo building")
+
+    @classmethod
+    async def features_in_bbox(
+        cls,
+        *,
+        west: float,
+        south: float,
+        east: float,
+        north: float,
+        limit: int,
+    ) -> list[JsonObject]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows = await execute_raw(
+            """
+            SELECT geo_building_id::text AS fid, ST_AsGeoJSON(geom) AS geojson,
+                   cadastral_number, address, source
+            FROM geo_buildings
+            WHERE geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
+            LIMIT $5
+            """,
+            [west, south, east, north, limit],
+            using="geo",
+        )
+        return [require_json_object(row, "building feature") for row in rows]

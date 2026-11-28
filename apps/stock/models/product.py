@@ -33,6 +33,7 @@ from apps.stock.models.value_layer import StockValueLayer
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import LaneCursor
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.utils.time import utcnow
 
 
@@ -113,6 +114,24 @@ class StockProduct(PlatformModel):
     @classmethod
     async def count_for_company(cls, company_id: str) -> int:
         return await cls.objects.filter(company_id=company_id).count()
+
+    @classmethod
+    async def page_by_created_at_desc(
+        cls, company_id: str, *, limit: int, offset: int
+    ) -> OffsetPage[StockProduct]:
+        """Окно фасетов компании, ORDER BY created_at DESC, product_id ASC. total — число фасетов компании. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_page_by_created_desc(company_id, limit=limit, offset=offset)
+        total = await cls.count_for_company(company_id)
+        return OffsetPage[StockProduct](
+            items=[StockProduct.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def update_valuation_method(

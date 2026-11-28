@@ -42,7 +42,7 @@ def hitl_flow_create_payload(
         "entry": "hitl",
         "nodes": {
             "hitl": {
-                "type": "hitl_node",
+                "node_type": "hitl_node",
                 "work_queue_slug": queue_slug,
                 "handoff_task_title": "HITL",
                 "handoff_user_message": "Ожидается оператор",
@@ -61,7 +61,7 @@ def llm_hitl_flow_create_payload(*, flow_id: str) -> JsonObject:
         "entry": "agent",
         "nodes": {
             "agent": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": (
                     "Ты ассистент. Есть calculator, ask_user и hitl_operator_task. "
                     "Считай если нужно. Эскалация оператору — только через hitl_operator_task."

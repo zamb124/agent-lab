@@ -10,8 +10,10 @@ import uuid
 import httpx2
 import pytest
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models.mcp import MCPServerConfig, MCPTransportType
 from apps.flows.src.services.mcp_client import MCPClient, MCPClientError
+from apps.flows.src.services.platform_facades import call_mcp_tool, get_mcp_client
 from core.integrations.mcp import MCP_PROTOCOL_VERSION, MCPToolDefinition
 
 
@@ -58,6 +60,59 @@ class TestMCPClientHTTP:
         assert result is not None
         assert result.protocol_version == MCP_PROTOCOL_VERSION
         assert client._initialized is True
+
+    @pytest.mark.asyncio
+    async def test_open_initializes_and_keeps_config_timeout(self, local_mcp_http_url: str):
+        config = _local_mcp_config(local_mcp_http_url, server_id="open-timeout")
+        config.request_timeout_seconds = 7
+        client = await MCPClient.open(config, timeout=99.0)
+        assert client.timeout == 7.0
+        assert client.protocol_version == MCP_PROTOCOL_VERSION
+        assert client.session_id is None or client.session_id.strip() != ""
+        again = await client.initialize()
+        assert again.protocol_version == client.protocol_version
+
+    @pytest.mark.asyncio
+    async def test_open_uses_argument_timeout_when_config_has_none(self, local_mcp_http_url: str):
+        config = _local_mcp_config(local_mcp_http_url, server_id="open-arg-timeout")
+        assert config.request_timeout_seconds is None
+        client = await MCPClient.open(config, None, 11.0)
+        assert client.timeout == 11.0
+        assert client.protocol_version == MCP_PROTOCOL_VERSION
+
+    @pytest.mark.asyncio
+    async def test_open_unreachable_server_raises_before_return(self):
+        config = _local_mcp_config("http://127.0.0.1:9/mcp", server_id="open-down")
+        with pytest.raises(MCPClientError, match="MCP connection error:"):
+            _ = await MCPClient.open(config, timeout=1.0)
+
+    @pytest.mark.asyncio
+    async def test_open_rejects_partial_platform_context(self, local_mcp_http_url: str):
+        config = _local_mcp_config(local_mcp_http_url, server_id="open-context")
+        config.propagate_platform_context = True
+        with pytest.raises(MCPClientError, match="requires both company_id and user_id"):
+            _ = await MCPClient.open(config, {"company_id": "co"}, timeout=5.0)
+
+    @pytest.mark.asyncio
+    async def test_facade_rejects_blank_server_and_tool(self):
+        with pytest.raises(ValueError, match="server_id is required"):
+            _ = await get_mcp_client("")
+        with pytest.raises(ValueError, match="server_id is required"):
+            _ = await get_mcp_client("   ")
+        with pytest.raises(ValueError, match="tool_name is required"):
+            _ = await call_mcp_tool("search", "  ")
+
+    @pytest.mark.asyncio
+    async def test_facade_rejects_colon_in_server_id(self):
+        with pytest.raises(ValueError, match="must not contain ':'"):
+            _ = await get_mcp_client("a:b")
+
+    @pytest.mark.asyncio
+    async def test_facade_missing_server_raises(self, di: FlowsDi, unique_id: str):
+        _ = di
+        server_id = f"missing_{unique_id}"
+        with pytest.raises(ValueError, match=f"MCP server not found: {server_id}"):
+            _ = await get_mcp_client(server_id)
 
     @pytest.mark.asyncio
     async def test_list_tools_real_server(self, local_mcp_http_url: str):
@@ -320,17 +375,17 @@ class TestMCPNodeInGraph:
                 "entry": "init",
                 "nodes": {
                     "init": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['query'] = 'fastapi'\n    return state",
                     },
                     "mcp_call": {
-                        "type": "mcp",
+                        "node_type": "mcp",
                         "server_id": server_id,
                         "tool_name": first_tool,
                         "input_mapping": {"libraryName": "@state:query"},
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = 'done'\n    return state",
                     },
                 },
@@ -424,7 +479,7 @@ class TestMCPToolInLlmNode:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Используй tools для поиска информации о библиотеках.",
                         "tools": [mcp_tool_id],
                     }

@@ -18,11 +18,11 @@ from core.types import JsonObject
 
 
 def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
-    if "type" in config:
+    if "node_type" in config:
         raise ValueError("test flow node config must not override canonical node type")
     return FlowNode(
         node_id=node_id,
-        config={"type": NodeType.FLOW.value, **config},
+        config={"node_type": NodeType.FLOW.value, **config},
         execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, tool_registry=di.tool_registry, handoff_orchestrator_service=di.handoff_orchestrator_service,
     )
 

@@ -37,7 +37,7 @@ class GeoSuppression(PlatformModel):
         table_name: str = "geo_suppressions"
         unique_together: list[tuple[str, str]] = [("entity", "osm_id")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_suppression_id: int | None = DbField(default=None, db_pk=True)
     entity: str = DbField(max_length=32)
     osm_id: int = DbField(db_type="BIGINT")
     reason: str = DbField(default="", db_type="TEXT")

@@ -54,9 +54,9 @@ async def execute_node(
         flow_factory=di.flow_factory,
     )
 
-    raw_node_type = node_config.get("type")
+    raw_node_type = node_config.get("node_type")
     if not isinstance(raw_node_type, str) or not raw_node_type.strip():
-        raise ValueError("execute_node.node_config.type must be a non-empty string")
+        raise ValueError("execute_node.node_config.node_type must be a non-empty string")
     node_type = raw_node_type.strip()
 
     runtime = di.workflow_runtime

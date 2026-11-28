@@ -12,7 +12,7 @@ def _body(flow_id: str, name: str) -> dict[str, object]:
         "flow_id": flow_id,
         "name": name,
         "entry": "main",
-        "nodes": {"main": {"type": "llm_node", "prompt": name, "tools": []}},
+        "nodes": {"main": {"node_type": "llm_node", "prompt": name, "tools": []}},
         "edges": [{"from_node": "main", "to_node": None}],
     }
 

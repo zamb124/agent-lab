@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -30,6 +29,7 @@ from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.search.index_models import SearchIndexDefinition
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from tests.fixtures.llm_runtime import make_test_llm_runtime
 from tests.fixtures.taskiq_capture import taskiq_task_name
 
 
@@ -50,12 +50,12 @@ def _orchestrator(crawl_config: SearchCrawlConfig) -> CrawlOrchestratorService:
             browser_fetch_client=BrowserFetchClient(ServiceClient()),
             browser_fetch_timeout_seconds=crawl_config.browser_fetch_timeout_seconds,
         ),
-        page_enrichment_service=CrawlPageEnrichmentService(crawl_config.enrichment, make_test_billing_service()),
+        page_enrichment_service=CrawlPageEnrichmentService(crawl_config.enrichment, make_test_llm_runtime()),
         politeness_service=CrawlPolitenessService(
             redis_client=RedisClient(get_settings().database.redis_url),
             crawl_config=crawl_config,
         ),
-        rag_client=RagClient(),
+        rag_client=RagClient(ServiceClient()),
         crawl_config=crawl_config,
     )
 

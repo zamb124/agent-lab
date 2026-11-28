@@ -129,9 +129,9 @@ async def _seed_failed_session(unique_id: str, di) -> tuple[str, int]:
         ),
     )
     _ = await runtime.save_terminal_state(session_id, state, "failed", error="boom")
-    history, _ = await runtime.get_state_history(session_id, limit=1000, offset=0)
+    history = await runtime.get_state_history(session_id, limit=1000, offset=0)
     failed_events = [
-        event for event in history if event.event_type == WorkflowEventType.node_failed
+        event for event in history.items if event.event_type == WorkflowEventType.node_failed
     ]
     if not failed_events:
         raise AssertionError("NodeFailed event was not persisted for retry test")
@@ -241,14 +241,14 @@ async def test_manual_patch_returns_200_with_branch_result(
         runtime = di.workflow_runtime
         current = await runtime.get_state(session_id)
         assert current is not None
-        history, total = await runtime.get_state_history(session_id, limit=1, offset=0)
-        if total > 1:
-            history, _ = await runtime.get_state_history(
+        history = await runtime.get_state_history(session_id, limit=1, offset=0)
+        if history.total > 1:
+            history = await runtime.get_state_history(
                 session_id,
                 limit=1,
-                offset=total - 1,
+                offset=history.total - 1,
             )
-        head_sequence = history[-1].sequence if history else 0
+        head_sequence = history.items[-1].sequence if history.items else 0
         patched_state = ExecutionState.model_validate(
             current.model_dump(mode="json", exclude_none=False)
         )

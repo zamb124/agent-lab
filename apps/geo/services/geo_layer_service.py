@@ -1,16 +1,10 @@
 """Слои карты: реестр, счётчики и GeoJSON-фичи по рамке.
 
-Фичи — ``ST_AsGeoJSON(geom)`` по каноническим таблицам из ``GEO_LAYERS``:
-идентификаторы таблиц и колонок берутся только из реестра (белый список
-кода), параметризуются лишь значения bbox и поколение. Пространственный
-фильтр — ``geom && ST_MakeEnvelope``, предел строк — ``max_features``
-слоя. Spatial-SQL живёт здесь по конвенции домена (см. GeoAddressService):
-предикаты Oxyde PostGIS-выражений не покрывают.
+Пространственный SQL живёт в модели-владельце таблицы. Сервис выбирает
+метод по имени слоя из реестра и собирает ``GeoFeature``.
 """
 
 from __future__ import annotations
-
-from oxyde import execute_raw
 
 from apps.geo.layers import GEO_LAYER_INDEX, GEO_LAYERS, GeoLayer
 from apps.geo.models.api import (
@@ -19,10 +13,17 @@ from apps.geo.models.api import (
     GeoLayerInfo,
     GeoLayerListResponse,
 )
+from apps.geo.models.geo_address import GeoAddress
+from apps.geo.models.geo_barrier import GeoBarrier
+from apps.geo.models.geo_building import GeoBuilding
 from apps.geo.models.geo_import_state import GeoImportState
+from apps.geo.models.geo_region import GeoRegion
+from apps.geo.models.geo_road_edge import GeoRoadEdge
+from apps.geo.models.geo_traffic_signal import GeoTrafficSignal
+from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.geo_coverage_service import GeoCoverageError
-from core.models.base import FlexibleBaseModel, StrictBaseModel
-from core.types import SqlParameterValue, parse_json_object
+from core.models.base import FlexibleBaseModel
+from core.types import JsonObject, parse_json_object
 
 
 class _FeatureRow(FlexibleBaseModel):
@@ -30,12 +31,6 @@ class _FeatureRow(FlexibleBaseModel):
 
     fid: str
     geojson: str
-
-
-class _CountRow(StrictBaseModel):
-    """Строка ``SELECT count(*) AS c``."""
-
-    c: int
 
 
 class GeoLayerService:
@@ -108,19 +103,21 @@ class GeoLayerService:
 
     @staticmethod
     async def _count_features(layer: GeoLayer, generation: int) -> int:
-        if layer.generation_filtered:
-            rows = await execute_raw(
-                f"SELECT count(*) AS c FROM {layer.table} WHERE generation IN (0, $1)",
-                [generation],
-                using="geo",
-            )
-        else:
-            rows = await execute_raw(
-                f"SELECT count(*) AS c FROM {layer.table}",
-                [],
-                using="geo",
-            )
-        return _CountRow.model_validate(rows[0]).c
+        if layer.name == "regions":
+            return await GeoRegion.count_rows()
+        if layer.name == "buildings":
+            return await GeoBuilding.count_rows()
+        if layer.name == "roads":
+            return await GeoRoadEdge.count_live(generation)
+        if layer.name == "addresses":
+            return await GeoAddress.count_live(generation)
+        if layer.name == "restrictions":
+            return await GeoTurnRestriction.count_live(generation)
+        if layer.name == "barriers":
+            return await GeoBarrier.count_live(generation)
+        if layer.name == "signals":
+            return await GeoTrafficSignal.count_live(generation)
+        raise GeoCoverageError("geo_layer_unknown", f"unknown geo layer {layer.name!r}")
 
     @staticmethod
     async def _features_in_bbox(
@@ -132,19 +129,13 @@ class GeoLayerService:
         north: float,
         east: float,
     ) -> list[GeoFeature]:
-        id_expr = "name" if layer.name == "regions" else "id::text"
-        prop_cols = ", ".join(layer.properties)
-        where = "geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)"
-        params: list[SqlParameterValue] = [west, south, east, north]
-        if layer.generation_filtered:
-            where = f"generation IN (0, ${len(params) + 1}) AND {where}"
-            params.append(generation)
-        params.append(layer.max_features)
-        rows = await execute_raw(
-            f"SELECT {id_expr} AS fid, ST_AsGeoJSON(geom) AS geojson, {prop_cols}"
-            + f" FROM {layer.table} WHERE {where} LIMIT ${len(params)}",
-            params,
-            using="geo",
+        rows = await _layer_rows(
+            layer,
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
         )
         features: list[GeoFeature] = []
         for row in rows:
@@ -152,7 +143,7 @@ class GeoLayerService:
             features.append(
                 GeoFeature(
                     layer=layer.name,
-                    id=feature_row.fid,
+                    geo_feature_id=feature_row.fid,
                     geometry=parse_json_object(
                         feature_row.geojson, "layer feature geometry"
                     ),
@@ -160,3 +151,68 @@ class GeoLayerService:
                 )
             )
         return features
+
+
+async def _layer_rows(
+    layer: GeoLayer,
+    *,
+    west: float,
+    south: float,
+    east: float,
+    north: float,
+    generation: int,
+) -> list[JsonObject]:
+    if layer.name == "regions":
+        return await GeoRegion.features_in_bbox(
+            west=west, south=south, east=east, north=north, limit=layer.max_features
+        )
+    if layer.name == "buildings":
+        return await GeoBuilding.features_in_bbox(
+            west=west, south=south, east=east, north=north, limit=layer.max_features
+        )
+    if layer.name == "roads":
+        return await GeoRoadEdge.features_in_bbox(
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
+            limit=layer.max_features,
+        )
+    if layer.name == "addresses":
+        return await GeoAddress.features_in_bbox(
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
+            limit=layer.max_features,
+        )
+    if layer.name == "restrictions":
+        return await GeoTurnRestriction.features_in_bbox(
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
+            limit=layer.max_features,
+        )
+    if layer.name == "barriers":
+        return await GeoBarrier.features_in_bbox(
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
+            limit=layer.max_features,
+        )
+    if layer.name == "signals":
+        return await GeoTrafficSignal.features_in_bbox(
+            west=west,
+            south=south,
+            east=east,
+            north=north,
+            generation=generation,
+            limit=layer.max_features,
+        )
+    raise GeoCoverageError("geo_layer_unknown", f"unknown geo layer {layer.name!r}")

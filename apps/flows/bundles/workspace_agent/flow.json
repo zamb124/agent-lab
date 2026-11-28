@@ -1,0 +1,85 @@
+{
+  "flow_id": "workspace_agent",
+  "name": "Workspace Agent",
+  "description": "Универсальный агент рабочей папки: локальные файлы и shell на компьютере сотрудника через клиентский мост (Linnex Desktop) + все корпоративные сервисы платформы.",
+  "version": "1.0.0",
+  "tags": [
+    "workspace",
+    "desktop",
+    "assistant",
+    "skills"
+  ],
+  "permission": [
+    "admin",
+    "developers"
+  ],
+  "entry": "main",
+  "nodes": {
+    "main": {
+      "name": "Workspace Agent",
+      "prompt": "prompts/main.md",
+      "llm": {
+        "model": "auto",
+        "temperature": 0.2,
+        "provider": "linnex_llm"
+      },
+      "llm_context": {
+        "profile": "standard"
+      },
+      "tools": [
+        "ask_user",
+        "local_list_dir",
+        "local_glob",
+        "local_grep",
+        "local_read",
+        "local_write",
+        "local_edit",
+        "local_mkdir",
+        "local_move",
+        "local_delete",
+        "local_shell",
+        "local_upload_file",
+        "local_download_file"
+      ],
+      "exception_as_response": true,
+      "agent_skills": [
+        "console-platform",
+        "networkle",
+        "flows-platform",
+        "flows-code",
+        "sync-platform",
+        "documents-platform",
+        "wiki-platform",
+        "worktracker-platform",
+        "litserve-platform",
+        "docs-knowledge",
+        "platform-workspace"
+      ],
+      "output_key": "response",
+      "node_type": "llm_node"
+    }
+  },
+  "edges": [
+    {
+      "from_node": "main",
+      "to_node": null
+    }
+  ],
+  "variables": {
+    "interface_language_code": "ru",
+    "interface_language_name": "русском",
+    "user_id": "",
+    "user_name": "",
+    "user_email": "",
+    "user_first_name": "",
+    "user_last_name": "",
+    "company_id": "",
+    "company_name": "",
+    "active_namespace": "default",
+    "user_language": "ru",
+    "os_platform": "",
+    "default_shell": "",
+    "workspace_folder": ""
+  },
+  "branches": {}
+}

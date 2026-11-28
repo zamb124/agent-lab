@@ -18,12 +18,9 @@ from core.ai.provider_error import (
 )
 from core.clients.llm.candidates import candidate_key
 from core.clients.redis_client import RedisClient, RedisOperationError
-from core.config import get_settings
 from core.http.client import http_header_text
 
 _COOLDOWN_KEY_PREFIX = "llm:candidate_cooldown:"
-
-_cooldown_redis: RedisClient | None = None
 
 
 @dataclass(frozen=True)
@@ -34,13 +31,6 @@ class CandidateCooldownState:
 
 def cooldown_redis_key(candidate: LLMCallConfig) -> str:
     return f"{_COOLDOWN_KEY_PREFIX}{candidate_key(candidate)}"
-
-
-def _redis() -> RedisClient:
-    global _cooldown_redis
-    if _cooldown_redis is None:
-        _cooldown_redis = RedisClient(get_settings().database.redis_url)
-    return _cooldown_redis
 
 
 def retry_after_ttl_seconds(response: httpx2.Response) -> int | None:
@@ -77,68 +67,68 @@ def cooldown_ttl_is_active(ttl_seconds: int) -> bool:
     return ttl_seconds > 0 or ttl_seconds == -1
 
 
-async def candidate_cooldown_ttl_map(candidates: Sequence[LLMCallConfig]) -> dict[str, int]:
-    if not candidates:
-        return {}
-    redis = _redis()
-    keys = [cooldown_redis_key(candidate) for candidate in candidates]
-    ttls = await redis.ttl_batch(keys)
-    return {
-        candidate_key(candidate): ttl
-        for candidate, ttl in zip(candidates, ttls, strict=True)
-    }
+class CandidateCooldownStore:
+    """Cooldown LLM-кандидатов в Redis процесса."""
 
+    def __init__(self, redis_client: RedisClient) -> None:
+        self._redis: RedisClient = redis_client
 
-async def candidate_cooldown_state_map(
-    candidates: Sequence[LLMCallConfig],
-) -> dict[str, CandidateCooldownState]:
-    if not candidates:
-        return {}
-    redis = _redis()
-    keys = [cooldown_redis_key(candidate) for candidate in candidates]
-    ttls = await redis.ttl_batch(keys)
-    values = await redis.get_batch(keys)
-    states: dict[str, CandidateCooldownState] = {}
-    for candidate, ttl_seconds, raw in zip(candidates, ttls, values, strict=True):
-        if not cooldown_ttl_is_active(ttl_seconds):
-            continue
-        if raw is None:
-            continue
-        states[candidate_key(candidate)] = CandidateCooldownState(
-            ttl_seconds=ttl_seconds,
-            record=parse_candidate_cooldown_payload(raw),
-        )
-    return states
+    async def ttl_map(self, candidates: Sequence[LLMCallConfig]) -> dict[str, int]:
+        if not candidates:
+            return {}
+        keys = [cooldown_redis_key(candidate) for candidate in candidates]
+        ttls = await self._redis.ttl_batch(keys)
+        return {
+            candidate_key(candidate): ttl
+            for candidate, ttl in zip(candidates, ttls, strict=True)
+        }
 
+    async def state_map(
+        self, candidates: Sequence[LLMCallConfig]
+    ) -> dict[str, CandidateCooldownState]:
+        if not candidates:
+            return {}
+        keys = [cooldown_redis_key(candidate) for candidate in candidates]
+        ttls = await self._redis.ttl_batch(keys)
+        values = await self._redis.get_batch(keys)
+        states: dict[str, CandidateCooldownState] = {}
+        for candidate, ttl_seconds, raw in zip(candidates, ttls, values, strict=True):
+            if not cooldown_ttl_is_active(ttl_seconds):
+                continue
+            if raw is None:
+                continue
+            states[candidate_key(candidate)] = CandidateCooldownState(
+                ttl_seconds=ttl_seconds,
+                record=parse_candidate_cooldown_payload(raw),
+            )
+        return states
 
-async def set_candidate_cooldown(
-    candidate: LLMCallConfig,
-    ttl_seconds: int,
-    *,
-    error: BaseException | None = None,
-) -> None:
-    if ttl_seconds <= 0:
-        raise ValueError("candidate cooldown ttl must be a positive number of seconds")
-    provider = candidate.provider
-    if provider is None or not provider.strip():
-        raise ValueError("candidate cooldown: provider is required")
-    record = classify_ai_provider_error(provider, error, api_key=candidate.api_key)
-    redis = _redis()
-    key = cooldown_redis_key(candidate)
-    wrote = await redis.set(key, record.model_dump_json(), ttl=ttl_seconds)
-    if not wrote:
-        raise RedisOperationError(f"failed to write LLM candidate cooldown {key}")
+    async def set_cooldown(
+        self,
+        candidate: LLMCallConfig,
+        ttl_seconds: int,
+        *,
+        error: BaseException | None = None,
+    ) -> None:
+        if ttl_seconds <= 0:
+            raise ValueError("candidate cooldown ttl must be a positive number of seconds")
+        provider = candidate.provider
+        if provider is None or not provider.strip():
+            raise ValueError("candidate cooldown: provider is required")
+        record = classify_ai_provider_error(provider, error, api_key=candidate.api_key)
+        key = cooldown_redis_key(candidate)
+        wrote = await self._redis.set(key, record.model_dump_json(), ttl=ttl_seconds)
+        if not wrote:
+            raise RedisOperationError(f"failed to write LLM candidate cooldown {key}")
 
 
 __all__ = [
     "AIProviderErrorRecord",
     "CandidateCooldownState",
-    "candidate_cooldown_state_map",
-    "candidate_cooldown_ttl_map",
+    "CandidateCooldownStore",
     "cooldown_redis_key",
     "cooldown_ttl_from_error",
     "cooldown_ttl_is_active",
     "parse_candidate_cooldown_payload",
     "retry_after_ttl_seconds",
-    "set_candidate_cooldown",
 ]

@@ -15,6 +15,7 @@ from pydantic import ConfigDict
 
 from core.customers.enums import CustomerStatus
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 
 
 def _now() -> datetime:
@@ -41,6 +42,11 @@ class Customer(PlatformModel):
     class Meta:
         is_table: bool = True
         table_name: str = "customers"
+
+    @classmethod
+    async def create(cls, *, phone_e164: str, name: str | None) -> Self:
+        row = cls(customer_id=generate_id("cust"), phone_e164=phone_e164, name=name)
+        return await cls.objects.create(instance=row)
 
     @classmethod
     async def get_by_phone(cls, phone_e164: str) -> Self | None:

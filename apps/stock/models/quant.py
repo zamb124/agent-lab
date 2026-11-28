@@ -61,6 +61,7 @@ from apps.stock.models.location import StockLocation
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.utils.time import utcnow
 
 
@@ -329,6 +330,49 @@ class StockQuant(PlatformModel):
         if owner_entity_id is not None:
             query = query.filter(owner_entity_id=owner_entity_id)
         return await query.count()
+
+    @classmethod
+    async def page_by_product_id_and_location_id_asc(
+        cls,
+        company_id: str,
+        *,
+        location_id: str | None,
+        product_id: str | None,
+        owner_entity_id: str | None = None,
+        warehouse_id: str | None = None,
+        location_ids: list[str] | None = None,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[StockQuant]:
+        """Окно остатков компании, ORDER BY product_id, location_id ASC. total — число остатков фильтра. Фильтры равные None не фильтруют; пустой location_ids — пустое окно с total 0. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = await cls.list_by_product_and_location_asc(
+            company_id,
+            location_id=location_id,
+            product_id=product_id,
+            owner_entity_id=owner_entity_id,
+            warehouse_id=warehouse_id,
+            location_ids=location_ids,
+            limit=limit,
+            offset=offset,
+        )
+        total = await cls.count_by_location_product_and_owner(
+            company_id,
+            location_id=location_id,
+            product_id=product_id,
+            owner_entity_id=owner_entity_id,
+            warehouse_id=warehouse_id,
+            location_ids=location_ids,
+        )
+        return OffsetPage[StockQuant](
+            items=[StockQuant.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def list_unordered_for_warehouse(

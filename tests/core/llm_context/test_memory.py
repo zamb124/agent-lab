@@ -28,7 +28,7 @@ from core.types import JsonObject
 def _expected_search_options(**kwargs: object) -> JsonObject:
     overrides = RAGSearchOptions.model_validate(kwargs)
     return resolve_platform_search_options(
-        settings=get_settings(),
+        document_indexing=get_settings().rag.document_indexing,
         overrides=overrides,
     ).model_dump(exclude_none=True)
 

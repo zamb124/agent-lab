@@ -25,10 +25,10 @@ describe('flows-node-orbit', () => {
         const baseH = FLOW_NODE_H;
         const tools = Array.from({ length: 4 }, (_, i) => ({
             tool_id: `tool_${i}`,
-            type: 'code',
+            node_type: 'code',
             code: 'async def run(args, state):\n    return {}',
         }));
-        const tallH = getNodeCanvasHeight({ type: 'llm_node', tools });
+        const tallH = getNodeCanvasHeight({ node_type: 'llm_node', tools });
         expect(tallH).toBeGreaterThan(baseH);
         expect(nodeOrbitPerimeter(200, tallH, 12)).toBeGreaterThan(nodeOrbitPerimeter(200, baseH, 12));
     });

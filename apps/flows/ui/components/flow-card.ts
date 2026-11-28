@@ -234,7 +234,7 @@ export class FlowCard extends PlatformElement {
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary);
             }
 

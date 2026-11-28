@@ -277,7 +277,7 @@ export interface CRMTask {
     "stage"?: string | undefined;
     "progress_pct"?: number | undefined;
     "error_message"?: string | null | undefined;
-    "data"?: Record<string, JsonValue> | undefined;
+    "payload"?: Record<string, JsonValue> | undefined;
     "taskiq_task_id"?: string | null | undefined;
     "cancel_requested"?: boolean | undefined;
     "started_at"?: string | null | undefined;

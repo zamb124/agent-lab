@@ -1,5 +1,4 @@
 """Тесты режима exception_as_response для LlmNodeRunner и BaseNode."""
-
 from typing import ClassVar
 
 import pytest
@@ -15,6 +14,7 @@ from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.flows.agent_skill_tools import read_agent_skill_reference
 from core.clients.llm import LLMToolCall
+from core.config import get_settings
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 
@@ -68,7 +68,7 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
     _ = app
     cfg = NodeConfig(
         node_id="agent1",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="A",
         description="",
         llm=NodeLLMConfig(provider="mock"),
@@ -80,8 +80,8 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
         tools=[_FailingTool()],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+    image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
         di=di,
@@ -109,7 +109,7 @@ async def test_llm_runner_raises_when_policy_off(app, unique_id: str, di) -> Non
 
     cfg = NodeConfig(
         node_id="agent1",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="A",
         description="",
         llm=NodeLLMConfig(provider="mock"),
@@ -120,8 +120,8 @@ async def test_llm_runner_raises_when_policy_off(app, unique_id: str, di) -> Non
         tools=[_FailingTool()],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+    image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
         di=di,
@@ -145,7 +145,7 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
     _ = app
     cfg = NodeConfig(
         node_id="agent1",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="A",
         description="",
         llm=NodeLLMConfig(provider="mock"),
@@ -156,8 +156,8 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
         tools=[_strict_args_tool],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-    )
+        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+    image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
         di=di,
@@ -189,7 +189,7 @@ async def test_base_node_absorbs_run_impl_error_when_enabled(app, unique_id: str
     _ = app
     node = _FailingNode(
         "n1",
-        {"type": "test_failing", "exception_as_response": True, "exception_allow_types": []},
+        {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": []},
         execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
     )
     state = _minimal_state(unique_id)
@@ -206,7 +206,7 @@ async def test_base_node_raises_when_whitelist_mismatch(app, unique_id: str, di)
     _ = app
     node = _FailingNode(
         "n1",
-        {"type": "test_failing", "exception_as_response": True, "exception_allow_types": ["RuntimeError"]},
+        {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": ["RuntimeError"]},
         execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
     )
     state = _minimal_state(unique_id)

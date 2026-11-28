@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
@@ -53,8 +53,14 @@ class CrawlProfile(PlatformModel):
     enrichment_model: str | None = DbField(default=None, max_length=128)
 
     @classmethod
+    async def by_crawl_profile_id(cls, crawl_profile_id: str) -> Self | None:
+        if crawl_profile_id == "":
+            raise ValueError("crawl_profile_id is required")
+        return await cls.objects.filter(crawl_profile_id=crawl_profile_id).get_or_none()
+
+    @classmethod
     async def require_with_index(cls, crawl_profile_id: str) -> CrawlProfileWithIndex:
-        profile = await cls.objects.filter(crawl_profile_id=crawl_profile_id).get_or_none()
+        profile = await cls.by_crawl_profile_id(crawl_profile_id)
         if profile is None:
             raise PlatformNotFoundError(f"crawl profile not found: {crawl_profile_id}")
         search_index = await SearchIndexDefinition.objects.filter(

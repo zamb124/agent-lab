@@ -37,14 +37,15 @@ def test_public_pages_registry_is_sane() -> None:
 
 def test_public_page_for_path() -> None:
     assert public_page_for_path("") is not None
-    assert public_page_for_path("/products/rag/") is not None
+    assert public_page_for_path("/products/documents/") is not None
+    assert public_page_for_path("products/rag") is None
     assert public_page_for_path("dashboard") is None
     assert public_page_for_path("login") is None
 
 
 def test_localized_marketing_path() -> None:
-    assert localized_marketing_path("products/rag", "ru") == "products/rag"
-    assert localized_marketing_path("products/rag", "en") == "en/products/rag"
+    assert localized_marketing_path("products/documents", "ru") == "products/documents"
+    assert localized_marketing_path("products/documents", "en") == "en/products/documents"
     assert localized_marketing_path("", "en") == "en"
     assert localized_marketing_path("", "ru") == ""
 
@@ -109,9 +110,9 @@ _SNAPSHOT_HTML = """<!DOCTYPE html>
 <title>x</title>
 <meta name="description" content="d">
 <meta name="robots" content="index">
-<link rel="canonical" href="https://linnex.io/products/rag">
+<link rel="canonical" href="https://linnex.io/products/documents">
 <meta property="og:locale" content="ru_RU">
-<meta property="og:url" content="https://linnex.io/products/rag">
+<meta property="og:url" content="https://linnex.io/products/documents">
 <meta property="og:image" content="https://linnex.io/static/frontend/assets/images/main_img.png">
 <meta name="twitter:image" content="https://linnex.io/static/frontend/assets/images/main_img.png">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite"}</script>
@@ -119,7 +120,7 @@ _SNAPSHOT_HTML = """<!DOCTYPE html>
 
 
 def test_postprocess_snapshot_rewrites_head() -> None:
-    page = public_page_for_path("products/rag")
+    page = public_page_for_path("products/documents")
     assert page is not None
     html = postprocess_snapshot(
         _SNAPSHOT_HTML,
@@ -128,15 +129,15 @@ def test_postprocess_snapshot_rewrites_head() -> None:
         brand=BRAND,
         seo_base_url=SEO_BASE,
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/products/rag">' in html
-    assert f'content="{SEO_BASE}/products/rag"' in html
+    assert f'<link rel="canonical" href="{SEO_BASE}/products/documents">' in html
+    assert f'content="{SEO_BASE}/products/documents"' in html
     assert 'hreflang="en"' in html and 'hreflang="x-default"' in html
     assert 'id="seo-ld-json"' in html
     assert html.count("application/ld+json") == 1
     # продуктовая страница: title/description выставляются из frontend_products
     # бандла, даже если снапшот захватил raw i18n-ключ до загрузки переводов
-    assert "<title>Knowledge Base — семантический поиск по документам | Linnex</title>" in html
-    assert 'og:title" content="Knowledge Base — семантический поиск по документам | Linnex"' in html
+    assert "<title>Документы — совместное редактирование Office | Linnex</title>" in html
+    assert 'og:title" content="Документы — совместное редактирование Office | Linnex"' in html
     assert "meta_title" not in html
 
 
@@ -144,7 +145,7 @@ def test_postprocess_snapshot_en_rewrites_links() -> None:
     page = public_page_for_path("")
     assert page is not None
     html = postprocess_snapshot(
-        _SNAPSHOT_HTML.replace('href="/products/rag"', 'href="/products/rag"'),
+        _SNAPSHOT_HTML.replace('href="/products/documents"', 'href="/products/documents"'),
         page=page,
         locale="en",
         brand=BRAND,
@@ -157,10 +158,10 @@ def test_postprocess_snapshot_en_rewrites_links() -> None:
 
 _SNAPSHOT_LINKS_HTML = """<!DOCTYPE html>
 <html lang="ru"><head>
-<link rel="canonical" href="https://linnex.io/products/rag">
+<link rel="canonical" href="https://linnex.io/products/documents">
 <meta name="robots" content="index">
 </head><body>
-<a href="/products/rag">p</a><a href="/blog/post-a">b</a>
+<a href="/products/documents">p</a><a href="/blog/post-a">b</a>
 <a href="/search?q=x">s</a><a href="/">h</a>
 <a href="https://linnex.io/about">abs</a>
 </body></html>"""
@@ -169,7 +170,7 @@ _SNAPSHOT_LINKS_HTML = """<!DOCTYPE html>
 def test_postprocess_en_href_rewrite_covers_subpaths_and_queries() -> None:
     """en-снапшот: все публичные href получают /en-префикс — включая подпути
     (/blog/<slug>), ?query и canonical-абсолютные URL."""
-    page = public_page_for_path("products/rag")
+    page = public_page_for_path("products/documents")
     assert page is not None
     html = postprocess_snapshot(
         _SNAPSHOT_LINKS_HTML,
@@ -178,7 +179,7 @@ def test_postprocess_en_href_rewrite_covers_subpaths_and_queries() -> None:
         brand=BRAND,
         seo_base_url=SEO_BASE,
     )
-    assert 'href="/en/products/rag"' in html
+    assert 'href="/en/products/documents"' in html
     assert 'href="/en/blog/post-a"' in html
     assert 'href="/en/search?q=x"' in html
     assert f"{SEO_BASE}/en/about" in html
@@ -230,11 +231,11 @@ def test_render_index_html_canonical_per_path() -> None:
         seo_base_url=SEO_BASE,
         locale="ru",
         indexable=True,
-        path="products/rag",
+        path="products/documents",
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/products/rag"' in html
-    assert f'hreflang="en" href="{SEO_BASE}/en/products/rag"' in html
-    assert f'hreflang="x-default" href="{SEO_BASE}/products/rag"' in html
+    assert f'<link rel="canonical" href="{SEO_BASE}/products/documents"' in html
+    assert f'hreflang="en" href="{SEO_BASE}/en/products/documents"' in html
+    assert f'hreflang="x-default" href="{SEO_BASE}/products/documents"' in html
 
 
 def test_render_index_html_en_and_noindex() -> None:
@@ -244,9 +245,9 @@ def test_render_index_html_en_and_noindex() -> None:
         seo_base_url=SEO_BASE,
         locale="en",
         indexable=True,
-        path="products/rag",
+        path="products/documents",
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/en/products/rag"' in en
+    assert f'<link rel="canonical" href="{SEO_BASE}/en/products/documents"' in en
     private = render_index_html(
         _INDEX_TEMPLATE,
         brand=BRAND,

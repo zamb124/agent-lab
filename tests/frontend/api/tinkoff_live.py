@@ -193,10 +193,7 @@ async def sync_company_payments(
     frontend_di,
     company_id: str,
 ) -> PaymentSyncStats:
-    sync_service = PaymentSyncService(
-        payment_service=frontend_di.payment_service,
-        storage=frontend_di.shared_storage,
-    )
+    sync_service = PaymentSyncService(payment_service=frontend_di.payment_service)
     return await sync_service.sync_pending_transactions(company_id)
 
 

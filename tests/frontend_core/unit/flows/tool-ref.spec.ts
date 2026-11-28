@@ -10,7 +10,7 @@ describe('flows tool ref helpers', () => {
         const node = toolRefToInitialNode(
             {
                 tool_id: 'mcp:browser:browser_create_session',
-                type: 'mcp',
+                node_type: 'mcp',
                 code_mode: 'mcp_tool',
                 mcp_server_id: 'browser',
                 mcp_tool_name: 'browser_create_session',
@@ -28,7 +28,7 @@ describe('flows tool ref helpers', () => {
             'mcp:browser:browser_create_session',
         );
 
-        expect(node.type).toBe('mcp');
+        expect(node.node_type).toBe('mcp');
         expect(node.server_id).toBe('browser');
         expect(node.tool_name).toBe('browser_create_session');
     });
@@ -36,7 +36,7 @@ describe('flows tool ref helpers', () => {
     it('saves MCP node editor fields back as ToolReference MCP fields', () => {
         const ref = nodeConfigToToolRef({
             node_id: 'mcp:browser:browser_create_session',
-            type: 'mcp',
+            node_type: 'mcp',
             server_id: 'browser',
             tool_name: 'browser_create_session',
             headers: {},
@@ -52,7 +52,7 @@ describe('flows tool ref helpers', () => {
             input_mapping: { query: 'hello' },
             state_mapping: { result: 'out' },
         });
-        expect(ref.type).toBeUndefined();
+        expect(ref.node_type).toBeUndefined();
         expect(ref.server_id).toBeUndefined();
         expect(ref.tool_name).toBeUndefined();
         expect(ref.headers).toBeUndefined();
@@ -61,7 +61,7 @@ describe('flows tool ref helpers', () => {
     it('round-trips code tool input_mapping through nodeConfigToToolRef without type', () => {
         const node = {
             node_id: 'ask_user',
-            type: 'code',
+            node_type: 'code',
             name: 'ask_user',
             code: 'async def ask_user(args, state):\n    return args\n',
             language: 'python',
@@ -76,13 +76,13 @@ describe('flows tool ref helpers', () => {
         expect(ref.tool_id).toBe('ask_user');
         expect(ref.input_mapping).toEqual({ question: 'как дела?' });
         expect(ref.code).toContain('ask_user');
-        expect(ref.type).toBeUndefined();
+        expect(ref.node_type).toBeUndefined();
     });
 
     it('round-trips flow call_type without moving it to the parent LLM node', () => {
         const raw = {
             tool_id: 'coach',
-            type: 'flow',
+            node_type: 'flow',
             flow_id: 'coach',
             branch_id: 'vip',
             call_type: 'handoff',
@@ -128,7 +128,7 @@ describe('flows tool ref helpers', () => {
 
         expect(node).toMatchObject({
             node_id: 'ask_user',
-            type: 'code',
+            node_type: 'code',
             name: 'ask_user',
             description: 'Asks the user a question',
             language: 'python',

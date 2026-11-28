@@ -147,7 +147,7 @@ async def ensure_flow(
             flow_id=resolved_flow_id,
             name=resolved_flow_id,
             entry="main",
-            nodes={"main": {"type": "code", "code": code}},
+            nodes={"main": {"node_type": "code", "code": code}},
             edges=[Edge(from_node="main", to_node=None)],
         )
         if interface is not None:

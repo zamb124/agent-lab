@@ -16,7 +16,6 @@ from core.ai.models import AIModelRecord
 from core.ai.provider_error import AIProviderErrorClass
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
 from core.clients.llm.client import LLMClient
-from core.clients.llm.runtime import create_llm_transport_client as create_transport_llm_client
 from core.config import get_settings
 from core.http.egress_route_preference import (
     egress_prefer_proxy_delete,
@@ -44,7 +43,7 @@ from tests.core.clients.live_llm_provider_helpers import (
     skip_provider_transient_unavailable,
     smoke_message,
 )
-from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.llm_runtime import make_test_llm_client_factory
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 
@@ -205,12 +204,11 @@ async def test_live_free_pool_top_n_chat_smoke(provider: str) -> None:
 
     for record in candidates:
         with disable_testing_mode():
-            llm = create_transport_llm_client(
+            llm = make_test_llm_client_factory().create(
                 model_name=record.id,
                 provider=record.provider,
                 temperature=0.0,
-                max_tokens=SMOKE_MAX_TOKENS,
-        billing_service=make_test_billing_service(),
+                max_tokens=SMOKE_MAX_TOKENS
     )
         assert isinstance(llm, LLMClient)
         await egress_prefer_proxy_delete(normalized_http_origin(llm.base_url))

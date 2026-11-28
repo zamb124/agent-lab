@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import pytest
 
 from apps.flows.src.durable_execution import SideEffectPolicy
@@ -23,6 +22,7 @@ from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tools.base import BaseTool
 from core.a2a import get_part_text
 from core.clients.redis_client import RedisClient
+from core.config import get_settings
 from core.llm_context import (
     LLMContextBudget,
     LLMContextProfile,
@@ -35,6 +35,7 @@ from core.llm_context.memory import (
 )
 from core.text_transforms.service import TextTransformService
 from core.types import JsonObject
+from tests.fixtures.llm_runtime import make_test_llm_runtime
 
 
 class RecordingStore:
@@ -154,10 +155,11 @@ def _runner(
     workflow_runtime: RecordingWorkflowRuntime,
     policy: LLMContextProfile | None = None,
 ) -> LlmNodeRunner:
+    llm_runtime = make_test_llm_runtime()
     return LlmNodeRunner(
         node_config=NodeConfig(
             node_id="agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Agent",
             prompt="You are a memory writer.",
         ),
@@ -166,13 +168,13 @@ def _runner(
         prompt="You are a memory writer.",
         workflow_runtime=workflow_runtime,
         memory_store=store,
-        text_transform_service=TextTransformService(make_test_billing_service()),
-        billing_service=make_test_billing_service(),
+        text_transform_service=TextTransformService(llm_runtime),
+        llm_runtime=llm_runtime,
         emitter_factory=EmitterFactory.__new__(EmitterFactory),
         redis_client=RedisClient.__new__(RedisClient),
         tool_registry=_ClosedToolRegistry(),
         llm_context_policy=policy,
-    )
+    image_gen=get_settings().image_gen)
 
 
 def test_resolves_memory_context_source_from_runtime_state() -> None:

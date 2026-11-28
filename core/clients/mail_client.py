@@ -61,7 +61,7 @@ class MailClient:
     # ------------------------------------------------------------------
 
     async def list_accessible_bindings(self) -> list[JsonObject]:
-        bindings = await self._service.list_my_bindings()
+        bindings = await self._service.list_my_bindings(self._company_id())
         return [await self._public(binding) for binding in bindings]
 
     async def create_mailbox(
@@ -76,7 +76,7 @@ class MailClient:
         sync_enabled: bool = True,
         is_default: bool | None = None,
     ) -> JsonObject:
-        await self._service.require_company_admin()
+        await self._service.require_company_admin(self._company_id())
         binding = await self._service.bind_mailbox(
             MailboxBindingCreatePayload(
                 user_id=user_id,
@@ -87,7 +87,8 @@ class MailClient:
                 sync_enabled=sync_enabled,
                 provision=provision,
                 is_default=is_default,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return await self._public(binding)
 
@@ -113,7 +114,8 @@ class MailClient:
                 smtp_port=smtp_port,
                 use_ssl=use_ssl,
                 sync_enabled=sync_enabled,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return await self._public(binding)
 
@@ -144,11 +146,14 @@ class MailClient:
                 smtp_port=smtp_port,
                 use_ssl=use_ssl,
             ),
+            company_id=self._company_id(),
         )
         return await self._public(binding)
 
     async def set_default_binding(self, mailbox_binding_id: str) -> JsonObject:
-        binding = await self._service.set_default_binding(mailbox_binding_id)
+        binding = await self._service.set_default_binding(
+            mailbox_binding_id, company_id=self._company_id()
+        )
         return await self._public(binding)
 
     async def healthcheck_binding(
@@ -172,6 +177,7 @@ class MailClient:
                 smtp_port=smtp_port,
                 use_ssl=use_ssl,
             ),
+            company_id=self._company_id(),
         )
         return health.model_dump(mode="json")
 
@@ -180,7 +186,9 @@ class MailClient:
     # ------------------------------------------------------------------
 
     async def list_members(self, mailbox_binding_id: str) -> list[JsonObject]:
-        members = await self._service.list_binding_members_by_user_id_asc(mailbox_binding_id)
+        members = await self._service.list_binding_members_by_user_id_asc(
+            mailbox_binding_id, company_id=self._company_id()
+        )
         return [member.model_dump(mode="json") for member in members]
 
     async def add_member(
@@ -196,6 +204,7 @@ class MailClient:
                 user_id=user_id,
                 role=MailboxBindingMemberRole(role),
             ),
+            company_id=self._company_id(),
         )
         return member.model_dump(mode="json")
 
@@ -205,7 +214,9 @@ class MailClient:
         *,
         user_id: str,
     ) -> JsonObject:
-        await self._service.remove_binding_member(mailbox_binding_id, user_id)
+        await self._service.remove_binding_member(
+            mailbox_binding_id, user_id, company_id=self._company_id()
+        )
         return {
             "removed": True,
             "mailbox_binding_id": mailbox_binding_id,
@@ -217,7 +228,7 @@ class MailClient:
     # ------------------------------------------------------------------
 
     async def list_folders(self, mailbox_binding_id: str) -> JsonObject:
-        result = await self._service.list_folders(mailbox_binding_id)
+        result = await self._service.list_folders(mailbox_binding_id, company_id=self._company_id())
         return result.model_dump(mode="json")
 
     async def list_messages(
@@ -234,7 +245,8 @@ class MailClient:
                 folder=folder,
                 limit=limit,
                 cursor=cursor,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return result.model_dump(mode="json")
 
@@ -254,7 +266,8 @@ class MailClient:
                 folder=folder,
                 limit=limit,
                 cursor=cursor,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return result.model_dump(mode="json")
 
@@ -269,6 +282,7 @@ class MailClient:
             mailbox_binding_id=mailbox_binding_id,
             uid=uid,
             folder=folder,
+            company_id=self._company_id(),
         )
         await enqueue_mail_mark_seen(
             company_id=self._company_id(),
@@ -290,7 +304,8 @@ class MailClient:
                 mailbox_binding_id=mailbox_binding_id,
                 folder=folder,
                 uid=uid,
-            )
+            ),
+            company_id=self._company_id(),
         )
         for marked_uid in result.marked_seen_uids:
             await enqueue_mail_mark_seen(
@@ -303,7 +318,8 @@ class MailClient:
 
     async def sync_now(self, mailbox_binding_id: str) -> JsonObject:
         result = await self._service.request_sync_now(
-            MailSyncNowPayload(mailbox_binding_id=mailbox_binding_id)
+            MailSyncNowPayload(mailbox_binding_id=mailbox_binding_id),
+            company_id=self._company_id(),
         )
         return result.model_dump(mode="json")
 
@@ -317,7 +333,7 @@ class MailClient:
         mailbox_binding_id: str | None,
         from_local_part: str | None,
     ) -> MailboxBinding:
-        bindings = await self._service.list_my_bindings()
+        bindings = await self._service.list_my_bindings(self._company_id())
         if mailbox_binding_id is not None and mailbox_binding_id.strip() != "":
             requested = mailbox_binding_id.strip()
             match = next(
@@ -387,7 +403,8 @@ class MailClient:
                 in_reply_to=in_reply_to,
                 references=references,
                 attachments=list(attachments or []),
-            )
+            ),
+            company_id=self._company_id(),
         )
         return {
             "message_id": result.message_id,
@@ -418,7 +435,8 @@ class MailClient:
                 uid=uid,
                 in_reply_to=in_reply_to,
                 references=references,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return result.model_dump(mode="json")
 
@@ -440,9 +458,13 @@ class MailClient:
             uid=uid,
         )
         if seen is True:
-            unread = (await self._service.mark_message_seen(flag_payload)).unread
+            unread = (
+                await self._service.mark_message_seen(flag_payload, company_id=self._company_id())
+            ).unread
         elif seen is False:
-            unread = (await self._service.mark_message_unseen(flag_payload)).unread
+            unread = (
+                await self._service.mark_message_unseen(flag_payload, company_id=self._company_id())
+            ).unread
         flagged_result: bool | None = None
         if flagged is not None:
             flagged_result = (
@@ -452,7 +474,8 @@ class MailClient:
                         folder=folder,
                         uid=uid,
                         flagged=flagged,
-                    )
+                    ),
+                    company_id=self._company_id(),
                 )
             ).flagged
         return {"uid": uid, "unread": unread, "flagged": flagged_result}
@@ -470,6 +493,7 @@ class MailClient:
             resolved_destination = await self._service.resolve_folder_name_for_role(
                 mailbox_binding_id,
                 MailFolderRole(destination_role.strip().lower()),
+                company_id=self._company_id(),
             )
         elif destination_folder is not None and destination_folder.strip() != "":
             resolved_destination = destination_folder.strip()
@@ -481,6 +505,7 @@ class MailClient:
                 folder=folder,
                 uid=uid,
                 destination_folder=resolved_destination,
-            )
+            ),
+            company_id=self._company_id(),
         )
         return result.model_dump(mode="json")

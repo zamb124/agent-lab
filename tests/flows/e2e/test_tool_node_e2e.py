@@ -63,16 +63,16 @@ class TestCodeNodeE2E:
                 "entry": "prepare",
                 "nodes": {
                     "prepare": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['num1'] = 25\n    state['num2'] = 17\n    return state",
                     },
                     "calculate": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'sum': args['a'] + args['b']}",
                         "input_mapping": {"a": "@state:num1", "b": "@state:num2"},
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = f\"Сумма: {state['sum']}\"\n    return state",
                     },
                 },
@@ -113,16 +113,16 @@ class TestCodeNodeE2E:
                 "entry": "prepare",
                 "nodes": {
                     "prepare": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['order_id'] = '12345'\n    return state",
                     },
                     "format": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'formatted_order': f\"{args['prefix']}{args['id']}\"}",
                         "input_mapping": {"prefix": "@var:order_prefix", "id": "@state:order_id"},
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = f\"Order: {state['formatted_order']}\"\n    return state",
                     },
                 },
@@ -163,21 +163,21 @@ class TestCodeNodeE2E:
                 "entry": "init",
                 "nodes": {
                     "init": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['input'] = 10\n    return state",
                     },
                     "double": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'doubled': args['x'] * 2}",
                         "input_mapping": {"x": "@state:input"},
                     },
                     "square": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'squared': args['x'] ** 2}",
                         "input_mapping": {"x": "@state:doubled"},
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = f\"Result: {state['squared']}\"\n    return state",
                     },
                 },
@@ -218,11 +218,11 @@ class TestCodeNodeE2E:
                 "entry": "prepare",
                 "nodes": {
                     "prepare": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['user'] = {'name': 'Иван', 'email': 'ivan@test.com'}\n    state['config'] = {'template': 'Привет, {name}!'}\n    return state",
                     },
                     "greet": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'greeting': args['template'].format(name=args['name'])}",
                         "input_mapping": {
                             "name": "@state:user.name",
@@ -230,7 +230,7 @@ class TestCodeNodeE2E:
                         },
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = state['greeting']\n    return state",
                     },
                 },
@@ -270,20 +270,20 @@ class TestCodeNodeE2E:
                 "entry": "classify",
                 "nodes": {
                     "classify": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    content = state.get('content', '').lower()\n    state['route'] = 'calc' if 'calc' in content else 'skip'\n    state['a'] = 2\n    state['b'] = 2\n    return state",
                     },
                     "calculate": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'result': args['x'] + args['y']}",
                         "input_mapping": {"x": "@state:a", "y": "@state:b"},
                     },
                     "skip": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['result'] = 'skipped'\n    return state",
                     },
                     "finish": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = f\"Result: {state['result']}\"\n    return state",
                     },
                 },

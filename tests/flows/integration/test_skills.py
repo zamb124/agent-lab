@@ -35,7 +35,7 @@ class TestBranchConfig:
             description="Обработка возвратов",
             tags=["refund", "support"],
             entry="refund_start",
-            nodes={"refund_agent": {"type": "llm_node", "prompt": "Handle refunds"}},
+            nodes={"refund_agent": {"node_type": "llm_node", "prompt": "Handle refunds"}},
             nodes_mode=MergeMode.MERGE,
             edges=[Edge(from_node="refund_start", to_node="refund_agent")],
             edges_mode=MergeMode.REPLACE,
@@ -57,7 +57,7 @@ class TestFlowConfigWithSkills:
             flow_id="test_flow",
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
         )
         assert config.branches == {}
@@ -68,7 +68,7 @@ class TestFlowConfigWithSkills:
             flow_id="multi_skill_flow",
             name="Multi Skill Agent",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
             branches={
                 "default": BranchConfig(name="Default", description="Default skill"),
@@ -97,10 +97,10 @@ class TestApplySkill:
             entry="default_entry",
             nodes={
                 "default_entry": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): return state",
                 },
-                "skill_entry": {"type": "code", "code": "async def run(args, state): return state"},
+                "skill_entry": {"node_type": "code", "code": "async def run(args, state): return state"},
             },
             edges=[
                 Edge(from_node="default_entry", to_node=None),
@@ -117,7 +117,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
             variables={"base_var": "base_value", "shared": "from_flow"},
             branches={
@@ -137,7 +137,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
             variables={"base_var": "base_value"},
             branches={
@@ -159,15 +159,15 @@ class TestApplySkill:
             name="Test",
             entry="main",
             nodes={
-                "main": {"type": "code", "code": "def run(s): return s"},
-                "helper": {"type": "code", "code": "def run(s): return s"},
+                "main": {"node_type": "code", "code": "def run(s): return s"},
+                "helper": {"node_type": "code", "code": "def run(s): return s"},
             },
             edges=[Edge(from_node="main", to_node=None)],
             branches={
                 "custom": BranchConfig(
                     name="Custom",
                     entry="custom_main",
-                    nodes={"custom_main": {"type": "code", "code": "def run(s): return s"}},
+                    nodes={"custom_main": {"node_type": "code", "code": "def run(s): return s"}},
                 )
             },
         )
@@ -182,14 +182,14 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Default prompt", "tools": ["tool1"]}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Default prompt", "tools": ["tool1"]}},
             edges=[Edge(from_node="main", to_node=None)],
             branches={
                 "custom": BranchConfig(
                     name="Custom",
                     nodes={
                         "main": {"prompt": "Custom prompt", "llm": {"temperature": 0.1}},
-                        "new_node": {"type": "code", "code": "def run(s): return s"},
+                        "new_node": {"node_type": "code", "code": "def run(s): return s"},
                     },
                     nodes_mode=MergeMode.MERGE,
                 )
@@ -207,7 +207,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node="step2"), Edge(from_node="step2", to_node=None)],
             branches={
                 "custom": BranchConfig(name="Custom", edges=[Edge(from_node="main", to_node=None)])
@@ -224,7 +224,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node="step2"), Edge(from_node="step2", to_node=None)],
             branches={
                 "custom": BranchConfig(
@@ -250,7 +250,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
             branches={"known": BranchConfig(name="Known", entry="other")},
         )
@@ -263,7 +263,7 @@ class TestApplySkill:
             flow_id="test",
             name="Test",
             entry="main",
-            nodes={"main": {"type": "code", "code": "async def run(args, state): return state"}},
+            nodes={"main": {"node_type": "code", "code": "async def run(args, state): return state"}},
             edges=[Edge(from_node="main", to_node=None)],
         )
         effective = di.flow_factory.apply_branch(config, "default")
@@ -282,11 +282,11 @@ class TestFlowWithSkills:
             entry="default_start",
             nodes={
                 "default_start": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": 'async def run(args, state): state["path"] = "default"; return state',
                 },
                 "skill_start": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": 'async def run(args, state): state["path"] = "skill"; return state',
                 },
             },
@@ -350,7 +350,7 @@ class TestFlowWithSkills:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    flow_variables = state['variables']\n    state['mode'] = flow_variables.get('mode', 'unknown')\n    return state\n",
                     }
                 },

@@ -109,22 +109,17 @@ class GeoCoverageService:
                 f"geo region {payload.name!r} already exists",
                 error_code="geo_region_exists",
             )
-        now = datetime.now(UTC)
-        region = await GeoRegion.objects.create(
-            instance=GeoRegion(
-                name=payload.name,
-                title=payload.title,
-                kind=GeoRegionKind(payload.kind),
-                bbox_south=payload.bbox.south,
-                bbox_west=payload.bbox.west,
-                bbox_north=payload.bbox.north,
-                bbox_east=payload.bbox.east,
-                extract_urls=payload.extract_urls,
-                replication_url=payload.replication_url,
-                enabled=payload.enabled,
-                created_at=now,
-                updated_at=now,
-            )
+        region = await GeoRegion.create(
+            name=payload.name,
+            title=payload.title,
+            kind=GeoRegionKind(payload.kind),
+            bbox_south=payload.bbox.south,
+            bbox_west=payload.bbox.west,
+            bbox_north=payload.bbox.north,
+            bbox_east=payload.bbox.east,
+            extract_urls=payload.extract_urls,
+            replication_url=payload.replication_url,
+            enabled=payload.enabled,
         )
         return self._region_item(region, {})
 
@@ -155,17 +150,17 @@ class GeoCoverageService:
     async def delete_region(self, name: str) -> None:
         """Удаление строки реестра; данные поколения трёт чистка импорта."""
         region = await self._require_region(name)
-        assert region.id is not None
-        _ = await GeoRegion.delete_by_pk(region.id)
+        assert region.geo_region_id is not None
+        _ = await GeoRegion.delete_by_pk(region.geo_region_id)
 
     async def sources_response(self) -> GeoSourceListResponse:
         """Реестр источников с лицензиями."""
         items: list[GeoSourceItem] = []
         for source in await GeoSource.list_all_by_name_asc():
-            assert source.id is not None
+            assert source.geo_source_id is not None
             items.append(
                 GeoSourceItem(
-                    id=source.id,
+                    geo_source_id=source.geo_source_id,
                     name=source.name,
                     title=source.title,
                     kind=source.kind.value,
@@ -228,10 +223,10 @@ class GeoCoverageService:
         pending = await GeoEnrichItem.count_for_status(GeoEnrichStatus.PENDING)
         out: list[GeoEnrichItemResponse] = []
         for item in items:
-            assert item.id is not None
+            assert item.geo_enrich_item_id is not None
             out.append(
                 GeoEnrichItemResponse(
-                    id=item.id,
+                    geo_enrich_item_id=item.geo_enrich_item_id,
                     kind=item.kind,
                     payload=item.payload,
                     priority=item.priority,
@@ -270,9 +265,9 @@ class GeoCoverageService:
                 f"geo enrich item {item_id} not found or not failed",
                 error_code="geo_enrich_not_found",
             )
-        assert item.id is not None
+        assert item.geo_enrich_item_id is not None
         return GeoEnrichItemResponse(
-            id=item.id,
+            geo_enrich_item_id=item.geo_enrich_item_id,
             kind=item.kind,
             payload=item.payload,
             priority=item.priority,
@@ -304,9 +299,9 @@ class GeoCoverageService:
     def _region_item(
         region: GeoRegion, stats: dict[str, int]
     ) -> GeoRegionItem:
-        assert region.id is not None
+        assert region.geo_region_id is not None
         return GeoRegionItem(
-            id=region.id,
+            geo_region_id=region.geo_region_id,
             name=region.name,
             title=region.title,
             kind=region.kind.value,

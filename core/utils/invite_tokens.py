@@ -6,15 +6,14 @@
 """
 
 import uuid
-from collections.abc import Awaitable
 from datetime import datetime, timedelta, timezone
-from typing import Protocol
 
 import jwt
 from pydantic import BaseModel, Field
 
-from core.clients.redis_from_url import redis_client_from_url
-from core.config import get_settings
+from core.clients.process_store import ProcessStore
+from core.clients.redis_client import RedisClient
+from core.config.models import AuthConfig
 from core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -22,32 +21,6 @@ INVITE_TOKEN_TYPE = "invite"
 INVITE_TOKEN_AUDIENCE = "invite"
 INVITE_EXPIRES_SECONDS = 60 * 60 * 24 * 7  # 7 дней
 INVITE_REDIS_KEY_PREFIX = "invite:used:"
-
-
-class _InviteRedisClient(Protocol):
-    def set(
-        self,
-        name: str,
-        value: str,
-        *,
-        nx: bool,
-        ex: int,
-    ) -> Awaitable[bool | None]: ...
-
-    def get(self, name: str) -> Awaitable[str | None]: ...
-
-    def aclose(self) -> Awaitable[None]: ...
-
-
-def _invite_redis_client() -> _InviteRedisClient:
-    settings = get_settings()
-    return redis_client_from_url(
-        _InviteRedisClient,
-        settings.database.redis_url,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
 
 
 class InviteTokenData(BaseModel):
@@ -65,13 +38,13 @@ class InviteTokenData(BaseModel):
 class InviteTokenService:
     """Сервис создания и проверки инвайт-токенов"""
 
-    def __init__(self) -> None:
-        settings = get_settings()
-        secret = settings.auth.jwt_secret_key
+    def __init__(self, auth: AuthConfig, redis_client: RedisClient) -> None:
+        secret = auth.jwt_secret_key
         if not secret:
             raise ValueError('JWT secret key is not configured (auth.jwt_secret_key)')
         self._secret: str = secret
         self._algorithm: str = "HS256"
+        self._redis: RedisClient = redis_client
 
     def create(self, company_id: str, role: str, *, invited_by: str) -> tuple[str, str]:
         """
@@ -133,38 +106,35 @@ class InviteTokenService:
 
         return data
 
-async def burn_invite_token(jti: str, ttl_seconds: int) -> bool:
-    """
-    Атомарно «сжигает» инвайт-токен в Redis (SET NX).
+    async def burn(self, jti: str, ttl_seconds: int) -> bool:
+        """
+        Атомарно «сжигает» инвайт-токен в Redis (SET NX).
 
-    Возвращает:
-        True — токен успешно записан (ещё не использовался)
-        False — токен уже был использован ранее
-    """
-    key = f"{INVITE_REDIS_KEY_PREFIX}{jti}"
+        Возвращает:
+            True — токен успешно записан (ещё не использовался)
+            False — токен уже был использован ранее
+        """
+        key = f"{INVITE_REDIS_KEY_PREFIX}{jti}"
+        return await self._redis.set_nx(key, "1", ttl_seconds)
 
-    client = _invite_redis_client()
-    try:
-        result = await client.set(key, "1", nx=True, ex=ttl_seconds)
-        return result is True
-    finally:
-        await client.aclose()
-
-async def invite_jti_already_used(jti: str) -> bool:
-    """True, если jti отмечен использованным в Redis (одноразовый инвайт израсходован)."""
-    key = f"{INVITE_REDIS_KEY_PREFIX}{jti}"
-    client = _invite_redis_client()
-    try:
-        val = await client.get(key)
+    async def jti_already_used(self, jti: str) -> bool:
+        """True, если jti отмечен использованным в Redis (одноразовый инвайт израсходован)."""
+        key = f"{INVITE_REDIS_KEY_PREFIX}{jti}"
+        val = await self._redis.get(key)
         return val is not None
-    finally:
-        await client.aclose()
 
-_invite_token_service: InviteTokenService | None = None
+
+_invite_token_services: ProcessStore[InviteTokenService] = ProcessStore("InviteTokenService")
+
+
+def install_invite_token_service(service: InviteTokenService) -> None:
+    _invite_token_services.install(service)
+
+
+def reset_invite_token_service() -> None:
+    _invite_token_services.reset()
+
 
 def get_invite_token_service() -> InviteTokenService:
-    """Получает глобальный экземпляр сервиса инвайт-токенов"""
-    global _invite_token_service
-    if _invite_token_service is None:
-        _invite_token_service = InviteTokenService()
-    return _invite_token_service
+    """Сервис инвайт-токенов, поставленный DI процесса."""
+    return _invite_token_services.require()

@@ -36,6 +36,7 @@ from apps.flows.tools.mail.mail_tools import (
 )
 from core.authz.models import AuthzObject
 from core.clients.mail_client import MailClient
+from core.config import get_settings
 from core.config.models import MailConfig
 from core.context import set_context
 from core.mail.exceptions import MailBindingNotFoundError, MailPermissionError
@@ -107,6 +108,7 @@ async def mail_env(di, unique_id: str):
         mail_config=MailConfig(),
         port_override=port,
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
     _ = await service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
@@ -445,6 +447,7 @@ async def two_company_env(di, unique_id: str):
         mail_config=MailConfig(),
         port_override=port,
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
     company_a, user_a = await seed_mail_company_member(
         di, company_id=company_a_id, user_id=user_a_id, unique_id=unique_id
@@ -578,7 +581,7 @@ async def test_cross_tenant_binding_ops_denied(two_company_env, unique_id: str) 
     ]
     for tool, args in ops:
         bound = tool.with_dependencies([client])
-        tool_name = getattr(tool, "name", str(tool))
+        _ = getattr(tool, "name", str(tool))
         with pytest.raises(denied):
             _ = await bound.run(args, state)
 
@@ -620,6 +623,7 @@ async def same_company_env(di, unique_id: str):
         mail_config=MailConfig(),
         port_override=port,
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
     company, user_a = await seed_mail_company_member(
         di, company_id=company_id, user_id=user_a_id, unique_id=unique_id

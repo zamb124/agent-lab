@@ -51,9 +51,9 @@ _PERM = list(STANDARD_USER_TOOL_GROUPS)
     parameters_model=WikiEmptyArgs,
     effects=["read"],
 )
-async def wiki_list_tree(*, state: ExecutionState) -> JsonObject:
+async def wiki_list_tree(*, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().list_tree()
+    return await wiki_client.list_tree()
 
 
 @tool(
@@ -67,9 +67,9 @@ async def wiki_list_tree(*, state: ExecutionState) -> JsonObject:
     parameters_model=WikiEmptyArgs,
     effects=["read"],
 )
-async def wiki_list_namespaces(*, state: ExecutionState) -> JsonObject:
+async def wiki_list_namespaces(*, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().list_namespaces()
+    return await wiki_client.list_namespaces()
 
 
 @tool(
@@ -83,9 +83,9 @@ async def wiki_list_namespaces(*, state: ExecutionState) -> JsonObject:
     parameters_model=WikiPageIdArgs,
     effects=["read"],
 )
-async def wiki_get_page(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_get_page(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().get_page(wiki_page_id)
+    return await wiki_client.get_page(wiki_page_id)
 
 
 @tool(
@@ -99,9 +99,9 @@ async def wiki_get_page(wiki_page_id: str, *, state: ExecutionState) -> JsonObje
     parameters_model=WikiPageIdArgs,
     effects=["read"],
 )
-async def wiki_get_markdown(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_get_markdown(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().get_markdown(wiki_page_id)
+    return await wiki_client.get_markdown(wiki_page_id)
 
 
 @tool(
@@ -123,9 +123,10 @@ async def wiki_create_page(
     icon: str = "",
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().create_page(
+    return await wiki_client.create_page(
         title=title,
         markdown=markdown,
         parent_page_id=parent_page_id,
@@ -152,9 +153,10 @@ async def wiki_update_markdown(
     create_revision: bool = True,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().update_markdown(
+    return await wiki_client.update_markdown(
         wiki_page_id,
         markdown=markdown,
         title=title,
@@ -184,9 +186,10 @@ async def wiki_update_properties(
     is_full_width: bool | None = None,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().update_properties(
+    return await wiki_client.update_properties(
         wiki_page_id,
         title=title,
         icon=icon,
@@ -212,9 +215,10 @@ async def wiki_move_page(
     position: int | None = None,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().move_page(
+    return await wiki_client.move_page(
         wiki_page_id,
         parent_page_id=parent_page_id,
         position=position,
@@ -239,9 +243,10 @@ async def wiki_move_page_namespace(
     parent_page_id: str | None = None,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().move_to_namespace(
+    return await wiki_client.move_to_namespace(
         wiki_page_id,
         target_namespace=target_namespace,
         parent_page_id=parent_page_id,
@@ -257,9 +262,9 @@ async def wiki_move_page_namespace(
     effects=["delete"],
     confirmation_floor="approval",
 )
-async def wiki_delete_page(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_delete_page(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().delete_page(wiki_page_id)
+    return await wiki_client.delete_page(wiki_page_id)
 
 
 @tool(
@@ -269,9 +274,9 @@ async def wiki_delete_page(wiki_page_id: str, *, state: ExecutionState) -> JsonO
     permission=_PERM,
     parameters_model=WikiEmptyArgs,
 )
-async def wiki_list_deleted(*, state: ExecutionState) -> JsonObject:
+async def wiki_list_deleted(*, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().list_deleted()
+    return await wiki_client.list_deleted()
 
 
 @tool(
@@ -281,9 +286,9 @@ async def wiki_list_deleted(*, state: ExecutionState) -> JsonObject:
     permission=_PERM,
     parameters_model=WikiPageIdArgs,
 )
-async def wiki_restore_page(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_restore_page(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().restore_page(wiki_page_id)
+    return await wiki_client.restore_page(wiki_page_id)
 
 
 @tool(
@@ -303,9 +308,10 @@ async def wiki_import_markdown(
     apply_front_matter: bool = True,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().import_markdown(
+    return await wiki_client.import_markdown(
         markdown,
         wiki_page_id=wiki_page_id,
         parent_page_id=parent_page_id,
@@ -323,9 +329,9 @@ async def wiki_import_markdown(
     permission=_PERM,
     parameters_model=WikiParseMarkdownArgs,
 )
-async def wiki_parse_markdown(markdown: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_parse_markdown(markdown: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().parse_markdown(markdown)
+    return await wiki_client.parse_markdown(markdown)
 
 
 @tool(
@@ -340,9 +346,10 @@ async def wiki_list_revisions(
     limit: int = 50,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().list_revisions(wiki_page_id, limit=limit)
+    return await wiki_client.list_revisions(wiki_page_id, limit=limit)
 
 
 @tool(
@@ -352,9 +359,9 @@ async def wiki_list_revisions(
     permission=_PERM,
     parameters_model=WikiRevisionIdArgs,
 )
-async def wiki_get_revision(wiki_revision_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_get_revision(wiki_revision_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().get_revision(wiki_revision_id)
+    return await wiki_client.get_revision(wiki_revision_id)
 
 
 @tool(
@@ -366,9 +373,9 @@ async def wiki_get_revision(wiki_revision_id: str, *, state: ExecutionState) -> 
     permission=_PERM,
     parameters_model=WikiRevisionIdArgs,
 )
-async def wiki_restore_revision(wiki_revision_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_restore_revision(wiki_revision_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().restore_revision(wiki_revision_id)
+    return await wiki_client.restore_revision(wiki_revision_id)
 
 
 @tool(
@@ -378,9 +385,9 @@ async def wiki_restore_revision(wiki_revision_id: str, *, state: ExecutionState)
     permission=_PERM,
     parameters_model=WikiPageIdArgs,
 )
-async def wiki_list_comments(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_list_comments(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().list_comments(wiki_page_id)
+    return await wiki_client.list_comments(wiki_page_id)
 
 
 @tool(
@@ -397,9 +404,10 @@ async def wiki_create_comment(
     parent_comment_id: str | None = None,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().create_comment(
+    return await wiki_client.create_comment(
         wiki_page_id,
         body_markdown=body_markdown,
         anchor_text=anchor_text,
@@ -419,9 +427,10 @@ async def wiki_resolve_comment(
     resolved: bool = True,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().resolve_comment(wiki_comment_id, resolved=resolved)
+    return await wiki_client.resolve_comment(wiki_comment_id, resolved=resolved)
 
 
 @tool(
@@ -431,9 +440,9 @@ async def wiki_resolve_comment(
     permission=_PERM,
     parameters_model=WikiCommentIdArgs,
 )
-async def wiki_delete_comment(wiki_comment_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_delete_comment(wiki_comment_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().delete_comment(wiki_comment_id)
+    return await wiki_client.delete_comment(wiki_comment_id)
 
 
 @tool(
@@ -446,9 +455,9 @@ async def wiki_delete_comment(wiki_comment_id: str, *, state: ExecutionState) ->
     permission=_PERM,
     parameters_model=WikiPageIdArgs,
 )
-async def wiki_get_access(wiki_page_id: str, *, state: ExecutionState) -> JsonObject:
+async def wiki_get_access(wiki_page_id: str, *, state: ExecutionState, wiki_client: WikiClient) -> JsonObject:
     _ = state
-    return await WikiClient().get_access(wiki_page_id)
+    return await wiki_client.get_access(wiki_page_id)
 
 
 @tool(
@@ -467,9 +476,10 @@ async def wiki_set_company_visible(
     company_visible: bool,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().set_company_visible(wiki_page_id, company_visible=company_visible)
+    return await wiki_client.set_company_visible(wiki_page_id, company_visible=company_visible)
 
 
 @tool(
@@ -488,9 +498,10 @@ async def wiki_set_member(
     relation: Literal["viewer", "editor"] = "viewer",
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().set_member(wiki_page_id, user_id=user_id, relation=relation)
+    return await wiki_client.set_member(wiki_page_id, user_id=user_id, relation=relation)
 
 
 @tool(
@@ -505,9 +516,10 @@ async def wiki_remove_member(
     user_id: str,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().remove_member(wiki_page_id, user_id=user_id)
+    return await wiki_client.remove_member(wiki_page_id, user_id=user_id)
 
 
 @tool(
@@ -526,9 +538,10 @@ async def wiki_rotate_public_link(
     permission: Literal["viewer", "editor"] = "viewer",
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().rotate_public_link(
+    return await wiki_client.rotate_public_link(
         wiki_page_id,
         enabled=enabled,
         permission=permission,
@@ -555,9 +568,10 @@ async def wiki_search(
     limit: int = 20,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().search(
+    return await wiki_client.search(
         query,
         mode=mode,
         root_page_id=root_page_id,
@@ -591,9 +605,10 @@ async def wiki_list_backlinks(
     limit: int = 50,
     *,
     state: ExecutionState,
+    wiki_client: WikiClient,
 ) -> JsonObject:
     _ = state
-    return await WikiClient().list_backlinks(
+    return await wiki_client.list_backlinks(
         target_kind,
         target_id=target_id,
         limit=limit,

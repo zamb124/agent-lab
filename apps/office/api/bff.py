@@ -43,7 +43,6 @@ from apps.office.realtime.operations import (
     raise_from_catalog_rag_value_error,
     raise_from_service_client,
 )
-from apps.office.services.callback_dedupe import try_claim_onlyoffice_callback
 from apps.office.services.callback_token import decode_callback_context_token
 from apps.office.services.office_access_service import PublicLinkTarget
 from apps.office.services.onlyoffice_jwt import (
@@ -53,7 +52,6 @@ from apps.office.services.onlyoffice_jwt import (
 from apps.office.services.viewer_handlers._urls import office_content_disposition
 from core.clients.onlyoffice import OnlyOfficeJwtError
 from core.clients.service_client import ServiceClientError
-from core.config import get_settings
 from core.context import require_context
 from core.events import publish_event_to_user
 from core.files.models import FileRecord
@@ -385,13 +383,7 @@ async def onlyoffice_callback(
         url = payload.get("url")
         if not url or not isinstance(url, str):
             raise WsCommandError("ws_invalid_payload", "Callback has no url for save", error_code="ws_invalid_payload")
-        redis_url = get_settings().database.redis_url
-        claimed = await try_claim_onlyoffice_callback(
-            redis_url,
-            file_id,
-            status_int,
-            url,
-        )
+        claimed = await di.onlyoffice_callback_dedupe.try_claim(file_id, status_int, url)
         if not claimed:
             logger.info("office.onlyoffice.callback.file_id.status", file_id=file_id, status=status_int)
             return OnlyOfficeCallbackResponse(error=0)

@@ -60,7 +60,7 @@ class FlowDiscoveryService:
 
         stored_flows = await FlowConfig.list_current_by_created_at_desc(limit=10000)
         for existing in stored_flows:
-            if existing.type == FlowType.EXTERNAL and existing.url == url:
+            if existing.flow_type == FlowType.EXTERNAL and existing.url == url:
                 logger.info("flows.discovery.already_registered", url=url)
                 return existing
 
@@ -83,7 +83,7 @@ class FlowDiscoveryService:
 
         flow_cfg = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=url,
             name=display_name,
             description=card_description,
@@ -110,7 +110,7 @@ class FlowDiscoveryService:
     async def get_flow(self, flow_id: str) -> FlowConfig | None:
         """Внешний flow (EXTERNAL) по flow_id."""
         flow_cfg = await FlowConfig.current_for_flow(flow_id)
-        if flow_cfg and flow_cfg.type == FlowType.EXTERNAL:
+        if flow_cfg and flow_cfg.flow_type == FlowType.EXTERNAL:
             return flow_cfg
         return None
 
@@ -119,14 +119,14 @@ class FlowDiscoveryService:
         url = url.rstrip("/")
         stored_flows = await FlowConfig.list_current_by_created_at_desc(limit=10000)
         for row in stored_flows:
-            if row.type == FlowType.EXTERNAL and row.url == url:
+            if row.flow_type == FlowType.EXTERNAL and row.url == url:
                 return row
         return None
 
     async def list_agents(self, only_active: bool = True) -> list[FlowConfig]:
         """Список EXTERNAL flows (имя метода историческое; сущность — flow)."""
         stored_flows = await FlowConfig.list_current_by_created_at_desc(limit=10000)
-        external = [row for row in stored_flows if row.type == FlowType.EXTERNAL]
+        external = [row for row in stored_flows if row.flow_type == FlowType.EXTERNAL]
 
         if only_active:
             return [row for row in external if row.status == ExternalAgentStatus.ACTIVE]
@@ -146,7 +146,7 @@ class FlowDiscoveryService:
     async def health_check_agent(self, flow_id: str) -> bool:
         """Health-check для EXTERNAL flow по flow_id."""
         ext_cfg = await FlowConfig.current_for_flow(flow_id)
-        if ext_cfg is None or ext_cfg.type != FlowType.EXTERNAL:
+        if ext_cfg is None or ext_cfg.flow_type != FlowType.EXTERNAL:
             return False
         if ext_cfg.url is None:
             return False

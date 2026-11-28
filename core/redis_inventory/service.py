@@ -6,8 +6,9 @@ import time
 from collections import defaultdict
 from urllib.parse import urlparse
 
-from core.clients.redis_client import RedisClient
+from core.clients.redis_client import BrokerRedisClient, RedisClient
 from core.config import get_settings
+from core.config.models import DatabaseConfig, TasksConfig
 from core.events.contract import PLATFORM_EVENTS_STREAM
 from core.redis_inventory.logging_events import (
     log_redis_inventory_db_summary,
@@ -177,47 +178,46 @@ def _emit_db_inventory(inventory: RedisDbInventory) -> None:
         )
 
 
-async def run_redis_inventory_tick() -> RedisInventoryResult:
-    settings = get_settings()
-    domain_url = settings.database.redis_url
-    broker_url = settings.tasks.broker_url
-    if not domain_url:
-        raise ValueError("database.redis_url is required for redis_inventory_tick")
-    if not broker_url:
-        raise ValueError("tasks.broker_url is required for redis_inventory_tick")
+class RedisInventoryService:
+    """Инвентарь ключей и стримов доменного Redis и Redis брокера TaskIQ."""
 
-    log_redis_inventory_tick_started()
-    started_at = time.monotonic()
+    def __init__(
+        self,
+        redis_client: RedisClient,
+        broker_redis_client: BrokerRedisClient,
+        database: DatabaseConfig,
+        tasks: TasksConfig,
+    ) -> None:
+        self._redis: RedisClient = redis_client
+        self._broker_redis: BrokerRedisClient = broker_redis_client
+        self._redis_url: str = database.redis_url
+        self._broker_url: str = tasks.broker_url
 
-    domain_redis = RedisClient(domain_url)
-    broker_redis = RedisClient(broker_url)
-    await domain_redis.connect()
-    await broker_redis.connect()
-    try:
+    async def run_tick(self) -> RedisInventoryResult:
+        log_redis_inventory_tick_started()
+        started_at = time.monotonic()
+
         domain_inventory = await _inventory_db(
-            redis_client=domain_redis,
-            redis_url=domain_url,
+            redis_client=self._redis,
+            redis_url=self._redis_url,
             redis_url_label="DATABASE__REDIS_URL",
             include_streams=False,
         )
         broker_inventory = await _inventory_db(
-            redis_client=broker_redis,
-            redis_url=broker_url,
+            redis_client=self._broker_redis,
+            redis_url=self._broker_url,
             redis_url_label="TASKS__BROKER_URL",
             include_streams=True,
         )
-    finally:
-        await domain_redis.close()
-        await broker_redis.close()
 
-    _emit_db_inventory(domain_inventory)
-    _emit_db_inventory(broker_inventory)
+        _emit_db_inventory(domain_inventory)
+        _emit_db_inventory(broker_inventory)
 
-    duration_ms = (time.monotonic() - started_at) * 1000.0
-    result = RedisInventoryResult(
-        domain_db=domain_inventory,
-        broker_db=broker_inventory,
-        duration_ms=duration_ms,
-    )
-    log_redis_inventory_tick_completed(result)
-    return result
+        duration_ms = (time.monotonic() - started_at) * 1000.0
+        result = RedisInventoryResult(
+            domain_db=domain_inventory,
+            broker_db=broker_inventory,
+            duration_ms=duration_ms,
+        )
+        log_redis_inventory_tick_completed(result)
+        return result

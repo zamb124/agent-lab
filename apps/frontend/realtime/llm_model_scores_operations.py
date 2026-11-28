@@ -9,15 +9,9 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.di import Di
-from core.ai.free_pool import (
-    catalog_record_map,
-    fetch_platform_free_model_records,
-    provider_is_configured_for_free_pool,
-    refresh_platform_free_models_cache,
-    rescore_cached_platform_free_models,
-)
+from core.ai.free_pool import PlatformFreeModelsCache, catalog_record_map
 from core.ai.models import EDITORIAL_PRIOR_CAP, AIModelRecord, LLMModelScore
-from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
+from core.ai.providers import AICapability
 from core.ai.scoring import (
     PlatformModelScoreOverlay,
     compute_platform_model_score,
@@ -26,10 +20,8 @@ from core.ai.scoring import (
 from core.clients.llm.provider_runtime_status import (
     LLMModelRuntimeStatus,
     LLMProviderRuntimeStatus,
-    collect_free_pool_runtime_status,
-    probe_platform_free_providers,
+    LLMRuntimeStatusService,
 )
-from core.config import get_settings
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.identity_models import User
@@ -143,26 +135,9 @@ def _item_from_catalog(
     )
 
 
-async def _catalog_records_for_capability(
-    capability: AICapability,
-) -> list[AIModelRecord]:
-    settings = get_settings()
-    records: list[AIModelRecord] = []
-    for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-        if not provider_is_configured_for_free_pool(settings, provider_slug):
-            continue
-        provider_records = await AIModelRecord.list_unordered_by_provider_and_capability(
-            provider_slug,
-            capability,
-        )
-        records.extend(provider_records)
-    return records
-
-
-async def _build_score_catalog_rows() -> list[_ScoreCatalogRow]:
-    settings = get_settings()
+async def _build_score_catalog_rows(cache: PlatformFreeModelsCache) -> list[_ScoreCatalogRow]:
     capability = AICapability.LLM_CHAT
-    catalog_records = await _catalog_records_for_capability(capability)
+    catalog_records = await cache.configured_catalog_records(capability)
     catalog_by_key = catalog_record_map(catalog_records)
     score_rows = await LLMModelScore.list_unordered_for_capability(capability)
     overlays = platform_model_score_overlays(score_rows)
@@ -172,10 +147,7 @@ async def _build_score_catalog_rows() -> list[_ScoreCatalogRow]:
         if row.capability == capability.value
     }
 
-    pool_records = await fetch_platform_free_model_records(
-        settings,
-        overlays=overlays,
-    )
+    pool_records = await cache.scored_free_pool_records(overlays)
     seen: set[tuple[str, str]] = set()
     rows: list[_ScoreCatalogRow] = []
 
@@ -215,8 +187,10 @@ def _overlay_enabled(overlay: PlatformModelScoreOverlay | None) -> bool:
     return overlay.enabled
 
 
-async def _score_list_response(rows: list[_ScoreCatalogRow]) -> LLMModelScoreListResponse:
-    status_by_key, providers = await collect_free_pool_runtime_status(
+async def _score_list_response(
+    status_service: LLMRuntimeStatusService, rows: list[_ScoreCatalogRow]
+) -> LLMModelScoreListResponse:
+    status_by_key, providers = await status_service.collect_free_pool_runtime_status(
         [
             (
                 row.catalog_record.provider,
@@ -225,7 +199,6 @@ async def _score_list_response(rows: list[_ScoreCatalogRow]) -> LLMModelScoreLis
             )
             for row in rows
         ],
-        settings=get_settings(),
     )
     items: list[LLMModelScoreItem] = []
     for row in rows:
@@ -246,19 +219,15 @@ async def _score_list_response(rows: list[_ScoreCatalogRow]) -> LLMModelScoreLis
     return LLMModelScoreListResponse(items=items, providers=providers)
 
 
-async def _rescore_cache(di: Di) -> JsonObject:
-    return await rescore_cached_platform_free_models(
-        di.redis_client,
-        get_settings(),
-    )
-
-
 async def op_llm_model_scores_list(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> LLMModelScoreListResponse:
     _ = payload, user
     _ = await require_system_admin(di.authz_service)
-    return await _score_list_response(await _build_score_catalog_rows())
+    return await _score_list_response(
+        di.llm_runtime_status_service,
+        await _build_score_catalog_rows(di.platform_free_models_cache),
+    )
 
 
 async def op_llm_model_scores_upsert(
@@ -279,15 +248,14 @@ async def op_llm_model_scores_upsert(
         note=payload.note,
         updated_by_user_id=user.user_id,
     )
-    cache_rescore = await _rescore_cache(di)
+    cache_rescore = await di.platform_free_models_cache.rescore()
     overlay = PlatformModelScoreOverlay(
         enabled=bool(result.row.enabled),
         editorial_prior=float(result.row.editorial_prior),
         note=result.row.note,
     )
-    status_by_key, _providers = await collect_free_pool_runtime_status(
+    status_by_key, _providers = await di.llm_runtime_status_service.collect_free_pool_runtime_status(
         [(payload.provider, payload.model_id, payload.enabled)],
-        settings=get_settings(),
     )
     runtime = status_by_key.get((payload.provider, payload.model_id))
     if runtime is None:
@@ -310,7 +278,7 @@ async def op_llm_model_scores_delete(
     deleted = await LLMModelScore.delete_by_provider_model_id_and_capability(
         provider=payload.provider, model_id=payload.model_id, capability=payload.capability
     )
-    cache_rescore = await _rescore_cache(di)
+    cache_rescore = await di.platform_free_models_cache.rescore()
     logger.info(
         "frontend.llm_model_score_deleted",
         provider=payload.provider,
@@ -327,10 +295,7 @@ async def op_llm_model_scores_refresh_cache(
 ) -> JsonObject:
     _ = payload
     _ = await require_system_admin(di.authz_service)
-    result = await refresh_platform_free_models_cache(
-        di.redis_client,
-        get_settings(),
-    )
+    result = await di.platform_free_models_cache.refresh()
     logger.info(
         "frontend.llm_model_score_cache_refreshed",
         actor_user_id=user.user_id,
@@ -345,9 +310,9 @@ async def op_llm_model_scores_probe_providers(
 ) -> LLMModelScoreListResponse:
     _ = payload
     _ = await require_system_admin(di.authz_service)
-    snapshots = await probe_platform_free_providers(
-        settings=get_settings(),
-        billing_service=di.billing_service,
-    )
+    snapshots = await di.llm_runtime_status_service.probe_providers()
     logger.info("frontend.llm_model_score_providers_probed", actor_user_id=user.user_id, count=len(snapshots))
-    return await _score_list_response(await _build_score_catalog_rows())
+    return await _score_list_response(
+        di.llm_runtime_status_service,
+        await _build_score_catalog_rows(di.platform_free_models_cache),
+    )

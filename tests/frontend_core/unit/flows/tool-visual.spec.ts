@@ -5,7 +5,7 @@ describe('flows tool visual helpers', () => {
     it('treats legacy inline code tools without language as python', () => {
         expect(inferToolRefLanguage({
             tool_id: 'search_knowledge_base',
-            type: 'code',
+            node_type: 'code',
             code: 'async def run(args, state):\n    return {}',
         })).toBe('python');
     });

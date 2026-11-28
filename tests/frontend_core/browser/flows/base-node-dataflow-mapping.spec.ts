@@ -53,7 +53,7 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
     afterEach(() => fixtureCleanup());
 
     it('clicks read/write dataflow chips into matching mapping tabs', async () => {
-        const node = { node_id: 'n1', type: 'llm_node', name: 'N1', input_mapping: {}, output_mapping: {} };
+        const node = { node_id: 'n1', node_type: 'llm_node', name: 'N1', input_mapping: {}, output_mapping: {} };
         const dataflowNode = {
             incoming_state: [{ path: 'content', type: 'string', source: 'previous' }],
             writes: [{ path: 'response', type: 'string', source: 'node' }],

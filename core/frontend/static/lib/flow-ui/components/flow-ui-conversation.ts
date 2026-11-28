@@ -372,7 +372,7 @@ export class FlowUIConversation extends LitElement {
         const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, host.blockContext())}</div>` : nothing;
         return html`<article class="task" data-task-id=${turn.taskId} data-state=${turn.state}>
             ${turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}${this._userFiles(turn.user.files, 'user')}` : ''}
-            ${turn.activity.length > 0 ? activityChips(turn.activity) : ''}
+            ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale) : ''}
             ${cards}
             ${turn.reasoning !== '' ? html`<details class="reasoning"><summary>${flowUIText(this._locale, 'reasoning')}</summary><pre>${turn.reasoning}</pre></details>` : ''}
             ${this._assistant(turn)}

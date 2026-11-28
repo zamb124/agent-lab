@@ -56,6 +56,22 @@ export class SyncChannelPage extends PlatformPage {
             display: flex;
             flex-direction: column;
         }
+        .read-status,
+        .read-error {
+            margin: 0;
+            padding: 6px var(--space-4);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+            text-align: center;
+        }
+        .read-status {
+            color: var(--text-tertiary);
+            background: var(--glass-tint-subtle);
+        }
+        .read-error {
+            color: var(--error);
+            background: color-mix(in srgb, var(--error) 14%, transparent);
+        }
     `;
     private _channels: ControllerFor<'sync/channels'>;
     private _messages: OpController;
@@ -113,28 +129,43 @@ export class SyncChannelPage extends PlatformPage {
             this._lastLoadedChannel = channelId;
             this._channels.selectChannel({ channelId });
             this._loadMessagesForChannel(channelId);
-            this._markRead.run({ channel_id: channelId });
+            void this._markRead.run({ channel_id: channelId });
         }
     }
 
     async _loadMessagesForChannel(channelId: string) {
         const seq = ++this._loadSeq;
         this._messagesStore.startInitial({ channelId });
-        try {
-            await this._messages.run({ channel_id: channelId, limit: 50 });
-        } catch (err) {
-            const message = err instanceof Error ? err.message : 'failed';
-            this._messagesStore.failInitial({ channelId, message });
+        await this._messages.run({ channel_id: channelId, limit: 50 });
+        if (seq !== this._loadSeq || this.channelId !== channelId) return;
+        const result = this._messages.lastResult;
+        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
+            const error = this._messages.error;
+            if (error === null || error === '') {
+                throw new Error('sync channel: message list failure message required');
+            }
+            this._messagesStore.failInitial({ channelId, message: error });
             return;
         }
-        if (seq !== this._loadSeq || this.channelId !== channelId) return;
-        this._messagesStore.loadedInitial({ channelId, result: this._messages.lastResult });
+        this._messagesStore.loadedInitial({ channelId, result });
     }
 
     _onMessageCreated(event: PlatformEvent) {
         if (!isPlainRecord(event.payload)) return;
         if (event.payload.channel_id !== this.channelId) return;
         this._markRead.run({ channel_id: this.channelId });
+    }
+
+    _markReadChannelId(): string {
+        const request = this._markRead.state.lastRequest;
+        const payload = request !== null && isPlainRecord(request.payload) ? request.payload : null;
+        return payload !== null && typeof payload.channel_id === 'string' ? payload.channel_id : '';
+    }
+
+    _markReadFailure(): string | null {
+        const error = this._markRead.error;
+        if (error === null || error === '' || this._markReadChannelId() !== this.channelId) return null;
+        return error;
     }
 
     _resolveMyUserId() {
@@ -153,8 +184,12 @@ export class SyncChannelPage extends PlatformPage {
         const channel = this._channel();
         const channelType = channel && typeof channel.type === 'string' ? channel.type : '';
         const myUserId = this._resolveMyUserId();
+        const failure = this._markReadFailure();
+        const marking = this._markRead.busy && this._markReadChannelId() === this.channelId;
         return html`
             <sync-chat-header .channelId=${this.channelId}></sync-chat-header>
+            ${marking ? html`<p class="read-status" role="status">${this.t('channel_page.read_pending')}</p>` : ''}
+            ${failure !== null ? html`<p class="read-error" role="alert">${this.t('channel_page.read_failed', { error: failure })}</p>` : ''}
             <sync-pin-strip .channelId=${this.channelId}></sync-pin-strip>
             <sync-selection-bar .channelId=${this.channelId}></sync-selection-bar>
             <div class="body">

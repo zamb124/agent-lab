@@ -29,17 +29,17 @@ describe('lara node helper context', () => {
                 edges: [{ from_node: 'calc', to_node: null }],
                 nodes: {
                     calc: {
-                        type: 'code',
+                        node_type: 'code',
                         name: 'Calc',
                         language: 'python',
                         code: 'async def run(args, state):\n    return {"ok": True}',
                     },
                     helper: {
-                        type: 'code',
+                        node_type: 'code',
                         language: 'python',
                         code: 'def normalize(value):\n    return value',
                     },
-                    talk: { type: 'llm_node', prompt: 'hi' },
+                    talk: { node_type: 'llm_node', prompt: 'hi' },
                 },
             },
         };
@@ -83,7 +83,7 @@ describe('lara node helper context', () => {
             isDirty: false,
             branchData: {
                 nodes: {
-                    talk: { type: 'llm_node', prompt: 'hello' },
+                    talk: { node_type: 'llm_node', prompt: 'hello' },
                 },
             },
         };

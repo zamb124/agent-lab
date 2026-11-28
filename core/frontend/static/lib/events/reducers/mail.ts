@@ -188,6 +188,12 @@ export interface MailState {
     draftUid: string | null;
     bindingMembers: Readonly<Record<string, readonly Record<string, unknown>[]>>;
     errorMessage: string | null;
+    pendingFolderOrder: MailPendingFolderOrder | null;
+}
+
+export interface MailPendingFolderOrder {
+    requestId: string;
+    folders: readonly MailFolderRecord[];
 }
 
 const EMPTY_COMPOSE: MailCompose = Object.freeze({
@@ -229,6 +235,7 @@ export const initialMailState: MailState = Object.freeze({
     draftUid: null,
     bindingMembers: Object.freeze({}),
     errorMessage: null,
+    pendingFolderOrder: null,
 });
 
 function copyFields(blank: Record<string, unknown>, value: Record<string, unknown>): void {
@@ -429,6 +436,14 @@ function normalizeAttachments(raw: unknown): readonly MailAttachment[] {
     }));
 }
 
+function _pendingFolderOrderAfter(state: MailState, event: PlatformEvent): MailPendingFolderOrder | null {
+    const pending = state.pendingFolderOrder;
+    if (pending !== null && event.meta.causation_id === pending.requestId) {
+        return null;
+    }
+    return pending;
+}
+
 function _mailFailureMessage(payload: unknown): string {
     if (!isPlainRecord(payload)) {
         throw new Error('mail failure payload required');
@@ -473,7 +488,6 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
         case MAIL_EVENTS.BINDINGS_LOAD_FAILED:
         case MAIL_EVENTS.FOLDERS_LOAD_FAILED:
         case MAIL_EVENTS.FOLDERS_ENSURE_FAILED:
-        case MAIL_EVENTS.FOLDERS_REORDER_FAILED:
         case MAIL_EVENTS.MESSAGES_LOAD_FAILED:
         case MAIL_EVENTS.CONNECTION_LOAD_FAILED:
         case MAIL_EVENTS.COMPANY_BINDINGS_LOAD_FAILED:
@@ -504,6 +518,18 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 syncInProgress: false,
                 errorMessage: _mailFailureMessage(p),
             };
+        case MAIL_EVENTS.FOLDERS_REORDER_FAILED: {
+            const pending = state.pendingFolderOrder;
+            const answered = pending !== null && event.meta.causation_id === pending.requestId;
+            return {
+                ...state,
+                loading: false,
+                sending: false,
+                syncInProgress: false,
+                errorMessage: _mailFailureMessage(p),
+                pendingFolderOrder: answered ? null : pending,
+            };
+        }
         case MAIL_EVENTS.MESSAGE_LOAD_FAILED:
             return {
                 ...state,
@@ -545,6 +571,7 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 missingStandardRoles: Object.freeze([]),
                 messages: Object.freeze([]),
                 errorMessage: null,
+                pendingFolderOrder: null,
             };
         }
         case MAIL_EVENTS.MAILBOX_SELECT: {
@@ -557,6 +584,7 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 folder: null,
                 folders: Object.freeze([]),
                 missingStandardRoles: Object.freeze([]),
+                pendingFolderOrder: null,
                 selectedUid: null,
                 selectedThreadId: null,
                 selectedThreadMessages: Object.freeze([]),
@@ -591,6 +619,7 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 selectedThreadMessages: keepList ? state.selectedThreadMessages : Object.freeze([]),
                 selectedMessage: keepList ? state.selectedMessage : null,
                 messages: keepList ? state.messages : Object.freeze([]),
+                pendingFolderOrder: _pendingFolderOrderAfter(state, event),
             };
         }
         case MAIL_EVENTS.FOLDERS_REORDER_REQUESTED: {
@@ -603,7 +632,10 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
             }
             return {
                 ...state,
-                folders: Object.freeze(mailFolders(payload.folders, `${event.type}.folders`)),
+                pendingFolderOrder: Object.freeze({
+                    requestId: event.id,
+                    folders: Object.freeze(mailFolders(payload.folders, `${event.type}.folders`)),
+                }),
             };
         }
         case MAIL_EVENTS.FOLDER_SELECT: {

@@ -50,6 +50,7 @@ import {
     getToolRefVisualMeta,
     getToolLabel,
     inferToolRefLanguage,
+    isLocalToolRef,
     normalizeToolRef as normalizeVisualToolRef,
 } from '../../_helpers/flows-tool-visual.js';
 import { normalizeToolRef } from '../../_helpers/flows-tool-ref.js';
@@ -108,7 +109,7 @@ function _toolListEntryKey(t: unknown) {
     if (typeof id !== 'string' || id.length === 0) {
         return '';
     }
-    if (t.type === 'flow') {
+    if (t.node_type === 'flow') {
         return `flow:${id}`;
     }
     return `tool:${id}`;
@@ -135,7 +136,7 @@ function _appendPickerDetailToTools(detail: unknown, tools: unknown[], existingK
         }
         tools.push({
             tool_id: toolId,
-            type: 'flow',
+            node_type: 'flow',
             flow_id: toolId,
             branch_id: 'default',
             call_type: 'call',
@@ -172,7 +173,7 @@ function catalogRow(catalog: readonly unknown[], resourceId: string): Record<str
 function _mcpToolRefFromPicker(toolId: string, item: unknown): Record<string, unknown> {
     const ref: Record<string, unknown> = {
         tool_id: toolId,
-        type: 'mcp',
+        node_type: 'mcp',
         code_mode: 'mcp_tool',
     };
     if (isPlainObject(item)) {
@@ -303,6 +304,22 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 cursor: pointer;
             }
             .chip .chip-label { min-width: 0; }
+            .chip-local {
+                background: color-mix(in srgb, var(--success) 14%, transparent);
+                color: var(--success);
+                outline: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+                outline-offset: -1px;
+            }
+            .chip-device-badge {
+                font-size: 10px;
+                font-weight: var(--font-semibold, 600);
+                line-height: 1;
+                padding: 3px 6px;
+                border-radius: var(--radius-full);
+                background: color-mix(in srgb, var(--success) 18%, transparent);
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+            }
             .chip platform-icon,
             .chip flows-code-language-icon { flex-shrink: 0; }
             .chip platform-button {
@@ -567,6 +584,32 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
+    _llmCapabilityOptions() {
+        const capabilities = [
+            'llm_chat',
+            'llm_summarize',
+            'llm_format_markdown',
+            'llm_codegen',
+            'llm_vision',
+            'image_gen',
+            'image_edit',
+        ] as const;
+        return {
+            values: capabilities.map((value) => ({
+                value,
+                label: this.t(`llm_node_editor.capability_${value}`),
+            })),
+        };
+    }
+
+    _onLlmCapabilityChange(e: CustomEvent) {
+        const value = typeof e.detail?.value === 'string' ? e.detail.value : '';
+        if (value.length === 0) {
+            return;
+        }
+        this._emitPatch({ llm_capability: value });
+    }
+
     _onLlmConfigChange(e: CustomEvent) {
         const cfg = e.detail?.config && typeof e.detail.config === 'object' ? e.detail.config : null;
         if (cfg === null) return;
@@ -607,7 +650,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         if (!isPlainObject(refRaw)) {
             return false;
         }
-        const inlineType = typeof refRaw.type === 'string' ? refRaw.type.trim() : '';
+        const inlineType = typeof refRaw.resource_type === 'string' ? refRaw.resource_type.trim() : '';
         if (inlineType === 'llm_context') {
             return true;
         }
@@ -616,7 +659,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             return false;
         }
         const def = catalogRow(catalog, rid);
-        return def !== null && def.type === 'llm_context';
+        return def !== null && def.resource_type === 'llm_context';
     }
 
     _llmContextResourceLabel(key: string, refRaw: unknown, catalog: readonly unknown[]) {
@@ -1086,7 +1129,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const tools = Array.isArray(this.nodeConfig?.tools) ? this.nodeConfig.tools : [];
         let changed = false;
         const next = tools.map((entry) => {
-            if (!isPlainObject(entry) || entry.tool_id !== toolId || entry.type !== 'flow') {
+            if (!isPlainObject(entry) || entry.tool_id !== toolId || entry.node_type !== 'flow') {
                 return entry;
             }
             changed = true;
@@ -1144,6 +1187,15 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     'llm_node_editor.llm_section_help',
                 )}
                 <div class="block-card content-panel">
+                    <platform-field
+                        type="enum"
+                        mode="edit"
+                        .label=${this.t('llm_node_editor.capability')}
+                        .hint=${this.t('llm_node_editor.capability_hint')}
+                        .value=${llmCapability}
+                        .config=${this._llmCapabilityOptions()}
+                        @change=${this._onLlmCapabilityChange}
+                    ></platform-field>
                     <flows-llm-config-editor
                         .config=${llmForEditor}
                         .capability=${llmCapability}
@@ -1424,17 +1476,23 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         ${tools.map((t) => {
                             const vm = this._toolChipVisualMeta(t);
                             const tid = this._toolEntryId(t);
+                            const isLocal = isLocalToolRef(t);
                             const rawLanguage = inferToolRefLanguage(t);
                             const language = typeof rawLanguage === 'string' ? rawLanguage : '';
-                            const hasLanguageIcon = language.length > 0;
-                            const chipIcon = hasLanguageIcon
-                                ? html`<flows-code-language-icon language=${language} size="16"></flows-code-language-icon>`
-                                : html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
+                            const hasLanguageIcon = language.length > 0 && !isLocal;
+                            const chipIcon = isLocal
+                                ? html`<platform-icon name="monitor" size="14"></platform-icon>`
+                                : hasLanguageIcon
+                                    ? html`<flows-code-language-icon language=${language} size="16"></flows-code-language-icon>`
+                                    : html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
                             return html`
-                            <span class="chip" @click=${() => this._onEditTool(t)}>
+                            <span class=${isLocal ? 'chip chip-local' : 'chip'}
+                                title=${isLocal ? this.t('llm_node_editor.local_tool_hint') : nothing}
+                                @click=${() => this._onEditTool(t)}>
                                 ${chipIcon}
                                 <span class="chip-label">${getToolLabel(t)}</span>
-                                ${isPlainObject(t) && t.type === 'flow' ? html`
+                                ${isLocal ? html`<span class="chip-device-badge">${this.t('llm_node_editor.local_tool_badge')}</span>` : nothing}
+                                ${isPlainObject(t) && t.node_type === 'flow' ? html`
                                     <platform-button
                                         variant="secondary"
                                         density="dense"

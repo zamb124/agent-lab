@@ -13,7 +13,7 @@ from tests.flows.fixtures.dataflow_graphs import (
 
 @pytest.mark.parametrize("node_type", [member.value for member in NodeType])
 def test_inspector_smoke_all_node_types(node_type: str):
-    config = MINIMAL_NODE_CONFIGS.get(node_type, {"type": node_type})
+    config = MINIMAL_NODE_CONFIGS.get(node_type, {"node_type": node_type})
     result = inspect(
         entry="n1",
         nodes_payload={"n1": config},
@@ -31,12 +31,12 @@ def test_inspector_multi_hop_producer_on_target():
         entry="a",
         nodes_payload={
             "a": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.topic='x'\n    return {}",
             },
-            "b": {"type": "code", "language": "python", "code": "async def run(a,s):\n    return {}"},
-            "c": {"type": "llm_node", "prompt": "{topic}", "input_mapping": {"topic": "@state:topic"}},
+            "b": {"node_type": "code", "language": "python", "code": "async def run(a,s):\n    return {}"},
+            "c": {"node_type": "llm_node", "prompt": "{topic}", "input_mapping": {"topic": "@state:topic"}},
         },
         edges_payload=[
             {"from_node": "a", "to_node": "b"},
@@ -55,7 +55,7 @@ def test_inspector_diamond_merge_descriptors():
         nodes_payload={
             **nodes_payload,
             "a": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.x=1\n    state.y=2\n    return {}",
             },
@@ -70,11 +70,11 @@ def test_inspector_conditional_edge_marks_maybe_availability():
         entry="a",
         nodes_payload={
             "a": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.flag=True\n    return {}",
             },
-            "b": {"type": "llm_node", "prompt": "ok"},
+            "b": {"node_type": "llm_node", "prompt": "ok"},
         },
         edges_payload=[
             {
@@ -94,11 +94,11 @@ def test_inspector_non_join_edge_marks_non_join_contribution():
         entry="a",
         nodes_payload={
             "a": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.x=1\n    return {}",
             },
-            "b": {"type": "llm_node", "prompt": "ok"},
+            "b": {"node_type": "llm_node", "prompt": "ok"},
         },
         edges_payload=[{"from_node": "a", "to_node": "b", "contributes_to_join": False}],
     )
@@ -111,7 +111,7 @@ def test_inspector_secret_variable_masking():
     result = inspect(
         entry="llm_1",
         nodes_payload={
-            "llm_1": {"type": "llm_node", "input_mapping": {"token": "@var:api_key"}},
+            "llm_1": {"node_type": "llm_node", "input_mapping": {"token": "@var:api_key"}},
         },
         variables_payload={"api_key": {"value": "secret", "secret": True}},
     )
@@ -123,7 +123,7 @@ def test_inspector_secret_variable_masking():
 def test_inspector_sample_state_bootstraps_entry():
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "input_mapping": {"content": "@state:content"}}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "input_mapping": {"content": "@state:content"}}},
         sample_state={"content": "hello"},
     )
     row = result.nodes["llm_1"].input_mapping[0]
@@ -133,7 +133,7 @@ def test_inspector_sample_state_bootstraps_entry():
 def test_inspector_observed_run_removed_diff():
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
         observed_runs={
             "llm_1": {
                 "diff": [{"path": "temp", "value_before": "x", "value_after": None, "change_type": "removed"}],
@@ -149,12 +149,12 @@ def test_inspector_canvas_summary_counts_and_producers():
         entry="code_1",
         nodes_payload={
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.topic='x'\n    return {}",
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "{topic}",
                 "input_mapping": {"topic": "@state:topic"},
                 "input_schema": {
@@ -178,7 +178,7 @@ def test_inspector_llm_structured_output_declares_schema_keys():
         entry="llm_1",
         nodes_payload={
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "ok",
                 "structured_output": True,
                 "output_schema": {
@@ -197,7 +197,7 @@ def test_inspector_local_variables_satisfy_prompt():
         entry="llm_1",
         nodes_payload={
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "{topic}",
                 "local_variables": {"topic": "preset"},
             },
@@ -211,7 +211,7 @@ def test_inspector_local_variables_satisfy_prompt():
 def test_inspector_entry_canvas_excludes_runtime_sample_state_noise():
     result = inspect(
         entry="code_1",
-        nodes_payload={"code_1": {"type": "code", "language": "python", "code": "async def run(a,s): return {}"}},
+        nodes_payload={"code_1": {"node_type": "code", "language": "python", "code": "async def run(a,s): return {}"}},
         variables_payload={"alpha": {"value": "a"}, "beta": {"value": "b"}},
         sample_state={
             "content": "hello",
@@ -237,7 +237,7 @@ def test_inspector_entry_canvas_excludes_runtime_sample_state_noise():
 def test_inspector_entry_canvas_includes_flow_variables_without_triggers():
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
         variables_payload={"company_name": {"value": "ACME"}, "limit": {"value": 10}},
     )
     labels = {chip.label for chip in result.nodes["llm_1"].canvas.inputs}
@@ -247,7 +247,7 @@ def test_inspector_entry_canvas_includes_flow_variables_without_triggers():
 def test_inspector_entry_canvas_includes_trigger_mapping_paths():
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
         triggers_payload={
             "tg_1": {
                 "trigger_id": "tg_1",
@@ -272,11 +272,11 @@ def test_inspector_downstream_without_contract_has_empty_canvas_inputs():
         entry="code_1",
         nodes_payload={
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.topic='x'\n    return {}",
             },
-            "llm_1": {"type": "llm_node", "prompt": "ok"},
+            "llm_1": {"node_type": "llm_node", "prompt": "ok"},
         },
         edges_payload=[{"from_node": "code_1", "to_node": "llm_1"}],
         sample_state={"topic": "x", "breakpoint_state": {"hit": True}},
@@ -289,12 +289,12 @@ def test_inspector_downstream_canvas_only_explicit_contract():
         entry="code_1",
         nodes_payload={
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(a,s):\n    state.topic='x'\n    return {}",
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "{topic}",
                 "input_mapping": {"topic": "@state:topic"},
             },
@@ -311,13 +311,13 @@ def test_inspector_code_reads_link_mcp_output_to_downstream_emit():
         entry="search_result_insights",
         nodes_payload={
             "search_result_insights": {
-                "type": "mcp",
+                "node_type": "mcp",
                 "server_id": "search",
                 "tool_name": "search_result_insights",
                 "output_mapping": {"insights": "search_result_insights"},
             },
             "emit_search_insights": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "async def run(args, state):\n"
@@ -353,7 +353,7 @@ def test_inspector_optional_state_get_read_not_marked_missing():
         entry="answer",
         nodes_payload={
             "answer": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "def _require_list(state, key):\n"

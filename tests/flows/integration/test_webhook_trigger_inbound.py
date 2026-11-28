@@ -42,7 +42,7 @@ async def test_generic_webhook_requires_secret_header(app, client, di, unique_id
         flow_id=flow_id,
         name="Test Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
         triggers={"gh": trigger},
     )
     await persist_owned_flow(di, agent)
@@ -97,7 +97,7 @@ async def test_generic_webhook_custom_secret_header_and_query(
         flow_id=flow_id,
         name="Webhook Header Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
         triggers={"wh": trigger},
     )
     await persist_owned_flow(di, agent)
@@ -141,7 +141,7 @@ async def test_generic_webhook_allowed_ips_deny(app, client, di, unique_id):
         flow_id=flow_id,
         name="Webhook IP Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
         triggers={"wh": trigger},
     )
     await persist_owned_flow(di, agent)
@@ -166,7 +166,7 @@ async def test_generic_webhook_persists_secret_header_and_ips(
         flow_id=flow_id,
         name="Persist Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
     )
     await persist_owned_flow(di, agent)
 
@@ -226,7 +226,7 @@ async def test_generic_webhook_e2e_envelope_and_mapping(
         entry="main",
         nodes={
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Событие: {content}",
             }
         },
@@ -319,7 +319,7 @@ async def test_generic_webhook_awaits_completed_state(
         flow_id=flow_id,
         name="Webhook Completed Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
         triggers={"done": trigger},
     )
     await persist_owned_flow(di, agent)
@@ -374,7 +374,7 @@ async def test_generic_webhook_output_action_callback(
         flow_id=flow_id,
         name="Webhook Callback Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
         triggers={"cb": trigger},
     )
     await persist_owned_flow(di, agent)

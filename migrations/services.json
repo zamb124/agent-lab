@@ -22,7 +22,7 @@
     },
     {
       "name": "rag",
-      "models_module": "core.db.models.rag",
+      "models_module": "core.rag.models",
       "database_url_key": "rag_url"
     },
     {

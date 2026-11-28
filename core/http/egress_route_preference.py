@@ -9,22 +9,14 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
+from core.config.models import ProxyConfig
+from core.clients.process_store import ProcessStore
 from core.logging import get_logger
 
 logger = get_logger(__name__)
 
 REDIS_KEY_PREFIX = "platform:http_egress:prefer_proxy:"
 _PREFER_MARKER = "1"
-
-_redis: RedisClient | None = None
-
-
-def _redis_client() -> RedisClient:
-    global _redis
-    if _redis is None:
-        _redis = RedisClient(get_settings().database.redis_url)
-    return _redis
 
 
 def redis_key_for_origin(normalized_origin: str) -> str:
@@ -47,30 +39,58 @@ def normalized_http_origin(absolute_url: str) -> str:
     return f"{scheme}://{host}:{port}"
 
 
+class EgressRoutePreference:
+    """Предпочтение egress proxy по origin в Redis процесса."""
+
+    def __init__(self, redis_client: RedisClient, proxy: ProxyConfig) -> None:
+        self._redis: RedisClient = redis_client
+        self._proxy: ProxyConfig = proxy
+
+    def _configured(self) -> bool:
+        return bool(self._proxy.enabled and self._proxy.proxies)
+
+    async def prefer_proxy_get(self, normalized_origin: str) -> bool:
+        if not self._configured():
+            return False
+        raw = await self._redis.get(redis_key_for_origin(normalized_origin))
+        return raw == _PREFER_MARKER
+
+    async def prefer_proxy_set(self, normalized_origin: str) -> None:
+        if not self._configured():
+            return
+        key = redis_key_for_origin(normalized_origin)
+        ok = await self._redis.set(key, _PREFER_MARKER, ttl=self._proxy.prefer_proxy_ttl_seconds)
+        if not ok:
+            logger.warning("http.egress_prefer_proxy_set", origin=normalized_origin)
+
+    async def prefer_proxy_delete(self, normalized_origin: str) -> None:
+        deleted = await self._redis.delete(redis_key_for_origin(normalized_origin))
+        if deleted:
+            logger.debug("http.egress_prefer_proxy_delete", origin=normalized_origin)
+
+
+_installed: ProcessStore[EgressRoutePreference] = ProcessStore("EgressRoutePreference")
+
+
+def install_egress_route_preference(preference: EgressRoutePreference) -> None:
+    _installed.install(preference)
+
+
+def reset_egress_route_preference() -> None:
+    _installed.reset()
+
+
+def require_egress_route_preference() -> EgressRoutePreference:
+    return _installed.require()
+
+
 async def egress_prefer_proxy_get(normalized_origin: str) -> bool:
-    if not _platform_proxy_configured():
-        return False
-    key = redis_key_for_origin(normalized_origin)
-    raw = await _redis_client().get(key)
-    return raw == _PREFER_MARKER
+    return await require_egress_route_preference().prefer_proxy_get(normalized_origin)
 
 
 async def egress_prefer_proxy_set(normalized_origin: str) -> None:
-    if not _platform_proxy_configured():
-        return
-    ttl = get_settings().proxy.prefer_proxy_ttl_seconds
-    key = redis_key_for_origin(normalized_origin)
-    ok = await _redis_client().set(key, _PREFER_MARKER, ttl=ttl)
-    if not ok:
-        logger.warning("http.egress_prefer_proxy_set", origin=normalized_origin)
+    await require_egress_route_preference().prefer_proxy_set(normalized_origin)
 
 
 async def egress_prefer_proxy_delete(normalized_origin: str) -> None:
-    deleted = await _redis_client().delete(redis_key_for_origin(normalized_origin))
-    if deleted:
-        logger.debug("http.egress_prefer_proxy_delete", origin=normalized_origin)
-
-
-def _platform_proxy_configured() -> bool:
-    p = get_settings().proxy
-    return bool(p.enabled and p.proxies)
+    await require_egress_route_preference().prefer_proxy_delete(normalized_origin)

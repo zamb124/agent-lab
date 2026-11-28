@@ -12,8 +12,6 @@
     "builder": "Конструктор",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "Конструктор AI-агентов",
-    "product_rag_title": "Knowledge Base",
-    "product_rag_desc": "База знаний с поиском",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Умная записная книжка",
     "product_sync_title": "Sync",
@@ -29,7 +27,11 @@
     "product_shop_title": "Shop",
     "product_shop_desc": "Витрина и онлайн-заказы",
     "product_geo_title": "Geo",
-    "product_geo_desc": "Маршруты и зоны доставки"
+    "product_geo_desc": "Маршруты и зоны доставки",
+    "product_worktracker_title": "Задачи",
+    "product_worktracker_desc": "Единая очередь работы людей и ИИ-агентов",
+    "product_stock_title": "Склад",
+    "product_stock_desc": "WMS: ячейки, партии, перемещения и инвентаризация"
   },
   "meta": {
     "home_title": "{platformName} — платформа автоматизации бизнеса",
@@ -218,7 +220,6 @@
   "advantages": {
     "title": "Обеспечим впечатляющие результаты вашему бизнесу",
     "badge_agents": "AI Studio — конструктор агентов без кода",
-    "badge_rag": "Knowledge Base — умный поиск по документам",
     "badge_crm": "NetWorkle — граф связей вашего бизнеса",
     "badge_sync": "Sync — чат и видеозвонки для команды",
     "badge_documents": "Документы — совместное редактирование в контуре компании",
@@ -227,7 +228,8 @@
     "badge_pd152": "152-ФЗ и хранение данных в РФ",
     "badge_rub_pay": "Оплата в рублях, закрывающие документы",
     "badge_no_vendor_lock": "Сотни LLM и ваши модели",
-    "badge_security": "Изоляция данных между компаниями"
+    "badge_security": "Изоляция данных между компаниями",
+    "badge_worktracker": "Задачи — единая очередь работы людей и агентов"
   },
   "trust": {
     "title": "Почему нам доверяют B2B-команды",
@@ -350,7 +352,6 @@
     "placeholder_headcount": "Размер компании",
     "products_label": "Интересующие продукты",
     "product_agents": "AI Studio",
-    "product_rag": "Knowledge Base",
     "product_crm": "NetWorkle",
     "product_sync": "Sync",
     "product_documents": "Документы",
@@ -369,7 +370,9 @@
     "select_headcount_placeholder": "Выберите размер компании *",
     "product_wiki": "Wiki",
     "product_shop": "Shop",
-    "product_geo": "Geo"
+    "product_geo": "Geo",
+    "product_worktracker": "Задачи и процессы",
+    "product_stock": "Складской учёт"
   },
   "floating_cta": {
     "text": "Остались вопросы? Напишите в Telegram",

@@ -1,7 +1,6 @@
 [
   {
     "id": "example_order_agent",
-    "type": "llm_node",
     "name": "Агент заказов",
     "description": "Обрабатывает вопросы о заказах",
     "prompt": "prompts/order.md",
@@ -12,11 +11,11 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "example_complaint_agent",
-    "type": "llm_node",
     "name": "Агент жалоб",
     "description": "Обрабатывает жалобы пользователей",
     "prompt": "prompts/complaint.md",
@@ -27,11 +26,11 @@
       "model": "auto",
       "temperature": 0.3,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "graph_tester",
-    "type": "llm_node",
     "name": "Агент-тестер графа",
     "description": "Тестирует графовый flow ведя диалог как пользователь. Завершает диалог маркером [TEST_COMPLETE].",
     "prompt": "prompts/graph_tester.md",
@@ -40,11 +39,11 @@
       "model": "auto",
       "temperature": 0.5,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "graph_judge",
-    "type": "llm_node",
     "name": "Агент-судья графа",
     "description": "Оценивает качество диалога с графовым flow. Выставляет оценку по критериям.",
     "prompt": "prompts/graph_judge.md",
@@ -53,6 +52,7 @@
       "model": "auto",
       "temperature": 0.1,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   }
 ]

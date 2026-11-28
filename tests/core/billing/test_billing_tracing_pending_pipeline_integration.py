@@ -19,6 +19,7 @@ from core.billing.settlement_rules import (
 )
 from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.models.billing_models import UsageRecord, UsageType
+from core.models.billing_resource_price import BillingResourcePrice
 from core.tracing.models import Span
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
@@ -113,7 +114,7 @@ async def test_save_pending_span_list_then_rule_settle_creates_usage(
     span = ours[0]
     assert span.attributes[trace_attr.ATTR_BILLING_RESOURCE_NAME] == "llm:*"
 
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
     rules_doc = SettlementRulesDocument(
         rules=[
@@ -167,12 +168,7 @@ async def test_pending_span_rules_engine_quantity_from_attr(
     )
     await Company.set(company)
 
-    key = f"billing:company:{cid}:resource_base_prices_json"
-    await frontend_di.shared_storage.set(
-        key,
-        '{"llm": {"*": 0.5}}',
-        force_global=True,
-    )
+    await BillingResourcePrice.replace_catalog(cid, {"llm": {"*": 0.5}})
 
     sid = f"qr_{unique_id}"
     tid = f"trr_{unique_id}"
@@ -233,7 +229,7 @@ async def test_pending_span_rules_engine_quantity_from_attr(
             ),
         ],
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
     n = await billing.settle_pending_span_in_job(
         span=span,
@@ -249,4 +245,4 @@ async def test_pending_span_rules_engine_quantity_from_attr(
     assert len(matched) == 1
     assert matched[0].quantity == 100
 
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {})

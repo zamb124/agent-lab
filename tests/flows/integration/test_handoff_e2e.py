@@ -12,7 +12,6 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
 from core.clients.llm import setup_mock_responses
 from core.types import JsonObject
-from tests.fixtures.billing import make_test_billing_service
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
@@ -20,16 +19,14 @@ pytestmark = [pytest.mark.timeout(120, func_only=True)]
 
 async def _run(di, flow_id, unique_id, content, mock_responses, **extra):
     """Создаёт state, настраивает MockLLM, получает flow из flow_factory и запускает."""
-    setup_mock_responses(response_queue=mock_responses,
-        billing_service=make_test_billing_service())
+    setup_mock_responses(response_queue=mock_responses)
     state = workflow_state(flow_id=flow_id, unique_id=unique_id, content=content, **extra)
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
     return await run_flow(di=di, flow=flow, state=state)
 
 
 async def _resume(di, flow_id, unique_id, state, content, mock_responses):
-    setup_mock_responses(response_queue=mock_responses,
-        billing_service=make_test_billing_service())
+    setup_mock_responses(response_queue=mock_responses)
     state.content = content
     state.interrupt = None
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
@@ -51,12 +48,12 @@ class TestHandoffViaTool:
 
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "parent", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "parent", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "child", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "child", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -77,7 +74,7 @@ class TestHandoffViaTool:
         parent_fid = f"ht-a2-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-a2-{unique_id}", "go", [
@@ -92,7 +89,7 @@ class TestHandoffViaTool:
         parent_fid = f"ht-a3-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-a3-{unique_id}", "go", [
@@ -106,7 +103,7 @@ class TestHandoffViaTool:
         parent_fid = f"ht-a4-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-a4-{unique_id}", "go", [
@@ -121,7 +118,7 @@ class TestHandoffViaTool:
         parent_fid = f"ht-a5-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "ask_user", "description": "Ask"},
             ]}},
             "edges": [{"from_node": "main", "to_node": None}],
@@ -143,14 +140,14 @@ class TestFlowNodeHandoffMode:
         child_fid = f"ht-child-b1-{unique_id}"
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "start",
             "nodes": {
-                "start": {"type": "llm_node", "node_id": "s", "prompt": "start", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
-                "call_child": {"type": "flow", "flow_id": child_fid, "call_type": "handoff"},
+                "start": {"node_type": "llm_node", "node_id": "s", "prompt": "start", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
+                "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff"},
             },
             "edges": [{"from_node": "start", "to_node": "call_child"}, {"from_node": "call_child", "to_node": None}],
         })
@@ -165,13 +162,13 @@ class TestFlowNodeHandoffMode:
         child_fid = f"ht-child-b2-{unique_id}"
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "Handback"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "call_child",
             "nodes": {
-                "call_child": {"type": "flow", "flow_id": child_fid, "call_type": "handoff", "input_mapping": {"order_id": "@state:order_id"}, "output_mapping": {"ticket_id": "created_ticket"}},
+                "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff", "input_mapping": {"order_id": "@state:order_id"}, "output_mapping": {"ticket_id": "created_ticket"}},
             },
             "edges": [{"from_node": "call_child", "to_node": None}],
         })
@@ -188,7 +185,7 @@ class TestWrapperCallTypeHandoff:
         parent_fid = f"ht-c1-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-c1-{unique_id}", "delegate", [
@@ -202,7 +199,7 @@ class TestWrapperCallTypeHandoff:
         parent_fid = f"ht-c2-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "calculator", "description": "Calc"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "calculator", "description": "Calc"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-c2-{unique_id}", "2+2", [
@@ -229,7 +226,7 @@ class TestHandoffChain:
         ]:
             await _save_flow(di, {
                 "flow_id": fid, "name": fid, "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
                 "edges": [{"from_node": "main", "to_node": None}],
             })
 
@@ -266,7 +263,7 @@ class TestVariablesIsolation:
         parent_fid = f"ht-e1-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-e1-{unique_id}", "go", [
@@ -282,7 +279,7 @@ class TestVariablesIsolation:
         parent_fid = f"ht-e2-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-e2-{unique_id}", "go", [
@@ -303,7 +300,7 @@ class TestHandoffEdgeCases:
         parent_fid = f"ht-f1-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         result = await _run(di, parent_fid, f"ps-f1-{unique_id}", "go", [
@@ -322,13 +319,13 @@ class TestHandoffEdgeCases:
         child_fid = f"ht-f2c-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handoff_to_flow", "description": "Handoff"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": child_fid, "name": "C", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "finish", "description": "Finish"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "finish", "description": "Finish"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         parent_result = await _run(di, parent_fid, f"ps-f2-{unique_id}", "handoff", [
@@ -347,7 +344,7 @@ class TestHandoffEdgeCases:
         parent_fid = f"ht-f3-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handoff_to_flow", "description": "Handoff"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
@@ -391,7 +388,7 @@ class TestHandoffChainWithAskUser:
         ]:
             await _save_flow(di, {
                 "flow_id": fid, "name": fid, "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
                 "edges": [{"from_node": "main", "to_node": None}],
             })
 
@@ -448,7 +445,7 @@ class TestHandoffChainWithAskUser:
         ]:
             await _save_flow(di, {
                 "flow_id": fid, "name": fid, "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
                 "edges": [{"from_node": "main", "to_node": None}],
             })
 
@@ -503,7 +500,7 @@ class TestHandoffChainWithAskUser:
         ]:
             await _save_flow(di, {
                 "flow_id": fid, "name": fid, "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": fid, "prompt": fid, "llm": {"model": "mock-gpt-4"}, "tools": tools}},
                 "edges": [{"from_node": "main", "to_node": None}],
             })
 
@@ -537,13 +534,13 @@ class TestHandoffChainWithAskUser:
 
         await _save_flow(di, {
             "flow_id": fid_a, "name": "A", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "a", "prompt": "A", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "a", "prompt": "A", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handoff_to_flow", "description": "H"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": fid_b, "name": "B", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "b", "prompt": "B", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "b", "prompt": "B", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handback_to_parent", "description": "HB"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
@@ -589,16 +586,16 @@ class TestFlowNodeHandoffDeep:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handback_to_parent", "description": "HB"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "start",
             "nodes": {
-                "start": {"type": "llm_node", "node_id": "s", "prompt": "s", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
-                "call_child": {"type": "flow", "flow_id": child_fid, "call_type": "handoff"},
-                "after": {"type": "llm_node", "node_id": "after", "prompt": "after", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
+                "start": {"node_type": "llm_node", "node_id": "s", "prompt": "s", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
+                "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff"},
+                "after": {"node_type": "llm_node", "node_id": "after", "prompt": "after", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "ask_user", "description": "Ask"}]},
             },
             "edges": [
                 {"from_node": "start", "to_node": "call_child"},
@@ -620,14 +617,14 @@ class TestFlowNodeHandoffDeep:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "call_child",
             "nodes": {
                 "call_child": {
-                    "type": "flow", "flow_id": child_fid, "call_type": "handoff",
+                    "node_type": "flow", "flow_id": child_fid, "call_type": "handoff",
                     "input_mapping": {"order_id": "@state:order_id"},
                     "output_mapping": {"ticket_id": "created_ticket"},
                 },
@@ -646,13 +643,13 @@ class TestFlowNodeHandoffDeep:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "finish", "description": "Finish"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "finish", "description": "Finish"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "call_child",
             "nodes": {
-                "call_child": {"type": "flow", "flow_id": child_fid, "call_type": "handoff"},
+                "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff"},
             },
             "edges": [{"from_node": "call_child", "to_node": None}],
         })
@@ -675,15 +672,15 @@ class TestWrapperAndBoundaryCases:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {
                     "tool_id": "child_handoff", "description": "Child handoff",
-                    "type": "flow", "flow_id": child_fid, "call_type": "handoff",
+                    "node_type": "flow", "flow_id": child_fid, "call_type": "handoff",
                     "parameters_schema": {"type": "object", "properties": {}, "required": []},
                 },
             ]}},
@@ -704,7 +701,7 @@ class TestWrapperAndBoundaryCases:
         parent_fid = f"ht-i2-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handoff_to_flow", "description": "H"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
@@ -721,7 +718,7 @@ class TestWrapperAndBoundaryCases:
         parent_fid = f"ht-i3-{unique_id}"
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "P", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "H"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handoff_to_flow", "description": "H"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -755,13 +752,13 @@ class TestHandoffMultiCycleInProcess:
 
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "p", "prompt": "p", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handoff_to_flow", "description": "H"}, {"tool_id": "ask_user", "description": "Ask"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [
                 {"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })

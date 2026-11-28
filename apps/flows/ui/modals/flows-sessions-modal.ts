@@ -122,7 +122,7 @@ export class FlowsSessionsModal extends PlatformModal {
             }
             .flows-sessions-table th,
             .flows-sessions-table td {
-                padding: 10px var(--space-3);
+                padding: var(--space-3);
                 text-align: left;
                 vertical-align: middle;
             }
@@ -133,7 +133,7 @@ export class FlowsSessionsModal extends PlatformModal {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 background: var(--glass-solid-medium);
                 border-bottom: 1px solid var(--border-subtle);
                 backdrop-filter: blur(16px);
@@ -248,7 +248,7 @@ export class FlowsSessionsModal extends PlatformModal {
                     display: grid;
                     grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
                     gap: var(--space-2);
-                    padding: 6px 0;
+                    padding: var(--space-2) 0;
                     border-top: none;
                 }
                 .flows-sessions-table td::before {
@@ -257,7 +257,7 @@ export class FlowsSessionsModal extends PlatformModal {
                     font-size: var(--text-xs);
                     font-weight: var(--font-semibold);
                     text-transform: uppercase;
-                    letter-spacing: 0.04em;
+                    letter-spacing: var(--tracking-wide);
                 }
                 .flows-sessions-table td.flows-sessions-td-actions {
                     display: block;

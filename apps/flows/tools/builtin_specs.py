@@ -257,6 +257,18 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.stock.stock_tools", "stock_move_apply_decision"),
     ("apps.flows.tools.stock.stock_tools", "stock_valuation_product_value"),
     ("apps.flows.tools.stock.stock_tools", "stock_valuation_layers_list"),
+    ("apps.flows.tools.workspace.local_tools", "local_read"),
+    ("apps.flows.tools.workspace.local_tools", "local_write"),
+    ("apps.flows.tools.workspace.local_tools", "local_edit"),
+    ("apps.flows.tools.workspace.local_tools", "local_glob"),
+    ("apps.flows.tools.workspace.local_tools", "local_grep"),
+    ("apps.flows.tools.workspace.local_tools", "local_shell"),
+    ("apps.flows.tools.workspace.local_tools", "local_upload_file"),
+    ("apps.flows.tools.workspace.local_tools", "local_download_file"),
+    ("apps.flows.tools.workspace.local_tools", "local_mkdir"),
+    ("apps.flows.tools.workspace.local_tools", "local_delete"),
+    ("apps.flows.tools.workspace.local_tools", "local_move"),
+    ("apps.flows.tools.workspace.local_tools", "local_list_dir"),
 )
 
 

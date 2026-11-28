@@ -13,7 +13,7 @@ from core.models.platform_model import PlatformModel
 
 
 class AccessRequest(PlatformModel):
-    """Строка ``access_requests``. Колонка ключа в базе — ``request_id``."""
+    """Строка ``access_requests``. Ключ — ``access_request_id``."""
 
     __database_alias__: ClassVar[str | None] = "crm"
     __global_model__: ClassVar[bool] = True
@@ -26,7 +26,7 @@ class AccessRequest(PlatformModel):
             Index(["resource_type", "resource_id"]),
         ]
 
-    access_request_id: str = DbField(db_pk=True, db_column="request_id", max_length=100)
+    access_request_id: str = DbField(db_pk=True, max_length=100)
     company_id: str = DbField(max_length=100, db_index=True)
     requester_id: str = DbField(max_length=100, db_index=True)
     requester_company_id: str = DbField(max_length=100, db_index=True)
@@ -64,12 +64,38 @@ class AccessRequest(PlatformModel):
         return await cls.objects.create(instance=access_request)
 
     @classmethod
-    def query_by_status_in_company(cls, company_id: str, status: str | None) -> Query[Self]:
-        """Запрос заявок компании. status is None и пустая строка не фильтруют. Порядка нет."""
+    def _by_status_in_company(cls, company_id: str, status: str | None) -> Query[Self]:
         rows = cls.objects.filter(company_id=company_id)
         if status is not None and status != "":
             rows = rows.filter(status=status)
         return rows
+
+    @classmethod
+    async def list_by_status_created_at_desc(
+        cls,
+        company_id: str,
+        status: str | None,
+        *,
+        limit: int,
+        offset: int,
+    ) -> list[Self]:
+        """Заявки компании, ORDER BY created_at DESC. status None и пустая строка не фильтруют."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        return await (
+            cls._by_status_in_company(company_id, status)
+            .order_by("-created_at")
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+
+    @classmethod
+    async def count_by_status(cls, company_id: str, status: str | None) -> int:
+        """Число заявок компании. status None и пустая строка не фильтруют."""
+        return await cls._by_status_in_company(company_id, status).count()
 
     @classmethod
     async def list_pending_for_entity_by_created_at_asc(cls, entity_id: str) -> list[Self]:

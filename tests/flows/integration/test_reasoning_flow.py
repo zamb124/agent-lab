@@ -45,7 +45,7 @@ class TestReasoningInAgent:
                 entry="main",
                 nodes={
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Ты помощник. Отвечай на вопросы.",
                         "tools": [],
                     }
@@ -128,7 +128,7 @@ class TestReasoningInAgent:
                 flow_id=flow_id,
                 name="Test Reasoning Only Agent",
                 entry="main",
-                nodes={"main": {"type": "llm_node", "prompt": "Ты помощник.", "tools": []}},
+                nodes={"main": {"node_type": "llm_node", "prompt": "Ты помощник.", "tools": []}},
                 edges=[{"from_node": "main", "to_node": None}],
             )
         )
@@ -180,7 +180,7 @@ class TestReasoningInAgent:
                 entry="main",
                 nodes={
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Ты помощник. Используй calculator для вычислений.",
                         "tools": [INLINE_CALCULATOR],
                     }
@@ -243,7 +243,7 @@ class TestReasoningInAgent:
                 flow_id=flow_id,
                 name="Test Reasoning Stream Agent",
                 entry="main",
-                nodes={"main": {"type": "llm_node", "prompt": "Ты помощник.", "tools": []}},
+                nodes={"main": {"node_type": "llm_node", "prompt": "Ты помощник.", "tools": []}},
                 edges=[{"from_node": "main", "to_node": None}],
             )
         )

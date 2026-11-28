@@ -15,7 +15,6 @@ from apps.crm.tasks.task_names import CRM_FORMAT_NOTE_DESCRIPTION_MARKDOWN
 from core.config import get_settings
 from core.logging import get_logger
 from core.tasks import platform_task
-from core.text_transforms import TextTransformService
 from core.text_transforms.chunking import split_text_into_markdown_chunks
 from core.text_transforms.strip_outer_markdown_fence import strip_outer_markdown_code_fence
 from core.types import JsonObject
@@ -32,7 +31,7 @@ async def _journal_terminal_markdown(
     stage: str,
     progress_pct: int,
     error_message: str | None = None,
-    data_patch: JsonObject | None = None,
+    payload_patch: JsonObject | None = None,
 ) -> None:
     if not task_id:
         return
@@ -45,7 +44,7 @@ async def _journal_terminal_markdown(
         progress_pct=progress_pct,
         completed_at=now,
         error_message=error_message,
-        data_patch=data_patch,
+        payload_patch=payload_patch,
     )
     await publish_crm_task_snapshot_for_user(
         user_id=snapshot_user_id,
@@ -113,7 +112,7 @@ async def format_note_description_markdown_task(
             status="completed",
             stage="skipped_not_note",
             progress_pct=100,
-            data_patch={"markdown_format_result": "skipped_not_note"},
+            payload_patch={"markdown_format_result": "skipped_not_note"},
         )
         return {"status": "skipped_not_note", "note_id": note_id}
 
@@ -141,14 +140,14 @@ async def format_note_description_markdown_task(
             status="completed",
             stage="skipped_empty_description",
             progress_pct=100,
-            data_patch={"markdown_format_result": "skipped_empty_description"},
+            payload_patch={"markdown_format_result": "skipped_empty_description"},
         )
         return {"status": "skipped_empty_description", "note_id": note_id}
 
     chunk_lim = int(get_settings().text_transforms.markdown_max_chunk_chars)
     chunks_total = len(split_text_into_markdown_chunks(str(desc).strip(), chunk_lim)) or 1
     try:
-        markdown_raw = await TextTransformService(di.billing_service).format_markdown(str(desc).strip())
+        markdown_raw = await di.text_transform_service.format_markdown(str(desc).strip())
     except Exception as exc:
         logger.warning(
             "note_markdown_format_failed",
@@ -199,7 +198,7 @@ async def format_note_description_markdown_task(
             status="completed",
             stage="skipped_stale",
             progress_pct=100,
-            data_patch={"markdown_format_result": "skipped_stale"},
+            payload_patch={"markdown_format_result": "skipped_stale"},
         )
         return {"status": "skipped_stale", "note_id": note_id}
 
@@ -215,7 +214,7 @@ async def format_note_description_markdown_task(
         status="completed",
         stage="completed",
         progress_pct=100,
-        data_patch={
+        payload_patch={
             "markdown_format_result": "completed",
             "chunks_total": chunks_total,
             "chunks_processed": chunks_processed,

@@ -63,10 +63,12 @@ async def test_admin_span_page_and_cursor_ilike_company(di, unique_id: str):
             company_id="prefix_acme_suffix",
         )
     )
-    rows, _ = await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
+    rows = (
+        await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
         company_id_query="acme",
         limit=20,
     )
+    ).items
     ids = {r.span_id for r in rows}
     assert f"{unique_id}_1" in ids
 
@@ -195,13 +197,17 @@ async def test_admin_span_page_and_cursor_namespace_and_service_ilike(di, unique
             namespace=f"ns_{unique_id}_x",
         )
     )
-    rows_ns, _ = await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
+    rows_ns = (
+        await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
         namespace_query=unique_id,
         limit=20,
     )
+    ).items
     assert any(r.span_id == f"{unique_id}_ns" for r in rows_ns)
-    rows_svc, _ = await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
+    rows_svc = (
+        await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
         service_name_query=unique_id,
         limit=20,
     )
+    ).items
     assert any(r.span_id == f"{unique_id}_ns" for r in rows_svc)

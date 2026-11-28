@@ -10,7 +10,6 @@
 
 import pytest
 
-from apps.flows.src.models import ToolReference
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.tools.base import BaseTool
@@ -18,7 +17,6 @@ from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.clients.llm import setup_mock_responses
 from core.types import JsonObject
-from tests.fixtures.billing import make_test_billing_service
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {
@@ -50,6 +48,33 @@ QUESTION_PARAMETERS_SCHEMA: JsonObject = {
 }
 
 
+
+
+@pytest.fixture(autouse=True)
+async def _system_context():
+    """Tool authz gate требует active company; test_user имеет доступ к system (канон тест-стека)."""
+    from core.context import get_context, set_context
+    from core.models.context_models import Context
+    from core.models.identity_models import User
+    from tests.fixtures.ai_provider_defaults import make_test_company
+
+    previous = get_context()
+    set_context(
+        Context(
+            user=User(user_id="test_user", name="Test User"),
+            active_company=make_test_company(company_id="system", name="System"),
+            session_id="test_session",
+            channel="test",
+            metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
+        )
+    )
+    try:
+        yield
+    finally:
+        if previous is not None:
+            set_context(previous)
+
+
 class TestNodeAsToolWrapper:
     """Базовые тесты NodeAsToolWrapper."""
 
@@ -57,7 +82,7 @@ class TestNodeAsToolWrapper:
         """Wrapper создаётся из dict конфига."""
         config = {
             "tool_id": "support_agent",
-            "type": "llm_node",
+            "node_type": "llm_node",
             "name": "Support Agent",
             "description": "Агент поддержки",
             "prompt": "Ты агент поддержки",
@@ -72,7 +97,7 @@ class TestNodeAsToolWrapper:
         """Wrapper генерирует OpenAI схему."""
         config = {
             "tool_id": "helper",
-            "type": "llm_node",
+            "node_type": "llm_node",
             "name": "Helper",
             "prompt": "Ты помощник",
             "parameters_schema": QUERY_PARAMETERS_SCHEMA,
@@ -106,12 +131,12 @@ class TestFlowWithSubagentInterrupt:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты главный агент. Для вопросов поддержки вызывай support_agent.",
                     "tools": [
                         {
                             "tool_id": "support_agent",
-                            "type": "llm_node",
+                            "node_type": "llm_node",
                             "name": "Support Agent",
                             "description": "Агент поддержки, задаёт уточняющие вопросы",
                             "prompt": "Ты агент поддержки. Если нужна информация от пользователя - используй ask_user.",
@@ -156,8 +181,7 @@ class TestFlowWithSubagentInterrupt:
                     "tool": "ask_user",
                     "args": {"question": "Какой у вас номер заказа?"},
                 },
-            ],
-        billing_service=make_test_billing_service())
+            ])
         config = FlowConfig.model_validate(main_agent_config)
         flow = await Flow.from_config(
             config.model_dump(mode="json"),
@@ -168,6 +192,7 @@ class TestFlowWithSubagentInterrupt:
         state = workflow_state(
             flow_id=config.flow_id,
             unique_id=f"subagent-interrupt-{unique_id}",
+            user_id="test_user",
             content="Помогите с моим заказом",
         )
         result = await run_flow(di=app.state.di, flow=flow, state=state)
@@ -195,8 +220,7 @@ class TestFlowWithSubagentInterrupt:
                 {"type": "tool_call", "tool": "ask_user", "args": {"question": "Номер заказа?"}},
                 "Ваш заказ #12345 отправлен!",
                 "Готово! Ваш заказ отправлен.",
-            ],
-        billing_service=make_test_billing_service())
+            ])
         config = FlowConfig.model_validate(main_agent_config)
         flow = await Flow.from_config(
             config.model_dump(mode="json"),
@@ -207,6 +231,7 @@ class TestFlowWithSubagentInterrupt:
         state = workflow_state(
             flow_id=config.flow_id,
             unique_id=f"subagent-resume-{unique_id}",
+            user_id="test_user",
             content="Где мой заказ?",
         )
         result = await run_flow(di=app.state.di, flow=flow, state=state)
@@ -231,12 +256,12 @@ class TestSubagentMessagesIntegrity:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Для сбора информации вызывай info_collector.",
                     "tools": [
                         {
                             "tool_id": "info_collector",
-                            "type": "llm_node",
+                            "node_type": "llm_node",
                             "name": "Info Collector",
                             "description": "Собирает информацию от пользователя",
                             "prompt": "Ты собираешь информацию. Используй ask_user для вопросов.",
@@ -294,8 +319,7 @@ class TestSubagentMessagesIntegrity:
                 {"type": "tool_call", "tool": "ask_user", "args": {"question": "Email?"}},
                 "Email получен: test@test.com",
                 "Данные собраны успешно!",
-            ],
-        billing_service=make_test_billing_service())
+            ])
         config = FlowConfig.model_validate(main_flow_with_subagent)
         flow = await Flow.from_config(
             config.model_dump(mode="json"),
@@ -306,6 +330,7 @@ class TestSubagentMessagesIntegrity:
         state = workflow_state(
             flow_id=config.flow_id,
             unique_id=f"subagent-full-resume-{unique_id}",
+            user_id="test_user",
             content="Начни сбор",
         )
         result1 = await run_flow(di=app.state.di, flow=flow, state=state)
@@ -349,7 +374,7 @@ class TestToolRegistryInline:
         di = app.state.di
         tool_config = {
             "tool_id": "helper_agent",
-            "type": "llm_node",
+            "node_type": "llm_node",
             "name": "Helper Agent",
             "description": "Помощник",
             "prompt": "Ты помощник. Отвечай на вопросы.",
@@ -380,14 +405,16 @@ class TestToolRegistryInline:
 
     @pytest.mark.asyncio
     async def test_builtin_tools_in_repository(self, app):
-        """Встроенные tools загружены в БД с inline code."""
-        _ = app
-        calculator = await ToolReference.get("calculator")
-        assert calculator is not None, "calculator не найден в БД"
-        assert calculator.code is not None, "calculator должен иметь code"
-        ask_user = await ToolReference.get("ask_user")
-        assert ask_user is not None, "ask_user не найден в БД"
-        assert ask_user.code is not None, "ask_user должен иметь code"
+        """Builtin tools резолвятся из in-process registry объектной формой без code.
+
+        Канон inline-архитектуры: builtins зарегистрированы в процессе (BUILTIN_TOOL_SPECS),
+        DB-ряд ToolReference им не нужен — materialize возвращает registered builtin.
+        """
+        di = app.state.di
+        for builtin_id in ("calculator", "local_read"):
+            tool = await di.tool_registry.create_tool({"tool_id": builtin_id})
+            assert tool is not None, f"{builtin_id} обязан резолвиться из registry"
+            assert tool.name == builtin_id
 
 
 class TestFilesPassingToSubnode:
@@ -403,12 +430,12 @@ class TestFilesPassingToSubnode:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты агент для обработки файлов. Используй file_processor для проверки файлов.",
                     "tools": [
                         {
                             "tool_id": "file_processor",
-                            "type": "llm_node",
+                            "node_type": "llm_node",
                             "name": "File Processor",
                             "description": "Обрабатывает файлы",
                             "prompt": "Проверь файлы с помощью check_files.",
@@ -444,8 +471,7 @@ class TestFilesPassingToSubnode:
                 {"type": "tool_call", "tool": "check_files", "args": {}},
                 "Файлы проверены: 1 файл найден, test.jpg",
                 "Обработка завершена. Файл test.jpg обработан.",
-            ],
-        billing_service=make_test_billing_service())
+            ])
         config = FlowConfig.model_validate(agent_with_file_tool)
         flow = await Flow.from_config(
             config.model_dump(mode="json"),
@@ -456,6 +482,7 @@ class TestFilesPassingToSubnode:
         state = workflow_state(
             flow_id=config.flow_id,
             unique_id=f"subagent-files-{unique_id}",
+            user_id="test_user",
             content="Обработай мои файлы",
             files=[
                 {

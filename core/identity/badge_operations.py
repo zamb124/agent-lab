@@ -63,16 +63,16 @@ async def op_badges_list(
     """Бейджи активной компании, опционально — одного сотрудника; Check `company` admin."""
     _ = user
     scope = await require_company_admin(di.authz_service)
-    rows = await UserBadge.objects.filter(company_id=scope.company_id).all()
-    if payload.user_id is not None:
-        rows = [row for row in rows if row.user_id == payload.user_id]
-    users = await User.get_many(list({row.user_id for row in rows}))
-    items = [
-        await _badge_response(row, users)
-        for row in rows[payload.offset : payload.offset + payload.limit]
-    ]
+    page = await UserBadge.page_for_company_by_created_at_desc(
+        scope.company_id,
+        user_id=payload.user_id,
+        limit=payload.limit,
+        offset=payload.offset,
+    )
+    users = await User.get_many(list({row.user_id for row in page.items}))
+    items = [await _badge_response(row, users) for row in page.items]
     return OffsetPage[BadgeResponse](
-        items=items, total=len(rows), limit=payload.limit, offset=payload.offset
+        items=items, total=page.total, limit=page.limit, offset=page.offset
     )
 
 
@@ -113,7 +113,7 @@ async def op_badges_unbind(
             "Badge not found", error_code="badge_not_found"
         )
     users = await User.get_many([badge.user_id])
-    _ = await UserBadge.objects.filter(badge_id=badge.badge_id).delete()
+    await UserBadge.delete_by_badge_id(badge.badge_id)
     return await _badge_response(badge, users)
 
 

@@ -24,7 +24,7 @@ def test_node_config_node_timeout_cap() -> None:
     with pytest.raises(ValueError):
         NodeConfig(
             node_id="n1",
-            type=NodeType.CODE,
+            node_type=NodeType.CODE,
             name="x",
             node_timeout_seconds=5000,
         )
@@ -33,7 +33,7 @@ def test_node_config_node_timeout_cap() -> None:
 def test_node_config_node_timeout_ok() -> None:
     n = NodeConfig(
         node_id="n1",
-        type=NodeType.CODE,
+        node_type=NodeType.CODE,
         name="x",
         node_timeout_seconds=300,
     )

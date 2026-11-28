@@ -12,6 +12,8 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -37,17 +39,17 @@ export class LinnexModelsPage extends PlatformPage {
                 flex-direction: column;
                 gap: var(--space-5);
                 box-sizing: border-box;
-                padding: var(--space-4);
+                padding: var(--island-page-inset);
                 flex: 1;
                 min-height: 0;
             }
             @media (max-width: 767px) {
                 .page-body {
-                    padding: var(--space-2);
+                    padding: var(--island-page-inset-compact);
                     padding-top: 0;
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-                    padding-bottom: var(--space-2);
+                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
+                    padding-bottom: var(--island-page-inset-compact);
                 }
             }
             .add-card {
@@ -113,7 +115,7 @@ export class LinnexModelsPage extends PlatformPage {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
             }
             .meta-value {
                 margin: 0;
@@ -145,6 +147,7 @@ export class LinnexModelsPage extends PlatformPage {
     declare _apiModelId: string;
     private _models: ResourceController;
     private _retry: OpController;
+    private _locale: SelectController<string>;
 
     static override properties = {
         _kind: { state: true },
@@ -159,6 +162,13 @@ export class LinnexModelsPage extends PlatformPage {
         this._apiModelId = '';
         this._models = this.useResource('linnex_models/models', { autoload: true });
         this._retry = this.useOp('linnex_models/model_retry');
+        this._locale = this.select((state) => {
+            const locale = state.i18n.locale;
+            if (typeof locale !== 'string' || locale.length === 0) {
+                throw new Error('linnex-models-page: i18n.locale is required');
+            }
+            return locale;
+        });
     }
 
     private _kindEnumConfig(): { values: { value: string; label: string }[] } {
@@ -238,7 +248,7 @@ export class LinnexModelsPage extends PlatformPage {
 
                 <div class="meta-row">
                     <span class="meta-label">${this.t('models.updated_at')}</span>
-                    <p class="meta-value">${item.updated_at}</p>
+                    <p class="meta-value">${formatPlatformDateTime(item.updated_at, this._locale.value)}</p>
                 </div>
 
                 ${item.error

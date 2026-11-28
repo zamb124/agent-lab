@@ -1,7 +1,6 @@
 [
   {
     "id": "example_main_agent",
-    "type": "llm_node",
     "name": "Main Node",
     "description": "Демонстрационная llm_node с полным набором возможностей",
     "prompt": "prompts/main.md",
@@ -110,11 +109,11 @@
       "model": "auto",
       "temperature": 0.3,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "explicit_finish_agent",
-    "type": "llm_node",
     "name": "Нода с явным завершением (строгий)",
     "description": "Строгий EXPLICIT режим: если LLM вернёт текст без finish - получит reminder и должен исправиться.",
     "prompt": "Ты ассистент-калькулятор.\n\nДОСТУПНЫЕ ИНСТРУМЕНТЫ:\n- calculator: выполняет математические вычисления\n- ask_user: задать уточняющий вопрос пользователю\n- finish: ОБЯЗАТЕЛЬНО вызови для завершения и возврата ответа\n\nПРАВИЛА:\n1. Если запрос неясен - используй ask_user для уточнения\n2. Когда пользователь просит посчитать - используй calculator\n3. После получения результата - ОБЯЗАТЕЛЬНО вызови finish(answer='...')\n4. НИКОГДА не отвечай текстом напрямую - только через finish\n\nПример 1 (ясный запрос):\nПользователь: Сколько будет 2+2?\n1. Вызываешь calculator(expression='2+2') -> получаешь 4\n2. Вызываешь finish(answer='2+2 = 4')\n\nПример 2 (нужно уточнение):\nПользователь: Посчитай\n1. Вызываешь ask_user(question='Что именно посчитать?')\n2. Пользователь: 5*5\n3. Вызываешь calculator(expression='5*5') -> получаешь 25\n4. Вызываешь finish(answer='5*5 = 25')",
@@ -134,11 +133,11 @@
       "max_iterations": 5,
       "strict": true,
       "reminder_message": "ОШИБКА: Ты не вызвал finish! Вызови finish(answer='твой ответ') для завершения."
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "explicit_relaxed_agent",
-    "type": "llm_node",
     "name": "Нода с явным завершением (нестрогий)",
     "description": "Нестрогий EXPLICIT режим (strict=false): текст без finish тоже принимается как ответ.",
     "prompt": "Ты помощник. Используй calculator для вычислений. Желательно завершай через finish, но текстовый ответ тоже допустим.",
@@ -156,11 +155,11 @@
       "exit_tool": "finish",
       "max_iterations": 5,
       "strict": false
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "example_subflow",
-    "type": "llm_node",
     "name": "Subflow-помощник",
     "description": "Вложенный llm_node для сбора информации от пользователя. Задаёт уточняющие вопросы и возвращает собранные данные.",
     "prompt": "prompts/subflow.md",
@@ -184,11 +183,11 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "example_hitl_tool_agent",
-    "type": "llm_node",
     "name": "HITL: тул hitl_operator_task",
     "description": "ReAct-агент с эскалацией в очередь операторов через hitl_operator_task (демо-очередь example_hitl).",
     "prompt": "prompts/hitl_tool.md",
@@ -201,11 +200,11 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   },
   {
     "id": "example_gdocs_agent",
-    "type": "llm_node",
     "name": "Google Docs ассистент",
     "description": "ReAct-агент с тулами Google Docs: создание, чтение, редактирование, шаринг документов. Авторизация через переменные google_service_account / google_access_token или per-user OAuth.",
     "prompt": "prompts/google_docs.md",
@@ -225,6 +224,7 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   }
 ]

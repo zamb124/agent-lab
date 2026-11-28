@@ -478,9 +478,9 @@ class TestAnalysisDraftPipeline:
         apply_resp = await _apply_note(crm_client, auth_headers_system, note_id)
         assert apply_resp.status_code == 200, apply_resp.text
         result = apply_resp.json()
-        task_data_raw = result.get("data")
+        task_data_raw = result.get("payload")
         if isinstance(task_data_raw, dict):
-            task_data = object_dict(cast(object, task_data_raw), field="data")
+            task_data = object_dict(cast(object, task_data_raw), field="payload")
         else:
             task_data: dict[str, object] = {}
         assert task_data.get("result_entities_count") == 1
@@ -663,13 +663,15 @@ class TestAnalysisDraftApplyPartialFailureCompensation:
             entity_subtype=None,
             filters=ok_task_filter,
         )
-        ok_tasks, _, _ = await entity_service.list_entities(
+        ok_tasks = (
+            await entity_service.list_entities(
             entity_type="task",
             namespace="default",
             filters=ok_task_filter,
             filter_field_types=ok_task_filter_types,
             limit=20,
         )
+        ).items
         assert ok_tasks == []
 
         fail_contact_filter: JsonObject = {"field": "name", "op": "$eq", "value": fail_name}
@@ -679,11 +681,13 @@ class TestAnalysisDraftApplyPartialFailureCompensation:
             entity_subtype=None,
             filters=fail_contact_filter,
         )
-        fail_contacts, _, _ = await entity_service.list_entities(
+        fail_contacts = (
+            await entity_service.list_entities(
             entity_type="contact",
             namespace="default",
             filters=fail_contact_filter,
             filter_field_types=fail_contact_filter_types,
             limit=20,
         )
+        ).items
         assert fail_contacts == []

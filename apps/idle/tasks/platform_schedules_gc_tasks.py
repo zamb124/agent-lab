@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+from apps.idle.di import Di
 from apps.idle.tasks.task_names import TASK_PLATFORM_SCHEDULES_GC_TICK
-from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.logging import get_logger
-from core.scheduler.platform_schedules_gc import PlatformSchedulesGcService
 from core.tasks import platform_task
 
 logger = get_logger(__name__)
@@ -16,21 +15,15 @@ logger = get_logger(__name__)
 async def platform_schedules_gc_tick(
     schedule_task_id: str | None = None,
     company_id: str | None = None,
+    *,
+    di: Di,
 ) -> dict[str, int | list[str]]:
     _ = schedule_task_id, company_id
     settings = get_settings()
     if settings.database.shared_url is None or settings.database.shared_url == "":
         raise ValueError("database.shared_url is required for platform_schedules_gc_tick")
 
-    broker_redis = RedisClient(settings.tasks.broker_url)
-    await broker_redis.connect()
-    try:
-        gc_service = PlatformSchedulesGcService(
-            broker_redis_client=broker_redis,
-        )
-        result = await gc_service.run_gc(dry_run=False)
-    finally:
-        await broker_redis.close()
+    result = await di.platform_schedules_gc_service.run_gc(dry_run=False)
 
     logger.info("idle.platform_schedules_gc_tick", scanned=result.scanned_keys, deleted=result.deleted_orphans)
     return {

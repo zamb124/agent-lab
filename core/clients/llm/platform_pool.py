@@ -6,10 +6,9 @@ from collections.abc import Awaitable, Callable, Sequence
 
 from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
-    PLATFORM_FREE_MODELS_CACHE_KEY,
     PLATFORM_PAID_FALLBACK_SOURCE,
     PlatformFreeModelRecord,
-    parse_platform_free_models,
+    PlatformFreeModelsCache,
 )
 from core.ai.llm_config import LLMCallConfig
 from core.ai.providers import (
@@ -17,20 +16,16 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     split_linnex_llms_model_ref,
 )
+from core.clients.llm.deployment import LlmDeployment
 from core.clients.llm.provider_resolution import _resolve_headers_vars, _resolve_llm_call_config
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
-from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
 )
 from core.types import JsonObject
 
-_platform_free_pool_redis: RedisClient | None = None
 
-
-def _api_keys_for_free_pool_provider(settings: BaseSettings, provider: str) -> list[str]:
+def _api_keys_for_free_pool_provider(settings: LlmDeployment, provider: str) -> list[str]:
     """Ключи для кандидата free-pool; пустой список = провайдер недоступен локально."""
     cfg = llm_provider_block(settings.llm, provider)
     if cfg is None:
@@ -42,7 +37,7 @@ def llm_call_configs_for_provider_model(
     *,
     provider: str,
     model_id: str,
-    settings: BaseSettings,
+    settings: LlmDeployment,
 ) -> list[LLMCallConfig]:
     """Те же candidate keys, что runtime free-pool: provider × model × каждый api_key."""
     return [
@@ -63,7 +58,7 @@ def llm_call_configs_for_provider_model(
 def _candidate_from_platform_free_record(
     record: PlatformFreeModelRecord,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     api_key: str | None = None,
 ) -> LLMCallConfig:
     return _resolve_llm_call_config(
@@ -83,7 +78,7 @@ def _candidate_from_platform_free_record(
     )
 
 
-def _platform_paid_fallback_candidate(settings: BaseSettings) -> LLMCallConfig:
+def _platform_paid_fallback_candidate(settings: LlmDeployment) -> LLMCallConfig:
     paid_fallback = settings.llm.platform_free_pool.paid_fallback
     return _resolve_llm_call_config(
         LLMCallConfig(
@@ -94,16 +89,6 @@ def _platform_paid_fallback_candidate(settings: BaseSettings) -> LLMCallConfig:
         settings=settings,
         source=PLATFORM_PAID_FALLBACK_SOURCE,
     )
-
-
-async def _read_platform_free_records() -> list[PlatformFreeModelRecord]:
-    global _platform_free_pool_redis
-
-    if _platform_free_pool_redis is None:
-        settings = get_settings()
-        _platform_free_pool_redis = RedisClient(settings.database.redis_url)
-    raw_cache_payload = await _platform_free_pool_redis.get(PLATFORM_FREE_MODELS_CACHE_KEY)
-    return parse_platform_free_models(raw_cache_payload)
 
 
 def _find_platform_free_record(
@@ -159,7 +144,7 @@ def _with_authoring_overrides(
     return candidate.model_copy(update=overrides)
 
 
-def _linnex_llms_model(config: LLMCallConfig, settings: BaseSettings) -> str:
+def _linnex_llms_model(config: LLMCallConfig, settings: LlmDeployment) -> str:
     model = config.model or settings.llm.default_model or LINNEX_LLM_AUTO_MODEL
     return str(model).strip() or LINNEX_LLM_AUTO_MODEL
 
@@ -177,7 +162,7 @@ def _linnex_llms_ref_or_raise(model: str) -> tuple[str, str]:
 def _candidate_from_linnex_llms_ref(
     model: str,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     variables: JsonObject | None,
     source: str = PLATFORM_FREE_MODEL_SOURCE,
 ) -> LLMCallConfig:
@@ -193,7 +178,7 @@ def _candidate_from_linnex_llms_ref(
 def bootstrap_linnex_llms_config(
     config: LLMCallConfig,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     variables: JsonObject | None,
 ) -> LLMCallConfig:
     model = _linnex_llms_model(config, settings)
@@ -231,7 +216,7 @@ def candidate_chain_uses_linnex_llms(
 async def _expand_linnex_llms_config(
     config: LLMCallConfig,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     records: Sequence[PlatformFreeModelRecord],
     variables: JsonObject | None,
     include_paid_fallback: bool,
@@ -294,7 +279,7 @@ def _first_non_linnex_fallback(
 def _linnex_empty_chain_error(
     primary_config: LLMCallConfig,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     had_fallback_models: bool,
 ) -> RuntimeError:
     if had_fallback_models:
@@ -329,12 +314,13 @@ def _make_linnex_llms_candidate_chain_resolver(
     primary_config: LLMCallConfig,
     fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
     *,
-    settings: BaseSettings,
+    free_models: PlatformFreeModelsCache,
+    settings: LlmDeployment,
     variables: JsonObject | None,
     include_paid_fallback: bool,
 ) -> Callable[[], Awaitable[list[LLMCallConfig]]]:
     async def _resolve() -> list[LLMCallConfig]:
-        records = await _read_platform_free_records()
+        records = await free_models.read_records()
         candidates: list[LLMCallConfig] = []
         if primary_config.provider == LINNEX_LLM_PROVIDER:
             candidates.extend(
@@ -391,13 +377,14 @@ def _make_linnex_llms_candidate_chain_resolver(
 
 
 def _make_platform_default_candidate_resolver(
-    settings: BaseSettings,
+    settings: LlmDeployment,
     *,
+    free_models: PlatformFreeModelsCache,
     include_paid_fallback: bool,
 ) -> Callable[[], Awaitable[list[LLMCallConfig]]]:
     async def _resolve() -> list[LLMCallConfig]:
         candidates: list[LLMCallConfig] = []
-        records = await _read_platform_free_records()
+        records = await free_models.read_records()
         for record in records:
             api_keys = _api_keys_for_free_pool_provider(settings, record.provider)
             for api_key in api_keys:

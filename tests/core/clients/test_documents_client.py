@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import pytest
 
 from core.clients.documents_client import DocumentsClient
+from core.clients.service_client import ServiceClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.models.identity_models import Company, User
@@ -49,7 +50,7 @@ async def test_documents_client_create_catalog_and_empty(
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        client = DocumentsClient()
+        client = DocumentsClient(ServiceClient())
         catalog = await client.create_catalog(title=f"Folder {unique_id}")
         catalog_id = catalog.get("catalog_id")
         assert isinstance(catalog_id, str) and catalog_id.strip()

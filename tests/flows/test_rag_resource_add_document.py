@@ -6,7 +6,9 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.resources.rag_resource import RAGResource
-from core.db.models.rag.vector_document import VectorDocument
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
+from core.rag.models.vector_document import VectorDocument
 from core.types import JsonObject, require_json_object
 
 
@@ -43,6 +45,7 @@ async def test_add_document_stores_metadata(
         billing_service=di.billing_service,
         namespace=namespace_id,
         namespace_service=di.namespace_service,
+        rag_client=RagClient(ServiceClient()),
     )
     added = await resource.add_document(
         document_id,
@@ -72,6 +75,7 @@ async def test_add_document_merges_index_profile_config(
         namespace=namespace_id,
         namespace_service=di.namespace_service,
         index_profile_config={"split": {"chunk_size": 256}},
+        rag_client=RagClient(ServiceClient()),
     )
     added = await resource.add_document(
         document_id,

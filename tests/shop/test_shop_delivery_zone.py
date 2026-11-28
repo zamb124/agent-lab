@@ -924,9 +924,9 @@ class TestCourierEta:
         previous = state.current_generation if state is not None else 0
         _ = await execute_raw(
             """
-            INSERT INTO geo_import_state (id, current_generation, status, updated_at)
+            INSERT INTO geo_import_state (geo_import_state_id, current_generation, status, updated_at)
             VALUES (1, $1, 'idle', $2)
-            ON CONFLICT (id) DO UPDATE SET current_generation = $1, updated_at = $2
+            ON CONFLICT (geo_import_state_id) DO UPDATE SET current_generation = $1, updated_at = $2
             """,
             [gen, datetime.now(UTC)],
             using="geo",
@@ -973,7 +973,7 @@ class TestCourierEta:
         finally:
             _ = await execute_raw(
                 "UPDATE geo_import_state SET current_generation = $1, updated_at = $2"
-                " WHERE id = 1",
+                " WHERE geo_import_state_id = 1",
                 [previous, datetime.now(UTC)],
                 using="geo",
             )
@@ -991,7 +991,7 @@ class TestCourierEta:
         try:
             _ = await execute_raw(
                 "UPDATE geo_import_state SET current_generation = 0, updated_at = $1"
-                " WHERE id = 1",
+                " WHERE geo_import_state_id = 1",
                 [datetime.now(UTC)],
                 using="geo",
             )
@@ -1019,7 +1019,7 @@ class TestCourierEta:
         finally:
             _ = await execute_raw(
                 "UPDATE geo_import_state SET current_generation = $1, updated_at = $2"
-                " WHERE id = 1",
+                " WHERE geo_import_state_id = 1",
                 [previous, datetime.now(UTC)],
                 using="geo",
             )

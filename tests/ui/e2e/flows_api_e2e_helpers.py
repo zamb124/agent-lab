@@ -26,7 +26,7 @@ def flows_api_console_docs_payload(flow_id: str) -> dict[str, Any]:
         "entry": "compose",
         "nodes": {
             "compose": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Compose API response",
                 "code": (
                     "async def run(args, state):\n"

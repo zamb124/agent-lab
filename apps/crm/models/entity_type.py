@@ -16,6 +16,7 @@ from pydantic import model_validator
 from apps.crm.models.catalog_revision import EntityTypeCatalogRevision
 from core.context import require_active_company
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject
 
 CATALOG_MAX_ROWS = 50_000
@@ -109,14 +110,13 @@ class EntityType(PlatformModel):
         return self
 
     @classmethod
-    def query_by_namespace_in_company(
+    def _in_company_namespace(
         cls,
         company_id: str,
         *,
         namespace: str | None = None,
         include_system: bool = True,
     ) -> Query[Self]:
-        """Запрос типов компании. namespace is None не фильтрует. include_system=False оставляет только несистемные. Порядка нет."""
         rows = cls.objects.filter(company_id=company_id)
         if namespace is not None:
             rows = rows.filter(namespace=namespace)
@@ -125,18 +125,71 @@ class EntityType(PlatformModel):
         return rows
 
     @classmethod
-    def query_by_company_namespace_and_type_id(
+    def _one(
         cls,
         *,
         company_id: str,
         namespace: str,
         type_id: str,
     ) -> Query[Self]:
-        """Запрос типа по компании, namespace и type_id. Порядка нет. Пустые поля не проверяются."""
         return cls.objects.filter(
             company_id=company_id,
             namespace=namespace,
             type_id=type_id,
+        )
+
+    @classmethod
+    async def by_company_namespace_and_type_id(
+        cls,
+        *,
+        company_id: str,
+        namespace: str,
+        type_id: str,
+    ) -> Self | None:
+        """Тип компании в namespace. Нет строки — None."""
+        return await cls._one(
+            company_id=company_id, namespace=namespace, type_id=type_id
+        ).get_or_none()
+
+    @classmethod
+    async def page_by_is_system_desc_and_type_id_asc(
+        cls,
+        company_id: str,
+        *,
+        namespace: str | None,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[EntityType]:
+        """Страница типов компании, ORDER BY is_system DESC, type_id ASC."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = cls._in_company_namespace(company_id, namespace=namespace)
+        total = await rows.count()
+        fetched = await (
+            rows.order_by("-is_system", "type_id").limit(limit).offset(offset).all()
+        )
+        items = [EntityType.model_validate(row) for row in fetched]
+        return OffsetPage[EntityType](
+            items=items, total=total, limit=limit, offset=offset
+        )
+
+    @classmethod
+    async def list_by_type_ids_unordered(
+        cls,
+        company_id: str,
+        *,
+        namespace: str,
+        type_ids: list[str],
+    ) -> list[Self]:
+        """Типы namespace из списка type_id. Порядка нет."""
+        if len(type_ids) == 0:
+            raise ValueError("type_ids are required")
+        return await (
+            cls._in_company_namespace(company_id, namespace=namespace)
+            .filter(type_id__in=type_ids)
+            .all()
         )
 
     @classmethod
@@ -153,7 +206,7 @@ class EntityType(PlatformModel):
         if cached is not None and cached[0] == revision_before:
             return list(cached[1])
         items = await (
-            cls.query_by_namespace_in_company(resolved_company_id, namespace=namespace)
+            cls._in_company_namespace(resolved_company_id, namespace=namespace)
             .order_by("-is_system", "type_id")
             .limit(CATALOG_MAX_ROWS + 1)
             .all()
@@ -194,7 +247,7 @@ class EntityType(PlatformModel):
             raise ValueError("entity type update requires fields")
         resolved_company_id = resolve_entity_type_company(company_id)
         async with atomic(using="crm"):
-            updated = await cls.query_by_company_namespace_and_type_id(
+            updated = await cls._one(
                 company_id=resolved_company_id,
                 namespace=namespace,
                 type_id=type_id,
@@ -218,7 +271,7 @@ class EntityType(PlatformModel):
         if len(extra) == 0:
             return
         async with atomic(using="crm"):
-            entity_type = await cls.query_by_company_namespace_and_type_id(
+            entity_type = await cls._one(
                 company_id=company_id,
                 namespace=namespace,
                 type_id=type_id,
@@ -235,7 +288,7 @@ class EntityType(PlatformModel):
                     changed = True
             if not changed:
                 return
-            updated = await cls.query_by_company_namespace_and_type_id(
+            updated = await cls._one(
                 company_id=company_id,
                 namespace=namespace,
                 type_id=type_id,
@@ -257,14 +310,14 @@ class EntityType(PlatformModel):
         company_id: str | None = None,
     ) -> Self:
         resolved_company_id = resolve_entity_type_company(company_id)
-        source = await cls.query_by_company_namespace_and_type_id(
+        source = await cls._one(
             company_id=resolved_company_id,
             namespace=source_namespace,
             type_id=type_id,
         ).get_or_none()
         if source is None:
             raise ValueError(f"EntityType {type_id!r} not found in namespace {source_namespace!r}")
-        existing = await cls.query_by_company_namespace_and_type_id(
+        existing = await cls._one(
             company_id=resolved_company_id,
             namespace=target_namespace,
             type_id=type_id,
@@ -297,7 +350,7 @@ class EntityType(PlatformModel):
         try:
             return await cls.create(clone)
         except UniqueViolationError:
-            raced = await cls.query_by_company_namespace_and_type_id(
+            raced = await cls._one(
                 company_id=resolved_company_id,
                 namespace=target_namespace,
                 type_id=type_id,
@@ -316,7 +369,7 @@ class EntityType(PlatformModel):
     ) -> bool:
         resolved_company_id = resolve_entity_type_company(company_id)
         async with atomic(using="crm"):
-            deleted = await cls.query_by_company_namespace_and_type_id(
+            deleted = await cls._one(
                 company_id=resolved_company_id,
                 namespace=namespace,
                 type_id=type_id,

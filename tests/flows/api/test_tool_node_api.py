@@ -22,7 +22,7 @@ class TestCodeNodeFlowAPI:
                 "entry": "calculator",
                 "nodes": {
                     "calculator": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'sum': args['a'] + args['b']}",
                         "parameters_schema": {
                             "type": "object",
@@ -57,7 +57,7 @@ class TestCodeNodeFlowAPI:
                 "entry": "calc",
                 "nodes": {
                     "calc": {
-                        "type": "code",
+                        "node_type": "code",
                         "tool_id": "calculator",
                         "input_mapping": {"expression": "@state:expr"},
                         "output_key": "result",
@@ -85,7 +85,7 @@ class TestCodeNodeFlowAPI:
                 "entry": "bad_tool",
                 "nodes": {
                     "bad_tool": {
-                        "type": "code",
+                        "node_type": "code",
                         "tool_id": "nonexistent_tool_xyz",
                         "input_mapping": {"x": 1},
                     }
@@ -108,7 +108,7 @@ class TestCodeNodeFlowAPI:
                 "entry": "formatter",
                 "nodes": {
                     "formatter": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return f\"{args['prefix']}{args['value']}\"",
                         "input_mapping": {
                             "prefix": "@var:order_prefix",
@@ -143,13 +143,13 @@ class TestCodeNodeFlowAPI:
                 "entry": "step1",
                 "nodes": {
                     "step1": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return args['x'] * 2",
                         "input_mapping": {"x": "@state:input"},
                         "output_key": "doubled",
                     },
                     "step2": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return args['a'] + args['b']",
                         "input_mapping": {"a": "@state:doubled", "b": 100},
                         "output_key": "final",
@@ -183,7 +183,7 @@ class TestAgentWithLlmNodeCodeToolsAPI:
                 "entry": "agent",
                 "nodes": {
                     "agent": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "You are a calculator assistant.",
                         "tools": [
                             "calculator",
@@ -224,7 +224,7 @@ class TestAgentWithLlmNodeCodeToolsAPI:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Assistant with multiple tools",
                         "tools": [
                             "calculator",
@@ -265,7 +265,7 @@ class TestUpdateFlowWithCodeNode:
                 "entry": "start",
                 "nodes": {
                     "start": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['value'] = 10\n    return state",
                     }
                 },
@@ -281,11 +281,11 @@ class TestUpdateFlowWithCodeNode:
                 "entry": "start",
                 "nodes": {
                     "start": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['value'] = 10\n    return state",
                     },
                     "process": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    return {'processed': args['x'] * 2}",
                         "input_mapping": {"x": "@state:value"},
                     },
@@ -317,7 +317,7 @@ class TestUpdateFlowWithCodeNode:
                 "flow_id": flow_id,
                 "name": "P",
                 "entry": "formatter",
-                "nodes": {"formatter": {"type": "code", "code": code}},
+                "nodes": {"formatter": {"node_type": "code", "code": code}},
                 "edges": [{"from_node": "formatter", "to_node": None}],
             },
         )
@@ -350,8 +350,8 @@ class TestUpdateFlowWithCodeNode:
                 "name": "S",
                 "entry": "a",
                 "nodes": {
-                    "a": {"type": "code", "code": "async def run(s):\n    return s"},
-                    "b": {"type": "code", "code": "async def run(s):\n    return s"},
+                    "a": {"node_type": "code", "code": "async def run(s):\n    return s"},
+                    "b": {"node_type": "code", "code": "async def run(s):\n    return s"},
                 },
                 "edges": [{"from_node": "a", "to_node": "b"}, {"from_node": "b", "to_node": None}],
             },
@@ -364,8 +364,8 @@ class TestUpdateFlowWithCodeNode:
                 "name": "S2",
                 "entry": "a",
                 "nodes": {
-                    "a": {"type": "code", "code": "async def run(s):\n    return s"},
-                    "b": {"type": "code", "code": "async def run(s):\n    return s"},
+                    "a": {"node_type": "code", "code": "async def run(s):\n    return s"},
+                    "b": {"node_type": "code", "code": "async def run(s):\n    return s"},
                 },
                 "edges": [{"from_node": "a", "to_node": "b"}, {"from_node": "b", "to_node": None}],
                 "branches": {
@@ -376,7 +376,7 @@ class TestUpdateFlowWithCodeNode:
                         "entry": "a",
                         "nodes": {
                             "a": {
-                                "type": "code",
+                                "node_type": "code",
                                 "code": "async def run(s):\n    return s",
                                 "pos_x": 10,
                                 "pos_y": 20,

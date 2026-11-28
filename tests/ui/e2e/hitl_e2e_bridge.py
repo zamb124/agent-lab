@@ -740,7 +740,7 @@ def hitl_custom_ui_flow_payload(
         "entry": "hitl",
         "nodes": {
             "hitl": {
-                "type": "hitl_node",
+                "node_type": "hitl_node",
                 "work_queue_slug": queue_slug,
                 "handoff_task_title": title,
                 "handoff_user_message": "Ожидается оператор",
@@ -788,7 +788,7 @@ def hitl_chat_hitl_flow_payload(
         "entry": "hitl",
         "nodes": {
             "hitl": {
-                "type": "hitl_node",
+                "node_type": "hitl_node",
                 "work_queue_slug": queue_slug,
                 "handoff_task_title": title,
                 "handoff_user_message": "Ожидается оператор",

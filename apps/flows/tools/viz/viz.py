@@ -105,6 +105,8 @@ async def _write_viz_file(
     document: VizDocument,
     original_name: str,
     state: ExecutionState,
+    *,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> FileRef:
     payload = json.dumps(document.model_dump(mode="json"), ensure_ascii=False, indent=2)
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
@@ -112,7 +114,7 @@ async def _write_viz_file(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
@@ -194,7 +196,9 @@ class CreateVizArgs(BaseModel):
 class UpdateVizArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    file_id: str = Field(..., min_length=1, description="file_id существующего .viz файла из state.files")
+    file_id: str = Field(
+        ..., min_length=1, description="file_id существующего .viz файла из state.files"
+    )
     title: str | None = Field(
         None,
         min_length=1,
@@ -202,7 +206,9 @@ class UpdateVizArgs(BaseModel):
         description="Новый заголовок; если не задан — сохраняется текущий",
     )
     source: str | None = Field(None, description="Новый Mermaid DSL; перезаписывает spec.source")
-    option: JsonObject | None = Field(None, description="Новый ECharts option object; перезаписывает spec.option")
+    option: JsonObject | None = Field(
+        None, description="Новый ECharts option object; перезаписывает spec.option"
+    )
     spec: JsonObject | None = Field(
         None,
         description="Полная замена spec документа; приоритет над source/option",
@@ -265,6 +271,7 @@ async def create_viz(
     original_name: str | None = None,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonDict:
     document = _build_viz_document(
         kind=kind,
@@ -274,10 +281,16 @@ async def create_viz(
         option=option,
         spec=spec,
     )
-    name = original_name.strip() if original_name and original_name.strip() else _slug_filename(document.title)
+    name = (
+        original_name.strip()
+        if original_name and original_name.strip()
+        else _slug_filename(document.title)
+    )
     if not name.lower().endswith(VIZ_EXTENSION):
         name = f"{name}{VIZ_EXTENSION}"
-    file_item = await _write_viz_file(document, name, state)
+    file_item = await _write_viz_file(
+        document, name, state, capability_gateway_client=capability_gateway_client
+    )
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
     return {
@@ -307,11 +320,13 @@ async def update_viz(
     spec: JsonObject | None = None,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
+    files_client: FilesClient,
 ) -> JsonDict:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=None)
     if item is None or not item.file_id:
         raise ValueError(f"File file_id={file_id} not found in state.files")
-    raw_bytes = await FilesClient().get_bytes(item.file_id)
+    raw_bytes = await files_client.get_bytes(item.file_id)
     current = parse_viz_document_bytes(raw_bytes)
     next_title = title.strip() if title and title.strip() else current.title
     if spec is not None:
@@ -329,7 +344,10 @@ async def update_viz(
         spec=require_json_object(next_spec, "viz.spec"),
     )
     file_item = await _write_viz_file(
-        document, item.original_name or _slug_filename(document.title), state
+        document,
+        item.original_name or _slug_filename(document.title),
+        state,
+        capability_gateway_client=capability_gateway_client,
     )
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
@@ -357,12 +375,14 @@ async def export_viz(
     format: Literal["svg", "json"] = "svg",
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
+    files_client: FilesClient,
 ) -> JsonDict:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=None)
     target_id = item.file_id if item is not None and item.file_id else file_id.strip()
     if not target_id:
         raise ValueError("file_id is required")
-    raw_bytes = await FilesClient().get_bytes(target_id)
+    raw_bytes = await files_client.get_bytes(target_id)
     document = parse_viz_document_bytes(raw_bytes)
     base_name = _slug_filename(document.title).removesuffix(VIZ_EXTENSION)
     if format == "json":
@@ -376,7 +396,7 @@ async def export_viz(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
@@ -415,13 +435,14 @@ async def viz_open_file(
     file_name: str | None = None,
     *,
     state: ExecutionState,
+    files_client: FilesClient,
 ) -> JsonDict:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=file_name)
     if item is None or not item.file_id:
         raise ValueError(
             f"File not found. Available: {[file_ref.original_name for file_ref in state.files]}"
         )
-    raw_bytes = await FilesClient().get_bytes(item.file_id)
+    raw_bytes = await files_client.get_bytes(item.file_id)
     document = parse_viz_document_bytes(raw_bytes)
     return {
         "success": True,

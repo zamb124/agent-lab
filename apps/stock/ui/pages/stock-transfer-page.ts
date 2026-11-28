@@ -130,7 +130,6 @@ export class StockTransferPage extends PlatformPage {
                 <page-header
                     title=${typeof transfer.name === 'string' ? transfer.name : ''}
                     subtitle=${`${this.t('fields.state')}: ${String(transfer.state ?? '')}`}
-                    dense
                 >
                     <platform-button slot="actions" variant="secondary" density="compact" @click=${(e: Event) => this._act(this._confirm, e)}>${this.t('transfer.confirm')}</platform-button>
                     <platform-button slot="actions" variant="secondary" density="compact" @click=${(e: Event) => this._act(this._assign, e)}>${this.t('transfer.assign')}</platform-button>

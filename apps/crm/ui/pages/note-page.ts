@@ -455,7 +455,7 @@ export class CRMNotePage extends CRMNamespacePage {
     _activeAnalyzeTask() {
         const items = this._tasks.items;
         const found = items.find((task) => {
-            const data = anyRecord(task.data);
+            const data = anyRecord(task.payload);
             const taskNoteId = data !== null && typeof data.note_id === 'string' ? data.note_id : null;
             return taskNoteId === this.noteId && ACTIVE_ANALYZE_TASK_STATUSES.has(task.status as string);
         });

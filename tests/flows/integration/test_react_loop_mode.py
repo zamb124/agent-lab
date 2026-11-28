@@ -91,7 +91,7 @@ class TestReactLoopModeAuto:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты помощник. Отвечай на вопросы.",
                     "tools": [INLINE_CALCULATOR],
                 }
@@ -125,7 +125,7 @@ class TestReactLoopModeAuto:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй калькулятор для вычислений.",
                     "tools": [
                         {
@@ -174,7 +174,7 @@ class TestReactLoopModeAuto:
             flow_id=flow_id,
             name="Default Auto Agent",
             entry="agent",
-            nodes={"agent": {"type": "llm_node", "prompt": "Просто отвечай.", "tools": []}},
+            nodes={"agent": {"node_type": "llm_node", "prompt": "Просто отвечай.", "tools": []}},
             edges=[],
         )
         await FlowConfig.create_version(flow_config)
@@ -209,7 +209,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish tool.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -246,7 +246,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Вычисли и верни результат через finish.",
                     "tools": [
                         {
@@ -299,7 +299,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай только через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -338,7 +338,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Завершайся через finish.",
                     "tools": [],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -380,7 +380,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Спроси имя у пользователя и поприветствуй через finish.",
                     "tools": [INLINE_ASK_USER, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -419,7 +419,7 @@ class TestReactLoopModeExplicit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Выполни шаги и заверши через finish.",
                     "tools": [
                         {
@@ -479,7 +479,7 @@ class TestReactLoopModeStrictAndReminder:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": True},
@@ -522,7 +522,7 @@ class TestReactLoopModeStrictAndReminder:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Можешь отвечать текстом.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": False},
@@ -557,7 +557,7 @@ class TestReactLoopModeStrictAndReminder:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {
@@ -605,7 +605,7 @@ class TestReactLoopModeStrictAndReminder:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Вычисли и ответь.",
                     "tools": [
                         {
@@ -664,7 +664,7 @@ class TestReactLoopModeMaxIterations:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Вызывай tool пока не закончатся итерации.",
                     "tools": [
                         {
@@ -725,7 +725,7 @@ class TestReactLoopModeMaxIterations:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай текстом.",
                     "tools": [INLINE_CALCULATOR],
                     "react": {"loop_mode": "auto", "max_iterations": 5},
@@ -882,7 +882,7 @@ class TestReactLoopModeEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -919,7 +919,7 @@ class TestReactLoopModeEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Завершайся через finish.",
                     "tools": [],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -957,7 +957,7 @@ class TestReactLoopModeEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": True},
@@ -998,7 +998,7 @@ class TestReactLoopModeEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Завершайся через complete tool.",
                     "tools": [
                         {
@@ -1047,7 +1047,7 @@ class TestReactLoopModeEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Просто отвечай.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "auto", "max_iterations": 5},

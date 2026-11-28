@@ -116,7 +116,7 @@ def cmd_init(directory: Path, flow_id: str, name: str) -> int:
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "main",
                 "prompt": "prompts/main.md",
                 "tools": [],

@@ -4,6 +4,7 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.resources.rag_resource import RAGResource
+from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
 
 
@@ -42,6 +43,7 @@ async def test_search_posts_to_rag_api_with_search_options(
         company_id="system",
         search_options={"channels": {"semantic": True, "lexical": True}},
         namespace_service=di.namespace_service,
+        rag_client=RagClient(ServiceClient()),
     )
     await r.search("q", top_k=3)
 

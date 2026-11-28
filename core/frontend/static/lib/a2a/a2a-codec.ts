@@ -6,7 +6,7 @@
  * ``application/vnd.platform.ui-action+json`` для действия блока интерфейса.
  */
 
-import { A2A_PROTOCOL_VERSION, FLOW_UI_ACTION_MEDIA_TYPE } from './constants.js';
+import { A2A_PROTOCOL_VERSION, CLIENT_TOOL_RESULTS_MEDIA_TYPE, FLOW_UI_ACTION_MEDIA_TYPE } from './constants.js';
 
 export interface A2aEndpointTarget {
     baseUrl?: string;
@@ -192,6 +192,52 @@ export function buildUserMessage({ contextId = null, taskId = null, text = '', f
         message.parts.push({ text: typeof text === 'string' ? text : '' });
     }
     message.parts.push(...buildA2aFileParts(files));
+    if (typeof contextId === 'string' && contextId !== '') message.contextId = contextId;
+    if (typeof taskId === 'string' && taskId !== '') message.taskId = taskId;
+    return message;
+}
+
+export interface ClientToolResultItemInput {
+    tool_call_id: string;
+    content: string;
+    is_error?: boolean;
+    files?: { file_id?: string | null; url?: string; original_name?: string; content_type?: string }[];
+}
+
+/** Message с единственным data Part client-tool-results: батч результатов локальных инструментов. */
+export function buildClientToolResultsMessage({ contextId = null, taskId = null, results = [] }: {
+    contextId?: string | null;
+    taskId?: string | null;
+    results?: ClientToolResultItemInput[];
+} = {}): A2aUserMessage {
+    if (!Array.isArray(results) || results.length === 0) {
+        throw new Error('flow-ui: client tool results require at least one item');
+    }
+    const seen = new Set<string>();
+    for (const item of results) {
+        if (typeof item.tool_call_id !== 'string' || item.tool_call_id === '') {
+            throw new Error('flow-ui: client tool result requires tool_call_id');
+        }
+        if (seen.has(item.tool_call_id)) {
+            throw new Error(`flow-ui: duplicate client tool result for ${item.tool_call_id}`);
+        }
+        seen.add(item.tool_call_id);
+        if (typeof item.content !== 'string') {
+            throw new Error('flow-ui: client tool result content must be a string');
+        }
+    }
+    const message: A2aUserMessage = { messageId: createProtocolId('message'), role: 'ROLE_USER', parts: [] };
+    message.parts.push({
+        data: {
+            results: results.map((item) => ({
+                tool_call_id: item.tool_call_id,
+                content: item.content,
+                is_error: item.is_error === true,
+                files: Array.isArray(item.files) ? item.files : [],
+            })),
+        },
+        mediaType: CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    });
     if (typeof contextId === 'string' && contextId !== '') message.contextId = contextId;
     if (typeof taskId === 'string' && taskId !== '') message.taskId = taskId;
     return message;

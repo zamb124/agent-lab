@@ -16,21 +16,18 @@ from core.clients.payment.tinkoff_token import (
     TINKOFF_ORDER_ID_MAX_LEN,
     TINKOFF_TRANSACTION_SUFFIX_HEX_LEN,
 )
-from core.db.storage import Storage
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.models.payment_models import (
     BalanceGrantResult,
     CreatePaymentResponse,
-    PaymentNotification,
     PaymentProviderType,
     PaymentStatus,
     PaymentSyncOperation,
     TinkoffNotificationPayload,
-    Transaction,
-    transaction_storage_key,
-    transaction_storage_key_by_id,
 )
+from core.models.payment_notification import PaymentNotification
+from core.models.payment_transaction import PaymentTransaction
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.domain import build_company_subdomain_absolute_url, get_protocol
@@ -109,9 +106,6 @@ def payment_browser_return_url(
 class PaymentService:
     """Сервис для работы с платежами"""
 
-    def __init__(self, *, storage: Storage) -> None:
-        self._storage: Storage = storage
-
     async def create_payment(
         self,
         company: Company,
@@ -166,7 +160,7 @@ class PaymentService:
 
         payment_response = await provider.create_payment(payment_request)
 
-        transaction = Transaction(
+        transaction = PaymentTransaction(
             transaction_id=transaction_id,
             company_id=company.company_id,
             user_id=user.user_id,
@@ -178,7 +172,7 @@ class PaymentService:
             metadata=payment_response.metadata,
         )
 
-        await self._save_transaction(transaction)
+        _ = await PaymentTransaction.set(transaction)
 
         logger.info(
             "payments.transaction_created",
@@ -215,7 +209,7 @@ class PaymentService:
         }
         if note is not None and note != "":
             meta["note"] = note
-        transaction = Transaction(
+        transaction = PaymentTransaction(
             transaction_id=transaction_id,
             company_id=company_id,
             user_id=grantor_user_id,
@@ -281,7 +275,7 @@ class PaymentService:
         if status is None or status == "":
             raise ValueError("Payment webhook missing status")
 
-        await self._save_notification(notification)
+        _ = await PaymentNotification.set(notification)
 
         if ":" not in transaction_id:
             logger.warning(
@@ -289,7 +283,7 @@ class PaymentService:
                 transaction_id=transaction_id,
             )
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         transaction = await self.get_transaction(transaction_id)
@@ -300,7 +294,7 @@ class PaymentService:
                 transaction_id=transaction_id,
             )
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         if abs(transaction.amount - amount) > 0.001:
@@ -311,7 +305,7 @@ class PaymentService:
 
         if status == PaymentStatus.PENDING.value:
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         if transaction.status != PaymentStatus.PENDING:
@@ -321,7 +315,7 @@ class PaymentService:
                 status=transaction.status,
             )
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         transaction.external_payment_id = verification_result.external_payment_id
@@ -331,14 +325,14 @@ class PaymentService:
             transaction.status = PaymentStatus.FAILED
             await self.close_unsuccessful_payment(transaction)
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         if status == PaymentStatus.REFUNDED.value:
             transaction.status = PaymentStatus.REFUNDED
             await self.close_unsuccessful_payment(transaction)
             notification.processed = True
-            await self._save_notification(notification)
+            _ = await PaymentNotification.set(notification)
             return
 
         if status != PaymentStatus.SUCCESS.value:
@@ -348,7 +342,7 @@ class PaymentService:
         balance_updated = await self.finalize_successful_payment(transaction)
 
         notification.processed = True
-        await self._save_notification(notification)
+        _ = await PaymentNotification.set(notification)
 
         if not balance_updated:
             return
@@ -360,70 +354,38 @@ class PaymentService:
             amount=transaction.amount,
         )
 
-    async def get_transaction(self, transaction_id: str) -> Transaction | None:
+    async def get_transaction(self, transaction_id: str) -> PaymentTransaction | None:
         """Получает транзакцию по ID"""
         if ":" not in transaction_id:
             raise ValueError("transaction_id must include company_id prefix")
-
-        company_id = transaction_id.split(":", 1)[0]
-
-        for provider_type in PaymentProviderType:
-            key = transaction_storage_key_by_id(
-                company_id=company_id,
-                payment_provider=provider_type,
-                transaction_id=transaction_id,
-            )
-            data = await self._storage.get(key)
-            if data is not None:
-                logger.debug("payments.transaction.found", key=key)
-                return Transaction.model_validate_json(data)
-
-        return None
-
-    async def get_company_transactions_by_created_at_desc(
-        self, company_id: str, limit: int = 50, offset: int = 0, provider_name: str | None = None
-    ) -> list[Transaction]:
-        if provider_name:
-            prefix = f"payment:{company_id}:{provider_name}:"
-        else:
-            prefix = f"payment:{company_id}:"
-
-        transactions: list[Transaction] = []
-        raw_transactions = await self._storage.get_all_by_prefix(
-            prefix,
-            limit=offset + limit,
-        )
-        for data in raw_transactions.values():
-            transaction = Transaction.model_validate_json(data)
-            transactions.append(transaction)
-
-        transactions.sort(key=lambda t: t.created_at, reverse=True)
-
-        return transactions[offset : offset + limit]
+        return await PaymentTransaction.by_transaction_id(transaction_id)
 
     async def list_pending_transactions(
         self,
         *,
-        prefix: str,
+        company_id: str | None,
         limit: int,
         newest_first: bool,
         created_after: datetime | None = None,
         created_before: datetime | None = None,
-    ) -> list[Transaction]:
-        if not prefix.startswith("payment:"):
-            raise ValueError("prefix must start with 'payment:'")
-        payloads = await self._storage.list_by_prefix_json_text_equals(
-            prefix,
-            field="status",
-            equals=PaymentStatus.PENDING.value,
-            limit=limit,
-            newest_first=newest_first,
-            created_after=created_after,
+    ) -> list[PaymentTransaction]:
+        if newest_first:
+            if created_after is None:
+                raise ValueError("created_after is required")
+            return await PaymentTransaction.list_pending_by_created_at_desc(
+                company_id=company_id,
+                created_after=created_after,
+                limit=limit,
+            )
+        if created_before is None:
+            raise ValueError("created_before is required")
+        return await PaymentTransaction.list_pending_by_created_at_asc(
+            company_id=company_id,
             created_before=created_before,
+            limit=limit,
         )
-        return [Transaction.model_validate_json(payload) for payload in payloads]
 
-    async def expire_unpaid_pending(self, transaction: Transaction) -> bool:
+    async def expire_unpaid_pending(self, transaction: PaymentTransaction) -> bool:
         stored = await self.get_transaction(transaction.transaction_id)
         if stored is None:
             return False
@@ -439,17 +401,17 @@ class PaymentService:
         )
         return True
 
-    async def close_unsuccessful_payment(self, transaction: Transaction) -> None:
+    async def close_unsuccessful_payment(self, transaction: PaymentTransaction) -> None:
         if transaction.status not in {PaymentStatus.FAILED, PaymentStatus.REFUNDED}:
             raise ValueError(
                 "close_unsuccessful_payment requires failed or refunded, got "
                 + transaction.status.value
             )
-        await self._save_transaction(transaction)
+        _ = await PaymentTransaction.set(transaction)
 
     async def apply_sync_operation(
         self,
-        transaction: Transaction,
+        transaction: PaymentTransaction,
         operation: PaymentSyncOperation,
     ) -> bool:
         if transaction.status != PaymentStatus.PENDING:
@@ -473,33 +435,15 @@ class PaymentService:
             return True
         raise ValueError(f"unexpected payment sync status: {operation.status.value}")
 
-    async def _save_transaction(self, transaction: Transaction) -> None:
-        key = transaction_storage_key(transaction)
-
-        logger.debug("payments.transaction.save", key=key)
-
-        success = await self._storage.set(key, transaction.model_dump_json())
-
-        logger.debug("payments.transaction.saved", success=success)
-
-        logger.debug("payments.transaction_saved", redis_key=key)
-
-    async def _save_notification(self, notification: PaymentNotification) -> None:
-        """Сохраняет уведомление"""
-        _ = await self._storage.set(
-            f"payment_notification:{notification.notification_id}",
-            notification.model_dump_json(),
-        )
-
-    async def finalize_successful_payment(self, transaction: Transaction) -> bool:
+    async def finalize_successful_payment(self, transaction: PaymentTransaction) -> bool:
         """
         Атомарно фиксирует успешную транзакцию и зачисляет средства.
 
         Запись транзакции, claim внешней операции и изменение баланса выполняются в
         одной DB-транзакции. Повторные webhook/sync вызовы возвращают False после
-        проверки Transaction.balance_applied под row lock.
+        проверки balance_applied под row lock.
         """
-        company = await Transaction.finalize_credit(self._storage, transaction)
+        company = await PaymentTransaction.finalize_credit(transaction)
         if company is None:
             logger.warning(
                 "payments.balance_already_applied",

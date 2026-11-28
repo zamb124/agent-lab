@@ -25,6 +25,7 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
     Строит урезанное представление ExecutionState для sandbox code runners.
 
     Включено: идентификаторы сессии/контекста/задачи/пользователя, branch_id,
+    hitl_handoff_correlation_id (resume-сигнал operator handoff),
     flow_config_version, content, variables, user_groups, current_nodes,
     messages, tool_results, текущее содержимое slot-ов интерфейса (``ui_slots``),
     краткие summaries файлов,
@@ -41,6 +42,7 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
         "task_id": state.task_id,
         "context_id": state.context_id,
         "user_id": state.user_id,
+        "flow_id": state.session_flow_id,
         "session_id": state.session_id,
         "branch_id": state.branch_id,
         "current_nodes": list(state.current_nodes),
@@ -49,6 +51,10 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
         "files": [_file_ref_summary(file_ref) for file_ref in state.files],
         "messages": messages_to_json_list(state.messages),
         "tool_results": dict(state.tool_results),
+        # Resume-сигнал operator handoff: null в обычных генерациях, correlation_id
+        # в первой генерации после resume. Ключ присутствует всегда, чтобы exactly-once
+        # consumption (очистка в tool-copy) доезжал до живого ExecutionState через merge.
+        "hitl_handoff_correlation_id": state.hitl_handoff_correlation_id,
         "ui_slots": {
             slot_id: [block.model_dump(mode="json") for block in blocks]
             for slot_id, blocks in state.ui_slots.items()

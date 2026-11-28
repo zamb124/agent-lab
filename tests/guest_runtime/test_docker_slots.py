@@ -24,6 +24,7 @@ from core.capabilities.tokens import (
     issue_execution_token,
 )
 from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
 from core.config.models import GuestRuntimeFarmConfig
 from core.guest_runtime.models import (
     GuestExecutorKind,
@@ -317,7 +318,7 @@ async def test_docker_farm_rebuild_and_ensure_lease(
             guest_runtime_di.redis_client,
             guest_runtime_di.farm_service.farm_config,
         ),
-        files_client=FilesClient(service="office"),
+        files_client=FilesClient(ServiceClient(), service="office"),
         farm=GuestRuntimeFarmConfig(executor="docker", data_dir=str(tmp_path)),
         billing_service=guest_runtime_di.billing_service,
     )

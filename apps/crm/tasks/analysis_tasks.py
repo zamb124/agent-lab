@@ -275,7 +275,7 @@ async def process_note_task(
         task_id, company_id,
         status="completed", stage="completed", progress_pct=100,
         completed_at=datetime.now(timezone.utc),
-        data_patch={
+        payload_patch={
             "result_entities_count": entities_count,
             "result_relationships_count": rel_count,
         },

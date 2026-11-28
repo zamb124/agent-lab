@@ -18,20 +18,16 @@ import asyncio
 
 import numpy as np
 import numpy.typing as npt
-from oxyde import execute_raw
 from scipy.sparse import csr_matrix
 
 from apps.geo.config import GeoSettings
+from apps.geo.models.geo_barrier import GeoBarrier
+from apps.geo.models.geo_road_edge import GeoRoadEdge
+from apps.geo.models.geo_traffic_signal import GeoTrafficSignal
+from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.routing.graph import FORBIDDEN, CsrGraph, ModeGraphs
 from core.errors.boundary import PlatformUnavailableError
-from core.types import SqlParameterValue
-
-MODE_COLUMNS: dict[str, tuple[str, str]] = {
-    "car": ("car_cost", "car_reverse_cost"),
-    "foot": ("foot_cost", "foot_reverse_cost"),
-    "bike": ("bike_cost", "bike_reverse_cost"),
-    "scooter": ("scooter_cost", "scooter_reverse_cost"),
-}
+from core.types import JsonValue
 
 _i64 = npt.NDArray[np.int64]
 _i32 = npt.NDArray[np.int32]
@@ -39,37 +35,25 @@ _f64 = npt.NDArray[np.float64]
 _bool = npt.NDArray[np.bool_]
 
 
-def _agg_list(value: SqlParameterValue | list[SqlParameterValue]) -> list[float]:
-    """``array_to_json``-колонка → список float; не-список — пустая выборка."""
-    if not isinstance(value, list):
+def _agg_list(value: JsonValue) -> list[float]:
+    """``array_to_json(array_agg)``: NULL — пустой граф, иначе список чисел."""
+    if value is None:
         return []
-    return [float(str(v)) for v in value]
-
-
-_Col = SqlParameterValue | list[SqlParameterValue]
+    if not isinstance(value, list):
+        raise RuntimeError("edge aggregate must be a list or null")
+    numbers: list[float] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise RuntimeError("edge aggregate item must be a number")
+        numbers.append(float(item))
+    return numbers
 
 
 async def build_mode_graphs(
     mode: str, generation: int, settings: GeoSettings
 ) -> ModeGraphs:
     """Сборка графов режима на поколение; пустой граф — ``raise``."""
-    cost_col, rcost_col = MODE_COLUMNS[mode]
-    rows: list[dict[str, _Col]] = await execute_raw(
-        f"""
-        SELECT array_to_json(array_agg(id)) AS ids,
-               array_to_json(array_agg(source)) AS srcs,
-               array_to_json(array_agg(target)) AS dsts,
-               array_to_json(array_agg(osm_way_id)) AS ways,
-               array_to_json(array_agg(length_m)) AS lens,
-               array_to_json(array_agg({cost_col})) AS costs,
-               array_to_json(array_agg({rcost_col})) AS rcosts
-        FROM geo_road_edges
-        WHERE generation = $1 AND ({cost_col} > 0 OR {rcost_col} > 0)
-        """,
-        [generation],
-        using="geo",
-    )
-    row = rows[0]
+    row = await GeoRoadEdge.passable_arrays(generation=generation, mode=mode)
     ids = _agg_list(row["ids"])
     if not ids:
         raise PlatformUnavailableError(
@@ -79,36 +63,24 @@ async def build_mode_graphs(
     signal_delay = settings.signal_delay_s.get(mode, 0.0)
     signals: set[int] = set()
     if signal_delay > 0:
-        signals = await _id_set(
-            "SELECT array_to_json(array_agg(osm_node_id)) AS ids FROM geo_traffic_signals"
-            + " WHERE generation = $1",
-            generation,
-        )
+        signals = await GeoTrafficSignal.node_ids_for_generation(generation)
     restrictions: list[tuple[int, int, int, str]] = []
     if mode == "car":
-        rrows: list[dict[str, _Col]] = await execute_raw(
-            """
-            SELECT from_way, to_way, via_node, restriction
-            FROM geo_turn_restrictions
-            WHERE generation = $1 AND via_node IS NOT NULL
-            """,
-            [generation],
-            using="geo",
-        )
-        restrictions = [
-            (
-                int(str(r["from_way"])),
-                int(str(r["to_way"])),
-                int(str(r["via_node"])),
-                str(r["restriction"]),
-            )
-            for r in rrows
-        ]
-    barriers = await _id_set(
-        "SELECT array_to_json(array_agg(osm_node_id)) AS ids FROM geo_barriers"
-        + f" WHERE generation = $1 AND block_{mode}",
-        generation,
-    )
+        for restriction in await GeoTurnRestriction.via_node_for_generation(generation):
+            via_node = restriction["via_node"]
+            if isinstance(via_node, bool) or not isinstance(via_node, int):
+                raise RuntimeError("turn restriction via_node must be an int")
+            from_way = restriction["from_way"]
+            to_way = restriction["to_way"]
+            kind = restriction["restriction"]
+            if isinstance(from_way, bool) or not isinstance(from_way, int):
+                raise RuntimeError("turn restriction from_way must be an int")
+            if isinstance(to_way, bool) or not isinstance(to_way, int):
+                raise RuntimeError("turn restriction to_way must be an int")
+            if not isinstance(kind, str):
+                raise RuntimeError("turn restriction kind must be a string")
+            restrictions.append((from_way, to_way, via_node, kind))
+    barriers = await GeoBarrier.blocking_node_ids(generation=generation, mode=mode)
     return await asyncio.to_thread(
         _assemble,
         mode,
@@ -125,14 +97,6 @@ async def build_mode_graphs(
         signals,
         restrictions,
     )
-
-
-async def _id_set(sql: str, generation: int) -> set[int]:
-    rows: list[dict[str, _Col]] = await execute_raw(sql, [generation], using="geo")
-    raw = rows[0]["ids"]
-    if not isinstance(raw, list):
-        return set()
-    return {int(str(v)) for v in raw}
 
 
 def _assemble(

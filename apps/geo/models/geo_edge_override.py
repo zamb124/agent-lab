@@ -32,7 +32,7 @@ class GeoEdgeOverride(PlatformModel):
         is_table: bool = True
         table_name: str = "geo_edge_overrides"
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_edge_override_id: int | None = DbField(default=None, db_pk=True)
     osm_way_id: int = DbField(db_type="BIGINT", unique=True)
     cost_masks: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     reason: str = DbField(default="", db_type="TEXT")

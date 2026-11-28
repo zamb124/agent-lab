@@ -117,8 +117,8 @@ class NodeAsToolWrapper(BaseTool):
         self.description: str = (
             self.node_config.description or f"Вызов ноды {self.node_config.name}"
         )
-        self.tags: list[str] = self.node_config.tags or [self.node_config.type.value]
-        self.is_nested_flow_tool: bool = self.node_config.type == NodeType.FLOW
+        self.tags: list[str] = self.node_config.tags or [self.node_config.node_type.value]
+        self.is_nested_flow_tool: bool = self.node_config.node_type == NodeType.FLOW
         self.call_type: NodeToolCallType = NodeToolCallType(call_type)
         self._node: BaseNode | None = None
         self._bound_node: BaseNode | None = None
@@ -154,7 +154,7 @@ class NodeAsToolWrapper(BaseTool):
         if isinstance(node, DatasourceNode):
             node_config = NodeConfig(
                 node_id=node.node_id,
-                type=NodeType.DATASOURCE,
+                node_type=NodeType.DATASOURCE,
                 name=tool_name or node.node_id,
                 description=tool_description or node.description or f"Вызов ноды {node.node_id}",
                 parameters_schema=cls._DEFAULT_LLM_TOOL_PARAMETERS_SCHEMA,
@@ -166,7 +166,7 @@ class NodeAsToolWrapper(BaseTool):
         else:
             node_config = NodeConfig(
                 node_id=node.node_id,
-                type=node_type,
+                node_type=node_type,
                 name=tool_name or node.node_id,
                 description=tool_description or node.description or f"Вызов ноды {node.node_id}",
                 parameters_schema=cls._DEFAULT_LLM_TOOL_PARAMETERS_SCHEMA,
@@ -245,7 +245,7 @@ class NodeAsToolWrapper(BaseTool):
         Вызывает ноду. Для llm_node создает изолированный state и обрабатывает interrupt.
         """
         node_id = self.node_config.node_id
-        node_type = self.node_config.type
+        node_type = self.node_config.node_type
 
         logger.info("flows.wrapper.run", node_id=node_id, arg_keys=list(args.keys()))
 

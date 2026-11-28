@@ -298,7 +298,7 @@ export class LandingAbout extends PlatformElement {
                         <a href="/products/agents" class="integration-badge product">${t('about.integ_ai_studio')}</a>
                         <span class="integration-badge">${t('about.integ_telegram')}</span>
                         <span class="integration-badge highlight">${t('about.integ_speech')}</span>
-                        <a href="/products/rag" class="integration-badge product">${t('about.integ_kb')}</a>
+                        <a href="/products/documents" class="integration-badge product">${t('about.integ_kb')}</a>
                         <span class="integration-badge">${t('about.integ_whatsapp')}</span>
                         <span class="integration-badge">${t('about.integ_rest')}</span>
                         <span class="integration-badge highlight">${t('about.integ_pdf')}</span>

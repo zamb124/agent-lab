@@ -246,7 +246,7 @@ class TestExampleReactAgent:
     async def test_main_node_inlined(self, flow_config):
         """Нода main собрана с inline кодом из nodes.json."""
         main_node = flow_config.nodes["main"]
-        assert main_node["type"] == "llm_node"
+        assert main_node["node_type"] == "llm_node"
         # Нода должна содержать prompt (инлайн), а не ссылку node_id
         assert "prompt" in main_node and main_node["prompt"], "prompt должен быть инлайн"
         # Нода должна содержать tools (инлайн)

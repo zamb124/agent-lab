@@ -19,6 +19,7 @@ from oxyde.exceptions import UniqueViolationError
 
 from core.errors.boundary import PlatformConflictError
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -64,6 +65,42 @@ class UserBadge(PlatformModel):
         description="Время привязки",
         json_schema_extra={"readonly": True},
     )
+
+    @classmethod
+    async def page_for_company_by_created_at_desc(
+        cls,
+        company_id: str,
+        *,
+        user_id: str | None,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[UserBadge]:
+        """Бейджи компании, ORDER BY created_at DESC. user_id None — все сотрудники."""
+        if company_id == "":
+            raise ValueError("company_id is required")
+        if limit < 1 or limit > 1000:
+            raise ValueError("limit must be 1..1000")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+
+        def company_badges():
+            query = cls.objects.filter(company_id=company_id)
+            if user_id is not None:
+                return query.filter(user_id=user_id)
+            return query
+
+        total = await company_badges().count()
+        rows = await (
+            company_badges().order_by("-created_at").limit(limit).offset(offset).all()
+        )
+        items = [UserBadge.model_validate(row) for row in rows]
+        return OffsetPage[UserBadge](items=items, total=total, limit=limit, offset=offset)
+
+    @classmethod
+    async def delete_by_badge_id(cls, badge_id: str) -> None:
+        if badge_id == "":
+            raise ValueError("badge_id is required")
+        _ = await cls.objects.filter(badge_id=badge_id).delete()
 
     @classmethod
     async def bind(

@@ -51,7 +51,7 @@ class TestCodeNodeOverrides:
                 "entry": "classifier",
                 "nodes": {
                     "classifier": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['route'] = 'default'\n    return state",
                     }
                 },
@@ -68,7 +68,7 @@ class TestCodeNodeOverrides:
                 "entry": "classifier",
                 "nodes": {
                     "classifier": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['route'] = 'custom'\n    return state",
                     }
                 },
@@ -88,19 +88,19 @@ class TestCodeNodeOverrides:
             "entry": "classifier",
             "nodes": {
                 "classifier": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    content = (state.get('content') or '').lower()\n    if 'заказ' in content:\n        state['route'] = 'order'\n    elif 'жалоб' in content:\n        state['route'] = 'complaint'\n    else:\n        state['route'] = 'general'\n    return state\n",
                 },
                 "order": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['result'] = 'order'; return state",
                 },
                 "complaint": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['result'] = 'complaint'; return state",
                 },
                 "general": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['result'] = 'general'; return state",
                 },
             },
@@ -150,15 +150,15 @@ class TestCodeNodeOverrides:
             "entry": "classifier",
             "nodes": {
                 "classifier": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    content = (state.get('content') or '').lower()\n    if 'заказ' in content:\n        state['route'] = 'order'\n    else:\n        state['route'] = 'general'\n    return state\n",
                 },
                 "order": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['result'] = 'order'; return state",
                 },
                 "general": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['result'] = 'general'; return state",
                 },
             },
@@ -206,7 +206,7 @@ class TestVariablesOverrideE2E:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    flow_variables = state.get('variables', {})\n    state['company'] = flow_variables.get('company_name', 'unknown')\n    state['max_len'] = flow_variables.get('max_length', 0)\n    return state\n",
                     }
                 },
@@ -228,7 +228,7 @@ class TestVariablesOverrideE2E:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    flow_variables = state.get('variables', {})\n    state['max_len'] = flow_variables.get('max_length', 0)\n    return state\n",
                     }
                 },
@@ -245,7 +245,7 @@ class TestVariablesOverrideE2E:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    flow_variables = state.get('variables', {})\n    state['max_len'] = flow_variables.get('max_length', 0)\n    return state\n",
                     }
                 },
@@ -265,11 +265,11 @@ class TestEntryOverrideE2E:
         """Skill entry меняет стартовую ноду."""
         config_nodes = {
             "default_start": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): state['path'] = 'default'; return state",
             },
             "skill_start": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): state['path'] = 'skill'; return state",
             },
         }
@@ -318,7 +318,7 @@ class TestExternalApiNodeOverridesE2E:
                 "entry": "mock_api",
                 "nodes": {
                     "mock_api": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    # Симулируем API response\n    api_response = {'fact': 'Cats sleep 16 hours', 'length': 20}\n    # Применяем state_mapping\n    state['cat_fact'] = api_response['fact']\n    state['cat_fact_length'] = api_response['length']\n    return state\n",
                     }
                 },
@@ -344,7 +344,7 @@ class TestNestedOverridesE2E:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "\nasync def run(args, state):\n    # В реальности LLM config используется в LlmNode\n    # Здесь проверяем что конфиг правильно передан\n    state['config_passed'] = True\n    return state\n",
                     }
                 },
@@ -368,15 +368,15 @@ class TestGraphOverridesE2E:
             "entry": "classifier",
             "nodes": {
                 "classifier": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['route'] = 'order'; state['step'] = ['classifier']; return state",
                 },
                 "processor": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['step'].append('processor'); return state",
                 },
                 "formatter": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['step'].append('formatter'); return state",
                 },
             },
@@ -395,11 +395,11 @@ class TestGraphOverridesE2E:
             "entry": "classifier",
             "nodes": {
                 "classifier": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['route'] = 'order'; state['step'] = ['classifier']; return state",
                 },
                 "processor": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state): state['step'].append('processor'); return state",
                 },
             },
@@ -423,19 +423,19 @@ class TestGraphOverridesE2E:
                 "entry": "start",
                 "nodes": {
                     "start": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['route'] = state.get('input_route', 'a'); return state",
                     },
                     "path_a": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['result'] = 'A'; return state",
                     },
                     "path_b": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['result'] = 'B'; return state",
                     },
                     "path_c": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['result'] = 'C'; return state",
                     },
                 },
@@ -486,15 +486,15 @@ class TestGraphOverridesE2E:
                 "entry": "start",
                 "nodes": {
                     "start": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['route'] = 'c' if state.get('input_route') == 'b' else state.get('input_route', 'a'); return state",
                     },
                     "path_a": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['result'] = 'A'; return state",
                     },
                     "path_c": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['result'] = 'C'; return state",
                     },
                 },
@@ -542,15 +542,15 @@ class TestMultipleNodesOverrideE2E:
                 "entry": "step1",
                 "nodes": {
                     "step1": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v1'] = 'base1'; return state",
                     },
                     "step2": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v2'] = 'base2'; return state",
                     },
                     "step3": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v3'] = 'base3'; return state",
                     },
                 },
@@ -573,15 +573,15 @@ class TestMultipleNodesOverrideE2E:
                 "entry": "step1",
                 "nodes": {
                     "step1": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v1'] = 'override1'; return state",
                     },
                     "step2": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v2'] = 'base2'; return state",
                     },
                     "step3": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['v3'] = 'override3'; return state",
                     },
                 },
@@ -608,11 +608,11 @@ class TestMultipleNodesOverrideE2E:
                 "entry": "first",
                 "nodes": {
                     "first": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['steps'] = ['first']; return state",
                     },
                     "last": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['steps'].append('last'); return state",
                     },
                 },
@@ -632,15 +632,15 @@ class TestMultipleNodesOverrideE2E:
                 "entry": "first",
                 "nodes": {
                     "first": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['steps'] = ['first']; return state",
                     },
                     "middle": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['steps'].append('middle'); return state",
                     },
                     "last": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['steps'].append('last'); return state",
                     },
                 },

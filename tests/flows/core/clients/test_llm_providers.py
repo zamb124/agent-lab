@@ -19,7 +19,24 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType as RuntimeNodeType
 from core.ai.adapters.catalog_base import AIProviderAdapterError
+from core.ai.free_pool import PlatformFreeModelsCache
+from core.clients.llm.candidate_cooldown import CandidateCooldownStore
+from core.clients.llm.runtime import LLMClientFactory
+from core.clients.redis_client import RedisClient
+from core.config import get_settings
 from tests.fixtures.billing import make_test_billing_service
+
+
+def _factory(llm: MagicMock) -> LLMClientFactory:
+    settings = get_settings()
+    redis_client = RedisClient(settings.database.redis_url)
+    return LLMClientFactory(
+        make_test_billing_service(),
+        CandidateCooldownStore(redis_client),
+        PlatformFreeModelsCache(redis_client, settings),
+        llm,
+        settings.server,
+    )
 
 
 @contextmanager
@@ -51,10 +68,8 @@ from core.clients.llm.provider_resolution import (  # noqa: E402
     _get_default_base_url,
     _resolve_var,
 )
-from core.clients.llm.runtime import (  # noqa: E402
-    create_llm_transport_client as create_transport_llm_client,
-)
 from core.clients.scheduler_client import SchedulerClient  # noqa: E402
+from core.clients.service_client import ServiceClient  # noqa: E402
 from core.config.models import YandexLLMProviderConfig  # noqa: E402
 from core.context import clear_context  # noqa: E402
 from core.scheduler.models import (  # noqa: E402
@@ -192,30 +207,27 @@ class TestLLMTransportWithCustomCredentials:
     def test_llm_transport_with_custom_api_key_creates_client(self):
         """create_transport_llm_client с кастомным api_key создает LLMClient с этим ключом."""
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "gpt-4"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = 4096
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = MagicMock(
-                    base_url="https://api.openai.com/v1"
-                )
+            llm = MagicMock()
+            llm.default_model = "gpt-4"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = 4096
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = MagicMock(base_url="https://api.openai.com/v1")
 
-                client = create_transport_llm_client(
-                    model_name="gpt-4",
-                    api_key="sk-custom-user-key",
-                    base_url="https://api.openai.com/v1",
-        billing_service=make_test_billing_service(),
-    )
+            client = _factory(llm).create(
+                model_name="gpt-4",
+                api_key="sk-custom-user-key",
+                base_url="https://api.openai.com/v1",
+            )
 
-                assert isinstance(client, LLMClient)
-                assert client.api_key == "sk-custom-user-key"
-                assert client.base_url == "https://api.openai.com/v1"
-                assert client.model == "gpt-4"
+            assert isinstance(client, LLMClient)
+            assert client.api_key == "sk-custom-user-key"
+            assert client.base_url == "https://api.openai.com/v1"
+            assert client.model == "gpt-4"
 
     def test_llm_transport_with_var_resolved_from_state(self, unique_id):
         """create_transport_llm_client с @var: резолвит из state."""
@@ -231,88 +243,79 @@ class TestLLMTransportWithCustomCredentials:
         )
 
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "gpt-4"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = 4096
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "bothub"
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = MagicMock(
-                    base_url="https://bothub.chat/api/v2/openai/v1"
-                )
-                mock_settings.return_value.llm.openai = None
+            llm = MagicMock()
+            llm.default_model = "gpt-4"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = 4096
+            llm.timeout = 120.0
+            llm.provider = "bothub"
+            llm.openrouter = None
+            llm.bothub = MagicMock(base_url="https://bothub.chat/api/v2/openai/v1")
+            llm.openai = None
 
-                client = create_transport_llm_client(
-                    model_name="gpt-4",
-                    api_key="@var:user_api_key",
-                    base_url="@var:user_base_url",
-                    variables=state.variables,
-        billing_service=make_test_billing_service(),
-    )
+            client = _factory(llm).create(
+                model_name="gpt-4",
+                api_key="@var:user_api_key",
+                base_url="@var:user_base_url",
+                variables=state.variables,
+            )
 
-                assert isinstance(client, LLMClient)
-                assert client.api_key == "sk-from-variable"
-                assert client.base_url == "https://bothub.chat/api/v2/openai/v1"
+            assert isinstance(client, LLMClient)
+            assert client.api_key == "sk-from-variable"
+            assert client.base_url == "https://bothub.chat/api/v2/openai/v1"
 
     def test_llm_transport_detects_provider_from_base_url(self):
         """create_transport_llm_client определяет провайдера по base_url если не указан явно."""
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "gpt-4"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = 4096
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.openrouter = MagicMock(
-                    base_url="https://openrouter.ai/api/v1",
-                    site_url="https://example.com",
-                    site_name="Test",
-                )
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = None
+            llm = MagicMock()
+            llm.default_model = "gpt-4"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = 4096
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.openrouter = MagicMock(
+                base_url="https://openrouter.ai/api/v1",
+                site_url="https://example.com",
+                site_name="Test",
+            )
+            llm.bothub = None
+            llm.openai = None
 
-                client = create_transport_llm_client(
-                    model_name="gpt-4",
-                    api_key="sk-openrouter-key",
-                    base_url="https://openrouter.ai/api/v1",
-        billing_service=make_test_billing_service(),
-    )
+            client = _factory(llm).create(
+                model_name="gpt-4",
+                api_key="sk-openrouter-key",
+                base_url="https://openrouter.ai/api/v1",
+            )
 
-                assert isinstance(client, LLMClient)
-                # Должны быть openrouter headers
-                assert "HTTP-Referer" in client.default_headers
+            assert isinstance(client, LLMClient)
+            assert "HTTP-Referer" in client.default_headers
 
     def test_llm_transport_explicit_provider_overrides_detection(self):
         """Явно указанный provider имеет приоритет над auto-detection."""
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "gpt-4"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = 4096
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = MagicMock(
-                    base_url="https://bothub.chat/api/v2/openai/v1"
-                )
-                mock_settings.return_value.llm.openai = None
+            llm = MagicMock()
+            llm.default_model = "gpt-4"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = 4096
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.openrouter = None
+            llm.bothub = MagicMock(base_url="https://bothub.chat/api/v2/openai/v1")
+            llm.openai = None
 
-                client = create_transport_llm_client(
-                    model_name="gpt-4",
-                    api_key="sk-bothub-key",
-                    base_url="https://bothub.chat/api/v2/openai/v1",
-                    provider="bothub",
-        billing_service=make_test_billing_service(),
-    )
+            client = _factory(llm).create(
+                model_name="gpt-4",
+                api_key="sk-bothub-key",
+                base_url="https://bothub.chat/api/v2/openai/v1",
+                provider="bothub",
+            )
 
-                assert isinstance(client, LLMClient)
-                assert client.api_key == "sk-bothub-key"
-                # Bothub не добавляет special headers
-                assert "HTTP-Referer" not in client.default_headers
+            assert isinstance(client, LLMClient)
+            assert client.api_key == "sk-bothub-key"
+            assert "HTTP-Referer" not in client.default_headers
 
 
 class TestLlmNodeLLMConfig:
@@ -330,7 +333,7 @@ class TestLlmNodeLLMConfig:
 
         node_config = NodeConfig(
             node_id="test_node",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Test Node",
             prompt="Test prompt",
             llm=NodeLLMConfig(
@@ -344,8 +347,19 @@ class TestLlmNodeLLMConfig:
 
         node = LlmNode(
             node_id="test_node",
-            config={"type": RuntimeNodeType.LLM_NODE.value, "prompt": "Test prompt"},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            config={"node_type": RuntimeNodeType.LLM_NODE.value, "prompt": "Test prompt"},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         node._node_config = node_config
 
@@ -356,7 +370,7 @@ class TestLlmNodeLLMConfig:
             session_id="test:session",
         )
 
-        with patch("apps.flows.src.runtime.nodes.create_llm_client_from_call_config") as mock_create_client:
+        with patch.object(node.llm_runtime, "client_from_call_config") as mock_create_client:
             mock_create_client.return_value = MagicMock()
 
             clear_context()
@@ -406,11 +420,22 @@ class TestLlmNodeLLMConfig:
         node = LlmNode(
             node_id="test_node",
             config={
-                "type": RuntimeNodeType.LLM_NODE.value,
+                "node_type": RuntimeNodeType.LLM_NODE.value,
                 "prompt": "Test prompt",
                 "llm": llm_config,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         state = ExecutionState(
@@ -421,7 +446,7 @@ class TestLlmNodeLLMConfig:
             variables={"my_key": "sk-variable-key", "my_url": "https://openrouter.ai/api/v1"},
         )
 
-        with patch("apps.flows.src.runtime.nodes.create_llm_client_from_call_config") as mock_create_client:
+        with patch.object(node.llm_runtime, "client_from_call_config") as mock_create_client:
             mock_create_client.return_value = MagicMock()
 
             clear_context()
@@ -457,7 +482,14 @@ def _llm_sync_interval(unique_id: str) -> int:
 
 
 def _llm_sync_service(di: FlowsDi) -> LLMModelsService:
-    return LLMModelsService(SchedulerClient(), di.redis_client)
+    from core.config import get_settings
+
+    settings = get_settings()
+    return LLMModelsService(
+        SchedulerClient(ServiceClient()),
+        PlatformFreeModelsCache(di.redis_client, settings),
+        settings,
+    )
 
 
 async def _create_llm_sync_schedule(
@@ -513,7 +545,7 @@ class TestLLMModelsServiceSchedulerIdempotency:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        client = SchedulerClient()
+        client = SchedulerClient(ServiceClient())
         interval_seconds = _llm_sync_interval(unique_id)
         created = await _create_llm_sync_schedule(client, interval_seconds)
         service = _llm_sync_service(di)
@@ -542,7 +574,7 @@ class TestLLMModelsServiceSchedulerIdempotency:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        client = SchedulerClient()
+        client = SchedulerClient(ServiceClient())
         interval_seconds = _llm_sync_interval(unique_id)
         created = await _create_llm_sync_schedule(client, interval_seconds)
         service = _llm_sync_service(di)
@@ -569,7 +601,7 @@ class TestLLMModelsServiceSchedulerIdempotency:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        client = SchedulerClient()
+        client = SchedulerClient(ServiceClient())
         interval_seconds = _llm_sync_interval(unique_id)
         first = await _create_llm_sync_schedule(client, interval_seconds)
         second = await _create_llm_sync_schedule(client, interval_seconds)
@@ -587,7 +619,7 @@ class TestLLMModelsServiceSchedulerIdempotency:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        client = SchedulerClient()
+        client = SchedulerClient(ServiceClient())
         interval_seconds = _llm_sync_interval(unique_id)
         created = await _create_llm_sync_schedule(client, interval_seconds)
         service = _llm_sync_service(di)
@@ -833,143 +865,134 @@ class TestLLMModelsServiceRealAPI:
         assert records, "Должны извлечь хотя бы одну модель"
         assert all(record.provider == "bothub" for record in records)
         assert all(record.model_id.strip() for record in records)
-        print(f"Извлечено {len(records)} моделей: {[record.model_id for record in records[:10]]}...")
+        print(
+            f"Извлечено {len(records)} моделей: {[record.model_id for record in records[:10]]}..."
+        )
 
 
 class TestLLMTransportYandex:
     def test_llm_transport_yandex_sets_api_key_headers(self):
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "yandexgpt"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = None
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "yandex"
-                mock_settings.return_value.llm.yandex = YandexLLMProviderConfig(
-                    api_key="AQVN-key",
-                    folder_id="folder-1",
-                    base_url="https://llm.api.cloud.yandex.net/v1",
-                )
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = None
-                mock_settings.return_value.llm.platform_free_pool.enabled = False
-                client = create_transport_llm_client(model_name="yandexgpt",
-        billing_service=make_test_billing_service())
-                assert isinstance(client, LLMClient)
-                assert client.default_headers["Authorization"] == "Api-Key AQVN-key"
-                assert client.default_headers["x-folder-id"] == "folder-1"
-                assert client.base_url == "https://llm.api.cloud.yandex.net/v1"
+            llm = MagicMock()
+            llm.default_model = "yandexgpt"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = None
+            llm.timeout = 120.0
+            llm.provider = "yandex"
+            llm.yandex = YandexLLMProviderConfig(
+                api_key="AQVN-key",
+                folder_id="folder-1",
+                base_url="https://llm.api.cloud.yandex.net/v1",
+            )
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = None
+            llm.platform_free_pool.enabled = False
+            client = _factory(llm).create(model_name="yandexgpt")
+            assert isinstance(client, LLMClient)
+            assert client.default_headers["Authorization"] == "Api-Key AQVN-key"
+            assert client.default_headers["x-folder-id"] == "folder-1"
+            assert client.base_url == "https://llm.api.cloud.yandex.net/v1"
 
     def test_llm_transport_yandex_missing_folder_raises(self):
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "m"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = None
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "yandex"
-                mock_settings.return_value.llm.yandex = YandexLLMProviderConfig(
-                    api_key="AQVN-key",
-                    folder_id="",
-                    base_url="https://llm.api.cloud.yandex.net/v1",
-                )
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = None
-                mock_settings.return_value.llm.platform_free_pool.enabled = False
-                with pytest.raises(ValueError, match="folder_id"):
-                    create_transport_llm_client(model_name="m",
-        billing_service=make_test_billing_service())
+            llm = MagicMock()
+            llm.default_model = "m"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = None
+            llm.timeout = 120.0
+            llm.provider = "yandex"
+            llm.yandex = YandexLLMProviderConfig(
+                api_key="AQVN-key",
+                folder_id="",
+                base_url="https://llm.api.cloud.yandex.net/v1",
+            )
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = None
+            llm.platform_free_pool.enabled = False
+            with pytest.raises(ValueError, match="folder_id"):
+                _factory(llm).create(model_name="m")
 
     def test_llm_transport_yandex_custom_key_uses_override_folder_and_uri(self):
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "yandexgpt"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = None
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.yandex = MagicMock(
-                    api_key="platform",
-                    folder_id="platform-folder",
-                    base_url="https://llm.api.cloud.yandex.net/v1",
-                )
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = MagicMock(
-                    base_url="https://api.openai.com/v1"
-                )
-                client = create_transport_llm_client(
-                    model_name="gpt://other/yandexgpt-5.1/latest",
-                    api_key="user-key",
-                    provider="yandex",
-                    base_url="https://llm.api.cloud.yandex.net/v1",
-                    folder_id="user-folder",
-        billing_service=make_test_billing_service(),
-    )
-                assert isinstance(client, LLMClient)
-                assert client.default_headers["x-folder-id"] == "user-folder"
-                assert client.model == "gpt://user-folder/yandexgpt-5.1/latest"
+            llm = MagicMock()
+            llm.default_model = "yandexgpt"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = None
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.yandex = MagicMock(
+                api_key="platform",
+                folder_id="platform-folder",
+                base_url="https://llm.api.cloud.yandex.net/v1",
+            )
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = MagicMock(base_url="https://api.openai.com/v1")
+            client = _factory(llm).create(
+                model_name="gpt://other/yandexgpt-5.1/latest",
+                api_key="user-key",
+                provider="yandex",
+                base_url="https://llm.api.cloud.yandex.net/v1",
+                folder_id="user-folder",
+            )
+            assert isinstance(client, LLMClient)
+            assert client.default_headers["x-folder-id"] == "user-folder"
+            assert client.model == "gpt://user-folder/yandexgpt-5.1/latest"
 
     def test_llm_transport_yandex_custom_key_falls_back_platform_folder(self):
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "yandexgpt"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = None
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.yandex = MagicMock(
-                    api_key="platform",
-                    folder_id="platform-folder",
+            llm = MagicMock()
+            llm.default_model = "yandexgpt"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = None
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.yandex = MagicMock(
+                api_key="platform",
+                folder_id="platform-folder",
+                base_url="https://llm.api.cloud.yandex.net/v1",
+            )
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = MagicMock(base_url="https://api.openai.com/v1")
+            client = cast(
+                LLMClient,
+                _factory(llm).create(
+                    model_name="gpt://stale/yandexgpt-5.1/latest",
+                    api_key="user-key",
+                    provider="yandex",
                     base_url="https://llm.api.cloud.yandex.net/v1",
-                )
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = MagicMock(
-                    base_url="https://api.openai.com/v1"
-                )
-                client = cast(
-                    LLMClient,
-                    create_transport_llm_client(
-                        model_name="gpt://stale/yandexgpt-5.1/latest",
-                        api_key="user-key",
-                        provider="yandex",
-                        base_url="https://llm.api.cloud.yandex.net/v1",
-        billing_service=make_test_billing_service(),
-    ),
-                )
-                assert client.default_headers["x-folder-id"] == "platform-folder"
-                assert client.model == "gpt://platform-folder/yandexgpt-5.1/latest"
+                ),
+            )
+            assert client.default_headers["x-folder-id"] == "platform-folder"
+            assert client.model == "gpt://platform-folder/yandexgpt-5.1/latest"
 
     def test_llm_transport_yandex_custom_key_without_any_folder_raises(self):
         with disable_testing_mode():
-            with patch("core.clients.llm.runtime.get_settings") as mock_settings:
-                mock_settings.return_value.llm.default_model = "yandexgpt"
-                mock_settings.return_value.llm.models = {}
-                mock_settings.return_value.llm.temperature = 0.2
-                mock_settings.return_value.llm.max_tokens = None
-                mock_settings.return_value.llm.timeout = 120.0
-                mock_settings.return_value.llm.provider = "openai"
-                mock_settings.return_value.llm.yandex = None
-                mock_settings.return_value.llm.openrouter = None
-                mock_settings.return_value.llm.bothub = None
-                mock_settings.return_value.llm.openai = MagicMock(
-                    base_url="https://api.openai.com/v1"
+            llm = MagicMock()
+            llm.default_model = "yandexgpt"
+            llm.models = {}
+            llm.temperature = 0.2
+            llm.max_tokens = None
+            llm.timeout = 120.0
+            llm.provider = "openai"
+            llm.yandex = None
+            llm.openrouter = None
+            llm.bothub = None
+            llm.openai = MagicMock(base_url="https://api.openai.com/v1")
+            with pytest.raises(ValueError, match="folder_id"):
+                _factory(llm).create(
+                    model_name="gpt://b1/x/y",
+                    api_key="user-key",
+                    provider="yandex",
+                    base_url="https://llm.api.cloud.yandex.net/v1",
                 )
-                with pytest.raises(ValueError, match="folder_id"):
-                    create_transport_llm_client(
-                        model_name="gpt://b1/x/y",
-                        api_key="user-key",
-                        provider="yandex",
-                        base_url="https://llm.api.cloud.yandex.net/v1",
-        billing_service=make_test_billing_service(),
-    )
 
 
 class TestGetDefaultBaseUrl:

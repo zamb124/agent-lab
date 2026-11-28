@@ -1,43 +1,41 @@
-"""
-SpanBillingSettlement: реальный shared storage, без моков.
-"""
+"""SpanBillingSettlement: идемпотентность на UsageRecord."""
 
 from __future__ import annotations
-
-import json
 
 import pytest
 
 from core.billing.span_billing_settlement import SpanBillingSettlement
+from core.models.billing_models import UsageRecord, UsageType
 
 
 @pytest.mark.asyncio
 async def test_composite_mark_and_get(frontend_di, unique_id: str) -> None:
-    st = SpanBillingSettlement(frontend_di.shared_storage)
+    _ = frontend_di
+    st = SpanBillingSettlement()
     sid = f"ss_{unique_id}"
     rid = f"rr_{unique_id}"
     uid = f"usage_{unique_id}"
+    _ = await UsageRecord.set(
+        UsageRecord(
+            usage_id=uid,
+            user_id=f"user_{unique_id}",
+            company_id=f"co_{unique_id}",
+            usage_type=UsageType.TOOL_CALL,
+            resource_name="llm:x",
+            cost=0.0,
+            quantity=1,
+        )
+    )
     assert await st.get_usage_id(sid, rid) is None
     await st.mark(sid, rid, uid)
     assert await st.get_usage_id(sid, rid) == uid
-    raw = await frontend_di.shared_storage.get(f"billing:settled:{sid}:{rid}", force_global=True)
-    assert raw == uid or json.loads(raw) == uid
+    stored = await UsageRecord.by_span_and_rule(sid, rid)
+    assert stored is not None
+    assert stored.usage_id == uid
 
 
 @pytest.mark.asyncio
-async def test_get_usage_id_composite_invalid_json_raises(frontend_di, unique_id: str) -> None:
-    st = SpanBillingSettlement(frontend_di.shared_storage)
-    sid = f"bad_{unique_id}"
-    rid = f"r_{unique_id}"
-    key = f"billing:settled:{sid}:{rid}"
-    await frontend_di.shared_storage.set(key, "[1,2]", force_global=True)
-    with pytest.raises(ValueError, match="expected usage_id string"):
-        await st.get_usage_id(sid, rid)
-
-
-@pytest.mark.asyncio
-async def test_span_only_key_is_not_read(frontend_di, unique_id: str) -> None:
-    st = SpanBillingSettlement(frontend_di.shared_storage)
-    sid = f"span_only_{unique_id}"
-    await frontend_di.shared_storage.set(f"billing:settled_span:{sid}", json.dumps("u"), force_global=True)
-    assert await st.get_usage_id(sid, "rule") is None
+async def test_missing_pair_is_not_settled(frontend_di, unique_id: str) -> None:
+    _ = frontend_di
+    st = SpanBillingSettlement()
+    assert await st.get_usage_id(f"span_only_{unique_id}", "rule") is None

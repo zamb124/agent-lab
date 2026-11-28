@@ -1,0 +1,222 @@
+/**
+ * Композер переписки: выключенная отправка на общей непрозрачности,
+ * пробелы, текст, режим редактора и Enter по пустому полю.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
+import '@platform/lib/flow-ui/components/platform-flow-ui.js';
+
+const DISABLED_SHOT = '/tmp/conversation-send-disabled.png';
+const ENABLED_SHOT = '/tmp/conversation-send-enabled.png';
+
+const CHAT_DOCUMENT = {
+    start_page_id: 'main',
+    pages: [
+        {
+            page_id: 'main',
+            title: 'Чат',
+            blocks: [
+                { block_id: 'agent-identity', type: 'agent_identity', visible_when: null, title: '', image_url: '' },
+                {
+                    block_id: 'conversation',
+                    type: 'conversation',
+                    visible_when: null,
+                    settings: {
+                        greeting: 'Чем помочь?',
+                        suggested_prompts: ['Что умеешь?'],
+                        placeholder: 'Напишите сообщение',
+                        show_reasoning: false,
+                        tool_calls: 'compact',
+                        show_activity: false,
+                        show_skill_loads: false,
+                        show_reflection: false,
+                        errors: 'generic',
+                        show_run_trace: false,
+                        show_trace_actions: false,
+                        show_browser_previews: false,
+                        show_files_panel: false,
+                        allow_cancel: false,
+                        allow_voice: false,
+                    },
+                },
+            ],
+        },
+    ],
+};
+
+function conversationOf(host: TestEl): HTMLElement {
+    const block = blockElement(host, 'conversation');
+    if (!(block instanceof HTMLElement)) throw new Error('conversation block required');
+    const element = block.querySelector('flow-ui-conversation');
+    if (!(element instanceof HTMLElement) || element.shadowRoot === null) throw new Error('conversation required');
+    return element;
+}
+
+function sendButton(root: HTMLElement): HTMLButtonElement {
+    const button = shadow(root).querySelector('button.icon-btn.send');
+    if (!(button instanceof HTMLButtonElement)) throw new Error('send button required');
+    return button;
+}
+
+function composerField(root: HTMLElement): HTMLTextAreaElement {
+    const field = shadow(root).querySelector('textarea[data-canon="composer"]');
+    if (!(field instanceof HTMLTextAreaElement)) throw new Error('composer field required');
+    return field;
+}
+
+function composerCard(root: HTMLElement): HTMLElement {
+    const card = shadow(root).querySelector('.composer');
+    if (!(card instanceof HTMLElement)) throw new Error('composer card required');
+    return card;
+}
+
+async function shoot(card: HTMLElement, path: string): Promise<void> {
+    const box = card.getBoundingClientRect();
+    if (box.width < 240 || box.height < 48 || box.top < 0 || box.bottom > window.innerHeight) {
+        throw new Error(`composer clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+    });
+}
+
+function typeComposer(field: HTMLTextAreaElement, value: string): void {
+    field.value = value;
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
+
+describe('conversation send disabled opacity', function () {
+    this.timeout(20_000);
+    let restoreFetch = (): void => {};
+
+    beforeEach(async () => {
+        resetPlatformState();
+        bootstrapTestBus();
+        await ensureTokensLoaded();
+        const realFetch = window.fetch.bind(window);
+        window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+            if (url.includes('/interface')) {
+                return new Response(JSON.stringify({
+                    flow_id: 'flow-1',
+                    branch_id: 'default',
+                    document: CHAT_DOCUMENT,
+                    viewer: { can_edit_flow: false, can_interact: true, can_share: false, auth_mode: 'platform' },
+                    look: null,
+                    capabilities: { cancel: false, files: false, voice: false },
+                    flow_identity: { title: 'Лара', image_url: null },
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            return realFetch(input, init);
+        };
+        restoreFetch = () => {
+            window.fetch = realFetch;
+        };
+        await setViewport({ width: 1100, height: 900 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        restoreFetch();
+        fixtureCleanup();
+    });
+
+    it('пустая отправка берёт общую непрозрачность и не уходит', async () => {
+        const muted = document.createElement('span');
+        muted.id = 'muted';
+        muted.style.display = 'none';
+        muted.style.opacity = 'var(--opacity-disabled)';
+        document.body.appendChild(muted);
+        const host = await fixture<TestEl>(html`
+            <platform-flow-ui locale="ru" flow-id="flow-1" base-url="/flows" style="display:block;width:640px;height:560px;" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>
+        `);
+        await waitUntil(() => host._status === 'ready', 'flow ui ready', { timeout: 5000 });
+        await waitUntil(
+            () => {
+                const block = blockElement(host, 'conversation');
+                if (!(block instanceof HTMLElement)) return false;
+                const element = block.querySelector('flow-ui-conversation');
+                return element instanceof HTMLElement && element.shadowRoot?.querySelector('button.icon-btn.send') instanceof HTMLButtonElement;
+            },
+            'conversation composer',
+            { timeout: 5000 },
+        );
+
+        const mutedOpacity = getComputedStyle(muted).opacity;
+        const root = conversationOf(host);
+        const send = sendButton(root);
+        const field = composerField(root);
+        const card = composerCard(root);
+        await waitUntil(() => getComputedStyle(send).opacity === mutedOpacity, 'send faded', { timeout: 1000 });
+
+        expect(send.disabled).to.equal(true);
+        expect(send.getAttribute('aria-label')).to.equal('Отправить');
+        expect(getComputedStyle(send).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(send).cursor).to.equal('default');
+        expect(getComputedStyle(send).width).to.equal('34px');
+        expect(getComputedStyle(send).height).to.equal('34px');
+        expect(field.placeholder).to.equal('Напишите сообщение');
+        expect(field.readOnly).to.equal(false);
+        expect(shadow(root).querySelector('button.composer-voice-session')).to.equal(null);
+        expect(shadow(root).querySelector('label.icon-btn')).to.equal(null);
+        const prompt = shadow(root).querySelector('.fu-prompts button');
+        if (!(prompt instanceof HTMLButtonElement)) throw new Error('suggested prompt required');
+        expect(prompt.disabled).to.equal(false);
+        expect(prompt.textContent).to.equal('Что умеешь?');
+        expect(getComputedStyle(card).paddingTop).to.equal('10px');
+        expect(getComputedStyle(card).paddingRight).to.equal('12px');
+        expect(getComputedStyle(card).paddingBottom).to.equal('10px');
+        expect(getComputedStyle(card).paddingLeft).to.equal('16px');
+        expect(shadow(root).querySelector('.greeting-title')?.textContent).to.equal('Лара');
+
+        await shoot(card, DISABLED_SHOT);
+
+        send.click();
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(field.value).to.equal('');
+        expect(send.disabled).to.equal(true);
+
+        typeComposer(field, '   ');
+        await elementUpdated(root);
+        expect(sendButton(root).disabled).to.equal(true);
+        expect(getComputedStyle(sendButton(root)).opacity).to.equal(mutedOpacity);
+
+        typeComposer(field, 'Привет');
+        await elementUpdated(root);
+        await waitUntil(() => getComputedStyle(sendButton(root)).opacity === '1', 'send enabled', { timeout: 1000 });
+        const enabled = sendButton(root);
+        expect(enabled.disabled).to.equal(false);
+        expect(getComputedStyle(enabled).opacity).to.equal('1');
+        expect(composerField(root).value).to.equal('Привет');
+        await shoot(composerCard(root), ENABLED_SHOT);
+
+        typeComposer(field, '');
+        await elementUpdated(root);
+        await waitUntil(() => getComputedStyle(sendButton(root)).opacity === mutedOpacity, 'send faded again', { timeout: 1000 });
+        expect(sendButton(root).disabled).to.equal(true);
+
+        host.editing = true;
+        await elementUpdated(host);
+        await waitUntil(() => {
+            const block = blockElement(host, 'conversation');
+            return block instanceof HTMLElement && block.querySelector('flow-ui-conversation') instanceof HTMLElement;
+        }, 'editing conversation', { timeout: 3000 });
+        const editingRoot = conversationOf(host);
+        typeComposer(composerField(editingRoot), 'Привет');
+        await elementUpdated(editingRoot);
+        const editingSend = sendButton(editingRoot);
+        expect(editingSend.disabled).to.equal(true);
+        expect(getComputedStyle(editingSend).opacity).to.equal(mutedOpacity);
+        editingSend.click();
+        expect(composerField(editingRoot).value).to.equal('Привет');
+    });
+});

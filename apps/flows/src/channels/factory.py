@@ -18,7 +18,6 @@ from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestr
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
 from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
-from core.db.storage import Storage
 from core.files.service import FilesService
 from core.imports import imported_attr
 from core.mail.service import MailService
@@ -48,7 +47,6 @@ class ChannelClass(Protocol):
         flow_factory: FlowFactoryProtocol,
         tool_registry: ToolRegistryProtocol,
         projection_service: A2ATaskProjectionService,
-        shared_storage: Storage,
         channel_registry: ChannelRegistryProtocol,
         mail_service: MailService,
         flow_ui_share_service: FlowUIShareService,
@@ -95,7 +93,6 @@ def get_channel(
     flow_factory: FlowFactoryProtocol,
     tool_registry: ToolRegistryProtocol,
     projection_service: A2ATaskProjectionService,
-    shared_storage: Storage,
     channel_registry: ChannelRegistryProtocol,
     mail_service: MailService,
     flow_ui_share_service: FlowUIShareService,
@@ -119,7 +116,6 @@ def get_channel(
         flow_factory=flow_factory,
         tool_registry=tool_registry,
         projection_service=projection_service,
-        shared_storage=shared_storage,
         channel_registry=channel_registry,
         mail_service=mail_service,
         flow_ui_share_service=flow_ui_share_service,

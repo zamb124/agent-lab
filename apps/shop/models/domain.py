@@ -42,6 +42,12 @@ class ShopDomain(PlatformModel):
     updated_at: datetime = DbField()
 
     @classmethod
+    async def get_by_id(cls, shop_domain_id: str) -> Self | None:
+        if shop_domain_id == "":
+            raise ValueError("shop_domain_id is required")
+        return await cls.objects.filter(shop_domain_id=shop_domain_id).get_or_none()
+
+    @classmethod
     async def get_by_domain(cls, domain: str) -> Self | None:
         return await cls.objects.filter(domain=domain).get_or_none()
 

@@ -10,7 +10,6 @@ from core.di.platform import (
     billing_service,
     files_service,
     redis_client,
-    shared_storage,
 )
 from core.files.reader import FileReader
 from core.files.service import FilesService
@@ -47,7 +46,6 @@ class CapabilityGatewayDi(
         redis_client,
         authz_service,
         files_service,
-        shared_storage,
         billing_service,
     ),
 ):

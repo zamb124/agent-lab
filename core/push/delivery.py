@@ -4,12 +4,9 @@
 
 from __future__ import annotations
 
-from core.config import get_settings
 from core.logging import get_logger
-from core.push.apns_service import get_apns_push_service
-from core.push.fcm_service import get_fcm_push_service
+from core.push.channels import get_push_channels
 from core.push.models import PushSubscription
-from core.push.service import get_web_push_service
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -33,18 +30,8 @@ async def deliver_offline_push(
     priority: str,
     data: JsonObject,
 ) -> list[str]:
-    settings = get_settings()
-    if not settings.database.shared_url:
-        raise ValueError('database.shared_url is not set')
-
-    push_service = get_web_push_service()
-    apns_service = get_apns_push_service()
-    fcm_service = get_fcm_push_service()
-    if not (
-        (push_service and push_service.is_configured)
-        or (apns_service and apns_service.is_configured)
-        or (fcm_service and fcm_service.is_configured)
-    ):
+    channels = get_push_channels()
+    if not channels.any_configured():
         return []
 
     subscriptions = await PushSubscription.list_by_last_used_at_desc(user_id)
@@ -52,17 +39,22 @@ async def deliver_offline_push(
         return []
 
     web_subs = [
-        s for s in subscriptions
-        if not _is_apns_subscription(s) and not _is_fcm_subscription(s)
+        subscription
+        for subscription in subscriptions
+        if not _is_apns_subscription(subscription) and not _is_fcm_subscription(subscription)
     ]
-    apns_subs = [s for s in subscriptions if _is_apns_subscription(s)]
-    fcm_subs = [s for s in subscriptions if _is_fcm_subscription(s)]
+    apns_subs = [
+        subscription for subscription in subscriptions if _is_apns_subscription(subscription)
+    ]
+    fcm_subs = [
+        subscription for subscription in subscriptions if _is_fcm_subscription(subscription)
+    ]
 
     expired_endpoints: list[str] = []
 
-    if web_subs and push_service and push_service.is_configured:
+    if web_subs and channels.web_push is not None:
         expired_endpoints.extend(
-            await push_service.send_to_user(
+            await channels.web_push.send_to_user(
                 subscriptions=web_subs,
                 title=title,
                 message=message,
@@ -73,10 +65,10 @@ async def deliver_offline_push(
             )
         )
 
-    if apns_subs and apns_service and apns_service.is_configured:
-        for sub in apns_subs:
-            token_hex = sub.endpoint.removeprefix("apns:")
-            delivered, drop = await apns_service.send_alert(
+    if apns_subs and channels.apns_push is not None:
+        for subscription in apns_subs:
+            token_hex = subscription.endpoint.removeprefix("apns:")
+            delivered, drop = await channels.apns_push.send_alert(
                 device_token_hex=token_hex,
                 title=title,
                 body=message,
@@ -85,14 +77,14 @@ async def deliver_offline_push(
                 extra=data,
             )
             if not delivered and drop:
-                expired_endpoints.append(sub.endpoint)
+                expired_endpoints.append(subscription.endpoint)
             elif not delivered:
-                logger.warning("push.apns.endpoint", endpoint=sub.endpoint[:32])
+                logger.warning("push.apns.endpoint", endpoint=subscription.endpoint[:32])
 
-    if fcm_subs and fcm_service and fcm_service.is_configured:
-        for sub in fcm_subs:
-            token = sub.endpoint.removeprefix("fcm:")
-            delivered, drop = await fcm_service.send_alert(
+    if fcm_subs and channels.fcm_push is not None:
+        for subscription in fcm_subs:
+            token = subscription.endpoint.removeprefix("fcm:")
+            delivered, drop = await channels.fcm_push.send_alert(
                 registration_token=token,
                 title=title,
                 body=message,
@@ -101,9 +93,9 @@ async def deliver_offline_push(
                 extra=data,
             )
             if not delivered and drop:
-                expired_endpoints.append(sub.endpoint)
+                expired_endpoints.append(subscription.endpoint)
             elif not delivered:
-                logger.warning("push.fcm.endpoint", endpoint=sub.endpoint[:32])
+                logger.warning("push.fcm.endpoint", endpoint=subscription.endpoint[:32])
 
     for endpoint in expired_endpoints:
         _ = await PushSubscription.delete_by_endpoint(endpoint)

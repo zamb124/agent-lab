@@ -214,7 +214,6 @@ export class StockValuationBatchesPage extends PlatformPage {
                 <page-header
                     title=${this.t('valuation.batches_title')}
                     subtitle=${this.t('valuation.batches_subtitle')}
-                    dense
                 ></page-header>
 
                 <div class="toolbar">

@@ -7,7 +7,7 @@ from typing import Protocol
 
 from pydantic import Field, field_validator, model_validator
 
-from core.config import get_settings
+from core.ai.platform_config import require_ai_platform
 from core.llm_context.models import LLMContextBlock, LLMContextMemoryScope
 from core.llm_context.retrieval_rag_bridge import rag_search_options_override_from_retrieval
 from core.llm_context.sources import LLMContextSourceRequest
@@ -185,7 +185,7 @@ def _chronological(records: list[LLMContextMemoryRecord]) -> list[LLMContextMemo
 def _search_options_from_request(request: LLMContextSourceRequest) -> RAGSearchOptions:
     policy_override = rag_search_options_override_from_retrieval(request.policy.retrieval)
     return resolve_platform_search_options(
-        settings=get_settings(),
+        document_indexing=require_ai_platform().rag.document_indexing,
         overrides=policy_override,
     )
 

@@ -5,13 +5,9 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field
-
-from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
 
 DOCS_ASSISTANT_EMBED_ID = "docs_assistant"
@@ -23,29 +19,6 @@ DOCS_RAG_NAMESPACE_ID = "linnex_documentation"
 DOCS_RAG_NAMESPACE_DESCRIPTION = "Linnex public documentation for Lara docs assistant"
 DOCS_COLLECTION_RU = "documentation-ru"
 DOCS_COLLECTION_EN = "documentation-en"
-
-DOCS_MANIFEST_STORAGE_KEY = "docs_assistant_manifest:v1"
-
-
-class DocsRagManifestPage(StrictBaseModel):
-    """Сохранённые метаданные RAG-документа для одной страницы документации."""
-
-    content_hash: str
-    provider_document_id: str
-    language: str
-    source_url: str
-    page_title: str
-    updated_at: datetime
-
-
-class DocsRagManifest(StrictBaseModel):
-    """Сохранённый манифест RAG-индекса публичного ассистента документации."""
-
-    build_hash: str | None = None
-    updated_at: datetime | None = None
-    namespace_id: str = DOCS_RAG_NAMESPACE_ID
-    pages: dict[str, DocsRagManifestPage] = Field(default_factory=dict)
-
 
 @dataclass(frozen=True)
 class DocsPage:

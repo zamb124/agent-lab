@@ -48,14 +48,14 @@ class TestParallelNodeExecution:
             entry="start",
             nodes={
                 "start": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "\nasync def run(args, state):\n    import time\n    state['execution_start'] = time.time()\n    return state\n",
                 },
-                "node_a": {"type": "code", "code": node_code_template.format(node_name="node_a")},
-                "node_b": {"type": "code", "code": node_code_template.format(node_name="node_b")},
-                "node_c": {"type": "code", "code": node_code_template.format(node_name="node_c")},
+                "node_a": {"node_type": "code", "code": node_code_template.format(node_name="node_a")},
+                "node_b": {"node_type": "code", "code": node_code_template.format(node_name="node_b")},
+                "node_c": {"node_type": "code", "code": node_code_template.format(node_name="node_c")},
                 "final": {
-                    "type": "code",
+                    "node_type": "code",
                     "incoming_policy": "all",
                     "code": "\nasync def run(args, state):\n    import time\n    state['execution_end'] = time.time()\n    state['response'] = 'All nodes completed'\n    return state\n",
                 },
@@ -179,19 +179,19 @@ class TestParallelNodesMerge:
             entry="start",
             nodes={
                 "start": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['started'] = True\n    return state",
                 },
                 "writer_a": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['field_a'] = 'value_a'\n    return state",
                 },
                 "writer_b": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['field_b'] = 'value_b'\n    return state",
                 },
                 "final": {
-                    "type": "code",
+                    "node_type": "code",
                     "incoming_policy": "all",
                     "code": "\nasync def run(args, state):\n    state['response'] = f\"a={state.get('field_a')}, b={state.get('field_b')}\"\n    return state\n",
                 },

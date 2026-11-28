@@ -41,7 +41,7 @@ describe('flows terminal markers', () => {
     });
 
     it('lists a single null port for ordinary leaf nodes', () => {
-        const node = { type: 'llm_node', pos_x: 0, pos_y: 0 };
+        const node = { node_type: 'llm_node', pos_x: 0, pos_y: 0 };
         expect(listTerminalEndPorts('a', node, [])).toEqual([null]);
         expect(listTerminalEndPorts('a', node, [
             { from_node: 'a', to_node: 'b' },
@@ -51,7 +51,7 @@ describe('flows terminal markers', () => {
     it('lists unconnected reflection exits as terminal ports', () => {
         const quality = getReflectionPolicyPreset('quality');
         const node = {
-            type: 'reflection',
+            node_type: 'reflection',
             critic_policy: quality,
             pos_x: 0,
             pos_y: 0,
@@ -69,7 +69,7 @@ describe('flows terminal markers', () => {
 
     it('covers single-exit reflection with legacy edge without from_port', () => {
         const node = {
-            type: 'reflection',
+            node_type: 'reflection',
             critic_policy: {
                 exits: [{ exit_id: 'only', label: 'Only', when: { kind: 'always' } }],
             },
@@ -82,7 +82,7 @@ describe('flows terminal markers', () => {
     });
 
     it('ignores dangling outgoing edges when nodes map is provided', () => {
-        const node = { type: 'llm_node', pos_x: 0, pos_y: 0 };
+        const node = { node_type: 'llm_node', pos_x: 0, pos_y: 0 };
         const nodes = { a: node };
         expect(listTerminalEndPorts('a', node, [
             { from_node: 'a', to_node: 'missing' },
@@ -93,7 +93,7 @@ describe('flows terminal markers', () => {
     });
 
     it('treats valid outgoing edge as covering the leaf', () => {
-        const node = { type: 'llm_node', pos_x: 0, pos_y: 0 };
+        const node = { node_type: 'llm_node', pos_x: 0, pos_y: 0 };
         const other = { type: 'code_node', pos_x: 100, pos_y: 0 };
         const nodes = { a: node, b: other };
         expect(listTerminalEndPorts('a', node, [

@@ -81,7 +81,7 @@ def patch_node(
     node_type: str = "function",
     max_visits_per_run: int | None = None,
 ) -> _StatePatchNode:
-    config: JsonObject = {"type": node_type, "patch": patch or {}}
+    config: JsonObject = {"node_type": node_type, "patch": patch or {}}
     if max_visits_per_run is not None:
         config["max_visits_per_run"] = max_visits_per_run
     return _StatePatchNode(node_id, config=config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
@@ -123,7 +123,7 @@ class TestCodeNode:
         """CodeNode без NodeScheduled context не запускает remote runner."""
 
         node = CodeNode("test", config={
-            "type": "code",
+            "node_type": "code",
             "code": """async def run(args, state):
     state.result = "done"
     return {"result": "done"}"""
@@ -138,7 +138,7 @@ class TestCodeNode:
         """CodeNode исполняется только внутри durable workflow context."""
 
         node = CodeNode("test", config={
-            "type": "code",
+            "node_type": "code",
             "code": """async def run(args, state):
     state.async_result = "async_done"
     return {"async_result": "async_done"}"""
@@ -153,7 +153,7 @@ class TestCodeNode:
         """CodeNode не мутирует state без durable command boundary."""
 
         node = CodeNode("test", config={
-            "type": "code",
+            "node_type": "code",
             "code": """async def run(args, state):
     state.stage = "next"
     return {"stage": "next"}"""
@@ -171,7 +171,7 @@ class TestCreateNode:
     async def test_create_function_node(self, di: FlowsDi):
         """create_node создает CodeNode."""
         config: JsonObject = {
-            "type": "code",
+            "node_type": "code",
             "code": "async def run(args, state):\n    state['initialized'] = True\n    return state",
         }
 
@@ -203,7 +203,7 @@ class TestCreateNode:
     async def test_create_llm_node_node(self, di: FlowsDi):
         """create_node создает LlmNode."""
         config: JsonObject = {
-            "type": "llm_node",
+            "node_type": "llm_node",
             "prompt": "Test prompt",
             "tools": ["calculator"],
             "llm": {"model": "gpt-4o"},
@@ -217,7 +217,7 @@ class TestCreateNode:
     @pytest.mark.asyncio
     async def test_create_node_raises_on_unknown_type(self, di: FlowsDi):
         """create_node выбрасывает ошибку для неизвестного типа."""
-        config: JsonObject = {"type": "unknown_type"}
+        config: JsonObject = {"node_type": "unknown_type"}
 
         with pytest.raises(ValueError, match="Unknown node type"):
             _ = await create_node("test", config, node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory)
@@ -450,7 +450,7 @@ class TestFlowWithEdges:
         state = make_state(flow.flow_id, unique_id)
         state.current_nodes = ["prep"]
         state.node_history["prep"] = {
-            "type": "code",
+            "node_type": "code",
             "calls": [{"response": None, "validation": None}] * 5,
         }
         result = await run_flow(di=di, flow=flow, state=state)
@@ -498,12 +498,12 @@ class TestFlowWithEdges:
         nodes: dict[str, BaseNode] = {
             "a": _PassthroughNonCodeNode(
                 "a",
-                config={"type": "external_api"},
+                config={"node_type": "external_api"},
                 execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
             ),
             "b": _PassthroughNonCodeNode(
                 "b",
-                config={"type": "external_api"},
+                config={"node_type": "external_api"},
                 execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
             ),
         }
@@ -530,7 +530,7 @@ class TestFlowWithEdges:
     ):
         nodes: dict[str, BaseNode] = {
             "nc": _PassthroughNonCodeNode("nc", config={
-                "type": "external_api",
+                "node_type": "external_api",
                 "max_visits_per_run": 2,
             }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
         }
@@ -559,7 +559,7 @@ class TestFlowWithEdges:
             "entry": "init",
             "nodes": {
                 "init": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['initialized'] = True\n    return state",
                 },
             },
@@ -589,7 +589,7 @@ class TestFlowVariables:
         nodes: dict[str, BaseNode] = {
             "main": _CaptureVariablesNode(
                 "main",
-                config={"type": "function"},
+                config={"node_type": "function"},
                 execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
             ),
         }
@@ -618,7 +618,7 @@ class TestFlowVariables:
         nodes: dict[str, BaseNode] = {
             "main": _GreetingFromVariablesNode(
                 "main",
-                config={"type": "function"},
+                config={"node_type": "function"},
                 execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
             ),
         }
@@ -647,7 +647,7 @@ class TestFlowVariables:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['initialized'] = True\n    return state",
                 },
             },

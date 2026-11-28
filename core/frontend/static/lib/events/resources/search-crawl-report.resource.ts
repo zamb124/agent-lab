@@ -7,7 +7,6 @@
  */
 
 import { createAsyncOp, createResourceCollection } from '../index.js';
-import { CoreEvents } from '../contract.js';
 import type { EffectCtx } from '../contract.js';
 import { isPlainRecord } from '../payload.js';
 import type {
@@ -41,10 +40,6 @@ function _requireProfileId(payload: unknown, op: string): string {
         throw new Error(`${op}: crawl_profile_id required`);
     }
     return request.id;
-}
-
-function _toast(ctx: EffectCtx, key: string): void {
-    ctx.dispatch(CoreEvents.UI_TOAST_SHOW, { type: 'success', i18n_key: key }, { source: 'local' });
 }
 
 export const crawlProfilesLoadOp = createAsyncOp<OffsetPage_CrawlProfileWithIndex_>({
@@ -132,13 +127,13 @@ export const crawlUrlDetailOp = createAsyncOp<CrawlUrlDetail>({
 
 export const crawlQueueTickOp = createAsyncOp<CrawlJobQueuedResponse>({
     name: 'search/crawl_queue_tick',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_jobs/queue_requested',
     restMirror: { method: 'POST', path: '/search/api/v1/crawl/jobs' },
+    successToastKey: 'frontend:crawl_report_page.toast_queued',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_queued');
         const request = requestProfile(event.payload);
         if (request !== null) {
             _reloadSummary(ctx, request.id);
@@ -149,13 +144,13 @@ export const crawlQueueTickOp = createAsyncOp<CrawlJobQueuedResponse>({
 
 export const crawlDomainRunOp = createAsyncOp<CrawlDomainRunResponse>({
     name: 'search/crawl_domain_run',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_domains/run_requested',
     restMirror: { method: 'POST', path: '/search/api/v1/crawl/domains/:crawl_domain_id/run' },
+    successToastKey: 'frontend:crawl_report_page.toast_domain_queued',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_domain_queued');
         const request = requestProfile(event.payload);
         if (request === null) {
             return;
@@ -168,13 +163,13 @@ export const crawlDomainRunOp = createAsyncOp<CrawlDomainRunResponse>({
 
 export const crawlProfilePatchOp = createAsyncOp<CrawlProfileWithIndex>({
     name: 'search/crawl_profile_patch',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_profiles/update_requested',
     restMirror: { method: 'PATCH', path: '/search/api/v1/crawl/profiles/:crawl_profile_id' },
+    successToastKey: 'frontend:crawl_report_page.toast_profile_saved',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_profile_saved');
         ctx.dispatch(crawlProfilesLoadOp.events.REQUESTED, {}, { source: 'local' });
         const request = requestProfile(event.payload);
         if (request !== null) {
@@ -185,13 +180,13 @@ export const crawlProfilePatchOp = createAsyncOp<CrawlProfileWithIndex>({
 
 export const crawlDomainCreateOp = createAsyncOp<CrawlDomain>({
     name: 'search/crawl_domain_create',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_domains/create_requested',
     restMirror: { method: 'POST', path: '/search/api/v1/crawl/profiles/:crawl_profile_id/domains' },
+    successToastKey: 'frontend:crawl_report_page.toast_domain_added',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_domain_added');
         const request = requestProfile(event.payload);
         if (request !== null) {
             const listPayload = { crawl_profile_id: request.id };
@@ -203,13 +198,13 @@ export const crawlDomainCreateOp = createAsyncOp<CrawlDomain>({
 
 export const crawlDomainPatchOp = createAsyncOp<CrawlDomain>({
     name: 'search/crawl_domain_patch',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_domains/update_requested',
     restMirror: { method: 'PATCH', path: '/search/api/v1/crawl/domains/:crawl_domain_id' },
+    successToastKey: 'frontend:crawl_report_page.toast_domain_saved',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_domain_saved');
         const request = requestProfile(event.payload);
         if (request !== null) {
             const listPayload = { crawl_profile_id: request.id };
@@ -221,13 +216,13 @@ export const crawlDomainPatchOp = createAsyncOp<CrawlDomain>({
 
 export const crawlDomainDeleteOp = createAsyncOp<null>({
     name: 'search/crawl_domain_delete',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_domains/remove_requested',
     restMirror: { method: 'DELETE', path: '/search/api/v1/crawl/domains/:crawl_domain_id' },
+    successToastKey: 'frontend:crawl_report_page.toast_domain_deleted',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_domain_deleted');
         const request = requestProfile(event.payload);
         if (request !== null) {
             const listPayload = { crawl_profile_id: request.id };
@@ -239,13 +234,13 @@ export const crawlDomainDeleteOp = createAsyncOp<null>({
 
 export const crawlUrlAddOp = createAsyncOp<UpsertStats>({
     name: 'search/crawl_url_add',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_domains/urls_add_requested',
     restMirror: { method: 'POST', path: '/search/api/v1/crawl/domains/:crawl_domain_id/urls' },
+    successToastKey: 'frontend:crawl_report_page.toast_urls_added',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_urls_added');
         const request = requestProfile(event.payload);
         if (request !== null) {
             const listPayload = { crawl_profile_id: request.id };
@@ -257,13 +252,13 @@ export const crawlUrlAddOp = createAsyncOp<UpsertStats>({
 
 export const crawlUrlRecrawlOp = createAsyncOp<CrawlUrl>({
     name: 'search/crawl_url_recrawl',
-    silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
     commandType: 'search/crawl_urls/recrawl_requested',
     restMirror: { method: 'POST', path: '/search/api/v1/crawl/urls/:crawl_url_id/recrawl' },
+    successToastKey: 'frontend:crawl_report_page.toast_url_recrawl',
+    errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        _toast(ctx, 'frontend:crawl_report_page.toast_url_recrawl');
         const request = requestProfile(event.payload);
         if (request !== null) {
             const listPayload = { crawl_profile_id: request.id };

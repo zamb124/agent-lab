@@ -98,7 +98,7 @@ export function listTerminalEndPorts(nodeId: string, node: any, edges: any, node
     }
     const outgoing = asArray(edges).filter((edge) => isRenderableOutgoingEdge(edge, nodeId, nodes));
 
-    if (node.type === 'reflection') {
+    if (node.node_type === 'reflection') {
         const policy = isPlainObject(node.critic_policy) ? node.critic_policy : null;
         const exits = listReflectionExits(policy);
         const exitIds = exits.map((item: any) => item.id);

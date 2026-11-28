@@ -435,7 +435,6 @@ export class GeoRouteLabPage extends PlatformPage {
                 <platform-breadcrumbs></platform-breadcrumbs>
             </div>
             <page-header
-                dense
                 title=${this.t('route_lab.header_title')}
             ></page-header>
             <div class="map-wrap">

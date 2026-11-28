@@ -11,7 +11,8 @@
  * Отправка/редактирование — отдельные `createAsyncOp` фабрики:
  * `useOp('sync/messages_send')`, `useOp('sync/messages_edit')`.
  * Локальный optimistic-state — slice `sync/messages_store`
- * (`useSlice('sync/messages_store').addOptimistic / failOptimistic / setReplyMode / setEditMode`).
+ * (`useSlice('sync/messages_store').addOptimistic / setReplyMode / setEditMode`).
+ * Отказ отправки пишет `messagesSendOp`: `run()` резолвится и при ошибке транспорта.
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
@@ -49,13 +50,6 @@ function isSyncChannelsState(value: unknown): value is SyncChannelsSlice {
 
 function eventRecord(event: PlatformEvent): Record<string, unknown> | null {
     return isPlainRecord(event.payload) ? event.payload : null;
-}
-
-function caughtMessage(err: unknown): string | null {
-    if (!isPlainRecord(err) || typeof err.message !== 'string' || err.message === '') {
-        return null;
-    }
-    return err.message;
 }
 
 function composerTextarea(root: ParentNode): HTMLTextAreaElement | null {
@@ -135,6 +129,7 @@ export class SyncMessageComposer extends PlatformElement {
             justify-content: center;
         }
         .mode-bar .cancel:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
+        .mode-bar .cancel:disabled { opacity: 0.35; cursor: not-allowed; }
         .pill {
             display: flex;
             align-items: center;
@@ -343,6 +338,14 @@ export class SyncMessageComposer extends PlatformElement {
             max-width: calc(100dvw - var(--platform-safe-left) - var(--platform-safe-right) - 16px);
         }
         .warn { color: var(--error); font-size: var(--text-xs); padding: 0 var(--space-3); }
+        .edit-error {
+            color: var(--error);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+            margin-top: 4px;
+            padding: 0 var(--space-3);
+            border-left: 3px solid transparent;
+        }
     `;
     private _sendOp: OpController;
     private _editOp: OpController;
@@ -404,19 +407,7 @@ export class SyncMessageComposer extends PlatformElement {
         const body: Record<string, unknown> = { contents: pending.contents, local_id: p.localId };
         if (typeof pending.thread_id === 'string') body.thread_id = pending.thread_id;
         if (typeof pending.parent_message_id === 'string') body.parent_message_id = pending.parent_message_id;
-        try {
-            await this._sendOp.run({ channel_id: p.channelId, body });
-        } catch (err) {
-            const message = caughtMessage(err);
-            const errorMessage = message === null
-                ? this.t('composer.send_failed_default')
-                : message;
-            this._store.failOptimistic({
-                channelId: p.channelId,
-                localId: p.localId,
-                message: errorMessage,
-            });
-        }
+        await this._sendOp.run({ channel_id: p.channelId, body });
     }
 
     _onReplyMode(event: PlatformEvent) {
@@ -731,6 +722,18 @@ export class SyncMessageComposer extends PlatformElement {
         return slice.editMessageId;
     }
 
+    _editFailure(): string | null {
+        const editId = this._editMessageId();
+        if (editId === null) return null;
+        const error = this._editOp.error;
+        if (error === null || error === '') return null;
+        const request = this._editOp.state.lastRequest;
+        const payload = request !== null && isPlainRecord(request.payload) ? request.payload : null;
+        const messageId = payload !== null && typeof payload.message_id === 'string' ? payload.message_id : '';
+        if (messageId !== editId) return null;
+        return error;
+    }
+
     _cancelMode() {
         this._store.setReplyMode({ messageId: null });
         this._store.setEditMode({ messageId: null });
@@ -749,11 +752,12 @@ export class SyncMessageComposer extends PlatformElement {
 
         const editId = this._editMessageId();
         if (editId) {
-            await this._editOp.run({
+            const saved = await this._editOp.run({
                 channel_id: this.channelId,
                 message_id: editId,
                 body: { contents: [{ type: 'text/plain', data: { body: text }, order: 0 }] },
             });
+            if (saved === null) return;
             this._cancelMode();
             return;
         }
@@ -808,24 +812,10 @@ export class SyncMessageComposer extends PlatformElement {
             channelId: this.channelId,
             item: optimisticItem,
         });
-
-        try {
-            await this._sendOp.run({ channel_id: this.channelId, body });
-        } catch (err) {
-            const message = caughtMessage(err);
-            const errorMessage = message === null
-                ? this.t('composer.send_failed_default')
-                : message;
-            this._store.failOptimistic({
-                channelId: this.channelId,
-                localId,
-                message: errorMessage,
-            });
-        }
-
         this._draft = '';
         this._attachments = [];
         if (reply) this._store.setReplyMode({ messageId: null });
+        await this._sendOp.run({ channel_id: this.channelId, body });
         this.updateComplete.then(() => {
             const ta = composerTextarea(this.renderRoot);
             this._autoResize(ta);
@@ -848,12 +838,17 @@ export class SyncMessageComposer extends PlatformElement {
                 </div>
             ` : ''}
             ${editing ? html`
-                <div class="mode-bar">
-                    <span>${this.t('composer.editing')}</span>
-                    <button class="cancel" @click=${this._cancelMode} title=${this.t('composer.cancel')}>
+                <div class="mode-bar" aria-busy=${this._editOp.busy ? 'true' : 'false'}>
+                    <span>${this._editOp.busy ? this.t('composer.edit_pending') : this.t('composer.editing')}</span>
+                    <button class="cancel" @click=${this._cancelMode} title=${this.t('composer.cancel')} ?disabled=${this._editOp.busy}>
                         <platform-icon name="close" size="14"></platform-icon>
                     </button>
                 </div>
+                ${(() => {
+                    const failure = this._editFailure();
+                    if (failure === null) return '';
+                    return html`<div class="edit-error" role="alert">${this.t('composer.edit_failed', { error: failure })}</div>`;
+                })()}
             ` : ''}
             ${this._attachments.length > 0 ? html`
                 <div class="attachments">
@@ -946,12 +941,15 @@ export class SyncMessageComposer extends PlatformElement {
                         ><platform-icon name="stop" size="20"></platform-icon></button>`;
                     }
                     if (hasContent) {
+                        const editBusy = editing !== null && this._editOp.busy;
+                        const sendLabel = editBusy ? this.t('composer.edit_pending') : this.t('composer.action_send');
                         return html`<button
                             class="send"
                             @click=${this._send}
-                            ?disabled=${overLimit}
-                            title=${this.t('composer.action_send')}
-                            aria-label=${this.t('composer.action_send')}
+                            ?disabled=${overLimit || editBusy}
+                            aria-busy=${editBusy ? 'true' : 'false'}
+                            title=${sendLabel}
+                            aria-label=${sendLabel}
                         ><platform-icon name="send" size="20"></platform-icon></button>`;
                     }
                     return html`<button

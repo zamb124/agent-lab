@@ -23,6 +23,7 @@ from apps.crm.models.entity_type import EntityType
 from apps.flows.src.services.flows_loader import load_flows_to_db
 from apps.flows.src.state import ExecutionState
 from core.authz.models import AuthzObject
+from core.config import get_settings
 from core.config.models import MailConfig, MailTlsConfig
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
@@ -63,6 +64,7 @@ def _mail_service(di) -> MailService:
             )
         ),
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

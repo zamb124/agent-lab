@@ -141,6 +141,7 @@ async def sandbox_codegen(
     model: str = "",
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     capability_language = language
     if capability_language not in _LANGUAGES:
@@ -151,7 +152,7 @@ async def sandbox_codegen(
     # Unrestricted token: сгенерированный код вызывает любые capabilities — как у RemoteCodeRunner.
     execution_context = capability_execution_context(state)
     wall_time = int(get_flows_settings().node_execution_wall_time_cap_seconds)
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="sandbox.codegen",
@@ -185,17 +186,13 @@ async def sandbox_codegen(
             interface=current_flow_interface(),
         )
     if result.get("interrupted"):
-        interrupt = require_json_object(
-            result.get("interrupt"), "sandbox_codegen.interrupt"
-        )
+        interrupt = require_json_object(result.get("interrupt"), "sandbox_codegen.interrupt")
         correlation_id = interrupt.get("correlation_id")
         raise FlowInterrupt(
             body=parse_interrupt_body_from_external_dict(
                 require_json_object(interrupt.get("body"), "sandbox_codegen.interrupt.body")
             ),
-            correlation_id=uuid.UUID(correlation_id)
-            if isinstance(correlation_id, str)
-            else None,
+            correlation_id=uuid.UUID(correlation_id) if isinstance(correlation_id, str) else None,
         )
     return {
         "success": True,

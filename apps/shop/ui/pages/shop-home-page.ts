@@ -38,7 +38,7 @@ export class ShopHomePage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; height: 100%; overflow-y: auto; }
-            .wrap { padding: var(--space-5) var(--space-6); }
+            .wrap { padding: var(--island-page-inset); }
             h1 { margin: 0 0 var(--space-1); font-size: var(--text-2xl); color: var(--text-primary); }
             .sub { color: var(--text-tertiary); font-size: var(--text-sm); margin-bottom: var(--space-5); }
             .grid {

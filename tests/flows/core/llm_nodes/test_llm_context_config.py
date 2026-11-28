@@ -10,7 +10,7 @@ from core.llm_context import LLMContextPatch
 def test_llm_node_context_config_is_a_simple_strict_patch() -> None:
     node = NodeConfig(
         node_id="agent",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Agent",
         prompt="Answer briefly",
         llm_context=LLMContextPatch(profile="agent", memory="node"),
@@ -31,7 +31,7 @@ def test_resource_node_rejects_llm_context_surface() -> None:
     with pytest.raises(ValueError, match="llm_context"):
         NodeConfig(
             node_id="resource",
-            type=NodeType.RESOURCE,
+            node_type=NodeType.RESOURCE,
             name="Resource",
             llm_context=LLMContextPatch(profile="compact"),
         )
@@ -41,7 +41,7 @@ def test_datasource_node_rejects_llm_context_surface() -> None:
     with pytest.raises(ValueError, match="llm_context"):
         NodeConfig(
             node_id="ds",
-            type=NodeType.DATASOURCE,
+            node_type=NodeType.DATASOURCE,
             name="Postgres",
             connector_id="postgres",
             llm_context=LLMContextPatch(profile="compact"),

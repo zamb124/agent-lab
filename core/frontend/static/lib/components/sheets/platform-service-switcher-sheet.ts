@@ -214,7 +214,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 font-weight: var(--font-semibold);
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.08em;
+                letter-spacing: var(--tracking-wide);
                 margin: 0 0 var(--space-2);
             }
 

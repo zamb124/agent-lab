@@ -6,5 +6,6 @@
     "create": "Create",
     "close": "Close",
     "loading": "Loading...",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "action_failed": "Failed: {detail}"
 }

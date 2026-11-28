@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 from datetime import UTC, datetime
 
 import pytest
@@ -29,6 +28,7 @@ from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.search.index_models import SearchIndexDefinition
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from tests.fixtures.llm_runtime import make_test_llm_runtime
 from tests.fixtures.taskiq_capture import taskiq_task_name
 
 _LONG_HTML = (
@@ -77,7 +77,7 @@ async def test_layer1_enqueues_enrich_only_when_llm_enabled(
     now = datetime.now(UTC)
     crawl_config = get_search_settings().crawl.model_copy(update={"politeness_enabled": False})
     job = await CrawlJob.start(profile_id, "manual", None)
-    rag_client = RagClient()
+    rag_client = RagClient(ServiceClient())
     namespace_id = f"{search_index_id}:ns"
     namespace_created = False
     stored_id: str | None = None
@@ -128,7 +128,7 @@ async def test_layer1_enqueues_enrich_only_when_llm_enabled(
                 browser_fetch_client=BrowserFetchClient(ServiceClient()),
                 browser_fetch_timeout_seconds=crawl_config.browser_fetch_timeout_seconds,
             ),
-            page_enrichment_service=CrawlPageEnrichmentService(crawl_config.enrichment, make_test_billing_service()),
+            page_enrichment_service=CrawlPageEnrichmentService(crawl_config.enrichment, make_test_llm_runtime()),
             politeness_service=CrawlPolitenessService(
                 redis_client=RedisClient(get_settings().database.redis_url),
                 crawl_config=crawl_config,

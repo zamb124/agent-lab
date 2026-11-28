@@ -33,6 +33,7 @@ import { renderMcpServerIcon } from '../_helpers/mcp-server-icon.js';
 import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { isMcpToolRegistryItem, parseMcpToolIdToNodeConfig } from '../_helpers/flows-mcp-tool-registry.js';
 import { buildToolTagGroups } from '../_helpers/flows-tool-tag-groups.js';
+import { isLocalToolId } from '../_helpers/flows-tool-visual.js';
 import { fetchToolsAllPage, TAG_GROUPS_PAGE_LIMIT, TOOLS_ALL_PAGE_LIMIT } from '../_helpers/flows-tools-all-pages.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
@@ -756,6 +757,12 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             .tag-tool-chip[data-kind='tool'] {
                 background: var(--accent-subtle);
                 color: var(--accent);
+            }
+            .tag-tool-chip[data-kind='device'] {
+                background: color-mix(in srgb, var(--success) 18%, var(--glass-tint-medium));
+                color: var(--success);
+                outline: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+                outline-offset: -1px;
             }
             .tag-tool-chip[data-kind='effect'] {
                 background: color-mix(in srgb, var(--accent) 14%, var(--glass-tint-medium));
@@ -2381,6 +2388,9 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                     ${desc.length > 0 ? html`<div class="tag-tool-desc">${desc}</div>` : nothing}
                     <div class="tag-tool-meta">
                         <span class="tag-tool-chip" data-kind=${kind}>${chipLabel}</span>
+                        ${isLocalToolId(toolId)
+                            ? html`<span class="tag-tool-chip" data-kind="device" title=${this.t('tool_picker_modal.device_chip_hint')}>${this.t('tool_picker_modal.device_chip')}</span>`
+                            : nothing}
                         ${effects.map(
                             (effect: unknown) => html`
                                 <span class="tag-tool-chip" data-kind="effect">${effect}</span>

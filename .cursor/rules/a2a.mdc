@@ -49,6 +49,8 @@ alwaysApply: false
 - Выход: `core.clients.a2a_client.A2AClient` — structured Task/Artifacts/Parts; `send_task` — text Part, `returnImmediately=true`, ожидание terminal через `GetTask`, без чтения Agent Card; `send_message` — готовые Parts, `task_id`, `accepted_output_modes`; `cancel_task`; контекст — signed `X-Platform-Context-*` при `active_company` → `integrations.mdc`. Flow UI поверх — `core.clients.flow_ui_client.FlowUIClient`.
 - `RemoteFlowNode` сохраняет артефакты удалённого агента как есть (URL, Skill ID = `branch_id` → `metadata.branch`, `metadata_template` → `params.metadata`).
 
+- Media type `application/vnd.platform.client-tool-results+json` — батч результатов локальных инструментов клиента; паркинг через `ClientToolsInterrupt` → `desktop.mdc`.
+
 ## Запреты
 
 1. Второй binding или слой совместимости с другой версией протокола в runtime.

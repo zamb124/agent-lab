@@ -7,14 +7,14 @@ from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
-from oxyde.queries.select import Query
 
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject
 
 
 class CRMSuggest(PlatformModel):
-    """Строка ``crm_suggests``. Колонка ключа в базе — ``id``."""
+    """Строка ``crm_suggests``. Ключ — ``suggest_id``."""
 
     __database_alias__: ClassVar[str | None] = "crm"
     __global_model__: ClassVar[bool] = True
@@ -26,7 +26,7 @@ class CRMSuggest(PlatformModel):
             Index(["company_id", "namespace", "status"]),
         ]
 
-    suggest_id: str = DbField(db_pk=True, db_column="id", max_length=100)
+    suggest_id: str = DbField(db_pk=True, max_length=100)
     company_id: str = DbField(max_length=100, db_index=True)
     namespace: str = DbField(max_length=100, db_index=True)
     suggest_type: str = DbField(max_length=32)
@@ -41,9 +41,89 @@ class CRMSuggest(PlatformModel):
         return await cls.objects.create(instance=row)
 
     @classmethod
-    def query_in_company_namespace(cls, company_id: str, namespace: str) -> Query[Self]:
-        """Подсказки компании в namespace. Порядка нет. Пустые поля не проверяются."""
-        return cls.objects.filter(company_id=company_id, namespace=namespace)
+    async def page_by_status_created_at_desc(
+        cls,
+        company_id: str,
+        namespace: str,
+        status: str | None,
+        *,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[CRMSuggest]:
+        """Страница подсказок, ORDER BY created_at DESC. Пустой status не фильтрует."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        rows = cls.objects.filter(company_id=company_id, namespace=namespace)
+        if status is not None and status != "":
+            rows = rows.filter(status=status)
+        total = await rows.count()
+        fetched = await rows.order_by("-created_at").limit(limit).offset(offset).all()
+        items = [CRMSuggest.model_validate(row) for row in fetched]
+        return OffsetPage[CRMSuggest](items=items, total=total, limit=limit, offset=offset)
+
+    @classmethod
+    async def by_suggest_id(
+        cls, company_id: str, namespace: str, suggest_id: str
+    ) -> Self | None:
+        return await cls.objects.filter(
+            company_id=company_id,
+            namespace=namespace,
+            suggest_id=suggest_id,
+        ).get_or_none()
+
+    @classmethod
+    async def latest_for_targets_by_created_at_desc(
+        cls,
+        *,
+        company_id: str,
+        namespace: str,
+        suggest_type: str,
+        target_entity_ids: list[str],
+        statuses: list[str],
+    ) -> Self | None:
+        """Последняя подсказка с этими целями, ORDER BY created_at DESC."""
+        if len(statuses) == 0:
+            raise ValueError("statuses are required")
+        return await (
+            cls.objects.filter(
+                company_id=company_id,
+                namespace=namespace,
+                suggest_type=suggest_type,
+                target_entity_ids=target_entity_ids,
+                status__in=statuses,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+
+    @classmethod
+    async def list_for_target_batches_by_created_at_desc(
+        cls,
+        *,
+        company_id: str,
+        namespace: str,
+        suggest_type: str,
+        target_entity_ids_batches: list[list[str]],
+        statuses: list[str],
+    ) -> list[Self]:
+        """Подсказки по наборам целей, ORDER BY created_at DESC."""
+        if len(statuses) == 0:
+            raise ValueError("statuses are required")
+        if len(target_entity_ids_batches) == 0:
+            raise ValueError("target batches are required")
+        return await (
+            cls.objects.filter(
+                company_id=company_id,
+                namespace=namespace,
+                suggest_type=suggest_type,
+                target_entity_ids__in=target_entity_ids_batches,
+                status__in=statuses,
+            )
+            .order_by("-created_at")
+            .all()
+        )
 
     @classmethod
     async def mark_status(

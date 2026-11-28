@@ -52,7 +52,7 @@ async def crm_reembed_stale_documents_tick(
                 company_id=cid,
                 namespace=ALL_NAMESPACES_TASK_KEY,
                 user_id="system",
-                data={
+                payload={
                     "schedule_task_id": schedule_task_id,
                     "chunks_reembedded": cnt,
                     "skipped": result["skipped"],

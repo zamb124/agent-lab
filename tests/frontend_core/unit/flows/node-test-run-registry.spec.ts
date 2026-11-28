@@ -32,7 +32,7 @@ function ragBindCtx(overrides: Record<string, unknown> = {}) {
             branchData: {
                 resources: {
                     r1: {
-                        type: 'rag',
+                        resource_type: 'rag',
                         name: 'RAG',
                         config: {
                             namespace: 'kb-support',
@@ -92,7 +92,7 @@ describe('node test-run registry', () => {
                 branchData: {
                     resources: {
                         r1: {
-                            type: 'rag',
+                            resource_type: 'rag',
                             name: 'RAG',
                             config: {
                                 namespace: 'kb-support',
@@ -149,7 +149,7 @@ describe('node test-run registry', () => {
             editorState: {
                 branchData: {
                     resources: {
-                        r1: { type: 'rag', name: 'RAG', config: { default_top_k: 5 } },
+                        r1: { resource_type: 'rag', name: 'RAG', config: { default_top_k: 5 } },
                     },
                 },
             },
@@ -161,7 +161,7 @@ describe('node test-run registry', () => {
             editorState: {
                 branchData: {
                     resources: {
-                        r1: { type: 'rag', name: 'RAG', config: { namespace: 'kb-support' } },
+                        r1: { resource_type: 'rag', name: 'RAG', config: { namespace: 'kb-support' } },
                     },
                 },
             },
@@ -173,7 +173,7 @@ describe('node test-run registry', () => {
             editorState: {
                 branchData: {
                     resources: {
-                        r1: { type: 'llm', name: 'LLM', config: { namespace: 'kb-support', default_top_k: 5 } },
+                        r1: { resource_type: 'llm', name: 'LLM', config: { namespace: 'kb-support', default_top_k: 5 } },
                     },
                 },
             },
@@ -325,7 +325,7 @@ describe('ragSearchTestRunHandler view model and run', () => {
                     branchData: {
                         resources: {
                             r1: {
-                                type: 'rag',
+                                resource_type: 'rag',
                                 name: 'RAG',
                                 config: { namespace: 'kb-support', default_top_k: 8 },
                             },
@@ -374,7 +374,7 @@ describe('uniquePinnedResourceType', () => {
     it('returns rag for a single inline branch resource', () => {
         const resourceType = uniquePinnedResourceType(
             { resources: { r1: { resource_id: 'r1' } } },
-            { branchData: { resources: { r1: { type: 'rag', config: { namespace: 'kb-1' } } } } },
+            { branchData: { resources: { r1: { resource_type: 'rag', config: { namespace: 'kb-1' } } } } },
             [],
         );
         expect(resourceType).toBe('rag');
@@ -399,8 +399,8 @@ describe('uniquePinnedResourceType', () => {
             {
                 branchData: {
                     resources: {
-                        r1: { type: 'rag', config: { namespace: 'kb-1' } },
-                        r2: { type: 'llm', config: {} },
+                        r1: { resource_type: 'rag', config: { namespace: 'kb-1' } },
+                        r2: { resource_type: 'llm', config: {} },
                     },
                 },
             },
@@ -415,8 +415,8 @@ describe('uniquePinnedResourceType', () => {
             {
                 branchData: {
                     resources: {
-                        r1: { type: 'rag', config: { namespace: 'kb-1' } },
-                        r2: { type: 'rag', config: { namespace: 'kb-2' } },
+                        r1: { resource_type: 'rag', config: { namespace: 'kb-1' } },
+                        r2: { resource_type: 'rag', config: { namespace: 'kb-2' } },
                     },
                 },
             },
@@ -438,7 +438,7 @@ describe('codeExecuteTestRunHandler', () => {
                 throw new Error('toast must not run');
             },
             _stateValue: () => '{"content":null}',
-            _nodeConfigForPayload: () => ({ type: 'code', code: 'async def run(args, state):\n    return state\n' }),
+            _nodeConfigForPayload: () => ({ node_type: 'code', code: 'async def run(args, state):\n    return state\n' }),
             _flowEditor: {
                 setPreviewExecutionState: () => undefined,
                 recordDataflowObservation: () => undefined,

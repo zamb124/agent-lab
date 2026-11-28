@@ -289,7 +289,7 @@ class TestSubflowInterruptE2E:
             flow_id=flow_id,
             name="Child Agent with Code Interrupt",
             entry="ask_name_node",
-            nodes={"ask_name_node": {"type": "code", "code": code_with_interrupt}},
+            nodes={"ask_name_node": {"node_type": "code", "code": code_with_interrupt}},
             edges=[{"from_node": "ask_name_node", "to_node": None}],
         )
         await FlowConfig.create_version(flow_config)
@@ -309,7 +309,7 @@ class TestSubflowInterruptE2E:
             flow_id=flow_id,
             name="Parent Agent with Subflow",
             entry="call_child",
-            nodes={"call_child": {"type": "flow", "flow_id": child_agent_with_code_interrupt}},
+            nodes={"call_child": {"node_type": "flow", "flow_id": child_agent_with_code_interrupt}},
             edges=[{"from_node": "call_child", "to_node": None}],
         )
         await FlowConfig.create_version(flow_config)
@@ -401,7 +401,7 @@ class TestSubflowInterruptE2E:
             entry="react_main",
             nodes={
                 "react_main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты агент который спрашивает имя пользователя. Используй ask_user для вопроса.",
                     "tools": [
                         {
@@ -441,12 +441,12 @@ class TestSubflowInterruptE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты главный агент. Для приветствия пользователя вызови child_agent.",
                     "tools": [
                         {
                             "tool_id": "child_agent",
-                            "type": "llm_node",
+                            "node_type": "llm_node",
                             "name": "Child Agent",
                             "description": "Агент для приветствия пользователей",
                             "parameters_schema": {

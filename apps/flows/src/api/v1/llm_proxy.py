@@ -44,13 +44,12 @@ async def _run_chat_completions(
         flow_factory=di.flow_factory,
         tool_registry=di.tool_registry,
         projection_service=di.a2a_task_projection_service,
-        shared_storage=di.shared_storage,
         channel_registry=di.channel_registry,
         mail_service=di.mail_service,
         flow_ui_share_service=di.flow_ui_share_service,
         hitl_conversation_service=di.hitl_conversation_service,
         files_service=di.files_service,
-        billing_service=di.billing_service,
+        llm_runtime=di.llm_runtime,
     )
 
 
@@ -103,8 +102,9 @@ async def llm_proxy_images_generations(
     _ = require_context()
     return await dispatch_images_generations(
         body=body,
-        shared_storage=di.shared_storage,
-        billing_service=di.billing_service,
+        files_service=di.files_service,
+        llm_runtime=di.llm_runtime,
+        image_gen=di.image_gen,
     )
 
 
@@ -201,8 +201,9 @@ async def llm_proxy_onlyoffice_proxy(
         images_body = OpenAIImagesGenerationsRequest.model_validate(payload)
         return await dispatch_images_generations(
             body=images_body,
-            shared_storage=di.shared_storage,
-            billing_service=di.billing_service,
+            files_service=di.files_service,
+            llm_runtime=di.llm_runtime,
+            image_gen=di.image_gen,
         )
 
     raise WsCommandError(

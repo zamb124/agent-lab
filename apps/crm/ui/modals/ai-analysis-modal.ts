@@ -50,13 +50,11 @@ import type {
     OpController,
     ResourceController,
 } from '@platform/lib/base/use-resource.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
 
 const ENTITIES_NAME = 'crm/entities';
 const ENTITY_TYPES_NAME = 'crm/entity_types';
 const REL_TYPES_NAME = 'crm/relationship_types';
 const ANALYZE_OP = 'crm/note_analyze_start';
-const DRAFT_SAVE_OP = 'crm/note_analysis_draft_save';
 const DRAFT_DISCARD_OP = 'crm/note_analysis_draft_discard';
 const APPLY_ERROR_DISMISS_OP = 'crm/note_analysis_error_dismiss';
 const DRAFT_REPAIR_OP = 'crm/note_analysis_draft_repair';
@@ -593,8 +591,16 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 align-items: center;
             }
             .submit-error {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--space-2);
+                max-width: 420px;
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
                 color: var(--error);
                 font-size: var(--text-sm);
+                line-height: 1.35;
             }
 
             .btn {
@@ -775,7 +781,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
         this._entityTypes = this.useResource(ENTITY_TYPES_NAME, { autoload: false });
         this._relationshipTypes = this.useResource(REL_TYPES_NAME, { autoload: true });
         this._analyzeOp = this.useOp(ANALYZE_OP);
-        this._draftSaveOp = this.useOp(DRAFT_SAVE_OP);
+        this._draftSaveOp = this.useOp('crm/note_analysis_draft_save');
         this._draftDiscardOp = this.useOp(DRAFT_DISCARD_OP);
         this._applyErrorDismissOp = this.useOp(APPLY_ERROR_DISMISS_OP);
         this._draftRepairOp = this.useOp(DRAFT_REPAIR_OP);
@@ -829,13 +835,6 @@ export class CRMAiAnalysisModal extends PlatformModal {
             this._showDraftRelComposer = false;
             this._saveError = '';
             this._entities.get(this.noteId);
-        });
-        this.useEvent(this._draftSaveOp.op.events.FAILED, (event) => {
-            const payload = event && event.payload;
-            const message = _isObject(payload) && typeof payload.message === 'string'
-                ? payload.message
-                : this.t('ai_analysis_modal.err_save');
-            this._saveError = message;
         });
         this.useEvent(this._draftDiscardOp.op.events.SUCCEEDED, () => {
             this._pendingRemoveEntityIds = [];
@@ -1519,6 +1518,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
 
         this._attrValidationErrorsById = nextErrors;
         if (Object.keys(nextErrors).length === 0) {
+            this._saveError = '';
             return true;
         }
         this._attrsExpandedIds = Array.from(expanded);
@@ -2860,12 +2860,19 @@ export class CRMAiAnalysisModal extends PlatformModal {
         const discarding = this._draftDiscardOp.busy;
         const dismissingErr = this._applyErrorDismissOp.busy;
         const footerBusy = analyzing || savingPending || discarding || dismissingErr;
+        const transportError = this._draftSaveOp.error;
+        const shownError = transportError !== null ? transportError : this._saveError;
 
         return html`
             <div class="footer-actions">
                 <div class="left">
-                    ${this._saveError.length > 0
-                        ? html`<span class="submit-error">${this._saveError}</span>`
+                    ${shownError.length > 0
+                        ? html`
+                            <span class="submit-error" role="alert">
+                                <platform-icon name="alert-circle" size="16"></platform-icon>
+                                <span>${shownError}</span>
+                            </span>
+                        `
                         : nothing}
                 </div>
                 <div class="right">
@@ -2889,6 +2896,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                     <button
                                         type="button"
                                         class="btn"
+                                        aria-busy=${savingPending ? 'true' : 'false'}
                                         ?disabled=${footerBusy}
                                         @click=${() => this._onSavePending()}
                                     >

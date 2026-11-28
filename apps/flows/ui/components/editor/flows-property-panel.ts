@@ -2,7 +2,7 @@
  * flows-property-panel — слот для активного редактора ноды.
  *
  * Читает selectedNodeId, skillsData, variables, previewExecutionState из
- * useOp('flows/editor'). Маршрутизирует по `node.type` (NodeType enum).
+ * useOp('flows/editor'). Маршрутизирует по `node.node_type` (NodeType enum).
  *
  * Действия от base-node-editor:
  *   - 'change' { nodeId, patch } → updateBranchData(смёржить node)
@@ -30,7 +30,7 @@ function nodeLabel(id: string, node: unknown): { id: string; name: string; type:
     }
     const nameValue = node.name;
     const name = typeof nameValue === 'string' && nameValue.length > 0 ? nameValue : id;
-    return { id, name, type: asString(node.type) };
+    return { id, name, type: asString(node.node_type) };
 }
 
 export class FlowsPropertyPanel extends PlatformElement {
@@ -116,7 +116,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         if (!this.flowId) return;
         const skillsData = this._editor.state.branchData;
         const node = nodeMap(skillsData)[nodeId];
-        if (isPlainObject(node) && node.type === 'code_agent') {
+        if (isPlainObject(node) && node.node_type === 'code_agent') {
             const catalogId = typeof node.catalog_id === 'string' ? node.catalog_id : '';
             await this._codeAgentDelete.run({
                 flow_id: this.flowId,

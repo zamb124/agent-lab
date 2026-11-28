@@ -178,8 +178,7 @@ def _dump_model(value: BaseModel, *, operation: str) -> JsonObject:
     return require_json_object(value.model_dump(mode="json"), operation)
 
 
-async def _rag_method_call(method: str, args: BaseModel) -> JsonValue:
-    client = RagClient()
+async def _rag_method_call(client: RagClient, method: str, args: BaseModel) -> JsonValue:
     if method == "create_namespace" and isinstance(args, RagCreateNamespaceArgs):
         return await client.create_namespace(
             args.name,
@@ -267,7 +266,7 @@ async def _rag_method_call(method: str, args: BaseModel) -> JsonValue:
     raise ValueError(f"Unsupported rag capability invoke: {method}")
 
 
-async def invoke_rag_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_rag_client(client: RagClient, method: str, kwargs: JsonObject) -> JsonValue:
     """Parse kwargs with the method's model and call RagClient (Context must be active)."""
     args_model = rag_args_model_for(method)
     try:
@@ -275,6 +274,6 @@ async def invoke_rag_client(method: str, kwargs: JsonObject) -> JsonValue:
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     try:
-        return await _rag_method_call(method, args)
+        return await _rag_method_call(client, method, args)
     except ServiceClientError as exc:
         raise ValueError(str(exc)) from exc

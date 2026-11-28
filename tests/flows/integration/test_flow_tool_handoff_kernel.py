@@ -77,7 +77,7 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
             flow_id=child_flow_id,
             name="Профильный консультант",
             entry="done",
-            nodes={"done": {"type": "channel", "channel": "email", "action": "send"}},
+            nodes={"done": {"node_type": "channel", "channel": "email", "action": "send"}},
             edges=[Edge(from_node="done", to_node=None)],
         )
     )

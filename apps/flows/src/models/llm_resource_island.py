@@ -39,7 +39,7 @@ def is_llm_resource_island_dict(
     merged_branch_resources: Mapping[str, ResourceReferenceInput],
 ) -> bool:
     """merged_branch_resources — flow+skill ресурсы по ключам (dict или ResourceReference)."""
-    if node.get("type") != "resource":
+    if node.get("node_type") != "resource":
         return False
     nr = node.get("resources")
     if not isinstance(nr, dict) or len(nr) != 1:
@@ -47,7 +47,7 @@ def is_llm_resource_island_dict(
     resources = require_json_object(nr, "resource_node.resources")
     ((bind_key, ref_raw),) = resources.items()
     ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else None
-    inline_t = ref.type if ref is not None else None
+    inline_t = ref.resource_type if ref is not None else None
     if inline_t is not None:
         return _type_str(inline_t) == ResourceType.LLM.value
     rid = ref.resource_id if ref is not None else None
@@ -56,11 +56,11 @@ def is_llm_resource_island_dict(
         return False
     br = merged_branch_resources[lookup]
     if isinstance(br, ResourceReference):
-        if br.type is None:
+        if br.resource_type is None:
             return False
-        return br.type == ResourceType.LLM
+        return br.resource_type == ResourceType.LLM
     br_ref = ResourceReference.model_validate(br)
-    return _type_str(br_ref.type) == ResourceType.LLM.value
+    return _type_str(br_ref.resource_type) == ResourceType.LLM.value
 
 
 def resource_node_has_non_empty_llm(node: JsonObject) -> bool:
@@ -101,7 +101,7 @@ def validate_llm_resource_islands_in_graph(
         merged.update(dict(skill_resources))
     island_ids = llm_resource_island_node_ids(nodes, merged)
     for nid, n in nodes.items():
-        if n.get("type") != "resource":
+        if n.get("node_type") != "resource":
             continue
         if not is_llm_resource_island_dict(n, merged) and resource_node_has_non_empty_llm(n):
             raise ValueError(
@@ -150,7 +150,7 @@ def _patch_llm_dict_into_bucket(
     if not patch_dict:
         return
     if ref.is_inline:
-        if ref.type != ResourceType.LLM:
+        if ref.resource_type != ResourceType.LLM:
             return
         base = merge_llm_resource_config_with_patch(
             LLMResourceConfig.model_validate(ref.config or {}),

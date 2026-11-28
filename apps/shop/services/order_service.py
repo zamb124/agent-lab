@@ -68,6 +68,7 @@ from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
+from core.pagination import OffsetPage
 from core.request_scope import CustomerScope
 from core.tasks import enqueue
 from core.types import JsonObject
@@ -119,6 +120,15 @@ _ALLOWED_TRANSITIONS: dict[ShopOrderStatus, frozenset[ShopOrderStatus]] = {
 }
 
 
+@dataclass(slots=True)
+class CustomerOrderHistory:
+    """Окно заказов покупателя и пачка витрин с позициями этого окна."""
+
+    page: OffsetPage[ShopOrder]
+    shops: dict[str, Shop]
+    items_by_order: dict[str, list[ShopOrderItem]]
+
+
 class ShopOrderService:
     """Заказы витрины: приём анонимного заказа и жизненный цикл для владельца."""
 
@@ -138,7 +148,7 @@ class ShopOrderService:
 
     def _geo(self, shop: Shop) -> GeoClient:
         """GeoClient от имени компании витрины — для анонимных вызовов покупателя."""
-        return GeoClient(http=self._service_client, company_id=shop.company_id)
+        return GeoClient(self._service_client, company_id=shop.company_id)
 
     async def _resolve_point(
         self, shop: Shop, *, address: str, lat: float | None, lng: float | None
@@ -677,12 +687,10 @@ class ShopOrderService:
         status: ShopOrderStatus | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[ShopOrder], int]:
-        orders = await ShopOrder.list_by_shop_by_created_desc(
+    ) -> OffsetPage[ShopOrder]:
+        return await ShopOrder.page_by_shop_by_created_at_desc(
             company_shop.shop_id, status=status, limit=limit, offset=offset
         )
-        total = await ShopOrder.count_by_shop(company_shop.shop_id, status=status)
-        return orders, total
 
     async def get_order(self, company_shop: Shop, order_id: str) -> ShopOrder:
         order = await ShopOrder.get_by_id(order_id)
@@ -748,21 +756,23 @@ class ShopOrderService:
         statuses: list[ShopOrderStatus] | None = None,
         limit: int = 30,
         offset: int = 0,
-    ) -> tuple[list[ShopOrder], dict[str, Shop], dict[str, list[ShopOrderItem]], int]:
-        """Сквозная история покупателя: заказы всех витрин + магазины и
-        позиции пачкой (без N+1)."""
-        orders = await ShopOrder.list_by_customer_by_created_desc(
+    ) -> CustomerOrderHistory:
+        """Сквозная история покупателя: окно заказов и пачка витрин с позициями."""
+        page = await ShopOrder.page_by_customer_by_created_at_desc(
             customer_id, statuses=statuses, limit=limit, offset=offset
         )
-        total = await ShopOrder.count_by_customer(customer_id, statuses=statuses)
-        shops = await Shop.list_many_by_ids([o.shop_id for o in orders])
+        shops = await Shop.list_many_by_ids([order.shop_id for order in page.items])
         items = await ShopOrderItem.list_many_by_order_ids(
-            [o.shop_order_id for o in orders]
+            [order.shop_order_id for order in page.items]
         )
         items_by_order: dict[str, list[ShopOrderItem]] = {}
-        for i in items:
-            items_by_order.setdefault(i.order_id, []).append(i)
-        return orders, {s.shop_id: s for s in shops}, items_by_order, total
+        for item in items:
+            items_by_order.setdefault(item.order_id, []).append(item)
+        return CustomerOrderHistory(
+            page=page,
+            shops={shop.shop_id: shop for shop in shops},
+            items_by_order=items_by_order,
+        )
 
     async def customer_order_detail(
         self, customer_id: str, public_code: str

@@ -22,6 +22,7 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.scheduled_task_payload import FlowScheduledTaskPayload
 from apps.flows.src.services.schedule_service import ScheduleService
 from core.clients.scheduler_client import SchedulerClient
+from core.clients.service_client import ServiceClient
 from core.models.identity_models import User
 from core.scheduler.models import PlatformScheduledTask
 
@@ -37,7 +38,7 @@ def require_taskiq_processes(taskiq_worker, taskiq_scheduler):
 @pytest.fixture
 def schedule_service() -> ScheduleService:
     """ScheduleService, как его собирает процесс flows: control-plane scheduler по HTTP."""
-    return ScheduleService(scheduler_client=SchedulerClient())
+    return ScheduleService(scheduler_client=SchedulerClient(ServiceClient()))
 
 
 class TestScheduleService:
@@ -340,7 +341,7 @@ class TestScheduledTaskExecution:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['response'] = f\"Received: {state.get('content', '')}\"\n    return state",
                 }
             },
@@ -395,7 +396,7 @@ class TestScheduledTaskExecution:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                 }
             },

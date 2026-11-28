@@ -1,6 +1,6 @@
 # Агентам: вход в репозиторий
 
-Канон — `.cursor/rules/`: конституция `main.mdc`, взаимодействие `architecture.mdc`, канон самих правил `rules.mdc`, домены — `<домен>.mdc`. Процедуры — `.cursor/skills/`: выравнивание кода под канон — `refactor-engineer`, backend — `backend-engineer`, UI — `frontend-engineer`, прод и релизы — `devops-engineer`, новый сервис — `new-service`, tools — `design-flow-tools`, UI-документация — `documentator`, Figma — `figma-mcp`.
+Канон — `.cursor/rules/`: конституция `main.mdc`, взаимодействие `architecture.mdc`, канон самих правил `rules.mdc`, домены — `<домен>.mdc`. Процедуры — `.cursor/skills/`: выравнивание кода под канон — `refactor-engineer`, backend — `backend-engineer`, UI — `frontend-engineer`, развитие worktracker — `worktracker-evolution`, прод и релизы — `devops-engineer`, новый сервис — `new-service`, tools — `design-flow-tools`, UI-документация — `documentator`, Figma — `figma-mcp`.
 
 ## Поиск по коду
 
@@ -20,3 +20,7 @@
 - `make migrate` — миграции dev-баз.
 - `uv add <pkg>`, `uv sync`, `uv run python <file>` — зависимости и запуск.
 - `make doc`, `make doc-serve` — портал документации.
+
+## Известные ловушки окружения
+
+- На dev-машине выставлены `HTTP_PROXY`/`HTTPS_PROXY`: `reqwest` (Rust) и часть HTTP-клиентов подхватывают их автоматически и гонят даже `127.0.0.1` через удалённый прокси — тесты с локальными мок-серверами падают с `IncompleteMessage`. В тестах клиенты строить с `.no_proxy()`, продакшен-клиент desktop осознанно уважает системный прокси (корпоративные сети).

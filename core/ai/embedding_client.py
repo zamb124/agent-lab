@@ -17,13 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import core.tracing.attributes as trace_attributes
 from core.billing.service import BALANCE_BLOCK_OPERATION_EMBEDDING, BillingService
-from core.config import get_settings
 from core.context import get_context
 from core.http import ProxyStrategy, get_httpx_client
 from core.logging import get_logger
 from core.models.billing_models import UsageType
 from core.platform_brand.resolver import (
     UnknownPlatformDomainError,
+    require_brand_resolver,
     resolve_brand,
     resolve_context_host,
     resolve_public_base_url,
@@ -36,9 +36,9 @@ logger = get_logger(__name__)
 
 def _embedding_openrouter_attribution_headers() -> dict[str, str]:
     host = resolve_context_host()
-    settings = get_settings()
-    primary_domain = settings.primary_platform_domain
-    brand = settings.platform_brands[primary_domain]
+    brand_resolver = require_brand_resolver()
+    primary_domain = brand_resolver.primary_platform_domain
+    brand = brand_resolver.platform_brands[primary_domain]
     referer = f"https://{primary_domain}"
     if host is not None and host.strip() != "":
         normalized = host.strip()

@@ -60,7 +60,7 @@ def _wait_activity_id(state: ExecutionState) -> str:
 
 
 def _make_remote_node(di, url: str, node_config_extra: JsonObject | None = None) -> RemoteFlowNode:
-    config: JsonObject = {"type": "remote_flow", "url": url}
+    config: JsonObject = {"node_type": "remote_flow", "url": url}
     if node_config_extra:
         config.update(node_config_extra)
     return RemoteFlowNode(
@@ -118,7 +118,7 @@ class TestRemoteFlowNode:
     async def test_create_remote_flow_node(self, di):
         """Создание RemoteFlowNode через create_node."""
         node_config: JsonObject = {
-            "type": "remote_flow",
+            "node_type": "remote_flow",
             "url": "http://example.com:8080",
             "branch_id": "custom",
         }
@@ -132,7 +132,7 @@ class TestRemoteFlowNode:
     async def test_create_remote_flow_node_default_skill(self, di):
         """branch_id по умолчанию = 'default'."""
         node_config: JsonObject = {
-            "type": "remote_flow",
+            "node_type": "remote_flow",
             "url": "http://example.com:8080",
         }
         node = await create_node("remote_test", node_config, node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory)
@@ -299,7 +299,7 @@ class TestFlowWithRemoteAgent:
             entry="remote",
             nodes={
                 "remote": {
-                    "type": "remote_flow",
+                    "node_type": "remote_flow",
                     "url": remote_flow_server,
                 }
             },
@@ -346,7 +346,7 @@ class TestFlowWithRemoteAgent:
             entry="prepare",
             nodes={
                 "prepare": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": """
 async def run(args, state):
     state['content'] = state.get('content', '').upper()
@@ -355,7 +355,7 @@ async def run(args, state):
 """
                 },
                 "remote": {
-                    "type": "remote_flow",
+                    "node_type": "remote_flow",
                     "url": remote_flow_server,
                 }
             },
@@ -398,11 +398,11 @@ async def run(args, state):
             entry="remote",
             nodes={
                 "remote": {
-                    "type": "remote_flow",
+                    "node_type": "remote_flow",
                     "url": remote_flow_server,
                 },
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": """
 async def run(args, state):
     response = state.get('response', '')
@@ -561,7 +561,7 @@ class TestRemoteAgentInputMapping:
             entry="prepare",
             nodes={
                 "prepare": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": """
 async def run(args, state):
     state['prepared_query'] = 'Query from function node'
@@ -569,7 +569,7 @@ async def run(args, state):
 """
                 },
                 "remote": {
-                    "type": "remote_flow",
+                    "node_type": "remote_flow",
                     "url": server["url"],
                     "input_mapping": {
                         "content": "@state:prepared_query"

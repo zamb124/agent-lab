@@ -15,24 +15,25 @@ alwaysApply: false
 
 ## Модель
 
-- `UsageRecord` (`usage_id`, `usage_type`, `resource_name`, `quantity`, `cost`, `metadata`); `UsageType` — `core/models/billing_models.py`. `UsageRecord.list_unordered_since(company_id, since) -> list[UsageRecord]` — записи компании с `timestamp` >= `since`. Порядка и `limit` нет. `UsageRecord.admin_search_by_timestamp_desc(*, company_id=None, usage_type=None, resource_name=None, from_time=None, to_time=None, limit=200, offset=0) -> OffsetPage[UsageRecord]` — страница записей, `ORDER BY timestamp DESC`. Фильтры равные `None` не сужают. `limit` вне `1..ADMIN_USAGE_MAX_LIMIT` и `offset < 0` — `ValueError`.
-- `SettlementRulesDocument` (`core/billing/settlement_rules.py`): `application_mode` (`all_matching`/`first_win`), `SettlementRule` (`rule_id`, `match`, `resource_name`, `resource_name_from_span`, `usage_type`, `quantity_from` `const:N`/`attr:<ключ>`, `exclusive_group`, `priority`); хранится per company в `billing:company:{company_id}:settlement_rules_json`.
+- `UsageRecord` (`usage_id`, `usage_type`, `resource_name`, `quantity`, `cost`, `metadata`, `span_id`, `rule_id`); `UsageType` — `core/models/billing_models.py`. Пара `(span_id, rule_id)` уникальна, когда оба заданы: повтор settlement возвращает уже записанный `usage_id`. `UsageRecord.by_span_and_rule(span_id, rule_id)`. `UsageRecord.list_unordered_since(company_id, since) -> list[UsageRecord]` — записи компании с `timestamp` >= `since`. Порядка и `limit` нет. `UsageRecord.admin_search_by_timestamp_desc(*, company_id=None, usage_type=None, resource_name=None, from_time=None, to_time=None, limit=200, offset=0) -> OffsetPage[UsageRecord]` — страница записей, `ORDER BY timestamp DESC`. Фильтры равные `None` не сужают. `limit` вне `1..ADMIN_USAGE_MAX_LIMIT` и `offset < 0` — `ValueError`.
+- `SettlementRulesDocument` (`core/billing/settlement_rules.py`): `application_mode` (`all_matching`/`first_win`), `SettlementRule` (`rule_id`, `match`, `resource_name`, `resource_name_from_span`, `usage_type`, `quantity_from` `const:N`/`attr:<ключ>`, `exclusive_group`, `priority`); документ компании — строка `BillingSettlementRules` (`rules_id` = `company_id`). Платформенный каталог — `rules_id` `platform`.
+- `BillingResourcePrice` (`billing_resource_prices`): `category`, `resource_name`, `amount`. Пустой `company_id` — каталог платформы, иначе override компании. Запись — `BillingService.save_resource_price_catalog`.
 - Дефолтный каталог правил и перечень покрытых `operation_name` — `core/billing/default_settlement_rules.py` (LLM, BYOK `llm:byok`, `flows.llm_resource.*`, embedding, rerank, STT/TTS, LiveKit usage, guest runtime).
-- Прайс: `settings.billing.resource_base_prices` → глобальный override `billing:resource_base_prices_json` → per company `billing:company:{company_id}:resource_base_prices_json` (`get_effective_resource_base_prices_for_company`) × множитель тарифа `DEFAULT_TARIFF_PRICES`/`Company.tariff_plan`. Ключи `billing:` в Storage не получают префикс компании запроса. Ключ ресурса — `category:resource`; категории — `llm`, `embedding`, `livekit`, `guest`, wildcard `*`.
-- Платёж — `Transaction` (`transaction_id`, `payment_provider`, `external_payment_id`, `payment_url`).
+- Прайс: `settings.billing.resource_base_prices` → строки `BillingResourcePrice` платформы (`company_id` пустой) → строки компании (`get_effective_resource_base_prices_for_company`) × множитель тарифа `DEFAULT_TARIFF_PRICES`/`Company.tariff_plan`. Ключ ресурса — `category:resource`; категории — `llm`, `embedding`, `livekit`, `guest`, wildcard `*`.
+- Платёж — `PaymentTransaction` (`payment_transactions`, PK `transaction_id`, `payment_provider`, `external_payment_id`, `payment_url`); история компании — `page_for_company_by_created_at_desc`. Webhook — `PaymentNotification`. Внешняя операция — `ExternalPaymentClaim`, уникальность `(payment_provider, external_payment_id)`. Таблицы глобальные: webhook без сессии плательщика.
 
 ## Канон
 
 1. Платная операция — `traced_operation(..., billing_usage_type=..., billing_resource_name=..., billing_quantity=..., billing_pending_settlement=True)`; `operation_name` обязан совпасть с правилом `default_settlement_rules`, у `resource_name` есть цена.
-2. `record_usage` вызывает только settlement (`core/billing/service.py`); ключ идемпотентности — `billing:settled:{span_id}:{rule_id}`, один `rule_id` на span — один usage.
-3. `span_billing_settlement_tick` (idle, `billing.span_settlement`: `lookback_minutes`, `batch_limit`, `cron`) читает `list_pending_billing_settlement`, правила компании кэшируются на тик; `settle_pending_span_in_job` списывает по совпавшим правилам, без совпадения — warning без списания; пустые правила — `ValueError`; span без `company_id` — ошибка в лог и пропуск.
+2. `record_usage` вызывает только settlement (`core/billing/service.py`); идемпотентность — уникальность `UsageRecord` `(span_id, rule_id)`, один `rule_id` на span — один usage.
+3. `span_billing_settlement_tick` (idle, `billing.span_settlement`: `lookback_minutes`, `batch_limit`, `cron`) читает `list_pending_billing_settlement` и ставит `span_billing_settle` на каждый span. Задача span падает и повторяется брокером. `settle_pending_span_in_job` списывает по совпавшим правилам, без совпадения — warning без списания; пустые правила — `ValueError`. Span с `pending_settlement` без `company_id` не записывается.
 4. Правила компании материализует `load_settlement_rules_document_for_company` (нет ключа — пишет дефолт); старт frontend — `ensure_settlement_rules_materialized_for_all_companies`.
 5. Pre-flight перед платной операцией — `BillingService.require_balance_for_billable_operation(company_id, user_id, operation_code=BALANCE_BLOCK_OPERATION_*, ...)`: `balance <= 0` → `notify_user` + `BillingBalanceBlockedError` (403 `billing_balance_blocked`). Флаги — `billing.balance_enforcement_enabled`, `billing.balance_enforcement_exempt_company_ids` (по умолчанию `system`).
 6. `BillingService` — только через Service Kit DI: recipe `billing_service`, поле `PlatformDi.billing_service` для boundary (`di.billing_service`), иначе конструктор/параметр фабрики (`LLMClient`, `AIEmbeddingClient`, `TextTransformService`, `LiveKitClient`, `GuestFarmService`, `create_llm_*` / `create_embedding_*`, `get_rag_provider`).
 7. LLM (включая vision и image gen) — только `LLMClient.prepare_billing()` + `record_llm_client_response` (`core/clients/llm/billing.py`); call-site pre-flight и span не пишет; HTTP streaming proxy вызывает `prepare_billing()` до `StreamingResponse`; BYOK (`cost_origin=company`) pre-flight не делает.
 8. Фоновые операции без пользователя (reembed RAG) — `company_may_incur_billable_operation_charge(company_id)` вместо pre-flight с уведомлением.
 9. Voice: pre-flight `BALANCE_BLOCK_OPERATION_SPEECH` при открытии сессии; STT/TTS — `record_stt_usage_span`/`record_tts_usage_span` (`core/billing/speech_usage.py`); TTS считается по тексту после pronunciation pipeline → `voice.mdc`.
-10. OpenRouter: при `provider_reported_cost > 0` `LLMClient` пишет `platform.billing.settlement_quantity_rub` = `round(USD × курс ЦБ)`; правило `llm_openrouter_usd_to_rub` (`first_win`) списывает `billing:rub`; без USD — правило по токенам. Курс — `core/billing/cbr_rate_provider.py` (обновление каждые 5 минут).
+10. OpenRouter: при `provider_reported_cost > 0` `LLMClient` пишет `platform.billing.settlement_quantity_rub` = `round(USD × курс ЦБ)`; правило `llm_openrouter_usd_to_rub` (`first_win`) списывает `billing:rub`; без USD — правило по токенам. Курс — `ExchangeRate.latest_for_pair_by_fetched_at_desc` (`USD`/`RUB`); нет строки или съём старше `billing.cbr_rate_max_age_hours` — `ValueError`. Снимает задача idle `cbr_rate_refresh` (`billing.cbr_refresh_cron`).
 11. Pre-flight не заменяет settlement: usage выполненной операции пишется и при нулевом балансе; баланс может уходить в минус.
 12. Только трейсинг, без `pending_settlement`: старт комнаты и egress LiveKit, `sync.stt.*`, `flows.external_api.call`, `flows.mcp.call_tool`, `flows.channel.execute_action`; категория `tool` в прайсе запрещена (`PUT` — 422).
 
@@ -43,7 +44,7 @@ alwaysApply: false
 ### Платежи Т-Банк
 
 1. Единственный провайдер — интернет-эквайринг Т-Банка nonPCI (`core/clients/payment/tinkoff_provider.py`); карта вводится только на форме банка, `FinishAuthorize`/`CardData` запрещены.
-2. `POST /frontend/api/billing/topup` → `PaymentService.create_payment` → `Init` (`Amount` в копейках, `PayType=O`, `OrderId` = `{company_id}:{hex12}`); нет `PaymentURL` или `Success=false` — `raise`. Ключи Storage `payment:`, `payment_external:` и `payment_notification:` не получают префикс компании запроса: webhook приходит без сессии плательщика.
+2. `POST /frontend/api/billing/topup` → `PaymentService.create_payment` → `Init` (`Amount` в копейках, `PayType=O`, `OrderId` = `{company_id}:{hex12}`); нет `PaymentURL` или `Success=false` — `raise`. Зачисление — `PaymentTransaction.finalize_credit` в одной транзакции shared с `Company.add_balance`.
 3. Token — `compute_tinkoff_token` (корневые скаляры без `Token`/`DATA`/`Receipt` + `Password`, сортировка, SHA-256).
 4. `NotificationURL` — `{platform_public_base_url}/api/v1/payments/webhook/{registry_name}`; Success/Fail URL — `{subdomain}.{apex Host}/billing?payment=...` по `Context.host`.
 5. Webhook отвечает HTTP 200 телом `OK`, в том числе на неверный Token и неизвестный `OrderId` (без зачисления); не-JSON — не 200; неизвестный провайдер — 404.
@@ -63,9 +64,8 @@ alwaysApply: false
 
 ## Исключения
 
-- Исключение: ЦБ недоступен — `get_current_rate(fallback)` возвращает `billing.usd_to_rub_rate` из `conf.json`. `[без гейта]`
 - Исключение: в pytest pre-flight пропускается (`is_testing()`), запись span остаётся. `[без гейта]`
-- Исключение: архивные платежи `yoomoney` в Storage — `PaymentProviderType` валидирует их при чтении `GET /history`; новые — только `tinkoff`/`grant`. `[без гейта]`
+- Исключение: архивные платежи `yoomoney` в `payment_transactions` — `PaymentProviderType` валидирует их при чтении `GET /history`; новые — только `tinkoff`/`grant`. `[без гейта]`
 
 ## Гейты
 

@@ -1,4 +1,4 @@
-"""Нормализованный crop региона изображения или PDF-страницы; NanoBanana crop по source page."""
+"""Нормализованный crop региона изображения или PDF-страницы; image edit по source page."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import base64
 import math
 import re
 from io import BytesIO
-from typing import Literal, Protocol
 
 from PIL import Image
 from pydantic import Field, model_validator
 
+from core.clients.image_gen import ImageGenClient, ImageGenSpec
 from core.context import require_active_company
 from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, stored_file_ref
@@ -34,19 +34,6 @@ _LOOSE_PHOTO_AREA = 0.85
 _IMAGE_EDIT_MAX_EDGE = 2000
 
 
-class ImageEditCropper(Protocol):
-    """Image-edit (NanoBanana) → file_id кропа; prompt целиком задаёт caller."""
-
-    async def generate_images(
-        self,
-        prompt: str,
-        reference_file_ids: list[str] | None = None,
-        num_images: int = 1,
-        is_editing: bool = False,
-        editing_mode: Literal["product_placement", "crop"] = "product_placement",
-    ) -> list[str]: ...
-
-
 def _require_norm_coord(raw: JsonValue, *, field: str) -> float:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise ValueError(f"{field} must be a number")
@@ -68,9 +55,7 @@ class NormalizedRect(StrictBaseModel):
         return self
 
 
-def pixel_box(
-    rect: NormalizedRect, *, width: int, height: int
-) -> tuple[int, int, int, int]:
+def pixel_box(rect: NormalizedRect, *, width: int, height: int) -> tuple[int, int, int, int]:
     """Доли → пиксельный box (left, top, right, bottom) с clamp."""
     if width < 1 or height < 1:
         raise ValueError("image size must be positive")
@@ -80,9 +65,7 @@ def pixel_box(
     bottom = max(0, min(height, math.ceil(rect.y1 * height)))
     if right - left < _MIN_CROP_PX or bottom - top < _MIN_CROP_PX:
         detail = f"({right - left}x{bottom - top})"
-        raise ValueError(
-            f"crop region smaller than {_MIN_CROP_PX}px after clamp {detail}"
-        )
+        raise ValueError(f"crop region smaller than {_MIN_CROP_PX}px after clamp {detail}")
     return left, top, right, bottom
 
 
@@ -140,7 +123,7 @@ async def page_raster_bytes(*, file_id: str, page: int) -> bytes:
 
 
 def jpeg_thumbnail_bytes(raw: bytes, *, max_edge: int = _IMAGE_EDIT_MAX_EDGE) -> bytes:
-    """RGB JPEG с длинной стороной ≤ ``max_edge`` (вход NanoBanana crop)."""
+    """RGB JPEG с длинной стороной ≤ ``max_edge`` (референс image edit)."""
     if max_edge < 1:
         raise ValueError("max_edge must be >= 1")
     try:
@@ -212,13 +195,13 @@ def photo_bbox_area(photo: JsonObject) -> float | None:
             x1=_require_norm_coord(photo["x1"], field="photo.x1"),
             y1=_require_norm_coord(photo["y1"], field="photo.y1"),
         )
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return None
     return (rect.x1 - rect.x0) * (rect.y1 - rect.y0)
 
 
 def photo_needs_image_edit(photo: JsonValue) -> bool:
-    """True, если нужен NanoBanana crop: source page без tight bbox, ещё не вырезан."""
+    """True, если нужен image edit: source page без tight bbox, ещё не вырезан."""
     if not isinstance(photo, dict):
         return False
     if photo.get("already_cropped") is True:
@@ -304,7 +287,7 @@ async def persist_page_reference(
     record_cache: dict[str, FileRecord],
     page_ref_cache: dict[tuple[str, int], str],
 ) -> str:
-    """Растр source page → ephemeral JPEG ≤2000px для NanoBanana reference."""
+    """Растр source page → ephemeral JPEG ≤2000px для референса image edit."""
     cache_key = (source_file_id, page)
     cached = page_ref_cache.get(cache_key)
     if cached is not None:
@@ -335,7 +318,7 @@ async def persist_page_reference(
 
 
 async def locate_image_regions(
-    image_edit: ImageEditCropper,
+    image_gen: ImageGenClient,
     *,
     sections: JsonArray,
     crop_prompt_template: str,
@@ -343,7 +326,7 @@ async def locate_image_regions(
     studio_prompt_template: str = "",
     include_bytes_b64: bool = False,
 ) -> JsonArray:
-    """NanoBanana crop по ``photo.file_id`` + ``photo.page``; prompt — шаблон caller'а.
+    """Image edit по ``photo.file_id`` + ``photo.page``; prompt — шаблон caller'а.
 
     ``photo=null`` — блюда без фото, пропускается. Vision/bbox-псевдокроп нет.
     Плейсхолдеры шаблона: ``{name}``, ``{page}``, ``{ingredients}``.
@@ -365,7 +348,7 @@ async def locate_image_regions(
             item = require_json_object(item_raw, "menu.item")
             cropped_items.append(
                 await _crop_item_photo(
-                    image_edit=image_edit,
+                    image_gen=image_gen,
                     files_service=files_service,
                     company_id=company_id,
                     item=item,
@@ -382,7 +365,7 @@ async def locate_image_regions(
 
 async def _crop_item_photo(
     *,
-    image_edit: ImageEditCropper,
+    image_gen: ImageGenClient,
     files_service: FilesService,
     company_id: str,
     item: JsonObject,
@@ -458,13 +441,8 @@ async def _crop_item_photo(
         ingredients=_item_ingredients(item),
     )
     try:
-        file_ids = await image_edit.generate_images(
-            crop_prompt,
-            reference_file_ids=[page_ref],
-            num_images=1,
-            is_editing=True,
-            editing_mode="crop",
-        )
+        edited = await image_gen.edit(ImageGenSpec(prompt=crop_prompt, references=(page_ref,)))
+        file_ids = edited.file_ids
     except (ValueError, RuntimeError) as exc:
         logger.warning(
             "files.image_region.image_edit_failed",
@@ -486,13 +464,10 @@ async def _crop_item_photo(
             ingredients=_item_ingredients(item),
         )
         try:
-            studio_ids = await image_edit.generate_images(
-                studio_prompt,
-                reference_file_ids=[crop_id],
-                num_images=1,
-                is_editing=True,
-                editing_mode="crop",
+            studio_edit = await image_gen.edit(
+                ImageGenSpec(prompt=studio_prompt, references=(crop_id,))
             )
+            studio_ids = studio_edit.file_ids
         except (ValueError, RuntimeError) as exc:
             logger.warning(
                 "files.image_region.studio_failed",
@@ -609,15 +584,15 @@ async def _materialize_item_photo(
             x1=_require_norm_coord(photo_raw["x1"], field="photo.x1"),
             y1=_require_norm_coord(photo_raw["y1"], field="photo.y1"),
         )
-        if photo_bbox_area(
-            {"x0": rect.x0, "y0": rect.y0, "x1": rect.x1, "y1": rect.y1}
-        ) is not None and (rect.x1 - rect.x0) * (rect.y1 - rect.y0) >= _LOOSE_PHOTO_AREA:
+        if (
+            photo_bbox_area({"x0": rect.x0, "y0": rect.y0, "x1": rect.x1, "y1": rect.y1})
+            is not None
+            and (rect.x1 - rect.x0) * (rect.y1 - rect.y0) >= _LOOSE_PHOTO_AREA
+        ):
             raise ValueError("photo bbox covers almost the entire frame")
         dish_name_raw = item.get("name")
         dish_name = (
-            dish_name_raw
-            if isinstance(dish_name_raw, str) and dish_name_raw.strip()
-            else "dish"
+            dish_name_raw if isinstance(dish_name_raw, str) and dish_name_raw.strip() else "dish"
         )
         cache_key = (file_id, page_raw)
         if cache_key not in raster_cache:
@@ -669,7 +644,6 @@ async def _cached_record(
 
 
 __all__ = [
-    "ImageEditCropper",
     "NormalizedRect",
     "crop_file_region",
     "crop_image_bytes",

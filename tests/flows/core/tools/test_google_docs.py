@@ -24,6 +24,8 @@ from apps.flows.tools.google_docs.google_docs import (
     gdocs_read_document,
     gdocs_share_document,
 )
+from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.config.models import AuthConfig, AuthProviderConfig
 
@@ -72,7 +74,7 @@ async def _assert_requires_google_docs_oauth(
 ) -> None:
     _enable_google_oauth(monkeypatch)
     state = _make_state()
-    bound = tool.with_dependencies([_workspace_client(di)])
+    bound = tool.with_dependencies([_workspace_client(di), FilesClient(ServiceClient())])
     with pytest.raises(FlowInterrupt) as exc_info:
         _ = await bound.run(args, state)
     interrupt = exc_info.value.body

@@ -64,8 +64,8 @@ describe('flows-variable-mapping-modal', () => {
                 name: 'Test',
                 entry: 'code_1',
                 nodes: {
-                    code_1: { type: 'code', name: 'Code', input_mapping: {} },
-                    orphan: { type: 'llm_node', name: 'Orphan', input_mapping: {} },
+                    code_1: { node_type: 'code', name: 'Code', input_mapping: {} },
+                    orphan: { node_type: 'llm_node', name: 'Orphan', input_mapping: {} },
                 },
                 edges: [],
             },

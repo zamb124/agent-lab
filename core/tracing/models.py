@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import base64
-import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal
 
 from oxyde import Field as DbField
@@ -15,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 import core.tracing.attributes as trace_attr
 from core.models.billing_models import BillingCostOrigin, UsageType
 from core.models.platform_model import PlatformModel
+from core.pagination import CursorPage, OffsetPage, decode_cursor, encode_cursor
 from core.tracing.facet_query import (
     ADMIN_FACETS_MAX_LIMIT,
     MIN_ADMIN_ILIKE_LEN,
@@ -55,30 +54,6 @@ _FacetColumn = Literal[
 _SearchParam = str | datetime | int
 
 
-def _encode_service_list_cursor(start_time: datetime, span_id: str) -> str:
-    if start_time.tzinfo is None:
-        start_time = start_time.replace(tzinfo=timezone.utc)
-    payload = {"t": start_time.isoformat(), "s": span_id}
-    raw = json.dumps(payload, separators=(",", ":")).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def _decode_service_list_cursor(cursor: str) -> tuple[datetime, str]:
-    pad = "=" * (-len(cursor) % 4)
-    raw = base64.urlsafe_b64decode(cursor + pad)
-    payload = parse_json_object(raw.decode(), "cursor")
-    raw_time = payload.get("t")
-    if not isinstance(raw_time, str):
-        raise ValueError("cursor.t must be a string")
-    raw_span_id = payload.get("s")
-    if not isinstance(raw_span_id, str):
-        raise ValueError("cursor.s must be a string")
-    t = datetime.fromisoformat(raw_time)
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=timezone.utc)
-    return t, raw_span_id
-
-
 def _admin_optional_ilike_param(param_name: str, value: str | None) -> str | None:
     if value is None:
         return None
@@ -111,28 +86,40 @@ def _like_fragment(fragment: str) -> str:
 async def _page_older_than(query: Query[Span], cursor: str | None, limit: int) -> list[Span]:
     if cursor is None:
         return await query.order_by("-start_time", "-span_id").limit(limit).all()
-    try:
-        cursor_time, cursor_span_id = _decode_service_list_cursor(cursor)
-    except (json.JSONDecodeError, KeyError, ValueError) as exc:
-        raise ValueError(f"Invalid cursor: {exc}") from exc
-    same_time = await query.filter(start_time=cursor_time).order_by("-span_id").all()
-    tie = [row for row in same_time if row.span_id < cursor_span_id]
-    if len(tie) >= limit:
-        return tie[:limit]
-    older = await (
-        query.filter(start_time__lt=cursor_time)
-        .order_by("-start_time", "-span_id")
-        .limit(limit - len(tie))
-        .all()
+    cursor_time, cursor_span_id = decode_cursor(cursor)
+    base_sql, base_params = query.sql()
+    params: list[_SearchParam] = [*base_params, cursor_time, cursor_span_id, limit]
+    time_param = f"${len(base_params) + 1}"
+    span_param = f"${len(base_params) + 2}"
+    limit_param = f"${len(base_params) + 3}"
+    keyset = (
+        f'("start_time", "span_id") < ({time_param}::timestamptz, {span_param})'
     )
-    return [*tie, *older]
+    if " WHERE " in base_sql:
+        filtered = base_sql + " AND " + keyset
+    else:
+        filtered = base_sql + " WHERE " + keyset
+    paged = (
+        filtered
+        + ' ORDER BY "start_time" DESC, "span_id" DESC LIMIT '
+        + limit_param
+    )
+    rows = await execute_raw(
+        "SELECT row_to_json(page) AS span FROM (" + paged + ") page",
+        params,
+        using="tracing",
+    )
+    return [_span_from_row(require_json_object(row, "span page")) for row in rows]
 
 
-def _next_cursor(rows: list[Span], limit: int) -> str | None:
-    if len(rows) != limit:
-        return None
-    last = rows[-1]
-    return _encode_service_list_cursor(last.start_time, last.span_id)
+def _cursor_page(rows: list[Span], limit: int) -> CursorPage[Span]:
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = None
+    if has_more:
+        last = page[-1]
+        next_cursor = encode_cursor(last.start_time, last.span_id)
+    return CursorPage[Span](items=page, next_cursor=next_cursor, has_more=has_more)
 
 
 def _span_from_row(row: JsonObject) -> Span:
@@ -164,6 +151,15 @@ def _json_value_to_non_negative_int(value: JsonValue, field_name: str) -> int:
     if quantity < 0:
         raise ValueError(f"{field_name} must be >= 0")
     return quantity
+
+
+def _require_company_for_pending_settlement(span: Span) -> None:
+    pending = span.attributes.get(trace_attr.ATTR_BILLING_PENDING_SETTLEMENT)
+    if pending is not True:
+        return
+    company_id = span.company_id
+    if company_id is None or company_id.strip() == "":
+        raise ValueError(f"span {span.span_id}: pending settlement requires company_id")
 
 
 class Span(PlatformModel):
@@ -350,6 +346,7 @@ class Span(PlatformModel):
         """Пустой service_name — ValueError. Повтор того же span_id ничего не делает. IntegrityError без строки пробрасывается."""
         if span.service_name == "":
             raise ValueError("span.service_name is required to persist the span")
+        _require_company_for_pending_settlement(span)
         attributes: JsonObject = dict(span.attributes)
         if span.event_type is not None and trace_attr.ATTR_EVENT_TYPE not in attributes:
             attributes[trace_attr.ATTR_EVENT_TYPE] = span.event_type
@@ -380,6 +377,7 @@ class Span(PlatformModel):
         """
         if span.service_name == "":
             raise ValueError("span.service_name is required to persist the span")
+        _require_company_for_pending_settlement(span)
         attributes: JsonObject = dict(span.attributes)
         if span.event_type is not None and trace_attr.ATTR_EVENT_TYPE not in attributes:
             attributes[trace_attr.ATTR_EVENT_TYPE] = span.event_type
@@ -435,8 +433,8 @@ class Span(PlatformModel):
         event_type: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
-    ) -> tuple[list[Span], str | None]:
-        """Страница спанов сервиса ORDER BY start_time DESC, span_id DESC и курсор следующей страницы. Короче limit — курсор None. limit < 1 — ValueError. Битый курсор — ValueError. None в company_id, namespace, operation_name и event_type не фильтрует."""
+    ) -> CursorPage[Span]:
+        """Страница спанов сервиса ORDER BY start_time DESC, span_id DESC. Короче limit — следующей страницы нет. limit < 1 — ValueError. Битый курсор — ValueError. None в company_id, namespace, operation_name и event_type не фильтрует."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         query = Span.objects.filter(service_name=service_name)
@@ -448,8 +446,8 @@ class Span(PlatformModel):
             query = query.filter(operation_name=operation_name)
         if event_type is not None:
             query = query.filter(event_type=event_type)
-        rows = await _page_older_than(query, cursor, limit)
-        return rows, _next_cursor(rows, limit)
+        rows = await _page_older_than(query, cursor, limit + 1)
+        return _cursor_page(rows, limit)
 
     @classmethod
     async def list_for_trace_by_start_time_asc(cls, trace_id: str) -> list[Span]:
@@ -529,7 +527,7 @@ class Span(PlatformModel):
         )
 
     @classmethod
-    async def trace_group_page_by_start_time_desc_and_span_count(
+    async def trace_group_page_by_latest_start_time_desc(
         cls,
         user_id: str | None = None,
         session_id: str | None = None,
@@ -539,8 +537,12 @@ class Span(PlatformModel):
         to_time: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> tuple[list[TraceSearchResult], int]:
-        """Страница спанов ORDER BY start_time DESC, сгруппированная по trace_id, и COUNT(*) спанов фильтра, не трейсов. None в фильтрах не сужает. Пустой count — RuntimeError."""
+    ) -> OffsetPage[TraceSearchResult]:
+        """Страница трейсов по MAX(start_time) DESC. total — число трейсов. None в фильтрах не сужает. Пустой count — RuntimeError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         clauses = ["TRUE"]
         params: list[_SearchParam] = []
         if user_id is not None:
@@ -567,33 +569,61 @@ class Span(PlatformModel):
             clauses.append(f"start_time <= ${len(params)}")
         where = " AND ".join(clauses)
         count_rows = await execute_raw(
-            f"SELECT COUNT(*) AS total FROM spans WHERE {where}",
+            f"SELECT COUNT(DISTINCT trace_id) AS total FROM spans WHERE {where}",
             params,
             using="tracing",
         )
         if len(count_rows) != 1:
-            raise RuntimeError("span search count must return one row")
-        total_cell = require_json_object(count_rows[0], "span_count")["total"]
+            raise RuntimeError("trace search count must return one row")
+        total_cell = require_json_object(count_rows[0], "trace_count")["total"]
         if isinstance(total_cell, bool) or not isinstance(total_cell, int):
-            raise TypeError("span search count must be an integer")
+            raise TypeError("trace search count must be an integer")
         page_params = [*params, limit, offset]
-        spans = await Span._load_spans(
+        id_rows = await execute_raw(
             f"""
-            SELECT row_to_json(spans) AS span
+            SELECT trace_id
             FROM spans
             WHERE {where}
-            ORDER BY start_time DESC
+            GROUP BY trace_id
+            ORDER BY MAX(start_time) DESC, trace_id DESC
             LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
             """,
             page_params,
+            using="tracing",
         )
-        grouped: dict[str, list[Span]] = {}
-        for span in spans:
-            grouped.setdefault(span.trace_id, []).append(span)
-        return [
-            TraceSearchResult(trace_id=trace_id, spans=trace_spans)
-            for trace_id, trace_spans in grouped.items()
-        ], total_cell
+        ordered_ids: list[str] = []
+        for raw_id in id_rows:
+            cell = require_json_object(raw_id, "trace_id")["trace_id"]
+            if not isinstance(cell, str) or cell == "":
+                raise RuntimeError("trace page id must be a non-empty string")
+            ordered_ids.append(cell)
+        grouped: dict[str, list[Span]] = {trace_id: [] for trace_id in ordered_ids}
+        if ordered_ids:
+            span_params: list[_SearchParam] = [*params]
+            holders: list[str] = []
+            for trace_id in ordered_ids:
+                span_params.append(trace_id)
+                holders.append(f"${len(span_params)}")
+            spans = await Span._load_spans(
+                f"""
+                SELECT row_to_json(spans) AS span
+                FROM spans
+                WHERE {where} AND trace_id IN ({", ".join(holders)})
+                ORDER BY start_time DESC
+                """,
+                span_params,
+            )
+            for span in spans:
+                grouped[span.trace_id].append(span)
+        return OffsetPage[TraceSearchResult](
+            items=[
+                TraceSearchResult(trace_id=trace_id, spans=grouped[trace_id])
+                for trace_id in ordered_ids
+            ],
+            total=total_cell,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def admin_span_page_and_cursor_by_start_time_and_span_id_desc(
@@ -613,8 +643,8 @@ class Span(PlatformModel):
         service_name_query: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
-    ) -> tuple[list[Span], str | None]:
-        """Страница спанов ORDER BY start_time DESC, span_id DESC и курсор следующей страницы. Короче limit — курсор None. limit вне 1..100 — ValueError. Битый курсор — ValueError. Пустая подстрока не фильтрует. Точное service_name или namespace важнее своей подстроки."""
+    ) -> CursorPage[Span]:
+        """Страница спанов ORDER BY start_time DESC, span_id DESC. Короче limit — следующей страницы нет. limit вне 1..100 — ValueError. Битый курсор — ValueError. Пустая подстрока не фильтрует. Точное service_name или namespace важнее своей подстроки."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if limit > ADMIN_SPANS_MAX_LIMIT:
@@ -654,8 +684,8 @@ class Span(PlatformModel):
             query = query.filter(operation_name__icontains=op_frag)
         if event_frag is not None:
             query = query.filter(event_type__icontains=event_frag)
-        rows = await _page_older_than(query, cursor, limit)
-        return rows, _next_cursor(rows, limit)
+        rows = await _page_older_than(query, cursor, limit + 1)
+        return _cursor_page(rows, limit)
 
     @classmethod
     async def list_pending_billing_settlement_by_start_time_and_span_id_asc(

@@ -42,11 +42,12 @@ class AttachmentService:
         rag: BaseRAGProvider,
         authz: AuthzService,
         files_service: FilesService,
+        rag_client: RagClient,
     ) -> None:
         self._entity_rag: BaseRAGProvider = rag
         self._authz: AuthzService = authz
         self._files_service: FilesService = files_service
-        self._rag: RagClient = RagClient()
+        self._rag: RagClient = rag_client
 
     def _get_company_id(self) -> str:
         context = get_context()

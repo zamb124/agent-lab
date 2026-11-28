@@ -171,7 +171,7 @@ const formAuxStyles = css`
         font-weight: var(--font-semibold);
         color: var(--text-tertiary);
         text-transform: uppercase;
-        letter-spacing: 0.06em;
+        letter-spacing: var(--tracking-wide);
     }
 
     .form-layout {

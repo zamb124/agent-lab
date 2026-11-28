@@ -341,7 +341,7 @@ export class GeoSourcesPage extends PlatformPage {
                                                         class="icon-btn"
                                                         title=${this.t('sources.enrich_retry')}
                                                         ?disabled=${this._enrichRetryCtl.busy}
-                                                        @click=${() => this._retryEnrich(item.id)}
+                                                        @click=${() => this._retryEnrich(item.geo_enrich_item_id)}
                                                     ><platform-icon name="refresh" size="14"></platform-icon></button>`
                                                   : ''}
                                           </td>

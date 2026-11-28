@@ -4,17 +4,32 @@
  */
 
 import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
+import { CoreEvents } from '@platform/lib/events/contract.js';
+import type { EffectCtx } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { EvaluationUiSlice } from '../editor.types.js';
 
-function requireRecord(value: unknown, label: string) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+const EVALUATION_FAILURE_TOAST = 'common:action_failed';
+
+function toastEvaluationFailure(ctx: EffectCtx, err: unknown): void {
+    if (!(err instanceof Error) || err.message.length === 0) {
+        throw new Error('evaluation: failure message required');
+    }
+    ctx.dispatch(CoreEvents.UI_TOAST_SHOW, {
+        type: 'error',
+        i18n_key: EVALUATION_FAILURE_TOAST,
+        i18n_vars: { detail: err.message },
+    }, { source: 'local' });
+}
+
+function requireRecord(value: unknown, label: string): Record<string, unknown> {
+    if (!isPlainRecord(value)) {
         throw new Error(`${label}: object payload required`);
     }
     return value;
 }
 
-function requireStringField(payload: any, field: string, label: string) {
+function requireStringField(payload: Record<string, unknown>, field: string, label: string): string {
     const value = payload[field];
     if (typeof value !== 'string' || value.length === 0) {
         throw new Error(`${label}: ${field} required`);
@@ -22,7 +37,7 @@ function requireStringField(payload: any, field: string, label: string) {
     return value;
 }
 
-function optionalStringField(payload: any, field: string, label: string) {
+function optionalStringField(payload: Record<string, unknown>, field: string, label: string): string {
     if (!Object.prototype.hasOwnProperty.call(payload, field)) {
         return '';
     }
@@ -36,8 +51,16 @@ function optionalStringField(payload: any, field: string, label: string) {
     return value;
 }
 
-function optionalNumberField(payload: any, field: string, label: string, defaultValue: any) {
+function optionalNumberField(
+    payload: Record<string, unknown>,
+    field: string,
+    label: string,
+    defaultValue: number | undefined,
+): number {
     if (!Object.prototype.hasOwnProperty.call(payload, field)) {
+        if (defaultValue === undefined) {
+            throw new Error(`${label}: ${field} required`);
+        }
         return defaultValue;
     }
     const value = payload[field];
@@ -47,8 +70,8 @@ function optionalNumberField(payload: any, field: string, label: string, default
     return Math.trunc(value);
 }
 
-function listItems(result: any, label: string) {
-    if (!result || typeof result !== 'object' || !Array.isArray(result.items)) {
+function listItems(result: unknown, label: string): unknown[] {
+    if (!isPlainRecord(result) || !Array.isArray(result.items)) {
         throw new Error(`${label}: backend result.items required`);
     }
     return result.items;
@@ -243,6 +266,7 @@ export const evaluationSuiteCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/suite_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationSuiteUpdateOp = createAsyncOp({
@@ -252,6 +276,7 @@ export const evaluationSuiteUpdateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/suite_update_requested',
     restMirror: { method: 'PUT', path: '/flows/api/v1/evaluation/suites/{suite_id}' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationSuiteArchiveOp = createAsyncOp({
@@ -261,6 +286,7 @@ export const evaluationSuiteArchiveOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/suite_archive_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites/{suite_id}/archive' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCasesListOp = createAsyncOp({
@@ -279,6 +305,7 @@ export const evaluationCaseCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/case_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCaseUpdateOp = createAsyncOp({
@@ -288,6 +315,7 @@ export const evaluationCaseUpdateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/case_update_requested',
     restMirror: { method: 'PUT', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCaseDeleteOp = createAsyncOp({
@@ -297,6 +325,7 @@ export const evaluationCaseDeleteOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/case_delete_requested',
     restMirror: { method: 'DELETE', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCaseImportOp = createAsyncOp({
@@ -306,6 +335,7 @@ export const evaluationCaseImportOp = createAsyncOp({
     wsTimeoutMs: 30_000,
     commandType: 'flows/evaluation/case_import_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases/import' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCaseFromDialogOp = createAsyncOp({
@@ -315,6 +345,7 @@ export const evaluationCaseFromDialogOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/case_from_dialog_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases/from-dialog' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationCaseFromTraceOp = createAsyncOp({
@@ -324,6 +355,7 @@ export const evaluationCaseFromTraceOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/case_from_trace_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/suites/{suite_id}/cases/from-trace' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationRunsListOp = createAsyncOp({
@@ -340,8 +372,12 @@ export const evaluationRunsListOp = createAsyncOp({
         const payload = isPlainRecord(event.payload) ? event.payload : null;
         const runIdValue = payload === null ? undefined : payload.run_id;
         const runId = typeof runIdValue === 'string' ? runIdValue : '';
-        const ui = (ctx.getState() as any).flowsEvaluationUi;
-        if (!ui || typeof ui !== 'object') {
+        const busState: unknown = ctx.getState();
+        if (!isPlainRecord(busState)) {
+            return true;
+        }
+        const ui = busState.flowsEvaluationUi;
+        if (!isPlainRecord(ui)) {
             return true;
         }
         const selectedSuiteId = typeof ui.selectedSuiteId === 'string' ? ui.selectedSuiteId : '';
@@ -375,6 +411,7 @@ export const evaluationRunCreateOp = createAsyncOp({
     wsTimeoutMs: 30_000,
     commandType: 'flows/evaluation/run_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/runs' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationRunGetOp = createAsyncOp({
@@ -393,6 +430,7 @@ export const evaluationRunCancelOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/run_cancel_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/runs/{run_id}/cancel' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationRunCasesOp = createAsyncOp({
@@ -465,6 +503,7 @@ export const evaluationAnnotationCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/annotation_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/runs/{run_id}/annotations' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationBaselinesListOp = createAsyncOp({
@@ -483,6 +522,7 @@ export const evaluationBaselineSetOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/baseline_set_requested',
     restMirror: { method: 'PUT', path: '/flows/api/v1/evaluation/suites/{suite_id}/baselines/{branch_id}' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationGatePoliciesListOp = createAsyncOp({
@@ -519,6 +559,7 @@ export const evaluationPairwiseJudgmentCreateOp = createAsyncOp({
     wsTimeoutMs: 30_000,
     commandType: 'flows/evaluation/pairwise_judgment_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/pairwise-judgments' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationMonitorObservationCaseCreateOp = createAsyncOp({
@@ -528,6 +569,7 @@ export const evaluationMonitorObservationCaseCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/monitor_observation_case_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/monitors/{monitor_id}/observations/{trace_id}/case' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationRubricsListOp = createAsyncOp({
@@ -546,6 +588,7 @@ export const evaluationRubricCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/rubric_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/rubrics' },
+    onFailure: toastEvaluationFailure,
 });
 
 export const evaluationRubricVersionsListOp = createAsyncOp({
@@ -564,9 +607,10 @@ export const evaluationRubricVersionCreateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/evaluation/rubric_version_create_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/evaluation/rubrics/{rubric_id}/versions' },
+    onFailure: toastEvaluationFailure,
 });
 
-export function requireEvaluationItems(result: any, label: string) {
+export function requireEvaluationItems(result: unknown, label: string): unknown[] {
     return listItems(result, label);
 }
 

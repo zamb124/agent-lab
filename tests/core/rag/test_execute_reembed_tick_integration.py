@@ -47,7 +47,7 @@ async def _insert_stale_chunk(
     _ = await execute_raw(
         """
         INSERT INTO vector_documents (
-            id, namespace_id, company_id, document_id, document_name, content,
+            vector_document_id, namespace_id, company_id, document_id, document_name, content,
             chunk_index, total_chunks, metadata, created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, 0, 1, '{}'::jsonb, $7, $7)
         """,
@@ -70,7 +70,7 @@ async def _chunk_state(chunk_id: str) -> tuple[str | None, bool, bool]:
         """
         SELECT embedding_model, embedding IS NOT NULL AS has_embedding
         FROM vector_documents
-        WHERE id = $1
+        WHERE vector_document_id = $1
         """,
         [chunk_id],
         using="rag",

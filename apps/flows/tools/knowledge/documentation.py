@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
+from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
-from core.config import get_settings
 from core.docs.assistant import (
     DOCS_RAG_NAMESPACE_ID,
     docs_collection_for_language,
@@ -138,6 +138,7 @@ async def _search_docs(
     limit: int,
     language: str | None,
     state: ExecutionState,
+    rag_client: RagClient,
 ) -> JsonObject:
     variables = _state_variables(state)
     current_page_url = str(variables.get("page_url") or "").strip()
@@ -150,11 +151,11 @@ async def _search_docs(
     )
     collection_id = docs_collection_for_language(resolved_language)
     resolved_search_options = resolve_platform_search_options(
-        settings=get_settings(),
+        document_indexing=require_ai_platform().rag.document_indexing,
         per_channel_top_k=max(limit * 3, 8),
         overrides=RAGSearchOptions(rerank=False),
     )
-    raw = await RagClient().search(
+    raw = await rag_client.search(
         DOCS_RAG_NAMESPACE_ID,
         query.strip(),
         limit=limit,
@@ -220,8 +221,11 @@ async def docs_search(
     language: str | None = None,
     *,
     state: ExecutionState,
+    rag_client: RagClient,
 ) -> JsonObject:
-    return await _search_docs(query=query, limit=limit, language=language, state=state)
+    return await _search_docs(
+        query=query, limit=limit, language=language, state=state, rag_client=rag_client
+    )
 
 
 @tool(
@@ -239,5 +243,8 @@ async def docs_prepare_context(
     language: str | None = None,
     *,
     state: ExecutionState,
+    rag_client: RagClient,
 ) -> JsonObject:
-    return await _search_docs(query=query, limit=limit, language=language, state=state)
+    return await _search_docs(
+        query=query, limit=limit, language=language, state=state, rag_client=rag_client
+    )

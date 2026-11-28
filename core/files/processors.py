@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from core.context import require_active_company
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
-from core.files.default_storage import initialize_default_storage
 from core.files.media.transcriber import MediaTranscriber
 from core.files.models import AudioTranscriptionStatus, FileRecord
 from core.files.registry import default_retention_for_source
@@ -83,7 +82,6 @@ def initialize_default_processors() -> None:
     global _default_audio_processor, _processors_ready
     _default_audio_processor = None
     _processors_ready = True
-    initialize_default_storage()
 
 
 async def get_default_audio_processor() -> AudioProcessor:

@@ -35,7 +35,7 @@ async def test_platform_admin_views_restricted_flow_via_fga(di, unique_id) -> No
         permission=["secret-group"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -76,7 +76,7 @@ async def test_company_admin_edits_restricted_flow_via_fga(di, unique_id) -> Non
         permission=["secret-group"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -114,7 +114,7 @@ async def test_group_viewer_can_view_flow(di, unique_id) -> None:
         permission=["managers"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -165,7 +165,7 @@ async def test_cross_company_group_does_not_view_foreign_flow(
         permission=["developers"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -213,7 +213,7 @@ async def test_empty_permission_company_visible(di, unique_id) -> None:
         permission=[],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -240,7 +240,7 @@ async def test_sync_flow_saved_admin_group_is_unscoped(di, unique_id) -> None:
         permission=["admin", "developers"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -283,7 +283,7 @@ async def test_same_flow_id_two_companies_keep_independent_tuples(
         permission=[],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },
@@ -336,7 +336,7 @@ async def test_list_viewable_flow_ids_rejects_unscoped_object_keys(
         permission=[],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },

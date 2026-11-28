@@ -6,5 +6,6 @@
     "create": "Создать",
     "close": "Закрыть",
     "loading": "Загрузка...",
-    "refresh": "Обновить"
+    "refresh": "Обновить",
+    "action_failed": "Не удалось: {detail}"
 }

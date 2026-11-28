@@ -32,7 +32,7 @@ def _llm_node(flow_id: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "node_id": "n",
                 "prompt": "p",
                 "llm": {"model": "mock-gpt-4"},
@@ -51,7 +51,7 @@ def _router_parent_two_children(unique_id: str) -> dict[str, Any]:
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "node_id": "router",
                 "prompt": "router",
                 "llm": {"model": "mock-gpt-4"},
@@ -73,8 +73,8 @@ def _child_flow(child_fid: str) -> dict[str, Any]:
 
 
 async def _count_workflow_events(di, session_id: str, event_type: WorkflowEventType) -> int:
-    records, _ = await di.workflow_runtime.get_state_history(session_id, limit=500)
-    return sum(1 for record in records if record.event_type == event_type)
+    records = await di.workflow_runtime.get_state_history(session_id, limit=500)
+    return sum(1 for record in records.items if record.event_type == event_type)
 
 
 class TestHandoffMultiCycleA2A:

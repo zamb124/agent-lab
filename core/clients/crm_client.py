@@ -48,10 +48,8 @@ _NOTE_ANALYZE_SLEEP_SEC = 0.35
 class CrmClient:
     """REST client for CRM service; namespace from context via X-Platform-Namespace."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     def _ns_headers(self, namespace: str | None = None) -> dict[str, str]:
         return {NAMESPACE_HEADER: self._resolve_namespace(namespace)}

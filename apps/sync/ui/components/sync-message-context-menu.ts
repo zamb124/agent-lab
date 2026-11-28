@@ -61,6 +61,7 @@ export class SyncMessageContextMenu extends PlatformElement {
         .reactions span:hover { background: var(--glass-tint-medium); }
     `;
     private _messagesStore: ControllerFor<'sync/messages_store'>;
+    private _chatUi: ControllerFor<'sync/chat_ui'>;
     private _delete: OpController;
     private _react: OpController;
     private _pin: OpController;
@@ -72,6 +73,7 @@ export class SyncMessageContextMenu extends PlatformElement {
         super();
         this.channelId = '';
         this._messagesStore = this.useSlice('sync/messages_store');
+        this._chatUi = this.useSlice('sync/chat_ui');
         this._delete = this.useOp('sync/messages_delete');
         this._react = this.useOp('sync/messages_react');
         this._pin = this.useOp('sync/messages_pin');
@@ -134,29 +136,54 @@ export class SyncMessageContextMenu extends PlatformElement {
         this._dismiss();
     }
 
-    _onDelete() {
+    private async _onDelete() {
         const t = this._currentTarget();
         if (!t) return;
         const channelId = this._resolveChannelId();
         if (channelId === '') return;
-        this._delete.run({
-            channel_id: channelId,
-            message_id: t.messageId,
-        });
+        const messageId = t.messageId;
+        if (typeof messageId !== 'string' || messageId === '') {
+            throw new Error('sync context menu: messageId required');
+        }
+        this._chatUi.startDeletion({ messageIds: [messageId] });
         this._dismiss();
+        const removed = await this._delete.run({
+            channel_id: channelId,
+            message_id: messageId,
+        });
+        if (removed !== null) return;
+        const error = this._delete.error;
+        if (error === null || error === '') {
+            throw new Error('sync context menu: delete failure message required');
+        }
+        this._chatUi.failDeletion({ messageId, message: error });
     }
 
-    _onReact(emoji: unknown) {
+    private async _onReact(emoji: unknown) {
         const t = this._currentTarget();
         if (!t) return;
         const channelId = this._resolveChannelId();
         if (channelId === '') return;
-        this._react.run({
+        const messageId = t.messageId;
+        if (typeof messageId !== 'string' || messageId === '' || typeof emoji !== 'string' || emoji === '') {
+            throw new Error('sync context menu: reaction target required');
+        }
+        this._chatUi.startReaction({ messageId, emoji });
+        this._dismiss();
+        const saved = await this._react.run({
             channel_id: channelId,
-            message_id: t.messageId,
+            message_id: messageId,
             emoji,
         });
-        this._dismiss();
+        if (saved !== null) {
+            this._chatUi.finishReaction({ messageId });
+            return;
+        }
+        const error = this._react.error;
+        if (error === null || error === '') {
+            throw new Error('sync context menu: reaction failure message required');
+        }
+        this._chatUi.failReaction({ messageId, message: error });
     }
 
     _onPin() {

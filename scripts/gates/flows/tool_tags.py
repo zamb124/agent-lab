@@ -30,6 +30,7 @@ TOOL_TAG_WHITELIST: frozenset[str] = frozenset(
         "stock",
         "misc",
         "mail",
+        "workspace",
     }
 )
 

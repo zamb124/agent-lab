@@ -37,7 +37,7 @@ class GeoSource(PlatformModel):
         is_table: bool = True
         table_name: str = "geo_sources"
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_source_id: int | None = DbField(default=None, db_pk=True)
     name: str = DbField(max_length=64, unique=True)
     title: str = DbField(default="", max_length=255)
     kind: GeoSourceKind = DbField(default=GeoSourceKind.EXTRACT, max_length=32)

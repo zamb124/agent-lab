@@ -15,13 +15,13 @@ from apps.sync.models.meetings import CallRecordingRead, SyncCallRecording
 from apps.sync.realtime.handlers import channel_recipient_user_ids
 from apps.sync.realtime.livekit_sdk_boundary import read_livekit_egress_id
 from apps.sync.realtime.task_names import SYNC_FINALIZE_RECORDING
-from apps.sync.services.livekit_client import LiveKitClient
+from apps.sync.services.livekit_client import LiveKitClient, livekit_client
 from apps.sync.services.livekit_usage_spans import trace_livekit_egress_composite_usage
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
-from core.config import get_settings
+from core.config.models import CallsConfig, S3Config
 from core.events import publish_events
 from core.files.create_spec import FileSourceKind
 from core.files.object_store.gate import FileGate
@@ -54,14 +54,13 @@ def normalize_s3_egress_endpoint(endpoint_url: str | None) -> str | None:
         netloc = f"{hostname}:{parsed.port}"
     return f"{parsed.scheme}://{netloc}"
 
-def build_livekit_recording_client(billing_service: BillingService) -> LiveKitClient:
-    settings = get_settings()
-    return LiveKitClient(
-        url=settings.calls.livekit_url,
-        api_key=settings.calls.livekit_api_key,
-        api_secret=settings.calls.livekit_api_secret,
-        billing_service=billing_service,
-    )
+
+def build_livekit_recording_client(
+    calls: CallsConfig,
+    billing_service: BillingService,
+) -> LiveKitClient:
+    return livekit_client(calls, billing_service)
+
 
 async def stop_and_finalize_recording(
     *,
@@ -70,16 +69,17 @@ async def stop_and_finalize_recording(
     company_id: str,
     actor_user_id: str,
     billing_service: BillingService,
+    calls: CallsConfig,
+    recording_max_duration_seconds: float,
 ) -> CallRecordingRead:
     if recording.provider_job_id is None or recording.provider_job_id == "":
         raise ValueError(
             f"Recording {recording.recording_id} has no provider_job_id; cannot stop egress."
         )
-    settings = get_settings()
-    if settings.recording_max_duration_seconds <= 0:
+    if recording_max_duration_seconds <= 0:
         raise ValueError("recording_max_duration_seconds must be greater than 0.")
     if recording.started_at is not None:
-        max_end_at = recording.started_at + timedelta(seconds=settings.recording_max_duration_seconds)
+        max_end_at = recording.started_at + timedelta(seconds=recording_max_duration_seconds)
         logger.info(
             "call.recording.stop",
             call_id=call.call_id,
@@ -88,7 +88,7 @@ async def stop_and_finalize_recording(
             max_end_at=max_end_at.isoformat(),
             now=datetime.now(UTC).isoformat(),
         )
-    livekit_client = build_livekit_recording_client(billing_service)
+    livekit = build_livekit_recording_client(calls, billing_service)
     logger.info(
         "call.recording.stop",
         call_id=call.call_id,
@@ -96,7 +96,7 @@ async def stop_and_finalize_recording(
         egress_id=recording.provider_job_id,
     )
     try:
-        _ = await livekit_client.stop_egress(
+        _ = await livekit.stop_egress(
             egress_id=recording.provider_job_id,
             company_id=company_id,
             user_id=actor_user_id,
@@ -152,10 +152,18 @@ class SyncCallRecordingService:
         authz: AuthzService,
         channel_access: SyncChannelAccessService,
         billing_service: BillingService,
+        calls: CallsConfig,
+        s3: S3Config,
+        recording_max_duration_seconds: float,
+        testing: bool,
     ) -> None:
         self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
         self._billing_service: BillingService = billing_service
+        self.calls: CallsConfig = calls
+        self.s3: S3Config = s3
+        self.recording_max_duration_seconds: float = recording_max_duration_seconds
+        self.testing: bool = testing
 
     async def stop_if_started_by_actor(
         self,
@@ -173,6 +181,8 @@ class SyncCallRecordingService:
             company_id=company_id,
             actor_user_id=actor_user_id,
             billing_service=self._billing_service,
+            calls=self.calls,
+            recording_max_duration_seconds=self.recording_max_duration_seconds,
         )
 
     async def start(
@@ -217,14 +227,13 @@ class SyncCallRecordingService:
                 f"Channel {call.channel_id} not found.",
                 error_code="not_found",
             )
-        settings = get_settings()
-        if settings.recording_max_duration_seconds <= 0:
+        if self.recording_max_duration_seconds <= 0:
             raise WsCommandError(
                 "internal",
                 "recording_max_duration_seconds must be greater than 0.",
                 error_code="internal",
             )
-        if not settings.s3.enabled:
+        if not self.s3.enabled:
             raise WsCommandError(
                 "internal",
                 "S3 is disabled: call recording to S3 is unavailable.",
@@ -243,11 +252,11 @@ class SyncCallRecordingService:
             ) from exc
         recording_id = uuid4().hex
         egress_filepath = f"sync-recordings/{company_id}/{call.call_id}/{recording_id}.mp4"
-        livekit_client = build_livekit_recording_client(self._billing_service)
-        await livekit_client.create_room(
+        room_client = build_livekit_recording_client(self.calls, self._billing_service)
+        await room_client.create_room(
             call.livekit_room_name, company_id=company_id, user_id=user_id
         )
-        egress_info = await livekit_client.start_room_composite_egress_to_s3(
+        egress_info = await room_client.start_room_composite_egress_to_s3(
             room_name=call.livekit_room_name,
             filepath=egress_filepath,
             s3_access_key=egress_target.access_key_id,
@@ -306,9 +315,7 @@ class SyncCallRecordingService:
             raise WsCommandError("forbidden", "No access to the call.", error_code="forbidden")
         active = await SyncCallRecording.active_for_call(call_id, company_id)
         if active is None:
-            raise WsCommandError(
-                "not_found", "Active recording not found.", error_code="not_found"
-            )
+            raise WsCommandError("not_found", "Active recording not found.", error_code="not_found")
         is_meeting_admin = call.created_by_user_id == user_id
         is_recording_starter = active.started_by_user_id == user_id
         if not is_meeting_admin and not is_recording_starter:
@@ -323,6 +330,8 @@ class SyncCallRecordingService:
             company_id=company_id,
             actor_user_id=user_id,
             billing_service=self._billing_service,
+            calls=self.calls,
+            recording_max_duration_seconds=self.recording_max_duration_seconds,
         )
         recipients = await channel_recipient_user_ids(self._channel_access, call.channel_id)
         await publish_events(

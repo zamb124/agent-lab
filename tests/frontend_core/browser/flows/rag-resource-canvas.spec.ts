@@ -93,7 +93,7 @@ function seedTranslations() {
 function ragResource(config: any) {
     return {
         resource_id: 'r1',
-        type: 'rag',
+        resource_type: 'rag',
         name: 'Knowledge',
         config,
     };
@@ -368,7 +368,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
                 entry: 'rag_node',
                 nodes: {
                     rag_node: {
-                        type: 'resource',
+                        node_type: 'resource',
                         name: 'Knowledge',
                         resources: { r1: { resource_id: 'r1' } },
                     },
@@ -376,7 +376,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
                 edges: [],
                 resources: {
                     r1: {
-                        type: 'rag',
+                        resource_type: 'rag',
                         name: 'Knowledge',
                         config: { namespace: 'kb-support', default_top_k: 5 },
                     },
@@ -398,7 +398,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
                 .branchId=${'base'}
                 .flowNodeType=${'resource'}
                 .nodeConfig=${{
-                    type: 'resource',
+                    node_type: 'resource',
                     name: 'Knowledge',
                     resources: { r1: { resource_id: 'r1' } },
                     files: [{ file_id: 'file_1', original_name: 'secret.txt' }],
@@ -430,7 +430,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
                 .branchId=${'base'}
                 .flowNodeType=${'resource'}
                 .nodeConfig=${{
-                    type: 'resource',
+                    node_type: 'resource',
                     name: 'Knowledge',
                     resources: { r1: { resource_id: 'r1' } },
                 }}

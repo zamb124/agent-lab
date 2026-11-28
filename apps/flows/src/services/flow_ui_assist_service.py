@@ -17,8 +17,7 @@ from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from core.ai.providers import AICapability
 from core.ai.requirements import AIRequestRequirements
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
 from core.clients.llm.client import LLMClient
 from core.clients.llm.mock import MockLLM
 from core.ui_document.document import FlowUIPage, iter_blocks
@@ -40,8 +39,8 @@ GRAMMAR_RULES = "\n".join(
 
 
 class FlowUIAssistService:
-    def __init__(self, billing_service: BillingService) -> None:
-        self._billing_service: BillingService = billing_service
+    def __init__(self, llm_runtime: LLMRuntime) -> None:
+        self._llm_runtime: LLMRuntime = llm_runtime
 
     async def assist(self, request: FlowUIAssistRequest) -> FlowUIAssistResult:
         if request.block_id is None:
@@ -58,9 +57,7 @@ class FlowUIAssistService:
             raise ValueError(
                 "flow_ui_assist: platform default for capability=llm_chat not configured"
             )
-        return create_llm_client_from_ai_model(
-            resolved, billing_service=self._billing_service
-        )
+        return self._llm_runtime.client_from_ai_model(resolved)
 
     async def _describe_page(
         self, request: FlowUIAssistRequest, page: FlowUIPage

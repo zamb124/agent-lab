@@ -161,7 +161,7 @@ async def _park_llm_hitl(
     assert parked.interrupt.body.tool_call_id is not None
     assert parked.interrupt.body.node_id == "agent"
     assert parked.interrupt.correlation_id is not None
-    item = await di.work_item_service.find_by_completion_correlation(
+    item = await WorkItem.any_by_correlation_id(
         "system", str(parked.interrupt.correlation_id)
     )
     assert item is not None
@@ -343,7 +343,7 @@ async def test_a2a_send_parks_llm_node_hitl_operator_task(
     assert isinstance(parked.interrupt.body, OperatorTaskInterrupt)
     assert parked.interrupt.body.tool_call_id is not None
     assert parked.interrupt.body.handoff_mode == HandoffMode.SINGLE_REPLY
-    item = await di.work_item_service.find_by_completion_correlation(
+    item = await WorkItem.any_by_correlation_id(
         "system", str(parked.interrupt.correlation_id)
     )
     assert item is not None

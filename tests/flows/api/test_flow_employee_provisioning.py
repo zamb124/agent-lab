@@ -15,7 +15,7 @@ from tests.fixtures.auth import set_test_company_member_roles
 
 pytestmark = pytest.mark.asyncio
 
-_NODES = {"main": {"type": "llm_node", "prompt": "hi"}}
+_NODES = {"main": {"node_type": "llm_node", "prompt": "hi"}}
 
 
 def _create_body(flow_id: str, *, employee: dict | None = None) -> dict:

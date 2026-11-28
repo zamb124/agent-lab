@@ -230,6 +230,7 @@ export class WikiPageView extends PlatformPage {
                 z-index: 3;
                 display: flex;
                 align-items: center;
+                flex-wrap: wrap;
                 gap: var(--space-2);
                 padding: var(--space-2) var(--space-4);
                 background: var(--glass-tint-subtle);
@@ -237,6 +238,24 @@ export class WikiPageView extends PlatformPage {
                 -webkit-backdrop-filter: blur(var(--glass-blur-medium));
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
+            }
+
+            .prop-saving {
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+            }
+
+            .properties-error {
+                flex-basis: 100%;
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
             }
 
             .ghost-btn {
@@ -301,13 +320,13 @@ export class WikiPageView extends PlatformPage {
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
-                width: 76px;
-                height: 76px;
+                width: 48px;
+                height: 48px;
                 margin: 0;
                 border: none;
                 border-radius: var(--radius-md);
                 background: transparent;
-                font-size: 60px;
+                font-size: var(--text-3xl);
                 line-height: 1;
                 cursor: pointer;
             }
@@ -326,10 +345,10 @@ export class WikiPageView extends PlatformPage {
                 background: transparent;
                 color: var(--text-primary);
                 font-family: inherit;
-                font-size: 48px;
-                font-weight: 700;
+                font-size: var(--text-3xl);
+                font-weight: var(--font-bold);
                 line-height: 1.12;
-                letter-spacing: -0.03em;
+                letter-spacing: var(--tracking-tight);
                 outline: none;
             }
 
@@ -344,7 +363,36 @@ export class WikiPageView extends PlatformPage {
             }
 
             .save-state[data-state='failed'] {
+                display: inline-flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                margin-top: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
                 color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+
+            .delete-state[data-state='pending'] {
+                margin-top: var(--space-2);
+                color: var(--wiki-accent);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+            }
+
+            .delete-state[data-state='failed'] {
+                display: inline-flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                margin-top: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
             }
 
             wiki-page-panel {
@@ -374,14 +422,6 @@ export class WikiPageView extends PlatformPage {
                 }
                 .paper {
                     padding: var(--space-3) var(--space-4) var(--space-10);
-                }
-                :host input.title-input {
-                    font-size: 32px;
-                }
-                .icon-btn {
-                    width: 56px;
-                    height: 56px;
-                    font-size: 42px;
                 }
             }
         `,
@@ -590,15 +630,15 @@ export class WikiPageView extends PlatformPage {
             title,
             create_revision: true,
         });
-        // Неудача резолвится в null (контракт OpController).
         if (saved === null) {
+            const message = this._save.error;
+            if (message === null || message.length === 0) {
+                throw new Error('wiki-page-view: save failure message required');
+            }
             if (pageId !== this.pageId) {
-                // Досохранение прежней страницы: индикатор относится к новому
-                // экрану, о несохранённых правках сообщаем тостом.
-                this.toast('page.save_failed', { type: 'error' });
+                this.toast('page.save_failed', { type: 'error', vars: { detail: message } });
                 return;
             }
-            // Правки остаются в pending, страница не подменяется пустотой.
             this._saveState = SAVE_FAILED;
             return;
         }
@@ -669,25 +709,109 @@ export class WikiPageView extends PlatformPage {
         this._outline = editor ? editor.getOutline() : [];
     }
 
+    private _deleteFailure(): string | null {
+        if (this._deletePage.busy) return null;
+        const message = this._deletePage.error;
+        if (message === null) return null;
+        const request = this._deletePage.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_page_id !== this.pageId) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-page-view: delete failure message required');
+        }
+        return message;
+    }
+
+    private _propertiesPayload(): Record<string, unknown> | null {
+        const request = this._properties.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_page_id !== this.pageId) {
+            return null;
+        }
+        return request.payload;
+    }
+
+    private _propertiesFailure(): string | null {
+        if (this._properties.busy) return null;
+        const message = this._properties.error;
+        if (message === null || this._propertiesPayload() === null) return null;
+        if (message.length === 0) {
+            throw new Error('wiki-page-view: properties failure message required');
+        }
+        return message;
+    }
+
+    private _propertyBusy(field: string): boolean {
+        if (this._properties.busy !== true) return false;
+        const payload = this._propertiesPayload();
+        return payload !== null && Object.prototype.hasOwnProperty.call(payload, field);
+    }
+
+    private _fullWidthChecked(): boolean {
+        const payload = this._properties.busy ? this._propertiesPayload() : null;
+        if (payload !== null && typeof payload.is_full_width === 'boolean') {
+            return payload.is_full_width;
+        }
+        return this._requirePage().is_full_width === true;
+    }
+
+    private _displayIcon(): string {
+        const payload = this._properties.busy ? this._propertiesPayload() : null;
+        if (payload !== null && typeof payload.icon === 'string') {
+            return payload.icon;
+        }
+        const icon = this._requirePage().icon;
+        return typeof icon === 'string' ? icon : '';
+    }
+
+    private _displayCover(): string {
+        const payload = this._properties.busy ? this._propertiesPayload() : null;
+        if (payload !== null && typeof payload.cover_url === 'string') {
+            return payload.cover_url;
+        }
+        const cover = this._requirePage().cover_url;
+        return typeof cover === 'string' ? cover : '';
+    }
+
+    private async _commitProperties(patch: { icon?: string; cover_url?: string; is_full_width?: boolean }): Promise<void> {
+        const saved = await this._properties.run({ wiki_page_id: this.pageId, ...patch });
+        if (saved === null) {
+            if (this._propertiesFailure() === null) {
+                throw new Error('wiki-page-view: properties failure message required');
+            }
+            return;
+        }
+        const savedDoc = saved.page;
+        if (savedDoc === undefined) {
+            throw new Error('wiki-page-view: properties page required');
+        }
+        const current = this._requirePage();
+        this._page = {
+            ...savedDoc,
+            content: this._pendingContent === null ? savedDoc.content : current.content,
+            title: this._pendingTitle === null ? savedDoc.title : current.title,
+        };
+        void this._pages.load();
+    }
+
     // --- иконка, обложка, меню ---
 
     private _onIconSelect(event: CustomEvent<{ emoji?: string }>) {
         const emoji = textOrEmpty(event.detail.emoji);
-        void this._properties.run({ wiki_page_id: this.pageId, icon: emoji });
-        this._page = { ...this._requirePage(), icon: emoji };
+        if (emoji === '') {
+            throw new Error('wiki-page-view: icon required');
+        }
         this._iconAnchor = null;
-        void this._pages.load();
+        void this._commitProperties({ icon: emoji });
     }
 
     private _onIconClear() {
-        void this._properties.run({ wiki_page_id: this.pageId, icon: '' });
-        this._page = { ...this._requirePage(), icon: '' };
         this._iconAnchor = null;
-        void this._pages.load();
+        void this._commitProperties({ icon: '' });
     }
 
     private _pageMenuItems() {
-        const hasCover = this._page !== null && this._page.cover_url !== '';
+        const hasCover = this._page !== null && this._displayCover() !== '';
         return [
             { id: 'history', label: this.t('page.history_link'), icon: 'history' },
             { id: 'access', label: this.t('tree_menu.access'), icon: 'lock' },
@@ -742,11 +866,18 @@ export class WikiPageView extends PlatformPage {
                 title: this.t('page.delete_confirm_title'),
                 variant: 'danger',
                 confirmVariant: 'danger',
+                confirmText: this.t('tree_menu.delete'),
             });
             if (!confirmed) {
                 return;
             }
-            await this._deletePage.run({ wiki_page_id: this.pageId });
+            const removed = await this._deletePage.run({ wiki_page_id: this.pageId });
+            if (removed === null) {
+                if (this._deleteFailure() === null) {
+                    throw new Error('wiki-page-view: delete failure message required');
+                }
+                return;
+            }
             await this._pages.load();
             this.navigate('wiki_home', {});
             return;
@@ -799,13 +930,11 @@ export class WikiPageView extends PlatformPage {
             throw new Error('wiki-page-view: cover file_id required');
         }
         const coverUrl = buildPlatformFileDownloadUrl(String(file.file_id));
-        await this._properties.run({ wiki_page_id: this.pageId, cover_url: coverUrl });
-        this._page = { ...this._requirePage(), cover_url: coverUrl };
+        await this._commitProperties({ cover_url: coverUrl });
     }
 
     private async _removeCover(): Promise<void> {
-        await this._properties.run({ wiki_page_id: this.pageId, cover_url: '' });
-        this._page = { ...this._requirePage(), cover_url: '' };
+        await this._commitProperties({ cover_url: '' });
     }
 
     private _onEditorFilePickRequested(event: CustomEvent<{ kind?: string }>) {
@@ -990,8 +1119,8 @@ export class WikiPageView extends PlatformPage {
             <div class="layout">
                 <div class="scroll" data-wiki-page-scroll>
                     ${this._renderTopbar()}
-                    ${this._page.cover_url !== ''
-                        ? html`<div class="cover" style=${`background-image:url(${this._page.cover_url})`}>
+                    ${this._displayCover() !== ''
+                        ? html`<div class="cover" style=${`background-image:url(${this._displayCover()})`}>
                             <div class="cover-actions">
                                 <platform-button
                                     variant="secondary"
@@ -1026,11 +1155,21 @@ export class WikiPageView extends PlatformPage {
                                 data-wiki-title
                                 aria-label=${this.t('page.title_placeholder')}
                                 placeholder=${this.t('page.title_placeholder')}
-                                .value=${this._page.title}
+                                .value=${this._pendingTitle === null ? this._page.title : this._pendingTitle}
                                 @input=${(event: Event) => this._onTitleInput(event)}
                             />
                         </div>
-                        <div class="save-state" data-state=${this._saveState}>${this._saveLabel()}</div>
+                        <div class="save-state" data-state=${this._saveState} role=${this._saveState === SAVE_FAILED ? 'alert' : nothing}>
+                            ${this._saveState === SAVE_FAILED
+                                ? html`<platform-icon name="alert-circle" size="16"></platform-icon>`
+                                : nothing}
+                            <span>${this._saveLabel()}</span>
+                        </div>
+                        ${this._deletePage.busy
+                            ? html`<div class="delete-state" data-state="pending" role="status">${this.t('page.deleting')}</div>`
+                            : this._deleteFailure() !== null
+                                ? html`<div class="delete-state" data-state="failed" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._deleteFailure()}</span></div>`
+                                : nothing}
                         <platform-rich-editor
                             .value=${this._page.content}
                             .mentionProvider=${this._mentionProvider}
@@ -1069,7 +1208,13 @@ export class WikiPageView extends PlatformPage {
     private _saveLabel() {
         if (this._saveState === SAVE_PENDING) return this.t('page.saving');
         if (this._saveState === SAVE_DONE) return this.t('page.saved');
-        if (this._saveState === SAVE_FAILED) return this.t('page.save_failed');
+        if (this._saveState === SAVE_FAILED) {
+            const message = this._save.error;
+            if (message === null || message.length === 0) {
+                throw new Error('wiki-page-view: save failure message required');
+            }
+            return message;
+        }
         return '';
     }
 
@@ -1095,10 +1240,14 @@ export class WikiPageView extends PlatformPage {
                     class="full-width-switch"
                     size="sm"
                     data-wiki-full-width
-                    ?checked=${this._requirePage().is_full_width === true}
+                    ?checked=${this._fullWidthChecked()}
+                    ?disabled=${this._propertyBusy('is_full_width')}
                     label=${this.t('page.full_width')}
                     @change=${(event: CustomEvent<{ value?: unknown }>) => this._onFullWidthChange(event)}
                 ></platform-switch>
+                ${this._propertyBusy('is_full_width')
+                    ? html`<span class="prop-saving">${this.t('page.saving')}</span>`
+                    : nothing}
                 <button
                     class="ghost-btn"
                     type="button"
@@ -1128,6 +1277,9 @@ export class WikiPageView extends PlatformPage {
                 >
                     <platform-icon name="more-vert" size="16"></platform-icon>
                 </button>
+                ${this._propertiesFailure() !== null
+                    ? html`<div class="properties-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._propertiesFailure()}</span></div>`
+                    : nothing}
             </div>
         `;
     }
@@ -1138,8 +1290,7 @@ export class WikiPageView extends PlatformPage {
             throw new Error('wiki-page-view: full width switch change without boolean value');
         }
         const fullWidth = detail.value;
-        await this._properties.run({ wiki_page_id: this.pageId, is_full_width: fullWidth });
-        this._page = { ...this._requirePage(), is_full_width: fullWidth };
+        await this._commitProperties({ is_full_width: fullWidth });
     }
 
     /** Автор последней правки — вход в историю версий: иначе её не видно. */
@@ -1190,13 +1341,13 @@ export class WikiPageView extends PlatformPage {
                 class="icon-btn"
                 type="button"
                 data-wiki-icon
-                title=${this._requirePage().icon === '' ? this.t('page.add_icon') : this.t('page.change_icon')}
-                aria-label=${this._requirePage().icon === '' ? this.t('page.add_icon') : this.t('page.change_icon')}
+                title=${this._displayIcon() === '' ? this.t('page.add_icon') : this.t('page.change_icon')}
+                aria-label=${this._displayIcon() === '' ? this.t('page.add_icon') : this.t('page.change_icon')}
                 @click=${(event: Event) => { this._iconAnchor = clickElement(event); }}
             >
-                ${this._requirePage().icon === ''
-                    ? html`<platform-icon name="smile" size="40"></platform-icon>`
-                    : this._requirePage().icon}
+                ${this._displayIcon() === ''
+                    ? html`<platform-icon name="smile" size="28"></platform-icon>`
+                    : this._displayIcon()}
             </button>
         `;
     }

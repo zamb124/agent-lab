@@ -136,7 +136,7 @@ def test_main_page_is_public_anonymous() -> None:
 def test_products_pages_are_public_anonymous() -> None:
     """Страницы продуктов должны быть публичными без авторизации."""
     matcher = RouteMatcher()
-    for path in ("/products/agents", "/products/rag", "/products/crm", "/products/sync"):
+    for path in ("/products/agents", "/products/documents", "/products/crm", "/products/sync"):
         rule = matcher.match(path)
         assert rule is not None, f"no rule for {path}"
         assert rule.context_type == "anonymous", f"{path}: expected anonymous"

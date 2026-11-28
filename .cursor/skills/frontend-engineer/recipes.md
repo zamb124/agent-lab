@@ -348,3 +348,37 @@ declare count: number;
 6. Тест — `*.spec.ts`, фикстуры и helpers — тоже `.ts`.
 7. Запрещено: `any`, `as unknown as`, non-null без контракта, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`. Не типизируется честно — корень в kit или фабрике, рекурсия (`SKILL.md` § Рекурсия).
 8. Прогон: `npm run build:ui -- --apps=<svc>`, `npx tsc -p tsconfig.json`, затронутые specs.
+
+## 17. Мутация с намерением
+
+Норма — `ui_factories.mdc` § Намерение и исход; исходы и кадры — `references/immediate-intent.md`. Рецепт — на механизмах kit, которые есть; запись намерения для переноса и маркер с порогом — срез kit (`references/playbooks.md` § Оптимизм → намерение).
+
+1. Элемент коллекции до исхода несёт маркер из slice: строка — `aria-busy`, кнопка действия — `loading`; элементы списка остаются подтверждёнными до `UPDATED`/`REMOVED`:
+
+```ts
+override render(): TemplateResult {
+    return html`${this._rules.items.map((rule) => html`
+        <div class="rule" aria-busy=${this._rules.isBusy(rule.rule_id) ? 'true' : 'false'}>
+            <span>${rule.title}</span>
+            <platform-button variant="ghost" ?loading=${this._rules.isBusy(rule.rule_id)}
+                @click=${() => this._rules.update(rule.rule_id, { enabled: !rule.enabled })}>
+                ${rule.enabled ? this.t('rules.action_disable') : this.t('rules.action_enable')}
+            </platform-button>
+        </div>`)}`;
+}
+```
+
+2. Одиночная мутация — `op.busy` на элементе и причина `op.error` рядом с ним: reducer операции сбрасывает `error` на `REQUESTED` и пишет текст на `FAILED`, поле компонента под ошибку не нужно. Фабрика с `silent: true` допустима, только когда экран показывает `op.error` сам:
+
+```ts
+override render(): TemplateResult {
+    return html`
+        <platform-button ?loading=${this._archive.busy} @click=${() => this._archive.run({ widget_id: this.widgetId })}>
+            ${this.t('widgets.action_archive')}
+        </platform-button>
+        ${this._archive.error === null ? nothing : html`<p class="error" role="alert">${this._archive.error}</p>`}`;
+}
+```
+
+3. Повтор до исхода — тем же контроллером: новый `run()` даёт новый `lastRequestId`, ожидание исхода фильтрует `meta.causation_id` (§ 3); payload команды — абсолютная цель (`{ widget_id, position }`), не смещение.
+4. Тест: reducer — `_requested` меняет только `busyIds`/`busy`, `_failed` не меняет подтверждённые элементы; WTR — маркер виден до исхода, текст `op.error` виден после отказа.

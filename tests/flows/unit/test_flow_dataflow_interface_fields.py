@@ -42,7 +42,7 @@ def _lead_form_interface() -> FlowUIDocument:
 def test_inspector_entry_seeds_interface_fields() -> None:
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
         interface=_lead_form_interface(),
     )
     chips = {chip.label: chip for chip in result.nodes["llm_1"].canvas.inputs}
@@ -57,7 +57,7 @@ def test_inspector_entry_seeds_interface_fields() -> None:
 def test_inspector_without_interface_has_no_interface_chips() -> None:
     result = inspect(
         entry="llm_1",
-        nodes_payload={"llm_1": {"type": "llm_node", "prompt": "ok"}},
+        nodes_payload={"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
         variables_payload={"company_name": {"value": "ACME"}},
     )
     labels = {chip.label for chip in result.nodes["llm_1"].canvas.inputs}
@@ -68,9 +68,9 @@ def test_inspector_downstream_interface_field_mapping_is_known() -> None:
     result = inspect(
         entry="a",
         nodes_payload={
-            "a": {"type": "llm_node", "prompt": "start"},
+            "a": {"node_type": "llm_node", "prompt": "start"},
             "b": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "hello",
                 "input_mapping": {"email": "@state:email"},
             },
@@ -91,7 +91,7 @@ def test_inspector_prompt_placeholder_of_interface_field_is_available() -> None:
         entry="llm_1",
         nodes_payload={
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Lead email: {email}",
             },
         },

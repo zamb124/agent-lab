@@ -12,6 +12,8 @@ from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
+from core.clients.search_client import SearchClient
+from core.clients.service_client import ServiceClient
 from core.integrations.mcp import mcp_tool_reference_id
 from core.search import PUBLIC_SEARCH_WALL_TIME_SECONDS
 from core.ui_document.json_patch import apply_json_patch
@@ -23,6 +25,9 @@ from core.ui_document.protocol import (
 )
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
+
+_PEER_CLIENTS = (SearchClient(ServiceClient()),)
+
 
 # Search MCP system context требует bootstrap system-admin (ensure_platform_search_worker_prerequisites
 # — autouse session fixture в tests/search/conftest.py). Без регистрации плагина autouse-фикстура не
@@ -847,7 +852,7 @@ async def test_web_search_builtin_returns_runet_results(
         session_id=f"public_search:web-search-{unique_id}",
         content=query,
     )
-    raw = await web_search.run(
+    raw = await web_search.with_dependencies(_PEER_CLIENTS).run(
         {
             "query": query,
             "providers": ["runet"],

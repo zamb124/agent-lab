@@ -171,7 +171,7 @@ export const relatedEntityCardSharedStyles = css`
         background: color-mix(in srgb, var(--text-primary) 6%, transparent);
     }
     .neighbor-remove:disabled {
-        opacity: 0.45;
+        opacity: var(--opacity-disabled);
         cursor: default;
     }
     .relationship-meta {

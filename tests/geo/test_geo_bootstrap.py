@@ -235,7 +235,10 @@ class TestEnsureBootstrapped:
         """Холодный старт до первой строки state: строка создаётся, тик уходит."""
         _ = geo_worker
         snapshot = await _snapshot_state()
-        _ = await execute_raw("DELETE FROM geo_import_state WHERE id = 1", using="geo")
+        _ = await execute_raw(
+            "DELETE FROM geo_import_state WHERE geo_import_state_id = 1",
+            using="geo",
+        )
         try:
             svc = _import_svc(GeoSettings())
             assert await svc.ensure_bootstrapped() is True
@@ -879,7 +882,7 @@ class TestCoverageRegistry:
             )
         )
         listing = await svc.enrich_list_response(status=None, limit=10, offset=0)
-        failed_id = listing.items[0].id
+        failed_id = listing.items[0].geo_enrich_item_id
         retried = await svc.retry_enrich(item_id=failed_id)
         assert retried.status == "pending"
         assert retried.attempts == 0 and retried.last_error == ""

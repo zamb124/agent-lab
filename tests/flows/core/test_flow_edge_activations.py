@@ -15,7 +15,7 @@ from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 
 def _pass_node(node_id: str, *, di: FlowsDi) -> ResourceNode:
-    return ResourceNode(node_id, {"type": "resource"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return ResourceNode(node_id, {"node_type": "resource"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
 
 
 @pytest.mark.asyncio
@@ -127,7 +127,7 @@ async def test_flow_emits_both_edges_on_and_join(
         "3": ResourceNode(
             "3",
             {
-                "type": "resource",
+                "node_type": "resource",
                 "incoming_policy": "all",
             },
             execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,

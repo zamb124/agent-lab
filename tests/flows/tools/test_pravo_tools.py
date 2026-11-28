@@ -7,6 +7,7 @@ import pytest
 from apps.flows.tools.knowledge.pravo import pravo_document_rag_search
 from core.clients.pravo import PravoClient
 from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 
 H64 = "007c57b8a5c11e0eb8e77ae8e75586909c5a0e5fb9ab0d295b8acc3344ac4ccf"
 
@@ -22,7 +23,7 @@ async def test_pravo_document_rag_search_uses_index_when_results_present(
     collection_id = f"ips_{unique_id}"
     marker = f"PRAVO_HIT_{unique_id}"
     rag_document_id = PravoClient.rag_document_id(H64)
-    client = RagClient()
+    client = RagClient(ServiceClient())
     _ = await client.create_namespace(namespace_id, "pravo hit")
     _ = await client.ingest_text(
         namespace_id,
@@ -42,6 +43,7 @@ async def test_pravo_document_rag_search_uses_index_when_results_present(
         query=marker,
         limit=3,
         force_refresh=False,
+        rag_client=client,
     )
 
     assert out["document_ingested"] is False
@@ -60,7 +62,7 @@ async def test_pravo_document_rag_search_ingests_when_empty_then_searches(
 ) -> None:
     _ = rag_service
     namespace_id = f"pravo_miss_{unique_id}"
-    client = RagClient()
+    client = RagClient(ServiceClient())
     _ = await client.create_namespace(namespace_id, "pravo miss")
 
     out = await pravo_document_rag_search._func(
@@ -70,6 +72,7 @@ async def test_pravo_document_rag_search_ingests_when_empty_then_searches(
         query="статья",
         limit=3,
         force_refresh=False,
+        rag_client=client,
     )
 
     assert out["document_ingested"] is True

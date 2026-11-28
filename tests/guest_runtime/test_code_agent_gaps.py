@@ -8,6 +8,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from core.clients.guest_runtime_client import GuestRuntimeClient
+from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.files.create_spec import FileCreateSpec
 from core.guest_runtime.models import (
@@ -186,7 +187,7 @@ async def test_code_agent_rebuild_and_drop_write_billing_spans(
         language=GuestLanguage.PYTHON,
         invoke_kind=GuestInvokeKind.CLI,
     )
-    farm = GuestRuntimeClient()
+    farm = GuestRuntimeClient(ServiceClient(), get_settings().server)
     _ = await farm.ensure_lease(body)
     await farm.drop(flow_id, node_id)
     await _wait_span_ops(frontend_di, flow_id, {_BUILD_OP, _START_OP, _SESSION_OP})
@@ -228,7 +229,7 @@ async def test_code_agent_idle_reaper_bills_session(
         invoke_kind=GuestInvokeKind.CLI,
         idle_ttl_seconds=1,
     )
-    farm = GuestRuntimeClient()
+    farm = GuestRuntimeClient(ServiceClient(), get_settings().server)
     _ = await farm.ensure_lease(body)
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
@@ -288,7 +289,7 @@ async def test_code_agent_third_lease_http_409(
         invoke_argv=invoke_argv,
     )
     cap = get_settings().guest_runtime.max_leases_per_company
-    farm = GuestRuntimeClient()
+    farm = GuestRuntimeClient(ServiceClient(), get_settings().server)
     held: list[tuple[str, str]] = []
     try:
         for index in range(cap):

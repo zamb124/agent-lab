@@ -44,12 +44,10 @@ _PERM = list(STANDARD_USER_TOOL_GROUPS)
     permission=_PERM,
 )
 async def documents_list_catalog(
-    catalog_id: str | None = None,
-    *,
-    state: ExecutionState,
+    catalog_id: str | None = None, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().list_catalog(catalog_id)
+    return await documents_client.list_catalog(catalog_id)
 
 
 @tool(
@@ -70,9 +68,10 @@ async def documents_find(
     limit: int = 20,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().find(
+    return await documents_client.find(
         query=query,
         catalog_id=catalog_id,
         mode=mode,
@@ -99,9 +98,10 @@ async def documents_read(
     budget: int = MAX_READ_BUDGET,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().read(
+    return await documents_client.read(
         file_id=file_id,
         page_start=page_start,
         page_end=page_end,
@@ -124,9 +124,10 @@ async def documents_get_link(
     kind: Literal["editor", "preview"] = "editor",
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().get_link(file_id=file_id, kind=kind)
+    return await documents_client.get_link(file_id=file_id, kind=kind)
 
 
 @tool(
@@ -145,9 +146,10 @@ async def documents_create_catalog(
     parent_catalog_id: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().create_catalog(
+    return await documents_client.create_catalog(
         title=title,
         company_visible=company_visible,
         parent_catalog_id=parent_catalog_id,
@@ -170,9 +172,10 @@ async def documents_update_catalog(
     company_visible: bool | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().update_catalog(
+    return await documents_client.update_catalog(
         catalog_id=catalog_id,
         title=title,
         company_visible=company_visible,
@@ -190,12 +193,10 @@ async def documents_update_catalog(
     permission=_PERM,
 )
 async def documents_list_catalog_members(
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().list_catalog_members(catalog_id)
+    return await documents_client.list_catalog_members(catalog_id)
 
 
 @tool(
@@ -209,13 +210,10 @@ async def documents_list_catalog_members(
     permission=_PERM,
 )
 async def documents_add_catalog_member(
-    catalog_id: str,
-    user_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, user_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().add_catalog_member(
+    return await documents_client.add_catalog_member(
         catalog_id=catalog_id,
         user_id=user_id,
     )
@@ -236,9 +234,10 @@ async def documents_get_access(
     resource_id: str,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().get_access(
+    return await documents_client.get_access(
         resource_kind=resource_kind,
         resource_id=resource_id,
     )
@@ -264,9 +263,10 @@ async def documents_patch_access(
     members: list[DocumentsAccessMemberItem] | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().patch_access(
+    return await documents_client.patch_access(
         resource_kind=resource_kind,
         resource_id=resource_id,
         company_visible=company_visible,
@@ -292,9 +292,10 @@ async def documents_rotate_public_link(
     resource_id: str,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().rotate_public_link(
+    return await documents_client.rotate_public_link(
         resource_kind=resource_kind,
         resource_id=resource_id,
     )
@@ -311,12 +312,10 @@ async def documents_rotate_public_link(
     permission=_PERM,
 )
 async def documents_catalog_rag_status(
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().catalog_rag_status(catalog_id)
+    return await documents_client.catalog_rag_status(catalog_id)
 
 
 @tool(
@@ -330,12 +329,10 @@ async def documents_catalog_rag_status(
     permission=_PERM,
 )
 async def documents_catalog_rag_enable(
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().catalog_rag_enable(catalog_id)
+    return await documents_client.catalog_rag_enable(catalog_id)
 
 
 @tool(
@@ -349,12 +346,10 @@ async def documents_catalog_rag_enable(
     permission=_PERM,
 )
 async def documents_catalog_rag_disable(
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().catalog_rag_disable(catalog_id)
+    return await documents_client.catalog_rag_disable(catalog_id)
 
 
 @tool(
@@ -368,9 +363,7 @@ async def documents_catalog_rag_disable(
     permission=_PERM,
 )
 async def documents_catalog_rag_rebuild(
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().catalog_rag_rebuild(catalog_id)
+    return await documents_client.catalog_rag_rebuild(catalog_id)

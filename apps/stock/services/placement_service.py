@@ -168,7 +168,7 @@ class PlacementService:
             )
         elif location_id is not None:
             location_ids = [location_id]
-        rows = await StockQuant.list_by_product_and_location_asc(
+        return await StockQuant.page_by_product_id_and_location_id_asc(
             company_id,
             location_id=None,
             location_ids=location_ids,
@@ -178,15 +178,6 @@ class PlacementService:
             limit=limit,
             offset=offset,
         )
-        total = await StockQuant.count_by_location_product_and_owner(
-            company_id,
-            location_id=None,
-            location_ids=location_ids,
-            warehouse_id=warehouse_id,
-            product_id=product_id,
-            owner_entity_id=owner_entity_id,
-        )
-        return OffsetPage(items=rows, total=total, limit=limit, offset=offset)
 
     # --- Putaway: куда поставить приход ---
 

@@ -125,7 +125,7 @@ async def ask_user(question: str, *, state: "ExecutionState") -> str:
 
 @tool(
     name="hitl_operator_task",
-    description="Ставит выполнение на паузу до обработки оператором: заголовок задачи, очередь назначения, текст статуса для пользователя в чате.",
+    description="Ставит выполнение на паузу до обработки оператором: заголовок задачи, очередь назначения, текст статуса для пользователя в чате. При возобновлении после ответа оператора возвращает его текст — повторный вызов в той же re-execution генерации не паркует flow заново.",
     tags=["misc"],
     parameters_model=HitlOperatorTaskArgs,
 )
@@ -142,6 +142,10 @@ async def hitl_operator_task(
     tool_context = get_active_tool_call_context()
     if tool_context is None:
         raise RuntimeError("hitl_operator_task requires active durable tool call context")
+    consumed = await hitl_client.consume_completed_handoff(state, node_id=tool_context.node_id)
+    if consumed is not None:
+        resolution = consumed.resolution
+        return resolution.text if resolution is not None else ""
     command = build_hitl_handoff_command(
         state=state,
         node_id=tool_context.node_id,

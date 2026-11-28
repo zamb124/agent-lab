@@ -24,6 +24,7 @@ from core.config.models import (
     GeoIpConfig,
     GoogleWorkspaceConfig,
     GuestRuntimeFarmConfig,
+    ImageGenConfig,
     LanesConfig,
     LegalConfig,
     LLMConfig,
@@ -33,7 +34,6 @@ from core.config.models import (
     MCPBrandingConfig,
     MCPCatalogConfig,
     MediaTranscriberConfig,
-    NanoBananaConfig,
     OpenFGAConfig,
     PaymentProvidersConfig,
     PlatformBrandConfig,
@@ -113,7 +113,7 @@ class BaseSettings(PydanticBaseSettings):
     mcp_catalog: MCPCatalogConfig = Field(default_factory=MCPCatalogConfig)
     voice: SpeechProvidersConfig = Field(default_factory=SpeechProvidersConfig)
     telegram: TelegramConfig = Field(default_factory=TelegramConfig)
-    nano_banana: NanoBananaConfig = Field(default_factory=NanoBananaConfig)
+    image_gen: ImageGenConfig = Field(default_factory=ImageGenConfig)
     proxy: ProxyConfig = Field(default_factory=ProxyConfig)
     payment_providers: PaymentProvidersConfig = Field(default_factory=PaymentProvidersConfig)
     customer_auth: CustomerAuthConfig = Field(default_factory=CustomerAuthConfig)
@@ -273,8 +273,8 @@ class _SettingsProxy:
         return get_settings().telegram
 
     @property
-    def nano_banana(self) -> NanoBananaConfig:
-        return get_settings().nano_banana
+    def image_gen(self) -> ImageGenConfig:
+        return get_settings().image_gen
 
     @property
     def proxy(self) -> ProxyConfig:

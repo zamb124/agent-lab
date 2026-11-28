@@ -1,18 +1,15 @@
 """
 Push Notifications module
 """
-from core.push.apns_service import ApnsPushService, get_apns_push_service, init_apns_push_service
-from core.push.fcm_service import FcmPushService, get_fcm_push_service, init_fcm_push_service
-from core.push.service import WebPushService, get_web_push_service, init_web_push_service
+from core.push.apns_service import ApnsPushService
+from core.push.channels import PushChannels, get_push_channels
+from core.push.fcm_service import FcmPushService
+from core.push.service import WebPushService
 
 __all__ = [
     "ApnsPushService",
     "FcmPushService",
+    "PushChannels",
     "WebPushService",
-    "get_apns_push_service",
-    "get_fcm_push_service",
-    "get_web_push_service",
-    "init_apns_push_service",
-    "init_fcm_push_service",
-    "init_web_push_service",
+    "get_push_channels",
 ]

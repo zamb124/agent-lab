@@ -25,6 +25,21 @@ function requireScheduleTaskId(task: Record<string, unknown>): string {
     return scheduleTaskId;
 }
 
+function requestedScheduleTaskId(op: OpController): string | null {
+    const request = op.state.lastRequest;
+    if (request === null) {
+        return null;
+    }
+    if (!isPlainRecord(request.payload)) {
+        throw new Error('scheduler tasks: last request payload required');
+    }
+    const scheduleTaskId = request.payload.schedule_task_id;
+    if (typeof scheduleTaskId !== 'string' || scheduleTaskId.length === 0) {
+        throw new Error('scheduler tasks: last request schedule_task_id required');
+    }
+    return scheduleTaskId;
+}
+
 function scheduleKind(task: Record<string, unknown>): string {
     if (typeof task.schedule_type === 'string' && task.schedule_type.length > 0) {
         return task.schedule_type;
@@ -117,6 +132,11 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             .status-tag.executed { background: var(--success); color: white; }
             .status-tag.cancelled { background: var(--text-tertiary); color: white; }
             .status-tag.failed { background: var(--error); color: white; }
+            .schedule-feedback td {
+                padding-top: 0;
+                font-size: var(--text-xs);
+            }
+            .schedule-error { color: var(--error); }
 
             .redis-row td {
                 background: var(--glass-solid-subtle);
@@ -174,6 +194,31 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             this._loaded = true;
             this._reload();
         }
+    }
+
+    _rowBusy(scheduleTaskId: string): boolean {
+        return (
+            (this._pause.busy && requestedScheduleTaskId(this._pause) === scheduleTaskId)
+            || (this._resume.busy && requestedScheduleTaskId(this._resume) === scheduleTaskId)
+            || (this._cancelOp.busy && requestedScheduleTaskId(this._cancelOp) === scheduleTaskId)
+        );
+    }
+
+    _rowFailure(scheduleTaskId: string): string | null {
+        if (this._pause.error !== null && requestedScheduleTaskId(this._pause) === scheduleTaskId) {
+            return this._pause.error;
+        }
+        if (this._resume.error !== null && requestedScheduleTaskId(this._resume) === scheduleTaskId) {
+            return this._resume.error;
+        }
+        if (this._cancelOp.error !== null && requestedScheduleTaskId(this._cancelOp) === scheduleTaskId) {
+            return this._cancelOp.error;
+        }
+        return null;
+    }
+
+    _lifecycleBusy(): boolean {
+        return this._pause.busy || this._resume.busy || this._cancelOp.busy;
     }
 
     _reload() {
@@ -341,8 +386,11 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const nextLabel = typeof nextRun === 'string' || typeof nextRun === 'number'
             ? new Date(nextRun).toLocaleString()
             : '—';
+        const failure = this._rowFailure(scheduleTaskId);
+        const busy = this._rowBusy(scheduleTaskId);
+        const lifecycleBusy = this._lifecycleBusy();
         return html`
-            <tr>
+            <tr aria-busy=${busy ? 'true' : 'false'}>
                 <td class="schedule-task-id">${scheduleTaskId}</td>
                 <td>${displayText(task.target_service)}</td>
                 <td>${displayText(task.task_name)}</td>
@@ -350,16 +398,23 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                 <td><span class="status-tag ${status}">${status}</span></td>
                 <td>${nextLabel}</td>
                 <td class="actions">
-                    <button class="btn btn-ghost" @click=${() => this._runNow(task)}>${this.t('scheduler_page.run_now')}</button>
+                    <button class="btn btn-ghost" ?disabled=${lifecycleBusy} @click=${() => this._runNow(task)}>${this.t('scheduler_page.run_now')}</button>
                     <button class="btn btn-ghost"
+                        ?disabled=${lifecycleBusy}
                         @click=${() => status === 'paused' ? this._resumeTask(task) : this._pauseTask(task)}
                     >
                         ${status === 'paused' ? this.t('scheduler_page.resume') : this.t('scheduler_page.pause')}
                     </button>
-                    <button class="btn btn-ghost btn-danger" @click=${() => this._cancelTask(task)}>${this.t('scheduler_page.cancel')}</button>
+                    <button class="btn btn-ghost btn-danger" ?disabled=${lifecycleBusy} @click=${() => this._cancelTask(task)}>${this.t('scheduler_page.cancel')}</button>
                     <button class="btn btn-ghost" @click=${() => this._toggleRedis(task)}>${this.t('scheduler_page.redis_open')}</button>
                 </td>
             </tr>
+            ${busy
+                ? html`<tr class="schedule-feedback"><td colspan="7" role="status">${this.t('loading', null, 'common')}</td></tr>`
+                : ''}
+            ${failure !== null
+                ? html`<tr class="schedule-feedback"><td colspan="7" class="schedule-error" role="alert">${failure}</td></tr>`
+                : ''}
             ${expanded ? this._renderRedisRow(task) : ''}
         `;
     }

@@ -52,8 +52,8 @@ class EvaluationRubric(CompanyScopedModel):
         version: EvaluationRubricVersion,
     ) -> None:
         async with atomic(using="flows"):
-            _ = await cls.set(rubric)
-            _ = await EvaluationRubricVersion.set(version)
+            _ = await cls.objects.create(instance=rubric)
+            _ = await EvaluationRubricVersion.create(version)
 
 class EvaluationRubricWithVersion(StrictBaseModel):
     rubric: EvaluationRubric

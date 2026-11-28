@@ -46,17 +46,18 @@ class SuggestService:
         offset: int = 0,
     ) -> OffsetPage[CRMSuggest]:
         """Страница подсказок, ORDER BY created_at DESC. Пустой status не фильтрует."""
-        rows = CRMSuggest.query_in_company_namespace(self._company_id(), namespace)
-        if status is not None and status != "":
-            rows = rows.filter(status=status)
-        total = await rows.count()
-        items = await rows.order_by("-created_at").limit(limit).offset(offset).all()
-        return OffsetPage[CRMSuggest](items=items, total=total, limit=limit, offset=offset)
+        return await CRMSuggest.page_by_status_created_at_desc(
+            self._company_id(),
+            namespace,
+            status,
+            limit=limit,
+            offset=offset,
+        )
 
     async def get_suggest(self, suggest_id: str, *, namespace: str) -> CRMSuggest | None:
-        return await CRMSuggest.query_in_company_namespace(
-            self._company_id(), namespace
-        ).filter(suggest_id=suggest_id).get_or_none()
+        return await CRMSuggest.by_suggest_id(
+            self._company_id(), namespace, suggest_id
+        )
 
     async def resolve_suggest(self, suggest_id: str, *, namespace: str) -> CRMSuggest:
         suggest = await self.get_suggest(suggest_id, namespace=namespace)
@@ -188,10 +189,11 @@ class SuggestService:
         if len(entity_type_ids) == 0:
             entity_types_by_id = {}
         else:
-            entity_type_rows = await EntityType.query_by_namespace_in_company(
+            entity_type_rows = await EntityType.list_by_type_ids_unordered(
                 company_id,
                 namespace=namespace,
-            ).filter(type_id__in=entity_type_ids).all()
+                type_ids=entity_type_ids,
+            )
             entity_types_by_id = {row.type_id: row for row in entity_type_rows}
 
         created_count = 0
@@ -333,15 +335,12 @@ class SuggestService:
         normalized = self._normalized_targets(target_entity_ids)
         if len(statuses) == 0:
             raise ValueError("statuses are required")
-        return await (
-            CRMSuggest.query_in_company_namespace(self._company_id(), namespace)
-            .filter(
-                suggest_type=suggest_type,
-                target_entity_ids=normalized,
-                status__in=sorted(statuses),
-            )
-            .order_by("-created_at")
-            .first()
+        return await CRMSuggest.latest_for_targets_by_created_at_desc(
+            company_id=self._company_id(),
+            namespace=namespace,
+            suggest_type=suggest_type,
+            target_entity_ids=normalized,
+            statuses=sorted(statuses),
         )
 
     async def _latest_by_targets(
@@ -364,15 +363,12 @@ class SuggestService:
             normalized_batches.append(normalized)
         if len(normalized_batches) == 0:
             return {}
-        rows = await (
-            CRMSuggest.query_in_company_namespace(self._company_id(), namespace)
-            .filter(
-                suggest_type=suggest_type,
-                target_entity_ids__in=normalized_batches,
-                status__in=sorted(statuses),
-            )
-            .order_by("-created_at")
-            .all()
+        rows = await CRMSuggest.list_for_target_batches_by_created_at_desc(
+            company_id=self._company_id(),
+            namespace=namespace,
+            suggest_type=suggest_type,
+            target_entity_ids_batches=normalized_batches,
+            statuses=sorted(statuses),
         )
         latest: dict[tuple[str, ...], CRMSuggest] = {}
         for row in rows:

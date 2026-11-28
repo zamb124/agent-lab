@@ -19,8 +19,6 @@ logger = get_logger(__name__)
 APNS_PROD_HOST = "https://api.push.apple.com"
 APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com"
 
-_apns_push_service: ApnsPushService | None = None
-
 
 class ApnsAlert(TypedDict):
     title: str
@@ -80,10 +78,6 @@ class ApnsPushService:
         if client is not None:
             await client.aclose()
             self._http_client = None
-
-    @property
-    def is_configured(self) -> bool:
-        return True
 
     def _ensure_jwt(self) -> str:
         now = time.time()
@@ -157,25 +151,3 @@ class ApnsPushService:
 
         logger.error("push.apns.status.body", status=response.status_code, body=response.text[:500])
         return False, False
-
-
-def init_apns_push_service(
-    team_id: str,
-    key_id: str,
-    private_key_pem: str,
-    bundle_id: str,
-    use_sandbox: bool,
-) -> ApnsPushService:
-    global _apns_push_service
-    _apns_push_service = ApnsPushService(
-        team_id=team_id,
-        key_id=key_id,
-        private_key_pem=private_key_pem,
-        bundle_id=bundle_id,
-        use_sandbox=use_sandbox,
-    )
-    return _apns_push_service
-
-
-def get_apns_push_service() -> ApnsPushService | None:
-    return _apns_push_service

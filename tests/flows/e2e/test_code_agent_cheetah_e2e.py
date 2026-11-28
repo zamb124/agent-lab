@@ -48,7 +48,7 @@ INTERFACE = {
 }
 
 CHEETAH_NODE = {
-    "type": "code_agent",
+    "node_type": "code_agent",
     "language": "python",
     "invoke_kind": "cli",
     "invoke_argv": ["python3", "main.py"],

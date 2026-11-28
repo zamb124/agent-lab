@@ -18,21 +18,33 @@ from apps.flows.src.runtime.nodes import (
     RemoteFlowNode,
 )
 from apps.flows.src.state import ExecutionState
+from core.config import get_settings
 from core.types import JsonObject
 from core.variables import VariableResolver
 
 
 def _typed_config(node_type: NodeType, config: JsonObject) -> JsonObject:
-    if "type" in config:
+    if "node_type" in config:
         raise ValueError("test node config must not override canonical node type")
-    return {"type": node_type.value, **config}
+    return {"node_type": node_type.value, **config}
 
 
 def llm_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> LlmNode:
     return LlmNode(
         node_id=node_id,
         config=_typed_config(NodeType.LLM_NODE, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
 
 
@@ -40,7 +52,11 @@ def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
     return FlowNode(
         node_id=node_id,
         config=_typed_config(NodeType.FLOW, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, tool_registry=di.tool_registry, handoff_orchestrator_service=di.handoff_orchestrator_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        tool_registry=di.tool_registry,
+        handoff_orchestrator_service=di.handoff_orchestrator_service,
     )
 
 
@@ -53,7 +69,10 @@ def remote_flow_node(
     return RemoteFlowNode(
         node_id=node_id,
         config=_typed_config(NodeType.REMOTE_FLOW, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, a2a_client=di.node_constructor.a2a_client, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        a2a_client=di.node_constructor.a2a_client,
+        emitter_factory=di.node_constructor.emitter_factory,
     )
 
 
@@ -61,7 +80,8 @@ def code_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> CodeNode:
     return CodeNode(
         node_id=node_id,
         config=_typed_config(NodeType.CODE, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
     )
 
 
@@ -116,7 +136,8 @@ class TestBaseNodeInputMapping:
         assert "user_query" not in inputs
 
     def test_llm_mapped_inputs_are_prompt_variables_with_explicit_precedence(
-        self, di: FlowsDi,
+        self,
+        di: FlowsDi,
         unique_id,
     ):
         node = llm_node(
@@ -464,9 +485,7 @@ class TestRemoteFlowNodeInputMapping:
 
     def test_no_mapping_uses_state_content(self, di: FlowsDi, unique_id):
         """Без input_mapping используется state.content"""
-        node = remote_flow_node(
-            di, node_id="test_remote", config={"url": "http://agent:8080"}
-        )
+        node = remote_flow_node(di, node_id="test_remote", config={"url": "http://agent:8080"})
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
@@ -884,9 +903,7 @@ class TestMessagesFilter:
 
         assert len(result) == 3
 
-    def test_filter_own_returns_only_messages_tagged_with_node_id(
-        self, di: FlowsDi
-    ):
+    def test_filter_own_returns_only_messages_tagged_with_node_id(self, di: FlowsDi):
         """messages_filter='own' — только сообщения с metadata.node_id == эта нода"""
         node = llm_node(
             di, node_id="test_node", config={"prompt": "Test", "messages_filter": "own"}
@@ -1064,9 +1081,7 @@ class TestSaveToMessages:
 
     def test_append_to_messages_adds_message_with_node_id(self, di: FlowsDi, unique_id):
         """_append_to_messages добавляет сообщение с node_id в metadata"""
-        node = llm_node(
-            di, node_id="my_node", config={"prompt": "Test", "save_to_messages": True}
-        )
+        node = llm_node(di, node_id="my_node", config={"prompt": "Test", "save_to_messages": True})
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id="ctx",

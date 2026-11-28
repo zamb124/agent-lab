@@ -19,9 +19,9 @@ from core.ai.company_settings.resolver import (
 )
 from core.ai.company_settings.schema import CUSTOM_PROVIDER_SLUG
 from core.ai.models import AICostOrigin, ResolvedAIModel
+from core.ai.platform_config import require_ai_platform
 from core.ai.providers import LLM_CAPABILITIES, PROVIDER_LITSERVE, AICapability
 from core.ai.requirements import AIRequestRequirements, AISelection
-from core.config import get_settings
 from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
 from core.config.openai_v1_base_url import openai_v1_base_url
 from core.rag.embedding_runtime import resolve_rag_embedding_runtime
@@ -85,8 +85,8 @@ def _runtime_endpoint_url(
 ) -> str | None:
     if endpoint_override is not None and endpoint_override.strip():
         return endpoint_override.strip()
-    settings = get_settings()
-    registry = create_model_catalog_adapter_registry(settings)
+    platform = require_ai_platform()
+    registry = create_model_catalog_adapter_registry(platform)
     if not registry.has(provider):
         raise ValueError(f"provider {provider!r} is not registered in the core.ai adapter registry")
     endpoint = registry.get(provider).runtime_endpoint(capability)
@@ -109,7 +109,7 @@ def _runtime_api_key(
         return None
     if provider is None or provider in {CUSTOM_PROVIDER_SLUG, PROVIDER_LITSERVE}:
         return None
-    return resolve_provider_api_key_for_openai_compatible_calls(get_settings().llm, provider)
+    return resolve_provider_api_key_for_openai_compatible_calls(require_ai_platform().llm, provider)
 
 
 def _from_resolved_rerank(resolved: CompanyResolvedRerank) -> ResolvedAIModel:
@@ -161,11 +161,11 @@ def _from_resolved_voice(capability: AICapability, resolved: CompanyResolvedVoic
 
 
 def _resolve_platform_embedding_default() -> CompanyResolvedEmbedding:
-    settings = get_settings()
+    platform = require_ai_platform()
     runtime = resolve_rag_embedding_runtime(
-        settings.rag.embedding,
-        settings.llm,
-        openai_v1_base_url(settings.server.get_service_url("provider_litserve")),
+        platform.rag.embedding,
+        platform.llm,
+        openai_v1_base_url(platform.server.get_service_url("provider_litserve")),
     )
     return CompanyResolvedEmbedding(
         provider=runtime.provider,
@@ -179,8 +179,7 @@ def _resolve_platform_embedding_default() -> CompanyResolvedEmbedding:
 
 
 def _resolve_platform_rerank_default() -> CompanyResolvedRerank:
-    settings = get_settings()
-    rr = settings.rag.reranker
+    rr = require_ai_platform().rag.reranker
     model = (
         None
         if rr.provider == PROVIDER_LITSERVE and rr.billing_model_id == "rerank"

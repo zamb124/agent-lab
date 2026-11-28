@@ -319,7 +319,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .template-item:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
                 box-shadow: none;
             }
@@ -599,28 +599,20 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         `;
     }
 
-    _onSelectableKeydown(e: KeyboardEvent, handler: () => void) {
-        if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handler.call(this);
-        }
-    }
-
     _renderTemplateItem(template: EvaluationTemplate) {
         return html`
-            <article
+            <button
+                type="button"
                 class="template-item"
-                tabindex="0"
-                role="button"
+                ?disabled=${this.busy}
                 @click=${() => this._createFromTemplate(template.id)}
-                @keydown=${(e: KeyboardEvent) => this._onSelectableKeydown(e, () => this._createFromTemplate(template.id))}
             >
                 <platform-icon name=${template.icon} size="15"></platform-icon>
                 <span class="template-copy">
                     <span class="template-name">${template.name}</span>
                     <span class="template-description">${template.description}</span>
                 </span>
-            </article>
+            </button>
         `;
     }
 

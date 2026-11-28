@@ -9,7 +9,6 @@
   },
   "nodes": {
     "react_main": {
-      "type": "llm_node",
       "prompt": "Отвечай на вопросы. Отправь ответ через send_telegram.",
       "llm": {
         "model": "auto",
@@ -19,7 +18,7 @@
       "tools": [
         {
           "tool_id": "send_telegram",
-          "type": "channel",
+          "node_type": "channel",
           "channel": "telegram",
           "action": "send_message",
           "description": "Отправить в Telegram",
@@ -46,7 +45,8 @@
             ]
           }
         }
-      ]
+      ],
+      "node_type": "llm_node"
     }
   },
   "edges": [
@@ -97,11 +97,10 @@
       "entry": "echo_process",
       "nodes": {
         "echo_process": {
-          "type": "code",
-          "code": "async def run(args, state):\n    state.echo_text = f'Эхо: {state.content}'\n    return {'echo_text': state.echo_text}"
+          "code": "async def run(args, state):\n    state.echo_text = f'Эхо: {state.content}'\n    return {'echo_text': state.echo_text}",
+          "node_type": "code"
         },
         "echo_send": {
-          "type": "channel",
           "channel": "telegram",
           "action": "send_message",
           "channel_config": {
@@ -110,7 +109,8 @@
           "input_mapping": {
             "recipient": "@state:triggers.tg_echo.context.chat_id",
             "text": "@state:echo_text"
-          }
+          },
+          "node_type": "channel"
         }
       },
       "edges": [

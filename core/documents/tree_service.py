@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from oxyde import atomic
-
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
@@ -33,8 +31,6 @@ from core.errors.boundary import (
 from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.registry import is_docs_placement_exempt
-
-_NAME_ATTEMPTS = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,93 +164,28 @@ class DocumentTreeService:
         start_catalog_id: str | None,
     ) -> PlaceResult:
         original_name = validate_original_name(record.original_name)
-        created: list[DocumentCatalog] = []
         source = anchor.source if anchor is not None else None
-        async with atomic(using="shared"):
-            parent_id = start_catalog_id
-            if parent_id is not None:
-                parent = await DocumentCatalog.catalog_in_namespace(parent_id, company_id, namespace)
-                if parent is None:
-                    raise PlatformNotFoundError(f"catalog not found: {parent_id}")
-            for index, segment in enumerate(segments):
-                source_object = None
-                company_visible = False
-                if anchor is not None and index == anchor.index:
-                    if anchor.source is not None:
-                        source_object = source_object_key(anchor.source)
-                    company_visible = anchor.company_visible
-                catalog, was_created = await DocumentCatalog.ensure_child(
-                    company_id=company_id,
-                    namespace=namespace,
-                    parent_catalog_id=parent_id,
-                    title=segment,
-                    owner_user_id=user_id,
-                    managed=managed,
-                    source_object=source_object,
-                    company_visible=company_visible,
-                )
-                if was_created:
-                    created.append(catalog)
-                parent_id = catalog.catalog_id
-            if parent_id is None:
-                raise ValueError("document requires a catalog")
-            chosen = await self._claim_name(
-                record,
-                company_id=company_id,
-                catalog_id=parent_id,
-                original_name=original_name,
-                source_kind=source_kind,
-                conflict=conflict,
-                dedupe_identical=dedupe_identical,
-            )
+        anchor_source_object = None
+        if anchor is not None and anchor.source is not None:
+            anchor_source_object = source_object_key(anchor.source)
+        chosen, created = await DocumentCatalog.place_record(
+            record.model_copy(update={"original_name": original_name}),
+            company_id=company_id,
+            namespace=namespace,
+            user_id=user_id,
+            segments=segments,
+            managed=managed,
+            conflict=conflict,
+            dedupe_identical=dedupe_identical,
+            start_catalog_id=start_catalog_id,
+            source_kind=source_kind,
+            anchor_index=None if anchor is None else anchor.index,
+            anchor_source_object=anchor_source_object,
+            anchor_company_visible=False if anchor is None else anchor.company_visible,
+        )
         await self._sync_created(created, source=source)
         await self._sync_file(chosen, user_id=user_id, source=source)
         return PlaceResult(record=chosen, created_catalogs=created, source=source)
-
-    async def _claim_name(
-        self,
-        record: FileRecord,
-        *,
-        company_id: str,
-        catalog_id: str,
-        original_name: str,
-        source_kind: FileSourceKind,
-        conflict: str,
-        dedupe_identical: bool = False,
-    ) -> FileRecord:
-        for attempt in range(_NAME_ATTEMPTS):
-            candidate = original_name if attempt == 0 else autorename(original_name, attempt)
-            key = name_key(candidate)
-            existing = await FileRecord.objects.filter(
-                catalog_id=catalog_id,
-                name_key=key,
-                deleted_at=None,
-            ).get_or_none()
-            if existing is not None:
-                if (
-                    dedupe_identical
-                    and existing.source_kind == source_kind.value
-                    and existing.checksum is not None
-                    and existing.checksum == record.checksum
-                ):
-                    return existing
-                if conflict == "fail":
-                    raise PlatformConflictError(f"name already exists: {candidate}")
-                if conflict == "replace" and attempt == 0:
-                    raise PlatformConflictError(f"replace target: {existing.file_id}")
-                continue
-            stored = record.model_copy(
-                update={
-                    "original_name": candidate,
-                    "source_kind": source_kind.value,
-                    "catalog_id": catalog_id,
-                    "name_key": key,
-                    "company_id": company_id,
-                }
-            )
-            _ = await FileRecord.set(stored)
-            return stored
-        raise PlatformConflictError(f"could not place {original_name}")
 
     async def _sync_created(self, created: list[DocumentCatalog], *, source: AuthzObject | None) -> None:
         now = datetime.now(timezone.utc)
@@ -302,7 +233,7 @@ class DocumentTreeService:
             writes.append(document_file_source_tuple(record.file_id, source))
         await self._authz.write(writes)
         now = datetime.now(timezone.utc)
-        _ = await FileRecord.objects.filter(file_id=record.file_id).update(authz_synced_at=now)
+        await FileRecord.mark_authz_synced(record.file_id, now)
 
     async def require_catalog_edit(self, catalog_id: str, user_id: str) -> None:
         await self._authz.require_can_edit(AuthzObject.document_catalog(catalog_id), user_id=user_id)
@@ -353,11 +284,7 @@ class DocumentTreeService:
         target = await DocumentCatalog.catalog_in_namespace(catalog_id, record.company_id, namespace)
         if target is None:
             raise PlatformNotFoundError("catalog not found")
-        existing = await FileRecord.objects.filter(
-            catalog_id=catalog_id,
-            name_key=key,
-            deleted_at=None,
-        ).get_or_none()
+        existing = await FileRecord.alive_in_catalog_by_name_key(catalog_id, key)
         if existing is not None and existing.file_id != record.file_id:
             if conflict == "fail":
                 raise PlatformConflictError(f"name already exists: {name}")

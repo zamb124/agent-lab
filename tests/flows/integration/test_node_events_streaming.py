@@ -40,7 +40,7 @@ class TestNodeEventsStreaming:
                 "entry": "process",
                 "nodes": {
                     "process": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = 'done'\n    return state",
                     }
                 },
@@ -106,15 +106,15 @@ class TestNodeEventsStreaming:
                 "entry": "step1",
                 "nodes": {
                     "step1": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['step1'] = True\n    return state",
                     },
                     "step2": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['step2'] = True\n    return state",
                     },
                     "step3": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['response'] = 'all done'\n    return state",
                     },
                 },
@@ -200,7 +200,7 @@ class TestNodeEventsStreaming:
                 "entry": "write_many",
                 "nodes": {
                     "write_many": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": (
                             "async def run(args, state):\n"
                             "    state['response'] = 'ok'\n"
@@ -281,7 +281,7 @@ class TestNodeEventsStreaming:
                 "entry": "failing",
                 "nodes": {
                     "failing": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    raise ValueError('Test error')",
                     }
                 },

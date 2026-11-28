@@ -127,6 +127,7 @@ async def test_ensure_system_with_fake_port(
         authz=build_authz_service(),
         mail_config=mail_config,
         port_override=recording_mail_port,
+        calendar_sync=get_settings().calendar_sync,
     )
     connection = await service.ensure_system_mail_connection()
     assert connection is not None
@@ -179,6 +180,7 @@ def _offline_system_mail_service(
         authz=build_authz_service(),
         mail_config=mail_config,
         port_override=recording_mail_port,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

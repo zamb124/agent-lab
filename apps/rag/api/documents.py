@@ -29,9 +29,9 @@ from apps.rag.realtime.operations import (
     op_documents_statuses,
 )
 from core.context import require_context
-from core.db.models.rag import DocumentProcessingStatus
 from core.pagination import OffsetPage
 from core.rag.models import (
+    DocumentProcessingStatus,
     RAGDocument,
     RAGDocumentContent,
     RAGIngestTextResponse,

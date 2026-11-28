@@ -75,7 +75,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
         const branchData = isPlainObject((editorState as any).branchData) ? (editorState as any).branchData : {};
         const nodes = isPlainObject(branchData.nodes) ? branchData.nodes : {};
         const node = this.nodeId && isPlainObject(nodes[this.nodeId]) ? nodes[this.nodeId] : null;
-        const nodeType = node && typeof node.type === 'string' ? node.type : '';
+        const nodeType = node && typeof node.node_type === 'string' ? node.node_type : '';
         const assistantBranchId = laraNodeHelperBranchId(nodeType);
         return buildLaraFlowsContext(
             editorState,

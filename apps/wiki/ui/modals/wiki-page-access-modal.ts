@@ -159,6 +159,24 @@ export class WikiPageAccessModal extends PlatformModal {
                 font-size: var(--text-sm);
             }
 
+            .prop-saving {
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+            }
+
+            .properties-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                margin-top: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+
             .link-actions {
                 display: flex;
                 align-items: center;
@@ -272,11 +290,47 @@ export class WikiPageAccessModal extends PlatformModal {
 
     // --- публикация ---
 
+    private _propertiesPayload(): Record<string, unknown> | null {
+        const request = this._properties.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_page_id !== this.pageId) {
+            return null;
+        }
+        return request.payload;
+    }
+
+    private _propertiesFailure(): string | null {
+        if (this._properties.busy) return null;
+        const message = this._properties.error;
+        if (message === null || this._propertiesPayload() === null) return null;
+        if (message.length === 0) {
+            throw new Error('wiki-page-access-modal: properties failure message required');
+        }
+        return message;
+    }
+
+    private _publishChecked(): boolean {
+        const payload = this._properties.busy ? this._propertiesPayload() : null;
+        if (payload !== null && typeof payload.is_published === 'boolean') {
+            return payload.is_published;
+        }
+        return this._isPublished();
+    }
+
     private async _onPublishToggle(event: CustomEvent<{ value?: unknown }>): Promise<void> {
-        await this._properties.run({
+        const detail = event.detail;
+        if (detail === null || typeof detail !== 'object' || typeof detail.value !== 'boolean') {
+            throw new Error('wiki-page-access-modal: publish value required');
+        }
+        const saved = await this._properties.run({
             wiki_page_id: this.pageId,
-            is_published: Boolean(event.detail.value),
+            is_published: detail.value,
         });
+        if (saved === null) {
+            if (this._propertiesFailure() === null) {
+                throw new Error('wiki-page-access-modal: properties failure message required');
+            }
+            return;
+        }
         await this._page.run({ wiki_page_id: this.pageId });
         void this._pages.load();
     }
@@ -430,11 +484,18 @@ export class WikiPageAccessModal extends PlatformModal {
                 <div class="row">
                     <platform-switch
                         data-wiki-publish
-                        ?checked=${this._isPublished()}
+                        ?checked=${this._publishChecked()}
+                        ?disabled=${this._properties.busy}
                         label=${this.t('access.publish_label')}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => this._onPublishToggle(event)}
                     ></platform-switch>
                 </div>
+                ${this._properties.busy
+                    ? html`<div class="prop-saving">${this.t('page.saving')}</div>`
+                    : nothing}
+                ${this._propertiesFailure() !== null
+                    ? html`<div class="properties-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._propertiesFailure()}</span></div>`
+                    : nothing}
                 <div class="hint">${this.t('access.publish_hint')}</div>
             </div>
         `;

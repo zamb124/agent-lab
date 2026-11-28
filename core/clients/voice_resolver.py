@@ -13,8 +13,8 @@ CI (`scripts/gates/voice/resolver_usage.py`).
 
 1. **Per-call/per-process** — поле из `SpeechOverride`, переданного в вызов.
 2. **Per-company** — запись в таблице `company_voice_providers` (только `stt` / `tts`).
-3. **Deployment-default** — `settings.voice.<kind>` (`STTProvidersConfig`,
-   `TTSProvidersConfig`, `VADProvidersConfig`).
+3. **Deployment-default** — `VoiceResolver.voice.<kind>` (`STTProvidersConfig`,
+   `TTSProvidersConfig`, `VADProvidersConfig`). Секцию собирает DI процесса.
 
 4. **LitServe api id по каталогу** — если итоговый провайдер `litserve`, а поле
    `model` после шагов 1–3 пустое, подставляется `api_model_id` самой старой
@@ -44,6 +44,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from core.clients.process_store import ProcessStore
 from core.clients.speech_override import SpeechOverride
 from core.clients.stt_client import (
     BaseSTTClient,
@@ -67,8 +68,7 @@ from core.clients.vad_client import (
     VADClientFactory,
 )
 from core.clients.voice_observability import ObservedSTTClient, ObservedTTSClient
-from core.config import get_settings
-from core.config.models import ProviderLitserveTTSModelEntry
+from core.config.models import DatabaseConfig, ProviderLitserveTTSModelEntry, SpeechProvidersConfig
 from core.logging import get_logger
 from core.models.provider_litserve_model import (
     LitserveCatalogEntry,
@@ -77,6 +77,33 @@ from core.models.provider_litserve_model import (
 from core.models.voice_models import CompanyVoiceProvider, VoiceKind
 
 logger = get_logger(__name__)
+
+
+class VoiceResolver:
+    """Deployment-default речи и URL shared-базы для правил произношения."""
+
+    def __init__(self, voice: SpeechProvidersConfig, database: DatabaseConfig) -> None:
+        self.voice: SpeechProvidersConfig = voice
+        self.database: DatabaseConfig = database
+
+
+_voice_resolver_store: ProcessStore[VoiceResolver] = ProcessStore("voice resolver")
+
+
+def install_voice_resolver(resolver: VoiceResolver) -> None:
+    _voice_resolver_store.install(resolver)
+
+
+def reset_voice_resolver() -> None:
+    _voice_resolver_store.reset()
+
+
+def voice_resolver_is_installed() -> bool:
+    return _voice_resolver_store.installed()
+
+
+def require_voice_resolver() -> VoiceResolver:
+    return _voice_resolver_store.require()
 
 
 _COMPANY_CACHE_TTL_S: float = 60.0
@@ -276,7 +303,7 @@ async def resolve_effective_tts_voice_for_ws(
     нормализации query).
     """
     tts = _validate_override(flow_tts)
-    cfg = get_settings().voice.tts
+    cfg = require_voice_resolver().voice.tts
     raw_v = tts.voice
     if isinstance(raw_v, str):
         stripped = raw_v.strip()
@@ -307,7 +334,7 @@ async def resolve_stt_settings(
     """
     _validate_company_id(company_id)
     override = _validate_override(override)
-    settings_voice_stt = get_settings().voice.stt
+    settings_voice_stt = require_voice_resolver().voice.stt
     company_row = await _load_company_override(company_id=company_id, kind="stt")
 
     company_provider = company_row.provider if company_row else None
@@ -358,7 +385,7 @@ async def get_stt_client(
     `raise ValueError`/`NotImplementedError`.
     """
     resolved = await resolve_stt_settings(company_id=company_id, override=override)
-    settings_voice_stt = get_settings().voice.stt
+    settings_voice_stt = require_voice_resolver().voice.stt
     override_obj = _validate_override(override)
     company_row = await _load_company_override(company_id=company_id, kind="stt")
     timeout_s = override_obj.timeout_s
@@ -390,7 +417,7 @@ async def get_stt_client(
 
 
 def _require_pronunciation_database() -> None:
-    if get_settings().database.shared_url == "":
+    if require_voice_resolver().database.shared_url == "":
         raise ValueError(
             "voice_resolver: settings.database.shared_url is not set — cannot read pronunciation_rules."
         )
@@ -410,7 +437,7 @@ async def _load_platform_pronunciation() -> CompiledPronunciation:
     rule_set = PronunciationRuleSet(rules=rows, normalization=NormalizationConfig())
     compiled = CompiledPronunciation.from_rule_set(
         rule_set,
-        ssml_subset_enabled=get_settings().voice.tts.pronunciation.ssml_subset_enabled,
+        ssml_subset_enabled=require_voice_resolver().voice.tts.pronunciation.ssml_subset_enabled,
     )
     _pronunciation_platform_cache = (now, compiled)
     return compiled
@@ -475,7 +502,7 @@ async def get_tts_client(
     """Получить TTS-клиента с применённым tier-резолвом."""
     _validate_company_id(company_id)
     override = _validate_override(override)
-    cfg = get_settings().voice.tts
+    cfg = require_voice_resolver().voice.tts
     company_row = await _load_company_override(company_id=company_id, kind="tts")
 
     provider_name = _resolve_str(
@@ -578,7 +605,7 @@ async def get_vad_client(
     """
     _validate_company_id(company_id)
     override = _validate_override(override)
-    cfg = get_settings().voice.vad
+    cfg = require_voice_resolver().voice.vad
 
     provider_name = _resolve_str(
         override_value=override.provider,
@@ -660,7 +687,7 @@ async def get_stt_streamer(
     if override is not None and override.language:
         language = override.language
     else:
-        language = get_settings().voice.stt.default_language
+        language = require_voice_resolver().voice.stt.default_language
     return BufferedSTTStreamer(
         stt_client=stt_client,
         sample_rate=sample_rate,
@@ -680,7 +707,7 @@ async def get_tts_streamer(
     """
     _validate_company_id(company_id)
     override = _validate_override(override)
-    cfg = get_settings().voice.tts
+    cfg = require_voice_resolver().voice.tts
     company_row = await _load_company_override(company_id=company_id, kind="tts")
 
     provider_name = _resolve_str(

@@ -183,7 +183,7 @@ def _echo_graph(*, name: str, flow_id: str) -> JsonObject:
         "entry": "echo",
         "nodes": {
             "echo": {
-                "type": "code",
+                "node_type": "code",
                 "code": (
                     "async def run(args, state):\n"
                     "    state['answer'] = '42'\n"
@@ -699,7 +699,7 @@ async def _setup_resource_create(ctx: LiveCtx) -> JsonObject:
     ctx.marker = name
     return {
         "resource_id": resource_id,
-        "type": "llm_context",
+        "resource_type": "llm_context",
         "name": name,
         "description": name,
         "config": {},
@@ -868,7 +868,7 @@ async def _setup_node_create(ctx: LiveCtx) -> JsonObject:
     node_id = f"live-node-{_token(ctx)}"
     return {
         "node_id": node_id,
-        "type": "code",
+        "node_type": "code",
         "code": "async def run(args, state):\n    return state\n",
     }
 

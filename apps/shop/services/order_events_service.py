@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 
 from apps.shop.events import SHOP_ORDER_CREATED, SHOP_ORDER_STATUS_CHANGED
-from core.clients.redis_client import RedisClient
 from core.events.consumer import PlatformEventTailReader
 from core.events.contract import PlatformEvent
 from core.logging import get_logger
@@ -30,8 +29,7 @@ _QUEUE_MAXSIZE = 32
 class OrderEventsService:
     """Реестр SSE-подписчиков на статусы заказов: public_code → очереди."""
 
-    def __init__(self, redis: RedisClient) -> None:
-        self._redis_url: str = redis.redis_url
+    def __init__(self) -> None:
         self._subscribers: dict[str, set[asyncio.Queue[JsonObject]]] = {}
         self._reader_task: asyncio.Task[None] | None = None
 
@@ -83,7 +81,7 @@ class OrderEventsService:
     def _ensure_reader(self) -> None:
         if self._reader_task is not None and not self._reader_task.done():
             return
-        reader = PlatformEventTailReader(self._redis_url, self._on_event)
+        reader = PlatformEventTailReader(self._on_event)
         self._reader_task = run_with_log_context(
             reader.run(),
             name="shop-order-events-tail",

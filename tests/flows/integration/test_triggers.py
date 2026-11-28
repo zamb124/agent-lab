@@ -61,7 +61,7 @@ class TestTriggerModels:
             flow_id=f"agent_{unique_id}",
             name="Agent with Triggers",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"tg_main": trigger},
         )
         assert "tg_main" in agent.triggers
@@ -181,7 +181,7 @@ class TestTriggerRegistry:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"webhook_1": trigger},
         )
         result = await registry.sync_triggers(flow_id, previous_config, current_config)
@@ -207,7 +207,7 @@ class TestTriggerRegistry:
             flow_id=flow_id,
             name="Cron Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"daily": trigger},
         )
         result = await registry.sync_triggers(flow_id, None, current_config)
@@ -230,14 +230,14 @@ class TestTriggerRegistry:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"to_remove": trigger},
         )
         current_config = FlowConfig(
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={},
         )
         result = await registry.sync_triggers(flow_id, previous_config, current_config)
@@ -259,7 +259,7 @@ class TestTriggerRegistry:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"changing": previous_trigger},
         )
         current_trigger = TriggerConfig(
@@ -273,7 +273,7 @@ class TestTriggerRegistry:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"changing": current_trigger},
         )
         result = await registry.sync_triggers(flow_id, previous_config, current_config)
@@ -292,7 +292,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
         await persist_owned_flow(di, agent)
         response = await client.get(f"/flows/api/v1/flows/{flow_id}/triggers")
@@ -309,7 +309,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
         await persist_owned_flow(di, agent)
         response = await client.post(
@@ -350,7 +350,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"my_trigger": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -376,7 +376,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"update_me": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -402,7 +402,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"delete_me": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -429,7 +429,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"test_mapping": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -463,7 +463,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"redact_t": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -492,7 +492,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             variables={"bot_tok": resolved_token},
             triggers={"tg_one": trigger},
         )
@@ -540,7 +540,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"tg_reg": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -572,7 +572,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"cron_t": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -594,7 +594,7 @@ class TestTriggersAPI:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"tg_off": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -619,7 +619,7 @@ class TestTriggerExecutor:
             flow_id=flow_id,
             name="Executor Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Echo: {{content}}"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {{content}}"}},
         )
         await persist_owned_flow(di, agent)
         trigger = TriggerConfig(
@@ -653,7 +653,7 @@ class TestTelegramWebhookEndpoint:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"wrong_type": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -679,7 +679,7 @@ class TestTelegramWebhookEndpoint:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"tg_secure": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -720,7 +720,7 @@ class TestTelegramWebhookEndpoint:
             flow_id=flow_id,
             name="cb agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Reply"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Reply"}},
             triggers={
                 "tg_cb": TriggerConfig(
                     trigger_id="tg_cb",
@@ -769,7 +769,7 @@ class TestTelegramWebhookEndpoint:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
         await persist_owned_flow(di, agent)
         response = await client.post(
@@ -797,7 +797,7 @@ class TestTelegramTriggerHandler:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={
                 "allowed_trigger": TriggerConfig(
                     trigger_id="allowed_trigger",
@@ -830,7 +830,7 @@ class TestTelegramTriggerHandler:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={
                 "cmd_trigger": TriggerConfig(
                     trigger_id="cmd_trigger",
@@ -944,7 +944,7 @@ class TestTelegramTriggerE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты помощник в Telegram.\nПользователь написал: {content}\n\nОтвечай кратко и по делу.",
                 }
             },
@@ -1021,7 +1021,7 @@ class TestTelegramTriggerE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты калькулятор. Пользователь: {{content}}",
                     "tools": [inline_tools["calculator"]],
                 }
@@ -1074,7 +1074,7 @@ class TestTelegramTriggerE2E:
             flow_id=flow_id,
             name="Filtered Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={
                 "filtered": TriggerConfig(
                     trigger_id="filtered",
@@ -1138,7 +1138,7 @@ class TestTelegramTriggerE2E:
             flow_id=flow_id,
             name="Command Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={
                 "commands": TriggerConfig(
                     trigger_id="commands",
@@ -1201,7 +1201,7 @@ class TestTelegramTriggerE2E:
             flow_id=flow_id,
             name="Mapping Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test {{content}}"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test {{content}}"}},
             triggers={
                 "full_mapping": TriggerConfig(
                     trigger_id="full_mapping",
@@ -1456,7 +1456,7 @@ class TestChannelNode:
         node = ChannelNode(
             node_id="send_reply",
             config={
-                "type": NodeType.CHANNEL.value,
+                "node_type": NodeType.CHANNEL.value,
                 "channel": "telegram",
                 "action": "send_message",
                 "channel_config": {"bot_token": "test_token"},
@@ -1506,9 +1506,9 @@ class TestAgentWithChannelNode:
             name="Agent with Channel",
             entry="main",
             nodes={
-                "main": {"type": "llm_node", "prompt": "Test"},
+                "main": {"node_type": "llm_node", "prompt": "Test"},
                 "send_reply": {
-                    "type": "channel",
+                    "node_type": "channel",
                     "channel": "telegram",
                     "action": "send_message",
                     "channel_config": {"bot_token": "@var:bot_token"},
@@ -1532,7 +1532,7 @@ class TestAgentWithChannelNode:
         from apps.flows.src.runtime.nodes import ChannelNode, create_node
 
         config = {
-            "type": "channel",
+            "node_type": "channel",
             "channel": "webhook",
             "action": "send_payload",
             "channel_config": {"url": "https://example.com/callback"},
@@ -1575,7 +1575,7 @@ class TestTriggerWithOutputActionsE2E:
             flow_id=flow_id,
             name="Agent with Output Actions",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             triggers={"tg_with_output": trigger},
         )
         await persist_owned_flow(di, agent)
@@ -1841,11 +1841,11 @@ class TestChannelNodeE2E:
             entry="process",
             nodes={
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": '\nasync def run(args, state):\n    state["response"] = "Processing complete"\n    return {"success": True}\n',
                 },
                 "notify": {
-                    "type": "channel",
+                    "node_type": "channel",
                     "channel": "webhook",
                     "action": "send_message",
                     "channel_config": {},
@@ -1889,11 +1889,11 @@ class TestChannelNodeE2E:
             entry="process",
             nodes={
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": '\nasync def run(args, state):\n    state["response"] = "Your request has been processed"\n    return {"success": True}\n',
                 },
                 "send_telegram": {
-                    "type": "channel",
+                    "node_type": "channel",
                     "channel": "telegram",
                     "action": "send_message",
                     "channel_config": {
@@ -1972,7 +1972,7 @@ class TestTriggerOutputActionsE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You are a helpful assistant. Answer briefly.",
                 }
             },
@@ -2030,7 +2030,7 @@ class TestTriggerOutputActionsE2E:
             flow_id=flow_id,
             name="Multi Output Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Answer briefly."}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Answer briefly."}},
             triggers={"multi_trigger": trigger},
         )
         await persist_owned_flow(di, flow_config)
@@ -2073,7 +2073,7 @@ class TestTriggerOutputActionsE2E:
             flow_id=flow_id,
             name="Conditional Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Answer."}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Answer."}},
             triggers={"cond_trigger": trigger},
         )
         await persist_owned_flow(di, flow_config)
@@ -2117,7 +2117,7 @@ class TestProcessTaskTriggerOutput:
             flow_id=flow_id,
             name="PT output",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Кратко ответь."}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Кратко ответь."}},
             triggers={trigger_id: trigger},
         )
         await persist_owned_flow(di, flow_config)
@@ -2189,7 +2189,7 @@ class TestProcessTaskTriggerOutput:
             flow_id=flow_id,
             name="PT off",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "x"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "x"}},
             triggers={trigger_id: trigger},
         )
         await persist_owned_flow(di, flow_config)
@@ -2270,7 +2270,7 @@ class TestFullTriggerFlowE2E:
             name="Full Flow E2E Agent",
             entry="main",
             nodes={
-                "main": {"type": "llm_node", "prompt": "Ты дружелюбный ассистент. Отвечай кратко."}
+                "main": {"node_type": "llm_node", "prompt": "Ты дружелюбный ассистент. Отвечай кратко."}
             },
             triggers={trigger_id: trigger},
         )
@@ -2316,11 +2316,11 @@ class TestFullTriggerFlowE2E:
             entry="calculate",
             nodes={
                 "calculate": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": '\nasync def run(args, state):\n    variables = state["variables"]\n    a = variables.get("a", 0)\n    b = variables.get("b", 0)\n    result = a + b\n    state["response"] = f"Result: {result}"\n    variables["calculation_result"] = result\n    return {"result": result}\n',
                 },
                 "send_result": {
-                    "type": "channel",
+                    "node_type": "channel",
                     "channel": "webhook",
                     "action": "send_message",
                     "channel_config": {},
@@ -2390,12 +2390,12 @@ class TestReactAgentWithChannelToolE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты агент который может отправлять уведомления. Используй tool send_notification.",
                     "tools": [
                         {
                             "tool_id": "send_notification",
-                            "type": "channel",
+                            "node_type": "channel",
                             "channel": "webhook",
                             "action": "send_message",
                             "channel_config": {},
@@ -2471,12 +2471,12 @@ class TestReactAgentWithChannelToolE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты можешь отправлять сообщения в Telegram.",
                     "tools": [
                         {
                             "tool_id": "send_telegram",
-                            "type": "channel",
+                            "node_type": "channel",
                             "channel": "telegram",
                             "action": "send_message",
                             "channel_config": {
@@ -2579,12 +2579,12 @@ class TestFullWebhookToChannelE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Когда получаешь сообщение - вызови send_callback tool.",
                     "tools": [
                         {
                             "tool_id": "send_callback",
-                            "type": "channel",
+                            "node_type": "channel",
                             "channel": "webhook",
                             "action": "send_message",
                             "channel_config": {},
@@ -2683,12 +2683,12 @@ class TestFullWebhookToChannelE2E:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты бот в Telegram. Когда получаешь сообщение - отвечай через reply_telegram.\nChat ID входа лежит в state.triggers.tg_reply_trigger.context.chat_id (и в аргументах tool).",
                     "tools": [
                         {
                             "tool_id": "reply_telegram",
-                            "type": "channel",
+                            "node_type": "channel",
                             "channel": "telegram",
                             "action": "send_message",
                             "channel_config": {

@@ -28,6 +28,7 @@ pub async fn execute_one_hybrid(
     session_id: &acp::SessionId,
     caps: ClientCaps,
     jail: &WorkspaceJail,
+    cancel: std::rc::Rc<std::cell::Cell<bool>>,
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, String> {
@@ -49,7 +50,7 @@ pub async fn execute_one_hybrid(
             .and_then(|v| v.as_u64())
             .unwrap_or(60)
             .clamp(1, 600);
-        return execute_shell_via_terminal(conn, session_id, jail, command, timeout_secs).await;
+        return execute_shell_via_terminal(conn, session_id, jail, cancel, command, timeout_secs).await;
     }
 
     // Путь валидируется ядром ДО делегирования: escape-семантика jail одинакова
@@ -98,6 +99,7 @@ async fn execute_shell_via_terminal(
     conn: &acp::AgentSideConnection,
     session_id: &acp::SessionId,
     jail: &WorkspaceJail,
+    cancel: std::rc::Rc<std::cell::Cell<bool>>,
     command: &str,
     timeout_secs: u64,
 ) -> Result<String, String> {
@@ -122,27 +124,44 @@ async fn execute_shell_via_terminal(
     // Ожидание выхода с честным timeout: интерактивная команда (ждёт stdin)
     // не вешает волну вечно — kill и диагностика, корнер-кейс #9 матрицы.
     let wait_req = acp::WaitForTerminalExitRequest::new(session_id.clone(), terminal_id.clone());
-    let timed_out = match tokio::time::timeout(
-        std::time::Duration::from_secs(timeout_secs),
-        conn.wait_for_terminal_exit(wait_req),
-    )
-    .await
-    {
-        Ok(Ok(_)) => false,
-        Ok(Err(err)) => {
+    let wait = conn.wait_for_terminal_exit(wait_req);
+    tokio::pin!(wait);
+    // Тройной исход ожидания: выход процесса / отмена turn'а / timeout.
+    // Отмена и timeout сходятся в kill — на машине пользователя не остаётся
+    // осиротевших процессов никогда, это инвариант уровня лучших агентов.
+    enum WaitOutcome {
+        Exited,
+        Failed(String),
+        KilledByCancel,
+        KilledByTimeout,
+    }
+    let outcome = tokio::select! {
+        r = tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), &mut wait) => {
+            match r {
+                Ok(Ok(_)) => WaitOutcome::Exited,
+                Ok(Err(err)) => WaitOutcome::Failed(format!("IDE wait_for_terminal_exit failed: {err}")),
+                Err(_) => WaitOutcome::KilledByTimeout,
+            }
+        }
+        _ = crate::agent::watch_cancel(cancel) => WaitOutcome::KilledByCancel,
+    };
+    let outcome = match outcome {
+        WaitOutcome::Failed(err) => {
             let _ = conn
                 .release_terminal(acp::ReleaseTerminalRequest::new(session_id.clone(), terminal_id.clone()))
                 .await;
-            return Err(format!("IDE wait_for_terminal_exit failed: {err}"));
+            return Err(err);
         }
-        Err(_) => {
-            let kill = acp::KillTerminalRequest::new(session_id.clone(), terminal_id.clone());
-            if let Err(err) = conn.kill_terminal(kill).await {
-                log::warn!("terminal kill after timeout failed: {err}");
-            }
-            true
-        }
+        other => other,
     };
+    if matches!(outcome, WaitOutcome::KilledByCancel | WaitOutcome::KilledByTimeout) {
+        let kill = acp::KillTerminalRequest::new(session_id.clone(), terminal_id.clone());
+        if let Err(err) = conn.kill_terminal(kill).await {
+            log::warn!("terminal kill failed: {err}");
+        }
+    }
+    let timed_out = matches!(outcome, WaitOutcome::KilledByTimeout);
+    let cancelled = matches!(outcome, WaitOutcome::KilledByCancel);
 
     let output_req = acp::TerminalOutputRequest::new(session_id.clone(), terminal_id.clone());
     let outcome = conn.terminal_output(output_req).await;
@@ -155,6 +174,9 @@ async fn execute_shell_via_terminal(
     let mut text = output.output;
     if timed_out {
         text.push_str(&format!("\n[timeout {timeout_secs}s: процесс убит в терминале IDE]"));
+    }
+    if cancelled {
+        text.push_str("\n[cancelled: выполнение прервано пользователем, процесс убит]");
     }
     let exit_code = output
         .exit_status

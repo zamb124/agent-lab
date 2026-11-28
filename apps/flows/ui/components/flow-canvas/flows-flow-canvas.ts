@@ -1614,7 +1614,7 @@ export class FlowsFlowCanvas extends PlatformElement {
     }
 
     _isReflectionNode(node: Record<string, unknown>) {
-        return isPlainObject(node) && node.type === 'reflection';
+        return isPlainObject(node) && node.node_type === 'reflection';
     }
 
     _resolveOutPortForEdge(fromNode: Record<string, unknown>, edge: Record<string, unknown>) {
@@ -1812,7 +1812,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const nodesSnapshot = asObject(this._branchData().nodes);
         for (const id of deletableIds) {
             const node = (nodesSnapshot)[id];
-            if (isPlainObject(node) && node.type === 'code_agent') {
+            if (isPlainObject(node) && node.node_type === 'code_agent') {
                 const catalogId = typeof node.catalog_id === 'string' ? node.catalog_id : '';
                 await this._codeAgentDelete.run({
                     flow_id: this.flowId,
@@ -2599,7 +2599,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 }
                 const id = genId('n');
                 const createdNode = {
-                    type: 'datasource',
+                    node_type: 'datasource',
                     name: connectorId.trim(),
                     connector_id: connectorId.trim(),
                     datasource_operation: 'query',
@@ -2823,7 +2823,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const { nodeId, local, name, flowId } = p;
         const data = this._branchData();
         const createdNode = {
-            type: 'flow',
+            node_type: 'flow',
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
@@ -2887,7 +2887,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         }
         const data = this._branchData();
         const createdNode = {
-            type: 'mcp',
+            node_type: 'mcp',
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
@@ -2908,7 +2908,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const { nodeId, local } = p;
         const data = this._branchData();
         const createdNode = {
-            type: 'reflection',
+            node_type: 'reflection',
             name: 'reflection',
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
@@ -2926,7 +2926,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const { nodeId, local } = p;
         const data = this._branchData();
         const createdNode = {
-            type: 'code_agent',
+            node_type: 'code_agent',
             name: 'code_agent',
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
@@ -3633,12 +3633,12 @@ export class FlowsFlowCanvas extends PlatformElement {
         const maxShown = MAX_CHIPS_SHOWN;
         const visibleTools = canvasTools.slice(0, maxShown);
         const moreTools = canvasTools.length - visibleTools.length;
-        const nodeTypeName = typeof node.type === 'string' ? node.type : '';
+        const nodeTypeName = typeof node.node_type === 'string' ? node.node_type : '';
         const meta = getNodeTypeMeta(nodeTypeName);
         const nodeStyle = `--node-accent: ${getCategoryToken(meta.category)};`;
         const nodeLanguage = typeof node.language === 'string' ? node.language : '';
-        const isCodeNode = node.type === 'code';
-        const isDatasourceNode = node.type === 'datasource';
+        const isCodeNode = node.node_type === 'code';
+        const isDatasourceNode = node.node_type === 'datasource';
         const nodeIcon = isCodeNode
             ? this._renderCodeLanguageIcon(nodeLanguage, 28)
             : this._renderCanvasIcon(
@@ -3728,7 +3728,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             <g
                 class="node"
                 data-node-id=${id}
-                data-node-type=${asString(node.type)}
+                data-node-type=${asString(node.node_type)}
                 transform=${`translate(${x}, ${y})`}
                 ?data-selected=${isSelected}
                 ?data-multi-selected=${isMulti}

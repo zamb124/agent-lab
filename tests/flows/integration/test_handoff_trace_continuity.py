@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from tests.fixtures.billing import make_test_billing_service
 from tests.flows.api.test_a2a import _validate_jsonrpc_response
 from tests.flows.api.test_handoff_a2a import (
     _handoff_parent_child_configs,
@@ -64,20 +63,19 @@ class TestHandoffTraceContinuity:
         ctx = f"ctx-tr-{unique_id}"
         await save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "call_child",
             "nodes": {
-                "call_child": {"type": "flow", "flow_id": child_fid, "call_type": "handoff"},
+                "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff"},
             },
             "edges": [{"from_node": "call_child", "to_node": None}],
         })
         from core.clients.llm import setup_mock_responses
 
-        setup_mock_responses(response_queue=["child done"],
-        billing_service=make_test_billing_service())
+        setup_mock_responses(response_queue=["child done"])
         result = await _run(di, parent_fid, ctx, "go", ["child done"])
         parent_context_id = f"context-{ctx}"
         child_session = f"{child_fid}:{parent_context_id}:handoff:{child_fid}"

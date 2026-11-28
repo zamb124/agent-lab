@@ -10,7 +10,7 @@ from httpx2 import AsyncClient
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
 from core.context import get_context, reset_context, set_context
-from core.worktracker.models import UserActor
+from core.worktracker.models import UserActor, WorkItem
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 from tests.flows.hitl_test_harness import hitl_flow_create_payload
 
@@ -87,7 +87,7 @@ async def _park_real_hitl_flow(
     assert parked.interrupt is not None
     assert isinstance(parked.interrupt.body, OperatorTaskInterrupt)
     assert parked.interrupt.correlation_id is not None
-    item = await di.work_item_service.find_by_completion_correlation(
+    item = await WorkItem.any_by_correlation_id(
         "system", str(parked.interrupt.correlation_id)
     )
     assert item is not None

@@ -14,7 +14,7 @@ from core.types import JsonObject
 
 async def _shared_resource(resource_id: str, resource_type: ResourceType, config: JsonObject) -> str:
     _ = await ResourceDefinition.set(
-        ResourceDefinition(resource_id=resource_id, type=resource_type, config=config)
+        ResourceDefinition(resource_id=resource_id, resource_type=resource_type, config=config)
     )
     return resource_id
 
@@ -23,7 +23,7 @@ async def _shared_resource(resource_id: str, resource_type: ResourceType, config
 async def test_resolve_merges_inline_llm_resource() -> None:
     flow_resources = {
         "gpt": {
-            "type": "llm",
+            "resource_type": "llm",
             "config": {
                 "provider": "openrouter",
                 "model": "openai/gpt-4o",
@@ -70,7 +70,7 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
 async def test_infer_unique_llm_key_single_inline() -> None:
     flow_resources = {
         "only": {
-            "type": "llm",
+            "resource_type": "llm",
             "config": {"provider": "openrouter", "model": "x", "temperature": 0.1},
         }
     }
@@ -85,8 +85,8 @@ async def test_infer_unique_llm_key_single_inline() -> None:
 @pytest.mark.asyncio
 async def test_infer_unique_llm_key_none_when_multiple() -> None:
     flow_resources = {
-        "a": {"type": "llm", "config": {"provider": "openrouter", "model": "a", "temperature": 0.1}},
-        "b": {"type": "llm", "config": {"provider": "openrouter", "model": "b", "temperature": 0.2}},
+        "a": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "a", "temperature": 0.1}},
+        "b": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "b", "temperature": 0.2}},
     }
     key = await infer_unique_llm_resource_key_from_merged_maps(
         flow_resources=flow_resources,

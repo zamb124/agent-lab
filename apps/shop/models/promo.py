@@ -1,7 +1,7 @@
 """Акции магазина — полиморфный condition + action реестр.
 
 Модель мировых практик (Deliveroo/Zopping/Toast): промо = ``condition``
-(когда срабатывает) + ``action`` (что делает) + ``window`` (временные
+(когда срабатывает) + ``action`` (что делает) + ``active_window`` (временные
 окна — счастливые часы в таймзоне магазина) + ``priority``/``stacking``
 (детерминизм применения). Новые механики добавляются типами в JSONB,
 без миграций схемы.
@@ -45,7 +45,7 @@ class ShopPromo(PlatformModel):
     sort: int = DbField(default=0)
     priority: int = DbField(default=0)
     stacking: PromoStacking = DbField(default=PromoStacking.ALL)
-    window: JsonObject = DbField(default_factory=dict, db_type="JSONB", db_column="active_window")
+    active_window: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     condition: JsonObject = DbField(db_type="JSONB")
     action: JsonObject = DbField(db_type="JSONB")
     created_at: datetime = DbField()

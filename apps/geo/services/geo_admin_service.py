@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from oxyde import execute_raw
-
 from apps.geo.config import GeoSettings
 from apps.geo.models.api import (
     GeoAddressHit,
@@ -30,11 +28,16 @@ from apps.geo.models.api import (
     GeoOverrideListResponse,
     RouteMode,
 )
+from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_address_override import GeoAddressOverride
+from apps.geo.models.geo_barrier import GeoBarrier
 from apps.geo.models.geo_edge_override import GeoEdgeOverride
 from apps.geo.models.geo_import_state import GeoImportState
+from apps.geo.models.geo_road_edge import GeoRoadEdge
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.models.geo_suppression import GeoSuppression
+from apps.geo.models.geo_traffic_signal import GeoTrafficSignal
+from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.types import JsonObject, JsonScalar, JsonValue, SqlParameterValue
@@ -49,11 +52,11 @@ _ADDRESS_PATCH_FIELDS = (
     "lng",
 )
 
-_SUPPRESSION_TARGETS: dict[str, tuple[str, str]] = {
-    "barrier": ("geo_barriers", "osm_node_id"),
-    "signal": ("geo_traffic_signals", "osm_node_id"),
-    "restriction": ("geo_turn_restrictions", "osm_relation_id"),
-    "edge": ("geo_road_edges", "osm_way_id"),
+_SUPPRESSION_DELETE = {
+    "barrier": GeoBarrier.delete_in_generation,
+    "signal": GeoTrafficSignal.delete_in_generation,
+    "restriction": GeoTurnRestriction.delete_in_generation,
+    "edge": GeoRoadEdge.delete_in_generation,
 }
 # OSM-тип id в тумбстоуне — по id-колонке сущности; нужен аудиту для отката.
 _SUPPRESSION_OSM_TYPE: dict[str, str] = {
@@ -96,33 +99,20 @@ class GeoAdminService:
     ) -> GeoAddressHit:
         """Ручной адрес: evergreen-строка gen0 с отрицательным osm_id."""
         _ = user_id  # аудит ручных адресов — строка справочника, не оверлей
-        rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-            """
-            INSERT INTO geo_addresses
-                (osm_type, osm_id, display_name, city, street, housenumber,
-                 postcode, lat, lng, region, generation, source, created_at)
-            VALUES ('manual', -nextval('geo_manual_id_seq'), $1, $2, $3, $4,
-                    $5, $6, $7, $8, 0, 'manual', $9)
-            RETURNING id, osm_id
-            """,
-            [
-                display_name,
-                city,
-                street,
-                housenumber,
-                postcode,
-                lat,
-                lng,
-                region,
-                datetime.now(UTC),
-            ],
-            using="geo",
+        row_id, osm_id = await GeoAddress.insert_manual(
+            display_name=display_name,
+            city=city,
+            street=street,
+            housenumber=housenumber,
+            postcode=postcode,
+            lat=lat,
+            lng=lng,
+            region=region,
+            created_at=datetime.now(UTC),
         )
-        row_id = int(str(rows[0]["id"]))
-        osm_id = int(str(rows[0]["osm_id"]))
         await self._bump_manual_stats(region)
         return GeoAddressHit(
-            id=row_id,
+            geo_address_id=row_id,
             osm_type="manual",
             osm_id=osm_id,
             display_name=display_name,
@@ -147,7 +137,7 @@ class GeoAdminService:
         if payload.osm_type == "manual":
             if not patch:
                 return self._hit(row)
-            await self._apply_live_patch(int(str(row["id"])), patch)
+            await self._apply_live_patch(int(str(row["geo_address_id"])), patch)
             row.update(patch)
             return self._hit(row)
 
@@ -170,7 +160,7 @@ class GeoAdminService:
         )
         _ = await GeoAddressOverride.upsert_by_object(override)
         if patch:
-            await self._apply_live_patch(int(str(row["id"])), patch)
+            await self._apply_live_patch(int(str(row["geo_address_id"])), patch)
             row.update(patch)
         return self._hit(row)
 
@@ -180,11 +170,7 @@ class GeoAdminService:
         """Скрытие адреса: удаление manual-строки или тумбстоун на OSM."""
         row = await self._live_row(osm_type, osm_id)
         if osm_type == "manual":
-            _ = await execute_raw(
-                "DELETE FROM geo_addresses WHERE id = $1",
-                [row["id"]],
-                using="geo",
-            )
+            await GeoAddress.delete_by_row_id(int(str(row["geo_address_id"])))
             await self._bump_manual_stats(str(row["region"]))
             return
         override = GeoAddressOverride(
@@ -198,11 +184,7 @@ class GeoAdminService:
             updated_at=datetime.now(UTC),
         )
         _ = await GeoAddressOverride.upsert_by_object(override)
-        _ = await execute_raw(
-            "DELETE FROM geo_addresses WHERE id = $1",
-            [row["id"]],
-            using="geo",
-        )
+        await GeoAddress.delete_by_row_id(int(str(row["geo_address_id"])))
 
     async def revert_override(self, *, osm_type: str, osm_id: int) -> GeoAddressHit | None:
         """Откат правки админа: восстановление по before + удаление оверлея."""
@@ -227,7 +209,7 @@ class GeoAdminService:
         self, *, entity: str, osm_id: int, reason: str, user_id: str
     ) -> None:
         """Тумбстоун на объект слоя + удаление из живого поколения."""
-        table, key_col = _SUPPRESSION_TARGETS[entity]
+        delete_live = _SUPPRESSION_DELETE[entity]
         generation = await GeoImportState.active_generation()
         _ = await GeoSuppression.upsert_by_object(
             GeoSuppression(
@@ -238,11 +220,7 @@ class GeoAdminService:
                 updated_at=datetime.now(UTC),
             )
         )
-        _ = await execute_raw(
-            f"DELETE FROM {table} WHERE generation = $1 AND {key_col} = $2",
-            [generation, osm_id],
-            using="geo",
-        )
+        await delete_live(generation=generation, osm_id=osm_id)
         self._engine.invalidate()
 
     async def unsuppress_feature(self, *, entity: str, osm_id: int) -> None:
@@ -276,12 +254,10 @@ class GeoAdminService:
             )
         )
         generation = await GeoImportState.active_generation()
-        sets = ", ".join(f"{m}_cost = -1, {m}_reverse_cost = -1" for m in modes)
-        _ = await execute_raw(
-            f"UPDATE geo_road_edges SET {sets}"
-            + " WHERE generation = $1 AND osm_way_id = $2",
-            [generation, osm_way_id],
-            using="geo",
+        await GeoRoadEdge.close_modes_for_way(
+            generation=generation,
+            osm_way_id=osm_way_id,
+            modes=list(modes),
         )
         self._engine.invalidate()
 
@@ -348,28 +324,21 @@ class GeoAdminService:
 
     async def _live_row(
         self, osm_type: str, osm_id: int
-    ) -> dict[str, SqlParameterValue]:
+    ) -> JsonObject:
         """Живая строка адреса: manual (gen0) или активное поколение."""
         generation = await GeoImportState.active_generation()
-        rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-            """
-            SELECT id, osm_type, osm_id, display_name, city, street,
-                   housenumber, postcode, lat, lng, region, generation
-            FROM geo_addresses
-            WHERE osm_type = $1 AND osm_id = $2 AND generation IN (0, $3)
-            """,
-            [osm_type, osm_id, generation],
-            using="geo",
+        row = await GeoAddress.live_for_object(
+            osm_type=osm_type, osm_id=osm_id, generation=generation
         )
-        if not rows:
+        if row is None:
             raise PlatformNotFoundError(
                 f"geo address {osm_type}/{osm_id} not found",
                 error_code="geo_address_not_found",
             )
-        return rows[0]
+        return row
 
     @staticmethod
-    def _before_snapshot(row: dict[str, SqlParameterValue]) -> JsonObject:
+    def _before_snapshot(row: JsonObject) -> JsonObject:
         """Снапшот исходных значений до первой правки админа."""
         snapshot: JsonObject = {}
         for field in (
@@ -389,68 +358,45 @@ class GeoAdminService:
         self, row_id: int, patch: dict[str, SqlParameterValue]
     ) -> None:
         """Динамический UPDATE живой строки по непустым полям патча."""
-        sets = ", ".join(f"{f} = ${i + 2}" for i, f in enumerate(patch))
-        _ = await execute_raw(
-            f"UPDATE geo_addresses SET {sets} WHERE id = $1",
-            [row_id, *patch.values()],
-            using="geo",
-        )
+        await GeoAddress.update_live_columns(row_id, patch)
 
     async def _restore_before(
         self, *, osm_type: str, osm_id: int, before: JsonObject
     ) -> GeoAddressHit | None:
         """Возврат source-truth в живое поколение по снапшоту ``before``."""
         generation = await GeoImportState.active_generation()
-        existing: list[dict[str, SqlParameterValue]] = await execute_raw(
-            """
-            SELECT id FROM geo_addresses
-            WHERE osm_type = $1 AND osm_id = $2 AND generation IN (0, $3)
-            """,
-            [osm_type, osm_id, generation],
-            using="geo",
+        row_id = await GeoAddress.id_in_generations(
+            osm_type=osm_type,
+            osm_id=osm_id,
+            generation=generation,
         )
         cols = (
             "display_name", "city", "street", "housenumber",
             "postcode", "lat", "lng", "region",
         )
-        values = {f: _json_scalar(before.get(f), f) for f in cols}
-        if existing:
-            sets = ", ".join(f"{f} = ${i + 2}" for i, f in enumerate(cols))
-            _ = await execute_raw(
-                f"UPDATE geo_addresses SET {sets} WHERE id = $1",
-                [existing[0]["id"], *[values[f] for f in cols]],
-                using="geo",
-            )
-            row_id = int(str(existing[0]["id"]))
+        values: dict[str, SqlParameterValue] = {
+            field: _json_scalar(before.get(field), field) for field in cols
+        }
+        if row_id is not None:
+            await GeoAddress.update_live_columns(row_id, values)
         else:
-            rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-                """
-                INSERT INTO geo_addresses
-                    (osm_type, osm_id, display_name, city, street, housenumber,
-                     postcode, lat, lng, region, generation, source, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'osm', $12)
-                RETURNING id
-                """,
-                [
-                    osm_type,
-                    osm_id,
-                    values["display_name"],
-                    values["city"],
-                    values["street"],
-                    values["housenumber"],
-                    values["postcode"],
-                    values["lat"],
-                    values["lng"],
-                    values["region"],
-                    generation,
-                    datetime.now(UTC),
-                ],
-                using="geo",
+            row_id = await GeoAddress.insert_osm_row(
+                osm_type=osm_type,
+                osm_id=osm_id,
+                display_name=str(values["display_name"]),
+                city=str(values["city"]),
+                street=str(values["street"]),
+                housenumber=str(values["housenumber"]),
+                postcode=str(values["postcode"]),
+                lat=float(str(values["lat"])),
+                lng=float(str(values["lng"])),
+                region=str(values["region"]),
+                generation=generation,
+                created_at=datetime.now(UTC),
             )
-            row_id = int(str(rows[0]["id"]))
         return GeoAddressHit.model_validate(
             {
-                "id": row_id,
+                "geo_address_id": row_id,
                 "osm_type": osm_type,
                 "osm_id": osm_id,
                 **{f: values[f] for f in self._HIT_FIELDS if f in values},
@@ -460,22 +406,16 @@ class GeoAdminService:
     @staticmethod
     async def _bump_manual_stats(region: str) -> None:
         """Счётчик manual-адресов региона в geo_stats поколения 0."""
-        rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-            "SELECT count(*)::bigint AS c FROM geo_addresses"
-            + " WHERE generation = 0 AND source = 'manual' AND region = $1",
-            [region],
-            using="geo",
-        )
         await GeoStats.set_rows(
             generation=0,
             source="manual",
             region=region,
             entity="addresses",
-            rows=int(str(rows[0]["c"])),
+            rows=await GeoAddress.count_manual_in_region(region),
         )
 
     _HIT_FIELDS: tuple[str, ...] = (
-        "id",
+        "geo_address_id",
         "osm_type",
         "osm_id",
         "display_name",
@@ -488,7 +428,7 @@ class GeoAdminService:
     )
 
     @classmethod
-    def _hit(cls, row: dict[str, SqlParameterValue]) -> GeoAddressHit:
+    def _hit(cls, row: JsonObject) -> GeoAddressHit:
         """Строка geo_addresses → GeoAddressHit (extra-колонки отсекаем)."""
         return GeoAddressHit.model_validate(
             {f: row[f] for f in cls._HIT_FIELDS}

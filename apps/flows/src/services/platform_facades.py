@@ -14,7 +14,7 @@ from apps.flows.src.services.flow_speech_resolve import (
     merge_explicit_over_flow_speech_layer,
 )
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.services.mcp_client import get_mcp_client as build_mcp_client
+from apps.flows.src.services.mcp_client import MCPClient
 from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
 from core.billing.service import COST_ORIGIN_PLATFORM
 from core.billing.speech_usage import record_stt_usage_span, record_tts_usage_span
@@ -36,7 +36,6 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from apps.flows.src.models.mcp import MCPCallResult
-    from apps.flows.src.services.mcp_client import MCPClient
     from apps.flows.src.state import ExecutionState
 
 _SPEECH_PROVIDERS = STT_TTS_PROVIDER_IDS
@@ -66,7 +65,7 @@ async def get_mcp_client(
     *,
     state: "ExecutionState | None" = None,
     timeout: float = 60.0,
-) -> "MCPClient":
+) -> MCPClient:
     """Вернуть MCP-клиент по `server_id` для trusted platform code."""
     if server_id.strip() == "":
         raise ValueError("server_id is required")
@@ -74,11 +73,7 @@ async def get_mcp_client(
     if config is None:
         raise ValueError(f"MCP server not found: {server_id}")
     variables: JsonObject = state.variables if state is not None else {}
-    return await build_mcp_client(
-        config=config,
-        variables=variables,
-        timeout=timeout,
-    )
+    return await MCPClient.open(config, variables, timeout)
 
 
 async def call_mcp_tool(
@@ -96,9 +91,9 @@ async def call_mcp_tool(
     return await client.call_tool(tool_name.strip(), arguments if arguments is not None else {})
 
 
-async def get_file_bytes(file_id: str) -> bytes:
+async def get_file_bytes(file_id: str, *, files_client: FilesClient) -> bytes:
     """Скачивает содержимое файла по ID (FileRepository + S3)."""
-    return await FilesClient().get_bytes(file_id)
+    return await files_client.get_bytes(file_id)
 
 
 async def transcribe_audio(

@@ -18,6 +18,7 @@ import './platform-file-attachments.js';
 import './platform-spinner.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { OpController, ResourceController } from '../base/use-resource.js';
+import { requireWorkItemMoveRecords } from '../events/resources/work-items.resource.js';
 import type { SelectController } from '../events/select-controller.js';
 import { isPlainRecord } from '../events/payload.js';
 
@@ -278,6 +279,13 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 min-height: var(--worktracker-inspector-row-height);
                 min-width: 0;
             }
+            .move-status,
+            .move-error {
+                margin: var(--space-1) 0 0;
+                font-size: var(--text-xs);
+            }
+            .move-status { color: var(--text-tertiary); }
+            .move-error { color: var(--error); }
             .inspector-label {
                 flex: 0 0 var(--worktracker-inspector-label-width);
                 font-size: var(--text-xs);
@@ -451,7 +459,10 @@ export class PlatformWorkItemDetail extends PlatformElement {
         if (moveOp === null) {
             throw new Error('platform-work-item-detail: move op required');
         }
-        await moveOp.run({ work_item_id: item.work_item_id, state });
+        const moved = await moveOp.run({ work_item_id: item.work_item_id, state });
+        if (moved === null) {
+            return;
+        }
         this.emit('work-item-changed', { work_item_id: item.work_item_id, state });
     }
 
@@ -598,6 +609,14 @@ export class PlatformWorkItemDetail extends PlatformElement {
         const priority = typeof item.priority === 'string' && PRIORITIES.includes(item.priority) ? item.priority : 'normal';
         const terminal = TERMINAL.has(state);
 
+        const moves = this._moveOp === null || typeof item.work_item_id !== 'string'
+            ? null
+            : requireWorkItemMoveRecords(this._moveOp.state);
+        const pending = moves === null ? undefined : moves.pendingMoves[item.work_item_id];
+        const moving = pending !== undefined && pending.state !== state;
+        const shownState = moving ? pending.state : state;
+        const failure = moves === null || moving ? undefined : moves.moveErrors[item.work_item_id];
+
         return html`
             <section class="inspector">
                 <h3 class="inspector-title">${this.t('work_item.section_properties')}</h3>
@@ -610,8 +629,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
                             pill-density="dense"
                             pill-embed
                             .label=${''}
-                            .value=${state}
-                            ?disabled=${terminal}
+                            .value=${shownState}
+                            ?disabled=${terminal || moving}
                             .config=${{
                                 values: STATES.map((s) => ({
                                     value: s,
@@ -620,6 +639,12 @@ export class PlatformWorkItemDetail extends PlatformElement {
                             }}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => void this._setState(e.detail?.value)}
                         ></platform-field>
+                        ${moving
+                            ? html`<div class="move-status" role="status">${this.t('board_move_pending', null, 'worktracker')}</div>`
+                            : nothing}
+                        ${failure !== undefined
+                            ? html`<div class="move-error" role="alert">${failure.message}</div>`
+                            : nothing}
                     </div>
                 </div>
                 <div class="inspector-row">

@@ -38,7 +38,7 @@ export const agentSkillsResource = createResourceCollection({
     },
 });
 
-/** Silent: preview (`persist:false`) and persist share one op; modal owns toasts. */
+/** Preview (`persist:false`) and persist share one op. The modal reads op.error; persist keeps the success toast. */
 export const agentSkillImportOp = createAsyncOp({
     name: 'flows/agent_skill_import',
     silent: true,

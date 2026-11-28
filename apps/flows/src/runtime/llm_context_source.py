@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 
 from apps.flows.src.models.rag_resource_bind import RagResourceBindParams
+from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
-from core.config import get_settings
 from core.llm_context import LLMContextBlock, LLMContextSourceRequest
 from core.llm_context.retrieval_rag_bridge import rag_search_options_override_from_retrieval
 from core.rag.models import RAGMetadataFilter, RAGSearchOptions, RAGSearchResult
@@ -22,13 +22,13 @@ class RAGLLMContextSource:
         self,
         *,
         bind: RagResourceBindParams,
-        rag_client: RagClient | None = None,
+        rag_client: RagClient,
         name: str | None = None,
         filters: RAGMetadataFilter | None = None,
         timeout: float = 30.0,
     ) -> None:
         self.bind: RagResourceBindParams = bind
-        self.rag_client: RagClient = rag_client if rag_client is not None else RagClient()
+        self.rag_client: RagClient = rag_client
         self.name: str = _source_name(name or f"rag.{self.bind.namespace}")
         self.filters: RAGMetadataFilter | None = dict(filters) if filters else None
         self.timeout: float = timeout
@@ -83,7 +83,7 @@ def _merge_filters(
 def _search_options_from_policy(request: LLMContextSourceRequest) -> RAGSearchOptions:
     policy_override = rag_search_options_override_from_retrieval(request.policy.retrieval)
     return resolve_platform_search_options(
-        settings=get_settings(),
+        document_indexing=require_ai_platform().rag.document_indexing,
         overrides=policy_override,
     )
 

@@ -139,6 +139,7 @@ async def images_generate(
     seed: int | None = None,
     negative_prompt: str | None = None,
     include_bytes_b64: bool = False,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     args = ImagesGenerateArgs(
         prompt=prompt,
@@ -155,7 +156,7 @@ async def images_generate(
         state,
         allowed_capabilities=["images.generate"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="images.generate",
@@ -195,6 +196,7 @@ async def images_edit(
     seed: int | None = None,
     negative_prompt: str | None = None,
     include_bytes_b64: bool = False,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     args = ImagesEditArgs(
         prompt=prompt,
@@ -213,7 +215,7 @@ async def images_edit(
         state,
         allowed_capabilities=["images.edit"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="images.edit",

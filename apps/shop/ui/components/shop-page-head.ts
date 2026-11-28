@@ -10,6 +10,7 @@
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 
@@ -54,23 +55,20 @@ export class ShopPageHead extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
+        pageTitleStyles,
         css`
-            :host { display: block; margin-bottom: var(--space-5); }
+            :host { display: block; margin-bottom: var(--space-6); }
             .title-row {
                 display: flex;
                 align-items: center;
                 gap: var(--space-4);
                 flex-wrap: wrap;
             }
-            h1 {
-                margin: 0;
-                font-size: var(--text-2xl);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                letter-spacing: -0.01em;
+            h1.title {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
+                min-width: 0;
             }
             .section-label {
                 font-size: var(--text-sm);
@@ -135,7 +133,7 @@ export class ShopPageHead extends PlatformElement {
                 current-label=${this.section}
             ></platform-breadcrumbs>
             <div class="title-row">
-                <h1>${shop !== null ? shop.name : this.section}</h1>
+                <h1 class="title">${shop !== null ? shop.name : this.section}</h1>
                 ${shop !== null
                     ? html`
                         <div class="meta">

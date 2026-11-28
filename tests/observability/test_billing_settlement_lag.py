@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import core.tracing.attributes as trace_attr
-from apps.idle.tasks.span_billing_settlement_tasks import span_billing_settlement_tick
+from apps.idle.tasks.span_billing_settlement_tasks import span_billing_settle
 from core.logging.attributes import LOG_BILLING_SETTLEMENT_LAG_MS, LOG_OPERATION_NAME
 from core.models.billing_models import UsageType
 from core.models.identity_models import Company
@@ -81,7 +81,7 @@ async def test_billing_settlement_lag_emitted_for_pending_span(
         )
     )
 
-    _ = await span_billing_settlement_tick(company_id=cid, di=idle_worker_di)
+    _ = await span_billing_settle(sid, di=idle_worker_di)
 
     expected_operation_name = f"llm.bill.lag.{unique_id}"
     rec = await wait_for_caplog_event(

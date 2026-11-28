@@ -206,7 +206,7 @@ describe('platform-llm-context-editor', () => {
         const host = await fixture<TestEl>(html`
             <div>
                 ${renderResourceDefinitionEditor(
-                    { resource_id: 'ctx', type: 'llm_context', name: 'Context', config: { profile: 'agent' } },
+                    { resource_id: 'ctx', resource_type: 'llm_context', name: 'Context', config: { profile: 'agent' } },
                     () => {},
                 )}
             </div>

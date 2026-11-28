@@ -63,11 +63,11 @@ export class PlatformFileTable extends PlatformElement {
             }
             .head-cell {
                 font-size: var(--text-xs);
-                font-weight: 600;
+                font-weight: var(--font-semibold);
                 color: var(--text-tertiary);
                 text-align: left;
                 text-transform: uppercase;
-                letter-spacing: 0.04em;
+                letter-spacing: var(--tracking-wide);
                 min-width: 0;
                 overflow: hidden;
                 text-overflow: ellipsis;

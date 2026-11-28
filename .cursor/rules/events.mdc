@@ -23,7 +23,7 @@ alwaysApply: false
 4. Один доменный факт — одна запись стрима при любом числе получателей (`user_ids` — список).
 5. Тип, который публикуется или слушается триггером, зарегистрирован `register_platform_event(type, payload_model, description=...)` (`core/events/registry.py`) в `apps/<svc>/events.py`, `apps/flows/src/events.py`, `core/worktracker/events.py`, `core/mail/events.py` или `core/catalog/events.py`; команду и её `_succeeded`/`_failed` регистрирует `register_ws_command_handler` (`core/websocket/command_router.py`) при `register_operations`; один тип — одна модель payload. Wire-типы генерируются только для namespace владельца `<svc>/`; события shared core-домена включаются в `<svc>.gen.ts` явной записью `EXTRA_EVENT_PREFIXES` (`scripts/build/wire_types.py`).
 6. Каталог: каждый процесс на старте пишет регистрации в Redis HASH `platform:event_catalog` (`store_registered_platform_events`); полный каталог — `load_platform_event_catalog` (`GET /flows/api/v1/platform-events/catalog`). `filter_fields` записи выводит `derive_filter_fields` из JSON Schema payload; UI schema не парсит.
-7. Redis-клиент шины — `events_redis_client()` (`core/events/redis_client.py`), один на running event loop; при смене loop пересоздаётся.
+7. Redis шины — компонент `platform_events_redis` `PlatformEventsRedis` (`core/events/redis_client.py`): DI собирает его из `DatabaseConfig` и `EventsConfig`, lifespan и старт воркера ставят на процесс. Публикация и каталог — одно соединение компонента (при смене loop пересоздаётся); блокирующее чтение — отдельное соединение `open_reader`, его закрывает читатель. Вызов без установленного компонента падает.
 8. WS-фрейм push — сериализованный `PlatformEvent` без `delivery`.
 9. События леджерных команды строятся в транзакции полосы и сохраняются в `LaneCommit.events`; публикация — `publish_lane_run` после commit, потерянные догоняет `relay_lane_commits` → `database.mdc` § Полосы. Ответ команды публикацию не ждёт; доставка at-least-once с дедупликацией в bus по `event_id`.
 
@@ -33,7 +33,7 @@ alwaysApply: false
 2. Consumer group называется именем сервиса; идемпотентность — у потребителя по `event_id` (+ id сущности).
 3. Единственная группа — `flows` во `flows_worker`: `PlatformEventConsumerService` маршрутизирует employee inbox (→ `flow_employee.mdc`), HITL resume `worktracker/work_item/completed` (→ `worktracker.mdc`) и `dispatch_platform_event_triggers` (→ `flows.mdc` § Триггеры); новая группа — только под продуктовую потребность.
 4. Фильтр триггера `platform_event` — только leaf-пути `filter_fields` (string, int, number, bool, enum, nested object, discriminated union, `contains` по массиву скаляров, глубина ≤ 6); неизвестный путь или op — 400.
-5. Клиент потребителя шины создаётся с `socket_timeout > events.consumer_block_ms` (`_events_redis_client`, `core/events/consumer.py`): XREAD/XREADGROUP BLOCK ждут ответ на сервере до `block`, меньший socket_timeout превращает пустой цикл чтения в TimeoutError и лишний reconnect.
+5. Соединение чтения шины открывает `PlatformEventsRedis.open_reader` с `socket_timeout > events.consumer_block_ms`: XREAD/XREADGROUP BLOCK ждут ответ на сервере до `block`, меньший socket_timeout превращает пустой цикл чтения в TimeoutError и лишний reconnect.
 
 ### Вне шины
 
@@ -42,8 +42,8 @@ alwaysApply: false
 ### Уведомления
 
 1. Toast и центр уведомлений — отдельный факт `notify/<svc>/<kind>_received`, публикуется только `notify_user` (`core/websocket/publisher.py`, модель `Notification`, `NotificationType`); N вызовов `notify_user` в цикле допустимы.
-2. Уведомления в БД не хранятся; dedup фоновых источников (`mail_sync_tick`, `calendar_sync_tick`) — `shared_storage`.
-3. Offline: нет соединения Centrifugo (`presence_stats`) — bus вызывает `deliver_offline_push` (`core/push/delivery.py`): `web_vapid` → `WebPushService`, endpoint `apns:<hex>` → `ApnsPushService` при полном `resolve_apns_credentials` (`push.apns_bundle_id` обязателен). Подписка — `POST .../api/push/subscribe`. `PushSubscription.list_by_last_used_at_desc(user_id) -> list[PushSubscription]` — подписки пользователя, `ORDER BY last_used_at DESC`, без предела.
+2. Уведомления в БД не хранятся; dedup фоновых источников (`mail_sync_tick`, `calendar_sync_tick`) — Redis `set_nx` с TTL.
+3. Offline: нет соединения Centrifugo (`presence_stats`) — bus вызывает `deliver_offline_push` (`core/push/delivery.py`). Каналы — `PushChannels` процесса (`push_channels`): `web_push` для web, `apns_push` для endpoint `apns:<hex>` при полном `resolve_apns_credentials` (`push.apns_bundle_id` обязателен), `fcm_push` для `fcm:`. Канал без учётных данных — `None`. Подписка — `POST .../api/push/subscribe`. `PushSubscription.list_by_last_used_at_desc(user_id) -> list[PushSubscription]` — подписки пользователя, `ORDER BY last_used_at DESC`, без предела.
 4. UI: `<platform-notification-manager>` рендерит `PlatformApp` один раз; локальный toast — helper `this.toast(...)`; слой toast — `nextModalLayerZIndex()` (`core/frontend/static/lib/utils/modal-z-stack.ts`); события браузера — `notification-received` (компонент) и `platform-notification-received` (`window`).
 
 ## Запреты

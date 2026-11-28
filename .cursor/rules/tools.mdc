@@ -37,9 +37,11 @@ Builtin tools — trusted Python в `apps/flows/tools/<tag>/` (подпакет 
 14. Описания групп генерирует `tool_tag_groups_describe_tick` (flows_worker, cron `0 3 * * *`), без LLM при неизменном `content_hash`.
 15. Новый API платформы для кода пользователя — capability в `apps/capability_gateway/services/registry.py`, не Python-helper; документация и stubs редактора — из `CapabilityManifest` → `eval.mdc`.
 
+16. Pseudo-tool тега `workspace` (`local_*`) сервером не исполняется: бросает `FlowInterrupt(ClientToolsInterrupt)` и паркует волну → `desktop.mdc`.
+
 ## Запреты
 
-1. `ServiceClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`.
+1. `ServiceClient()`, `WikiClient()`, `CrmClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SearchClient()`, `CapabilityGatewayClient()`, `DatasourceClient()`, `DataTableClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `GuestRuntimeClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
 2. Глобальный `ToolAuthzGate`, bind/reset hook, вызов `_run_impl` в обход PDP.
 3. Класс-посредник, который только делегирует в сервис flows.
 4. Прямой вызов pipeline-библиотеки (`read_files_to_envelope`, `FileReader.read`, `FileWriter.write`, `DocxTemplater`, `materialize_image_regions`, `core.viz`, `TextTransformService`) в `apps/flows/tools/**`: исполнение — только через capability-пару → `eval.mdc` § Границы исполнения (эталон запрета — `read_files_to_envelope` в `read_file`). `[без гейта]`

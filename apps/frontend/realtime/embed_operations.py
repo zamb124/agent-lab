@@ -282,7 +282,7 @@ async def op_embed_configs_create(
     company_id = scope.company_id
 
     branch_id = request_data.branch_id
-    if flow.type == FlowType.EXTERNAL:
+    if flow.flow_type == FlowType.EXTERNAL:
         branch_id = "default"
     else:
         if flow.branches:

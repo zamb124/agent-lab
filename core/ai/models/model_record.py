@@ -53,7 +53,7 @@ class AIModelRecord(PlatformModel):
     availability_status: AIAvailabilityStatus = "unknown"
     metadata_status: AIModelMetadataStatus = "discovered"
     last_seen_at: datetime | None = None
-    raw: JsonObject = DbField(default_factory=dict, db_type="JSONB")
+    payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
 
     @model_validator(mode="after")
     def bind_ai_model_id(self) -> "AIModelRecord":
@@ -115,13 +115,13 @@ _REASONING_EFFORT_CHEAPEST_FIRST: tuple[str, ...] = (
 )
 
 
-def compatible_reasoning_effort(raw: JsonObject, effort: str) -> str:
+def compatible_reasoning_effort(payload: JsonObject, effort: str) -> str:
     """Усилие, которое каталог модели принимает.
 
     ``none`` при ``reasoning.mandatory`` заменяется на самое дешёвое значение из
     ``supported_efforts``: иначе эндпоинт отвечает 400.
     """
-    reasoning = raw.get("reasoning")
+    reasoning = payload.get("reasoning")
     if not isinstance(reasoning, dict):
         return effort
     supported: set[str] = set()

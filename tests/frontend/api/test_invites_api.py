@@ -737,7 +737,7 @@ class TestShortLinkResolveInviteAPI:
 class TestInviteTokenServiceUnit:
     """Прямая проверка сервиса токенов (тот же код, что и в API)."""
 
-    def test_create_validate_roundtrip(self):
+    async def test_create_validate_roundtrip(self):
         from core.utils.invite_tokens import get_invite_token_service
 
         svc = get_invite_token_service()
@@ -749,3 +749,7 @@ class TestInviteTokenServiceUnit:
         assert data.role == "admin"
         assert data.invited_by == inviter
         assert data.jti == jti
+        assert await svc.jti_already_used(jti) is False
+        assert await svc.burn(jti, ttl_seconds=60) is True
+        assert await svc.jti_already_used(jti) is True
+        assert await svc.burn(jti, ttl_seconds=60) is False

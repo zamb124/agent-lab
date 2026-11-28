@@ -170,8 +170,8 @@ export class FlowsBaseResourceEditor extends PlatformElement {
         let type;
         if (typeof this.resourceType === 'string' && this.resourceType.length > 0) {
             type = this.resourceType;
-        } else if (this.resource && typeof this.resource.type === 'string') {
-            type = this.resource.type;
+        } else if (this.resource && typeof this.resource.resource_type === 'string') {
+            type = this.resource.resource_type;
         } else {
             type = '';
         }

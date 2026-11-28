@@ -158,9 +158,7 @@ class DatabaseConfig(BaseModel):
     )
     statement_timeout_ms: int = Field(
         default=30_000,
-        description=(
-            "PostgreSQL statement_timeout по умолчанию (мс). 0 — без ограничения."
-        ),
+        description=("PostgreSQL statement_timeout по умолчанию (мс). 0 — без ограничения."),
         ge=0,
     )
     lock_timeout_ms: int = Field(
@@ -835,10 +833,9 @@ class VoiceDiagnosticsConfig(BaseModel):
 class SpeechProvidersConfig(BaseModel):
     """Единый конфиг провайдеров речи (STT/TTS/VAD).
 
-    Доступен в любом сервисе через `get_settings().voice` — это
-    deployment-default. Конкретный клиент достаётся через
-    `core.clients.voice_resolver.get_stt_client / get_tts_client /
-    get_vad_client(*, company_id, override)`.
+    Секция живёт на `VoiceResolver`, который ставит DI процесса.
+    Клиент достаётся через `get_stt_client` / `get_tts_client` /
+    `get_vad_client(*, company_id, override)`.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -857,12 +854,40 @@ class TelegramConfig(BaseModel):
     bots: dict[str, str] = Field(default_factory=dict)
 
 
-class NanoBananaConfig(BaseModel):
-    """Конфигурация image generation / NanoBanana crop."""
+def parse_image_gen_model(model_cfg: str) -> tuple[str, str]:
+    """`auto` → платформенный виртуальный провайдер; иначе `provider:model`."""
+    stripped = model_cfg.strip()
+    if stripped == LINNEX_LLM_AUTO_MODEL:
+        return LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
+    if ":" not in stripped:
+        raise ValueError(
+            "image_gen.model must be 'auto' or 'provider:model', " + f"got {model_cfg!r}"
+        )
+    provider, model = stripped.split(":", 1)
+    provider = provider.strip()
+    model = model.strip()
+    if provider == "" or model == "":
+        raise ValueError(
+            "image_gen.model must be 'auto' or 'provider:model', " + f"got {model_cfg!r}"
+        )
+    return provider, model
+
+
+class ImageGenConfig(BaseModel):
+    """Платформенный gate и default-route `image_gen` / `image_edit`."""
 
     enabled: bool = False
     model: str = "google:gemini-3.1-flash-image"
     timeout: int = 120
+
+    @model_validator(mode="after")
+    def _model_route(self) -> Self:
+        provider, model = parse_image_gen_model(self.model)
+        if provider == LINNEX_LLM_PROVIDER and model == LINNEX_LLM_AUTO_MODEL:
+            self.model = LINNEX_LLM_AUTO_MODEL
+        else:
+            self.model = f"{provider}:{model}"
+        return self
 
 
 class ProxyConfig(BaseModel):
@@ -1057,7 +1082,7 @@ class RerankerRuntimeConfig(BaseModel):
     @model_validator(mode="after")
     def _require_api_object_for_provider_litserve(self) -> Self:
         if self.provider == "provider_litserve" and self.api is None:
-            raise ValueError('rag.reranker.api is required for provider_litserve')
+            raise ValueError("rag.reranker.api is required for provider_litserve")
         return self
 
     @property
@@ -1195,15 +1220,13 @@ class ProviderLitserveTTSModelEntry(BaseModel):
         if v is None:
             return None
         if not isinstance(v, str):
-            raise ValueError(
-                f"TTS synthesis_locale: expected str or None, got {type(v).__name__}"
-            )
+            raise ValueError(f"TTS synthesis_locale: expected str or None, got {type(v).__name__}")
         s = v.strip().lower()
         if s == "":
             return None
         base = s.split("-")[0].split("_")[0]
         if len(base) < 2:
-            raise ValueError('TTS synthesis_locale: ISO 639-1 required (at least 2 letters)')
+            raise ValueError("TTS synthesis_locale: ISO 639-1 required (at least 2 letters)")
         return base[:2]
 
     @field_validator("instruct", mode="before")
@@ -1222,17 +1245,13 @@ class ProviderLitserveTTSModelEntry(BaseModel):
         if v is None:
             return ()
         if isinstance(v, str):
-            raise ValueError('tts_input_steps: expected a tuple or list of step names, not str')
+            raise ValueError("tts_input_steps: expected a tuple or list of step names, not str")
         if not isinstance(v, list | tuple):
-            raise ValueError(
-                f"tts_input_steps: expected tuple or list, got {type(v).__name__}"
-            )
+            raise ValueError(f"tts_input_steps: expected tuple or list, got {type(v).__name__}")
         out: list[str] = []
         for i, item in enumerate(v):
             if not isinstance(item, str):
-                raise ValueError(
-                    f"tts_input_steps[{i}]: expected str, got {type(item).__name__}"
-                )
+                raise ValueError(f"tts_input_steps[{i}]: expected str, got {type(item).__name__}")
             s = item.strip()
             if s == "":
                 raise ValueError(f"tts_input_steps[{i}]: empty string")
@@ -1263,9 +1282,7 @@ class ProviderLitserveTTSModelEntry(BaseModel):
             return self
         if self.synthesis_locale not in QWEN3_TTS_LANGUAGE_BY_LOCALE:
             allowed = ", ".join(sorted(QWEN3_TTS_LANGUAGE_BY_LOCALE))
-            raise ValueError(
-                f"TTS synthesis_locale={self.synthesis_locale!r}: allowed: {allowed}"
-            )
+            raise ValueError(f"TTS synthesis_locale={self.synthesis_locale!r}: allowed: {allowed}")
         return self
 
     @model_validator(mode="after")
@@ -1273,9 +1290,7 @@ class ProviderLitserveTTSModelEntry(BaseModel):
         unknown = [s for s in self.tts_input_steps if s not in TTS_INPUT_STEP_IDS]
         if unknown:
             allowed = ", ".join(sorted(TTS_INPUT_STEP_IDS))
-            raise ValueError(
-                f"tts_input_steps: unknown steps {unknown}; registered: {allowed}"
-            )
+            raise ValueError(f"tts_input_steps: unknown steps {unknown}; registered: {allowed}")
         return self
 
 
@@ -1540,10 +1555,10 @@ class RAGConfig(BaseModel):
     def get_enabled_provider_key(self, override: str | None = None) -> str:
         """Имя провайдера из ``override`` или ``default_provider`` с проверкой ``rag.enabled`` и ``providers[name].enabled``."""
         if not self.enabled:
-            raise ValueError('RAG is disabled in configuration (rag.enabled = false)')
+            raise ValueError("RAG is disabled in configuration (rag.enabled = false)")
         key = (override if override is not None else self.default_provider).strip()
         if not key:
-            raise ValueError('rag.default_provider is empty')
+            raise ValueError("rag.default_provider is empty")
         if key not in self.providers:
             available = ", ".join(sorted(self.providers.keys()))
             raise ValueError(f"Unknown RAG provider: {key}. Available: {available}")
@@ -2079,7 +2094,7 @@ class PlatformFreePoolPaidFallbackConfig(BaseModel):
     @classmethod
     def _strip_required_string(cls, value: JsonValue) -> str:
         if not isinstance(value, str) or not value.strip():
-            raise ValueError('provider/model must be non-empty strings')
+            raise ValueError("provider/model must be non-empty strings")
         return value.strip()
 
     @field_validator("provider")
@@ -2128,7 +2143,7 @@ class PlatformFreePoolConfig(BaseModel):
     def _ttl_covers_refresh_interval(self) -> Self:
         if self.cache_ttl_seconds <= self.refresh_interval_seconds:
             raise ValueError(
-                'llm.platform_free_pool.cache_ttl_seconds must be greater than refresh_interval_seconds'
+                "llm.platform_free_pool.cache_ttl_seconds must be greater than refresh_interval_seconds"
             )
         return self
 
@@ -2246,9 +2261,7 @@ class GuestRuntimeFarmConfig(BaseModel):
     @model_validator(mode="after")
     def idle_within_lifetime(self) -> Self:
         if self.idle_ttl_seconds > self.max_lifetime_seconds:
-            raise ValueError(
-                "guest_runtime.idle_ttl_seconds must be <= max_lifetime_seconds"
-            )
+            raise ValueError("guest_runtime.idle_ttl_seconds must be <= max_lifetime_seconds")
         return self
 
 
@@ -2331,9 +2344,15 @@ class CodeRunnerSettings(BaseModel):
         default="",
         description="Каталог managed runtime. Пусто — ~/.cache/agent-lab/runtimes.",
     )
-    go_bin: str = Field(default="", description="Явный путь go. Пусто — runtime_dir/bin, затем PATH.")
-    node_bin: str = Field(default="", description="Явный путь node. Пусто — runtime_dir/bin, затем PATH.")
-    npm_bin: str = Field(default="", description="Явный путь npm. Пусто — runtime_dir/bin, затем PATH.")
+    go_bin: str = Field(
+        default="", description="Явный путь go. Пусто — runtime_dir/bin, затем PATH."
+    )
+    node_bin: str = Field(
+        default="", description="Явный путь node. Пусто — runtime_dir/bin, затем PATH."
+    )
+    npm_bin: str = Field(
+        default="", description="Явный путь npm. Пусто — runtime_dir/bin, затем PATH."
+    )
     dotnet_bin: str = Field(
         default="",
         description="Явный путь dotnet. Пусто — runtime_dir/bin, затем PATH.",
@@ -2434,7 +2453,7 @@ class SpeechToChatConfig(BaseModel):
     livekit_client_timeout_seconds: float = Field(
         default=60.0,
         ge=5.0,
-        description="Таймаут aiohttp для Twirp LiveKit в тике poll и при stop_speech_egresses.",
+        description="Таймаут aiohttp для Twirp LiveKit в тике poll и при stop_egresses.",
     )
     segment_http_download_timeout_seconds: float = Field(
         default=120.0,
@@ -2452,7 +2471,7 @@ class SpeechToChatConfig(BaseModel):
     def _poll_lock_refresh_before_ttl(self) -> SpeechToChatConfig:
         if self.poll_lock_refresh_interval_seconds >= self.poll_lock_ttl_seconds:
             raise ValueError(
-                'poll_lock_refresh_interval_seconds must be less than poll_lock_ttl_seconds'
+                "poll_lock_refresh_interval_seconds must be less than poll_lock_ttl_seconds"
             )
         return self
 
@@ -2777,7 +2796,7 @@ def default_billing_resource_base_prices() -> dict[str, dict[str, float]]:
     - embedding: RAG эмбеддинги (rag.embed.*).
     - rerank: реранк RAG за токен (spans rerank.{model}, resource из атрибута span; byok — 0).
     - stt / tts: секунды аудио / символы синтеза per-provider (spans stt.{provider}, tts.{provider}).
-    - billing:rub — единица = 1 ₽; quantity из platform.billing.settlement_quantity_rub (OpenRouter USD×usd_to_rub_rate).
+    - billing:rub — единица = 1 ₽; quantity из platform.billing.settlement_quantity_rub (OpenRouter USD×курс ЦБ).
     - livekit: поминутное списание — room_minute, egress_composite_minute, egress_segmented_minute
       (см. apps/sync/services/livekit_usage_spans.py); "*" — прочие livekit:*.
     - search: внешние Search provider calls из search.provider.* spans.
@@ -2864,15 +2883,16 @@ class BillingConfig(BaseModel):
             "(прайс одной компании ≠ прайс другой)."
         ),
     )
-    usd_to_rub_rate: float = Field(
-        default=85.0,
-        gt=0.0,
+    cbr_refresh_cron: str = Field(
+        default="*/5 * * * *",
+        description="Cron съёма курса USD/RUB с ЦБ задачей idle cbr_rate_refresh.",
+    )
+    cbr_rate_max_age_hours: int = Field(
+        default=36,
+        ge=1,
         description=(
-            "Fallback-курс USD/RUB. При старте сервиса платформа получает актуальный курс"
-            " от ЦБ РФ (cbr.ru/scripts/XML_daily.asp) и обновляет его каждые 5 минут."
-            " Это значение используется только если ЦБ временно недоступен или до первого"
-            " успешного ответа. Влияет на platform.billing.settlement_quantity_rub"
-            " в spans OpenRouter (round(provider_reported_cost_usd × rate))."
+            "Старше этого возраста последний съём USD/RUB не используется:"
+            " settlement OpenRouter падает, пока cbr_rate_refresh не запишет новый курс."
         ),
     )
     span_settlement: BillingSpanSettlementConfig = Field(

@@ -14,6 +14,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buttonStyles, iconButtonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
@@ -73,12 +74,12 @@ export class NamespacePage extends PlatformPage {
         PlatformPage.styles,
         buttonStyles,
         iconButtonStyles,
+        pageTitleStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
             .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
-            .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-8); }
+            .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-6); }
             .header-left { display: flex; align-items: center; gap: var(--space-3); }
-            .title { font-size: var(--text-3xl); font-weight: var(--font-bold); color: var(--text-primary); letter-spacing: var(--tracking-tight); }
             .subtitle { font-size: var(--text-base); color: var(--text-secondary); margin-top: var(--space-1); }
             .actions { display: flex; gap: var(--space-2); }
             .documents-list { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); }

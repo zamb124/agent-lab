@@ -99,7 +99,7 @@ export class StockMovesPage extends PlatformPage {
         const str = (k: string) => (typeof f[k] === 'string' ? (f[k] as string) : '');
         return html`
             <div class="wrap">
-                <page-header title=${this.t('moves.title')} dense></page-header>
+                <page-header title=${this.t('moves.title')}></page-header>
                 <div class="toolbar">
                     <platform-searchable-combobox density="dense"
                         .label=${this.t('report.warehouse')}

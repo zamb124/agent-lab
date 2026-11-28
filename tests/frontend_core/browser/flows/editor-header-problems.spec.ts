@@ -36,7 +36,7 @@ describe('flows-editor-header problems flyout', () => {
                 flow_id: 'flow_test',
                 name: 'Test Flow',
                 entry: 'broken_1',
-                nodes: { broken_1: { type: 'llm_node', name: 'Broken' } },
+                nodes: { broken_1: { node_type: 'llm_node', name: 'Broken' } },
                 edges: [],
             },
         });
@@ -58,7 +58,7 @@ describe('flows-editor-header problems flyout', () => {
                 flow_id: 'flow_test',
                 name: 'Test Flow',
                 entry: 'broken_1',
-                nodes: { broken_1: { type: 'llm_node', name: 'Broken' } },
+                nodes: { broken_1: { node_type: 'llm_node', name: 'Broken' } },
                 edges: [],
             },
         });
@@ -85,7 +85,7 @@ describe('flows-editor-header problems flyout', () => {
                 flow_id: 'flow_test',
                 name: 'Test Flow',
                 entry: 'broken_1',
-                nodes: { broken_1: { type: 'llm_node', name: 'Broken' } },
+                nodes: { broken_1: { node_type: 'llm_node', name: 'Broken' } },
                 edges: [],
             },
         });

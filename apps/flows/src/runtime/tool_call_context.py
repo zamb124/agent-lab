@@ -1,4 +1,4 @@
-"""ContextVar with the currently executing top-level LLM tool call."""
+"""ContextVar with the currently executing durable tool/activity invocation."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ActiveToolCallContext:
-    """Runtime metadata for code running inside one tool invocation."""
+    """Runtime metadata for code running inside one durable tool/activity invocation."""
 
     tool_name: str
     tool_call_id: str

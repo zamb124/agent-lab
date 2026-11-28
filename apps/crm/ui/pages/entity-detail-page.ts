@@ -985,7 +985,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 </div>
                 <div class="header-wrap">
                     <page-header
-                        dense
                         title=${entityLabel}
                         subtitle=${headerSubtitleForBar}
                         ?hide-mobile-menu=${this.embedded && this._isMobile}

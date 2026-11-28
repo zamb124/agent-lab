@@ -17,10 +17,8 @@ _API_PREFIX = "/secrets/api/v1"
 class SecretsClient:
     """Доступ к версионируемым переменным и секретам через secrets-сервис."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._service_client: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._service_client: ServiceClient = service_client
 
     async def upsert_variable(self, request: VariableWriteRequest) -> PlatformVariable:
         response = await self._service_client.post(

@@ -1,6 +1,7 @@
 /**
  * Единый каталог продуктов платформы для витрины (иконки, бренд, ключи i18n).
- * Метрики dashboard — поля metricField (поле `DashboardStats`) / metricKey (только frontend app).
+ * ``productKey`` — ключ публичной продуктовой страницы ``products/<key>``
+ * (роут ``product-<key>`` консоли); отсутствует у сервисов без такой страницы.
  */
 
 export const SERVICE_LOGO_BASE = '/static/core/assets/service_logos';
@@ -14,8 +15,8 @@ export interface PlatformServiceEntry {
     brandFrom: string;
     brandTo: string;
     healthName: string;
-    metricField: string | null;
-    metricKey: string | null;
+    /** Ключ продуктовой страницы ``/products/<productKey>``; без неё — нет инфо-кнопки. */
+    productKey?: string;
     /** Hero-плитка во всю ширину витрины — сервис уровня «над продуктами». */
     featured?: boolean;
 }
@@ -28,8 +29,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#7c3aed',
         brandTo: '#0ea5e9',
         healthName: 'flows',
-        metricField: 'flows_total',
-        metricKey: 'console_home.stat_flows_count',
+        productKey: 'agents',
     }),
     Object.freeze({
         id: 'crm',
@@ -38,18 +38,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#ec4899',
         brandTo: '#f97316',
         healthName: 'crm',
-        metricField: 'namespaces_total',
-        metricKey: 'console_home.stat_namespaces_count',
-    }),
-    Object.freeze({
-        id: 'rag',
-        nameKey: 'apps.rag.name',
-        logoSrc: `${SERVICE_LOGO_BASE}/rag_logo.svg`,
-        brandFrom: '#10b981',
-        brandTo: '#0ea5e9',
-        healthName: 'rag',
-        metricField: 'rag_namespaces_total',
-        metricKey: 'console_home.stat_namespaces_count',
+        productKey: 'crm',
     }),
     Object.freeze({
         id: 'sync',
@@ -58,8 +47,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#0ea5e9',
         brandTo: '#6366f1',
         healthName: 'sync',
-        metricField: 'namespaces_total',
-        metricKey: 'console_home.stat_spaces_count',
+        productKey: 'sync',
     }),
     Object.freeze({
         id: 'worktracker',
@@ -68,8 +56,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#6366f1',
         brandTo: '#14b8a6',
         healthName: 'worktracker',
-        metricField: null,
-        metricKey: null,
+        productKey: 'worktracker',
     }),
     Object.freeze({
         id: 'documents',
@@ -78,8 +65,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#f59e0b',
         brandTo: '#ef4444',
         healthName: 'office',
-        metricField: 'documents_files_total',
-        metricKey: 'console_home.stat_files_count',
+        productKey: 'documents',
     }),
     Object.freeze({
         id: 'wiki',
@@ -88,8 +74,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#8b5cf6',
         brandTo: '#22d3ee',
         healthName: 'wiki',
-        metricField: null,
-        metricKey: null,
+        productKey: 'wiki',
     }),
     Object.freeze({
         id: 'stock',
@@ -98,8 +83,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#22c55e',
         brandTo: '#0ea5e9',
         healthName: 'stock',
-        metricField: null,
-        metricKey: null,
+        productKey: 'stock',
     }),
     Object.freeze({
         id: 'shop',
@@ -108,8 +92,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#eab308',
         brandTo: '#f97316',
         healthName: 'shop',
-        metricField: null,
-        metricKey: null,
+        productKey: 'shop',
     }),
     Object.freeze({
         id: 'geo',
@@ -118,8 +101,7 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#0ea5e9',
         brandTo: '#22c55e',
         healthName: 'geo',
-        metricField: null,
-        metricKey: null,
+        productKey: 'geo',
     }),
     Object.freeze({
         id: 'frontend',
@@ -129,8 +111,6 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#6366f1',
         brandTo: '#0ea5e9',
         healthName: 'frontend',
-        metricField: null,
-        metricKey: null,
         featured: true,
     }),
     Object.freeze({
@@ -140,8 +120,6 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#8b5cf6',
         brandTo: '#d946ef',
         healthName: 'provider_litserve',
-        metricField: 'litserve_models_total',
-        metricKey: 'console_home.stat_models_count',
     }),
     Object.freeze({
         id: 'grafana',
@@ -150,7 +128,5 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandFrom: '#f97316',
         brandTo: '#f59e0b',
         healthName: 'grafana',
-        metricField: null,
-        metricKey: null,
     }),
 ]);

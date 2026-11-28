@@ -7,7 +7,6 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel, Field
 
-from core.db.storage import Storage
 from core.models.payment_models import (
     PaymentSyncCandidate,
     PaymentSyncOperation,
@@ -99,10 +98,9 @@ class BasePaymentProvider(ABC, Generic[ProviderConfigT]):
     async def sync_pending_transactions(
         self,
         pending_transactions: list[PaymentSyncCandidate],
-        storage: Storage | None = None,
     ) -> list[PaymentSyncOperation]:
         """Сверяет pending-транзакции у провайдера, если провайдер поддерживает такую операцию."""
-        _ = pending_transactions, storage
+        _ = pending_transactions
         return []
 
     def is_enabled(self) -> bool:

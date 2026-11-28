@@ -37,7 +37,7 @@ def test_inspector_propagates_code_return_and_output_mapping():
         sample_state={"content": "hello"},
         nodes=_nodes({
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": """
 async def run(args, state):
@@ -47,7 +47,7 @@ async def run(args, state):
                 "output_mapping": {"answer": "mapped_answer"},
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "input_mapping": {"prompt_answer": "@state:mapped_answer"},
             },
         }),
@@ -72,7 +72,7 @@ def test_inspector_reports_missing_input_mapping_path():
         variables={},
         nodes=_nodes({
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "input_mapping": {"question": "@state:not_produced"},
             },
         }),
@@ -92,7 +92,7 @@ def test_inspector_reports_nested_output_mapping_runtime_warning():
         variables={},
         nodes=_nodes({
             "api_1": {
-                "type": "external_api",
+                "node_type": "external_api",
                 "url": "https://example.test",
                 "method": "GET",
                 "state_mapping": {"name": "customer.name"},
@@ -123,11 +123,11 @@ def test_inspector_merges_observed_run_diff_and_llm_tool_writes():
         },
         nodes=_nodes({
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "tools": [
                     {
                         "tool_id": "code_tool",
-                        "type": "code",
+                        "node_type": "code",
                         "language": "python",
                         "code": "async def run(args, state):\n    state.tool_value = 1\n    return {'ok': True}",
                     }
@@ -152,7 +152,7 @@ def test_inspector_flags_unknown_prompt_variable_as_required_input():
         variables={},
         nodes=_nodes({
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Summarize {topic} for {?audience}",
             },
         }),
@@ -177,12 +177,12 @@ def test_inspector_prompt_variable_not_satisfied_by_unmapped_top_level_state():
         variables={},
         nodes=_nodes({
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(args, state):\n    state.topic = 'ai'\n    return {}",
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Summarize {topic}",
             },
         }),
@@ -203,12 +203,12 @@ def test_inspector_prompt_variable_satisfied_by_explicit_mapped_upstream_state()
         variables={},
         nodes=_nodes({
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(args, state):\n    state.topic = 'ai'\n    return {}",
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Summarize {topic}",
                 "input_mapping": {"topic": "@state:topic"},
             },
@@ -232,7 +232,7 @@ def test_inspector_prompt_variable_satisfied_by_upstream_variables_assignment():
         variables={},
         nodes=_nodes({
             "prepare": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "async def run(args, state):\n"
@@ -242,7 +242,7 @@ def test_inspector_prompt_variable_satisfied_by_upstream_variables_assignment():
                 ),
             },
             "search_answer": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Исходный запрос:\n{search_query}",
             },
         }),
@@ -267,7 +267,7 @@ def test_inspector_reports_missing_required_code_argument():
         variables={},
         nodes=_nodes({
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": "async def run(args, state):\n    return {}",
                 "parameters_schema": {
@@ -297,7 +297,7 @@ def test_inspector_input_schema_overrides_type_inference():
         variables={},
         nodes=_nodes({
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Hello {topic}",
                 "input_schema": {
                     "type": "object",
@@ -326,7 +326,7 @@ def test_inspector_reflection_target_unavailable_without_upstream_response():
         variables={},
         nodes=_nodes({
             "critic": {
-                "type": "reflection",
+                "node_type": "reflection",
                 "llm": {"model": "mock-gpt-4", "temperature": 0.0},
                 "critic_policy": reflection_policy().model_dump(mode="json"),
             },
@@ -349,9 +349,9 @@ def test_inspector_reflection_target_ok_after_llm():
         entry="llm_1",
         variables={},
         nodes=_nodes({
-            "llm_1": {"type": "llm_node", "prompt": "Say hi"},
+            "llm_1": {"node_type": "llm_node", "prompt": "Say hi"},
             "critic": {
-                "type": "reflection",
+                "node_type": "reflection",
                 "llm": {"model": "mock-gpt-4", "temperature": 0.0},
                 "critic_policy": reflection_policy().model_dump(mode="json"),
             },

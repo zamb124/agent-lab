@@ -8,9 +8,14 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.docx_template import fill_docx_template
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.file_ref import FileRef
 from core.files.writer.exceptions import FileWriteError
 from core.types import require_json_object
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 
 def test_fill_docx_template_metadata() -> None:
@@ -34,7 +39,7 @@ async def test_fill_docx_template_no_files() -> None:
         files=[],
     )
     with pytest.raises(ValueError, match="state.files is empty"):
-        _ = await fill_docx_template.run(
+        _ = await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
             {"variables": {}, "output_original_name": "out.docx"},
             state,
         )
@@ -59,7 +64,7 @@ async def test_fill_docx_template_bad_output_name(tmp_path: Path) -> None:
         ],
     )
     with pytest.raises(FileWriteError, match=r"\.docx"):
-        _ = await fill_docx_template.run(
+        _ = await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
             {
                 "variables": {},
                 "output_original_name": "bad.txt",

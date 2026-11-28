@@ -18,7 +18,6 @@ from core.clients.payment.tinkoff_provider import (
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
 from core.config.models import PaymentProviderConfigEntry, PaymentProvidersConfig, ServerConfig
-from core.db.storage import Storage
 from core.models.identity_models import Company
 from core.models.payment_models import (
     CreatePaymentRequest,
@@ -26,8 +25,8 @@ from core.models.payment_models import (
     PaymentStatus,
     PaymentSyncCandidate,
     PaymentSyncOperation,
-    Transaction,
 )
+from core.models.payment_transaction import PaymentTransaction
 from core.payments.service import generate_payment_transaction_id, payment_browser_return_url
 from core.payments.sync_service import PaymentSyncService
 from core.short_links.service import require_platform_public_base_url
@@ -66,12 +65,8 @@ async def _seed_billing_company(
     )
 
 
-async def _delete_company_payments(storage: Storage, company_id: str) -> None:
-    keys = await storage.list_by_prefix(f"payment:{company_id}:", limit=500, force_global=True)
-    for key in keys:
-        deleted = await storage.delete(key, force_global=True)
-        if not deleted:
-            raise AssertionError(f"failed to delete payment key {key}")
+async def _delete_company_payments(company_id: str) -> None:
+    _ = await PaymentTransaction.delete_for_company(company_id)
 
 
 @pytest.mark.asyncio
@@ -200,7 +195,7 @@ class TestPaymentModels:
         assert req.amount == 500.0
 
     def test_transaction_accepts_stored_yoomoney(self) -> None:
-        txn = Transaction.model_validate(
+        txn = PaymentTransaction.model_validate(
             {
                 "transaction_id": "system:txn_legacy",
                 "company_id": "system",
@@ -213,7 +208,7 @@ class TestPaymentModels:
         assert txn.payment_provider == PaymentProviderType.YOOMONEY
 
     def test_transaction_default_status_pending(self) -> None:
-        txn = Transaction(
+        txn = PaymentTransaction(
             transaction_id="test:txn_1",
             company_id="test",
             user_id="user_1",
@@ -367,7 +362,7 @@ class TestPaymentSyncApply:
         )
         payment_service = frontend_di.payment_service
         txn_id = generate_payment_transaction_id(cid)
-        txn = Transaction(
+        txn = PaymentTransaction(
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
@@ -375,7 +370,7 @@ class TestPaymentSyncApply:
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
-        await payment_service._save_transaction(txn)
+        _ = await PaymentTransaction.set(txn)
         try:
             applied = await payment_service.apply_sync_operation(
                 txn,
@@ -413,7 +408,7 @@ class TestPaymentSyncApply:
         )
         payment_service = frontend_di.payment_service
         txn_id = generate_payment_transaction_id(cid)
-        txn = Transaction(
+        txn = PaymentTransaction(
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
@@ -421,7 +416,7 @@ class TestPaymentSyncApply:
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
-        await payment_service._save_transaction(txn)
+        _ = await PaymentTransaction.set(txn)
         try:
             applied = await payment_service.apply_sync_operation(
                 txn,
@@ -494,10 +489,7 @@ class TestTinkoffInitNotificationUrl:
         transaction_id = payload["transaction_id"]
         stored = await frontend_di.payment_service.get_transaction(transaction_id)
         assert stored is not None
-        deleted = await frontend_di.shared_storage.delete(
-            f"payment:{stored.company_id}:{stored.payment_provider.value}:{stored.transaction_id}",
-            force_global=True,
-        )
+        deleted = await PaymentTransaction.delete_by_id(stored.transaction_id)
         if not deleted:
             raise AssertionError("failed to delete topup test transaction")
 
@@ -522,7 +514,7 @@ class TestTinkoffWebhookCredits:
         )
         payment_service = frontend_di.payment_service
         txn_id = generate_payment_transaction_id(cid)
-        txn = Transaction(
+        txn = PaymentTransaction(
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
@@ -530,7 +522,7 @@ class TestTinkoffWebhookCredits:
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
-        await payment_service._save_transaction(txn)
+        _ = await PaymentTransaction.set(txn)
         payment_id = f"pay{unique_id[:12]}"
         payload = {
             "TerminalKey": provider.config.terminal_key,
@@ -557,11 +549,7 @@ class TestTinkoffWebhookCredits:
             assert co is not None
             assert co.balance == 110.0
         finally:
-            _ = await frontend_di.shared_storage.delete(
-                f"payment_external:{PaymentProviderType.TINKOFF.value}:{payment_id}",
-                force_global=True,
-            )
-            await _delete_company_payments(frontend_di.shared_storage, cid)
+            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
 
 
@@ -586,7 +574,7 @@ class TestPaymentSyncPendingOnly:
         payment_service = frontend_di.payment_service
         now = datetime.now(timezone.utc)
         for index in range(120):
-            txn = Transaction(
+            txn = PaymentTransaction(
                 transaction_id=f"{cid}:ok{index:03d}{unique_id[:8]}",
                 company_id=cid,
                 user_id=system_user_id,
@@ -597,30 +585,26 @@ class TestPaymentSyncPendingOnly:
                 completed_at=now,
                 balance_applied=True,
             )
-            await payment_service._save_transaction(txn)
+            _ = await PaymentTransaction.set(txn)
         check_calls: list[list[str]] = []
 
         async def fake_sync(
             self: TinkoffProvider,
             pending: list[PaymentSyncCandidate],
-            storage: Storage | None = None,
         ) -> list[PaymentSyncOperation]:
-            _ = self, storage
+            _ = self
             check_calls.append([item.transaction_id for item in pending])
             return []
 
         monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
-        sync_service = PaymentSyncService(
-            payment_service=payment_service,
-            storage=frontend_di.shared_storage,
-        )
+        sync_service = PaymentSyncService(payment_service=payment_service)
         try:
             stats = await sync_service.sync_pending_transactions(cid)
             assert stats.total_pending == 0
             assert stats.checked == 0
             assert check_calls == []
         finally:
-            await _delete_company_payments(frontend_di.shared_storage, cid)
+            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
 
     async def test_stale_pending_expires_after_check_order(
@@ -644,7 +628,7 @@ class TestPaymentSyncPendingOnly:
         payment_service = frontend_di.payment_service
         stale_id = generate_payment_transaction_id(cid)
         fresh_id = generate_payment_transaction_id(cid)
-        stale = Transaction(
+        stale = PaymentTransaction(
             transaction_id=stale_id,
             company_id=cid,
             user_id=system_user_id,
@@ -653,7 +637,7 @@ class TestPaymentSyncPendingOnly:
             payment_provider=PaymentProviderType.TINKOFF,
             created_at=datetime.now(timezone.utc) - timedelta(hours=25),
         )
-        fresh = Transaction(
+        fresh = PaymentTransaction(
             transaction_id=fresh_id,
             company_id=cid,
             user_id=system_user_id,
@@ -661,24 +645,20 @@ class TestPaymentSyncPendingOnly:
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
-        await payment_service._save_transaction(stale)
-        await payment_service._save_transaction(fresh)
+        _ = await PaymentTransaction.set(stale)
+        _ = await PaymentTransaction.set(fresh)
         check_ids: list[str] = []
 
         async def fake_sync(
             self: TinkoffProvider,
             pending: list[PaymentSyncCandidate],
-            storage: Storage | None = None,
         ) -> list[PaymentSyncOperation]:
-            _ = self, storage
+            _ = self
             check_ids.extend(item.transaction_id for item in pending)
             return []
 
         monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
-        sync_service = PaymentSyncService(
-            payment_service=payment_service,
-            storage=frontend_di.shared_storage,
-        )
+        sync_service = PaymentSyncService(payment_service=payment_service)
         try:
             stats = await sync_service.sync_pending_transactions(cid)
             assert stale_id in check_ids
@@ -694,40 +674,5 @@ class TestPaymentSyncPendingOnly:
             assert co is not None
             assert co.balance == 10.0
         finally:
-            await _delete_company_payments(frontend_di.shared_storage, cid)
+            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
-
-    async def test_global_sync_does_not_scan_subdomain_keys(
-        self,
-        frontend_di,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _ = _require_configured_provider()
-        original = Storage.list_by_prefix
-
-        async def wrapped(
-            self: Storage,
-            prefix: str,
-            limit: int = 100,
-            force_global: bool = False,
-        ) -> list[str]:
-            if prefix.startswith("subdomain:"):
-                raise AssertionError("payment sync must not scan subdomain keys")
-            return await original(self, prefix, limit=limit, force_global=force_global)
-
-        async def no_pending(*_args: object, **_kwargs: object) -> list[Transaction]:
-            return []
-
-        monkeypatch.setattr(Storage, "list_by_prefix", wrapped)
-        monkeypatch.setattr(
-            frontend_di.payment_service,
-            "list_pending_transactions",
-            no_pending,
-        )
-        sync_service = PaymentSyncService(
-            payment_service=frontend_di.payment_service,
-            storage=frontend_di.shared_storage,
-        )
-        stats = await sync_service.sync_all_companies()
-        assert stats.total_pending == 0
-        assert stats.companies_checked == 0

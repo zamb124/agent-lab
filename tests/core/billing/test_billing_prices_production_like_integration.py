@@ -7,23 +7,19 @@
 from __future__ import annotations
 
 import copy
-import json
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 
-from core.billing.service import (
-    BillingService,
-    _merge_resource_base_price_override,
-    company_resource_prices_storage_key,
-)
+from core.billing.service import BillingService
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
     SettlementRulesDocument,
 )
 from core.config.models import default_billing_resource_base_prices
 from core.models.billing_models import DEFAULT_TARIFF_PRICES, TariffPlan, UsageRecord, UsageType
+from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company
 from core.tracing import attributes as trace_attr
 from core.tracing.models import Span
@@ -101,7 +97,6 @@ def _isolated_production_billing(frontend_di) -> BillingService:
     return BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=PRODUCTION_LIKE_BASE,
-        shared_storage=None,
     )
 
 
@@ -184,7 +179,7 @@ async def test_search_provider_company_origin_records_zero_cost_usage(
     billing = _isolated_production_billing(frontend_di)
     n = await billing.settle_pending_span_in_job(
         span=span,
-        settlement=SpanBillingSettlement(frontend_di.shared_storage),
+        settlement=SpanBillingSettlement(),
         rules_doc=default_settlement_rules_document(),
     )
 
@@ -211,7 +206,6 @@ async def test_embedding_category_uses_embedding_tariff_bucket(
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=prices,
-        shared_storage=None,
     )
     company = Company(
         company_id=cid,
@@ -238,7 +232,6 @@ async def test_resource_name_split_only_first_colon_for_category(
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=PRODUCTION_LIKE_BASE,
-        shared_storage=None,
     )
     cid = f"split_{unique_id}"
     company = Company(
@@ -294,39 +287,6 @@ async def test_tariff_plan_premium_lowers_multiplier(frontend_di, unique_id, sys
     assert unit == pytest.approx(0.0001 * mult)
 
 
-def test_global_override_merge_semantics_llm_only() -> None:
-    """Merge global override поверх static: без записи глобального storage-ключа
-    (единственный владелец billing:resource_base_prices_json —
-    tests/frontend/api/test_platform_billing_api.py::test_platform_billing_put_prices_roundtrip)."""
-    merged = copy.deepcopy(PRODUCTION_LIKE_BASE)
-    _merge_resource_base_price_override(
-        merged,
-        json.dumps({"llm": {"*": 0.01}}),
-        "billing:resource_base_prices_json",
-    )
-    assert merged["llm"]["*"] == pytest.approx(0.01)
-    assert merged["livekit"]["room_minute"] == pytest.approx(0.01)
-    assert merged["search"]["tavily"] == pytest.approx(0.05)
-
-
-def test_company_override_merge_semantics_over_global_and_static() -> None:
-    """Приоритет merge: static < global < company. Чистая функция, без storage."""
-    merged = copy.deepcopy(PRODUCTION_LIKE_BASE)
-    _merge_resource_base_price_override(
-        merged,
-        json.dumps({"llm": {"*": 0.02}, "livekit": {"*": 0.07}}),
-        "billing:resource_base_prices_json",
-    )
-    _merge_resource_base_price_override(
-        merged,
-        json.dumps({"livekit": {"room_minute": 0.33}}),
-        "billing:company:x:resource_base_prices_json",
-    )
-    assert merged["llm"]["*"] == pytest.approx(0.02)
-    assert merged["livekit"]["room_minute"] == pytest.approx(0.33)
-    assert merged["livekit"]["*"] == pytest.approx(0.07)
-
-
 @pytest.mark.asyncio
 async def test_company_override_unit_cost_via_company_storage_key(
     frontend_di, unique_id, system_user_id
@@ -334,7 +294,6 @@ async def test_company_override_unit_cost_via_company_storage_key(
     """Company-level override через уникальный company-ключ (parallel-safe, global не трогаем)."""
     billing = frontend_di.billing_service
     cid = f"merge_{unique_id}"
-    ckey = company_resource_prices_storage_key(cid)
     company = Company(
         company_id=cid,
         name="Merge co",
@@ -346,16 +305,12 @@ async def test_company_override_unit_cost_via_company_storage_key(
     fresh = await Company.get(cid)
     assert fresh is not None
     try:
-        await frontend_di.shared_storage.set(
-            ckey,
-            json.dumps({"livekit": {"room_minute": 0.33}}),
-            force_global=True,
-        )
+        await BillingResourcePrice.replace_catalog(cid, {"livekit": {"room_minute": 0.33}})
         assert await billing.get_resource_cost_for_company(fresh, "livekit:room_minute") == pytest.approx(
             0.33 * _free_livekit_mult()
         )
     finally:
-        await frontend_di.shared_storage.delete(ckey, force_global=True)
+        await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio
@@ -369,7 +324,6 @@ async def test_category_without_tariff_multiplier_is_one(
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=prices,
-        shared_storage=None,
     )
     company = Company(
         company_id=cid,
@@ -399,7 +353,6 @@ async def test_tariff_per_resource_multiplier_overrides_star(
     billing = BillingService(
         tariff_prices=custom_tariff,
         resource_base_prices=PRODUCTION_LIKE_BASE,
-        shared_storage=None,
     )
     company = Company(
         company_id=cid,
@@ -455,7 +408,7 @@ async def test_settle_span_rule_charge_cost_matches_unit_times_quantity_livekit(
         company_id=cid,
         user_id=system_user_id,
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     usage_id = await billing.settle_span_rule_charge(
         span=span,
         rule=rule,
@@ -510,7 +463,7 @@ async def test_settle_span_rule_charge_llm_tokens_attr_production_base(
         user_id=system_user_id,
         attributes={tok_attr: tokens},
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     usage_id = await billing.settle_span_rule_charge(
         span=span,
         rule=rule,
@@ -574,7 +527,7 @@ async def test_settle_pending_first_win_single_usage_high_priority_rule(
         company_id=cid,
         user_id=system_user_id,
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     n = await billing.settle_pending_span_in_job(
         span=span,
         settlement=settlement,

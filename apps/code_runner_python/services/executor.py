@@ -53,6 +53,7 @@ from core.config import get_settings
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
+from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
 CAPABILITY_CALL_PATH = "/capability-gateway/api/v1/capabilities/call"
@@ -519,12 +520,14 @@ class PythonSandboxExecutor:
             child_pid = int(header_parts[0])
             baseline_rss = int(header_parts[1]) if len(header_parts) > 1 else 0
 
-            rss_task = asyncio.create_task(
+            rss_task = run_with_log_context(
                 monitor_process_rss(
                     child_pid,
                     memory_limit_mb=request.sandbox.limits.memory_limit_mb,
                     baseline_rss_bytes=baseline_rss,
-                )
+                ),
+                name="code_runner_python.zygote_rss",
+                background_kind="code_runner",
             )
             response_line = await asyncio.wait_for(
                 reader.readline(),
@@ -604,12 +607,14 @@ class PythonSandboxExecutor:
         assert process.stdin is not None
         assert process.stdout is not None
         pid = process.pid or 0
-        rss_task = asyncio.create_task(
+        rss_task = run_with_log_context(
             monitor_process_rss(
                 pid,
                 memory_limit_mb=limits.memory_limit_mb,
                 baseline_rss_bytes=32 * 1024 * 1024,
-            )
+            ),
+            name="code_runner_python.oneshot_rss",
+            background_kind="code_runner",
         )
         try:
             payload = self._serialize_ipc_payload(

@@ -10,7 +10,6 @@
 
 ПРАВИЛО: Мок только LLM. Tools, state, flow - реальные.
 """
-
 import time
 
 from a2a.types import TaskArtifactUpdateEvent
@@ -22,6 +21,7 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.code_tool import CodeTool
+from core.config import get_settings
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow, workflow_state
 
@@ -116,7 +116,7 @@ class TestAutoModeWithoutReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Ты помощник. Отвечай на вопросы.",
                     "tools": [INLINE_CALCULATOR],
                 }
@@ -147,7 +147,7 @@ class TestAutoModeWithoutReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй калькулятор для вычислений.",
                     "tools": [INLINE_CALCULATOR],
                 }
@@ -183,7 +183,7 @@ class TestAutoModeWithoutReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй калькулятор.",
                     "tools": [INLINE_CALCULATOR],
                 }
@@ -226,7 +226,7 @@ class TestAutoModeWithReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй reason для анализа, потом отвечай.",
                     "tools": [INLINE_REASON, INLINE_CALCULATOR],
                 }
@@ -276,7 +276,7 @@ class TestAutoModeWithReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай поэтапно.",
                     "tools": [INLINE_REASON, INLINE_CALCULATOR],
                 }
@@ -335,7 +335,7 @@ class TestAutoModeWithReason:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай и отвечай.",
                     "tools": [INLINE_REASON],
                 }
@@ -388,7 +388,7 @@ class TestExplicitModeWithExitOnly:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай через finish.",
                     "tools": [INLINE_FINISH, INLINE_CALCULATOR],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -422,7 +422,7 @@ class TestExplicitModeWithExitOnly:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Вычисли и ответь через finish.",
                     "tools": [INLINE_CALCULATOR, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -459,7 +459,7 @@ class TestExplicitModeWithExitOnly:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай только через finish.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": True},
@@ -507,7 +507,7 @@ class TestExplicitModeWithExitOnly:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Выполни шаги и заверши.",
                     "tools": [step1, step2, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -551,7 +551,7 @@ class TestExplicitModeWithReasonAndExit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай через reason, отвечай через finish.",
                     "tools": [INLINE_REASON, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -599,7 +599,7 @@ class TestExplicitModeWithReasonAndExit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай, используй калькулятор, завершай через finish.",
                     "tools": [INLINE_REASON, INLINE_CALCULATOR, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -660,7 +660,7 @@ class TestExplicitModeWithReasonAndExit:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай и завершай через finish.",
                     "tools": [INLINE_REASON, INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": True},
@@ -715,7 +715,7 @@ class TestCustomReasonAndExitTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Используй think_step для рассуждений.",
                     "tools": [INLINE_CUSTOM_THINK, INLINE_CALCULATOR],
                 }
@@ -755,7 +755,7 @@ class TestCustomReasonAndExitTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Завершай через complete.",
                     "tools": [INLINE_CUSTOM_COMPLETE, INLINE_CALCULATOR],
                     "react": {"loop_mode": "explicit", "exit_tool": "complete"},
@@ -792,7 +792,7 @@ class TestCustomReasonAndExitTools:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Думай через think_step, завершай через complete.",
                     "tools": [INLINE_CUSTOM_THINK, INLINE_CUSTOM_COMPLETE, INLINE_CALCULATOR],
                     "react": {"loop_mode": "explicit", "exit_tool": "complete"},
@@ -845,7 +845,7 @@ class TestEdgeCases:
             flow_id=flow_id,
             name="Empty Tools Agent",
             entry="agent",
-            nodes={"agent": {"type": "llm_node", "prompt": "Просто отвечай.", "tools": []}},
+            nodes={"agent": {"node_type": "llm_node", "prompt": "Просто отвечай.", "tools": []}},
             edges=[],
         )
         await FlowConfig.create_version(flow_config)
@@ -871,7 +871,7 @@ class TestEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Завершайся через finish.",
                     "tools": [],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish"},
@@ -910,7 +910,7 @@ class TestEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Можешь отвечать текстом.",
                     "tools": [INLINE_FINISH],
                     "react": {"loop_mode": "explicit", "exit_tool": "finish", "strict": False},
@@ -943,7 +943,7 @@ class TestEdgeCases:
             entry="agent",
             nodes={
                 "agent": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Рассуждай и отвечай.",
                     "tools": [INLINE_REASON],
                 }
@@ -1015,7 +1015,7 @@ class TestExplicitModeStreaming:
         )
         node_config = NodeConfig(
             node_id=flow_id,
-            type="llm_node",
+            node_type="llm_node",
             name="Explicit Streaming Test",
             description="Test agent for streaming",
             prompt="Отвечай через finish.",
@@ -1033,8 +1033,8 @@ class TestExplicitModeStreaming:
             tools=[finish_tool],
             llm=None,
             prompt="Отвечай через finish.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         state = make_flow_state(flow_id)
         state.messages = []
         await ensure_workflow_started(
@@ -1066,7 +1066,7 @@ class TestExplicitModeStreaming:
         flow_id = f"auto_streaming_{unique_id}"
         node_config = NodeConfig(
             node_id=flow_id,
-            type="llm_node",
+            node_type="llm_node",
             name="Auto Streaming Test",
             description="Test agent for streaming",
             prompt="Отвечай как хочешь.",
@@ -1079,8 +1079,8 @@ class TestExplicitModeStreaming:
             tools=[],
             llm=None,
             prompt="Отвечай как хочешь.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         state = make_flow_state(flow_id)
         state.messages = []
         await ensure_workflow_started(

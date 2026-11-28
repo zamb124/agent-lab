@@ -10,7 +10,6 @@ from core.ai.free_pool import (
 from core.ai.llm_config import LLMCallConfig
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
 from core.clients.llm.platform_pool import _make_linnex_llms_candidate_chain_resolver
-from core.clients.llm.runtime import create_llm_transport_client
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings, set_settings
 from core.config.models import (
@@ -27,7 +26,7 @@ from tests.core.clients.test_llm_candidate_fallback_integration import (
     _production_llm_env,
     _write_sse_text,
 )
-from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.llm_runtime import make_test_free_models, make_test_llm_client_factory
 
 
 def _groq_record(*, unique_id: str) -> PlatformFreeModelRecord:
@@ -47,8 +46,6 @@ def _groq_record(*, unique_id: str) -> PlatformFreeModelRecord:
 def platform_free_cache_key(unique_id: str, monkeypatch: pytest.MonkeyPatch) -> str:
     key = f"llm:platform:free_models:expand:{unique_id}"
     monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    monkeypatch.setattr("core.clients.llm.platform_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    monkeypatch.setattr("core.clients.llm.platform_pool._platform_free_pool_redis", None)
     return key
 
 
@@ -102,6 +99,7 @@ async def test_auto_empty_redis_without_fallbacks_raises(
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
         None,
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -119,6 +117,7 @@ async def test_auto_empty_redis_with_paid_fallback(
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
         None,
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=True,
@@ -144,6 +143,7 @@ async def test_auto_empty_redis_uses_authored_fallback(
                 base_url="https://api.openai.example/v1",
             )
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -170,6 +170,7 @@ async def test_empty_linnex_fallback_skips_to_openai(
                 base_url="https://api.openai.example/v1",
             ),
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -187,6 +188,7 @@ async def test_pinned_missing_without_fallback_raises(
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model="groq:missing-id"),
         None,
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -211,6 +213,7 @@ async def test_pinned_missing_uses_authored_fallback(
                 base_url="https://api.openai.example/v1",
             )
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -236,6 +239,7 @@ async def test_records_without_api_key_are_skipped(
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
         None,
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -260,6 +264,7 @@ async def test_paid_disabled_still_uses_authored_fallback(
                 base_url="https://api.openai.example/v1",
             )
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -291,6 +296,7 @@ async def test_empty_models_snapshot_uses_authored_fallback(
                 base_url="https://api.openai.example/v1",
             )
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -329,8 +335,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_llm_transport_client(
-                billing_service=make_test_billing_service(),
+            client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
                 fallback_models=[
@@ -369,6 +374,7 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
                 base_url="https://api.openai.example/v1",
             )
         ],
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,
@@ -391,8 +397,7 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
         set_settings(settings)
         with _production_llm_env():
             with pytest.raises(ValueError, match="linnex_llm is unavailable"):
-                create_llm_transport_client(
-                billing_service=make_test_billing_service(),
+                make_test_llm_client_factory().create(
                     provider=LINNEX_LLM_PROVIDER,
                     model_name=LINNEX_LLM_AUTO_MODEL,
                 )
@@ -417,8 +422,7 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_llm_transport_client(
-                billing_service=make_test_billing_service(),
+            client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
                 fallback_models=[
@@ -459,6 +463,7 @@ async def test_auto_expands_one_model_per_api_key(
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
         None,
+        free_models=make_test_free_models(),
         settings=settings,
         variables=None,
         include_paid_fallback=False,

@@ -37,7 +37,7 @@ class GeoSourceCursor(PlatformModel):
         table_name: str = "geo_source_cursors"
         unique_together: list[tuple[str, str]] = [("source", "region")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_source_cursor_id: int | None = DbField(default=None, db_pk=True)
     source: str = DbField(max_length=64)
     region: str = DbField(default="", max_length=64)
     cursor: str = DbField(default="", db_type="TEXT")

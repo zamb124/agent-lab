@@ -18,6 +18,8 @@ from apps.flows.tools.google_docs.google_docs import (
     gdocs_read_document,
     gdocs_share_document,
 )
+from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
 from core.types import JsonObject, require_json_object
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
 
@@ -72,7 +74,9 @@ async def test_all_gdocs_tools_via_run(
         oauth_service=di.oauth_service,
         company_credentials=di.company_integration_credential_service,
     )
-    gdocs_create_document_bound = gdocs_create_document.with_dependencies([client])
+    gdocs_create_document_bound = gdocs_create_document.with_dependencies(
+        [client, FilesClient(ServiceClient())]
+    )
     gdocs_append_text_bound = gdocs_append_text.with_dependencies([client])
     gdocs_read_document_bound = gdocs_read_document.with_dependencies([client])
     gdocs_insert_text_bound = gdocs_insert_text.with_dependencies([client])

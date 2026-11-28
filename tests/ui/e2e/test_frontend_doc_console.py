@@ -561,6 +561,7 @@ async def test_frontend_search_everything(
     # идёт тем же путём, что index-provider: контекст системного админа,
     # регистрация namespace и ingest через RagClient (ServiceClient-контракт).
     from core.clients.rag_client import RagClient
+    from core.clients.service_client import ServiceClient
     from core.context import clear_context, set_context
     from core.identity.system_bootstrap import build_system_admin_job_context
 
@@ -576,7 +577,7 @@ async def test_frontend_search_everything(
             "runet:platform", description="Платформенный индекс русскоязычного веба"
         )
         source_url = f"https://nalog.example/{unique_id}/hours"
-        _ = await RagClient().ingest_text(
+        _ = await RagClient(ServiceClient()).ingest_text(
             "runet:platform",
             (
                 "Налоговая инспекция работает в будние дни с 9:00 до 18:00, "

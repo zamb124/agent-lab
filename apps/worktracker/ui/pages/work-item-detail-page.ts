@@ -61,7 +61,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                 width: 100%;
                 max-width: none;
                 margin: 0;
-                padding: var(--space-4) var(--space-5);
+                padding: var(--island-page-inset);
                 box-sizing: border-box;
                 gap: var(--space-3);
             }
@@ -93,6 +93,9 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                 text-align: center;
             }
             @media (max-width: 767px) {
+                .shell {
+                    padding: var(--island-page-inset-compact);
+                }
                 .breadcrumbs-wrap {
                     display: none;
                 }

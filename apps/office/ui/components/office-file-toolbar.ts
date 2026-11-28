@@ -5,6 +5,7 @@
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import {
     documentsControlHostStyles,
     documentsToolbarControlStyles,
@@ -39,6 +40,7 @@ export class OfficeFileToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
+        pageTitleStyles,
         documentsControlHostStyles,
         documentsToolbarControlStyles,
         css`
@@ -72,7 +74,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 background: transparent;
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
-                font-weight: 500;
+                font-weight: var(--font-medium);
                 cursor: pointer;
                 padding: 0;
                 white-space: nowrap;
@@ -81,7 +83,7 @@ export class OfficeFileToolbar extends PlatformElement {
             }
             .crumb.current {
                 color: var(--text-primary);
-                font-weight: 700;
+                font-weight: var(--font-bold);
                 cursor: default;
             }
             .crumb-sep {
@@ -89,11 +91,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 font-size: var(--text-sm);
                 flex-shrink: 0;
             }
-            .page-title {
-                margin: 0;
-                font-size: var(--text-lg);
-                font-weight: 700;
-                color: var(--text-primary);
+            h1.title {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -241,7 +239,7 @@ export class OfficeFileToolbar extends PlatformElement {
                                 </button>
                             `)}
                         </nav>
-                    ` : html`<h1 class="page-title">${this.pageTitle}</h1>`}
+                    ` : html`<h1 class="title">${this.pageTitle}</h1>`}
                 </div>
                 <div class="search-wrap">
                     <platform-field

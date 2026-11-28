@@ -13,7 +13,6 @@ from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.config.models import AuthProviderConfig
-from core.db.storage import SharedStorage
 from core.identity.base_provider import BaseAuthProvider
 from core.identity.providers.apple import AppleProvider
 from core.identity.providers.github import GithubProvider
@@ -46,7 +45,6 @@ class AuthService:
 
     def __init__(
         self,
-        storage: SharedStorage,
         redis: RedisClient,
         authz: AuthzService,
     ) -> None:
@@ -54,7 +52,6 @@ class AuthService:
         Аргументы:
             authz: OpenFGA dual-write для User.groups
         """
-        self._storage: SharedStorage = storage
         self._redis: RedisClient = redis
         self._authz: AuthzService = authz
         self._providers: dict[AuthProvider, BaseAuthProvider] = {}
@@ -120,7 +117,7 @@ class AuthService:
 
     @property
     def storage_configured(self) -> bool:
-        db_url = self._storage.db_url
+        db_url = get_settings().database.shared_url
         return db_url is not None and db_url != ""
 
     @property
@@ -187,8 +184,8 @@ class AuthService:
         """
         code_key = f"oauth_code:{auth_request.provider.value}:{auth_request.code}"
 
-        cached_result = await self._storage.get(code_key)
-        if cached_result:
+        cached_result = await self._redis.get(code_key)
+        if cached_result is not None:
             logger.info("identity.oauth")
             result_cache = AuthCodeCache.model_validate_json(cached_result)
 
@@ -277,7 +274,9 @@ class AuthService:
             session_id=session.session_id,
             token=jwt_token,
         ).model_dump_json()
-        _ = await self._storage.set(code_key, result_cache, ttl=300)
+        stored = await self._redis.set(code_key, result_cache, ttl=300)
+        if not stored:
+            raise RuntimeError(f"oauth code cache was not stored: {code_key}")
 
         await self._cleanup_auth_state(auth_request.state)
 

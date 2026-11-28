@@ -12,12 +12,12 @@
   "entry": "cat_facts",
   "nodes": {
     "cat_facts": {
-      "type": "remote_flow",
       "url": "http://localhost:8002",
       "headers": {
         "X-API-Key": "@var:cat_flow_api_key"
       },
-      "branch_id": "default"
+      "branch_id": "default",
+      "node_type": "remote_flow"
     }
   },
   "variables": {

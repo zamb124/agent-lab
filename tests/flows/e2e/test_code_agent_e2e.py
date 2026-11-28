@@ -11,7 +11,7 @@ from apps.guest_runtime.services.slots import require_docker
 from core.clients.a2a_client import A2AClient
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
 from core.clients.guest_runtime_client import GuestRuntimeClient
-from core.clients.service_client import ServiceClientError
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config import get_settings
 from core.guest_runtime.models import GuestInvokeKind, GuestLanguage
 from core.models.identity_models import Company, User
@@ -188,7 +188,7 @@ async def test_code_agent_example_flow_ui_client(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
@@ -232,7 +232,7 @@ async def test_code_agent_composition_with_remote_flow_and_code(
             "flow_id": echo_flow_id,
             "name": echo_flow_id,
             "entry": "main",
-            "nodes": {"main": {"type": "code", "code": ECHO_CODE}},
+            "nodes": {"main": {"node_type": "code", "code": ECHO_CODE}},
             "edges": [{"from_node": "main", "to_node": None}],
         },
     )
@@ -249,23 +249,23 @@ async def test_code_agent_composition_with_remote_flow_and_code(
             "entry": "agent_a",
             "nodes": {
                 "agent_a": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
                 },
                 "agent_b": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
                 },
                 "remote": {
-                    "type": "remote_flow",
+                    "node_type": "remote_flow",
                     "url": remote_url,
                     "branch_id": "default",
                 },
-                "merge": {"type": "code", "code": MERGE_CODE},
+                "merge": {"node_type": "code", "code": MERGE_CODE},
             },
             "edges": [
                 {"from_node": "agent_a", "to_node": "agent_b"},
@@ -326,7 +326,7 @@ async def test_code_agent_node_cli(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "node",
                     "invoke_kind": "cli",
                     "invoke_argv": ["node", "main.js"],
@@ -378,7 +378,7 @@ async def test_code_agent_python_a2a_and_direct_farm(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "a2a",
                     "invoke_listen_port": listen_port,
@@ -452,9 +452,9 @@ async def test_code_then_code_agent(
             "name": flow_id,
             "entry": "echo",
             "nodes": {
-                "echo": {"type": "code", "code": ECHO_CODE},
+                "echo": {"node_type": "code", "code": ECHO_CODE},
                 "agent": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
@@ -499,12 +499,12 @@ async def test_code_agent_then_code(
             "entry": "agent",
             "nodes": {
                 "agent": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
                 },
-                "merge": {"type": "code", "code": MERGE_CODE},
+                "merge": {"node_type": "code", "code": MERGE_CODE},
             },
             "edges": [
                 {"from_node": "agent", "to_node": "merge"},
@@ -545,13 +545,13 @@ async def test_code_agent_python_and_node_same_graph(
             "entry": "py",
             "nodes": {
                 "py": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
                 },
                 "nd": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "node",
                     "invoke_kind": "cli",
                     "invoke_argv": ["node", "main.js"],
@@ -614,7 +614,7 @@ async def test_code_agent_fail_cli_logs(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -693,7 +693,7 @@ async def test_code_agent_ensure_lease_billing_blocked(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": invoke_argv,
@@ -740,7 +740,7 @@ async def test_code_agent_ensure_lease_billing_blocked(
         invoke_kind=GuestInvokeKind.CLI,
     )
     with pytest.raises(ServiceClientError) as blocked:
-        await GuestRuntimeClient().ensure_lease(body)
+        await GuestRuntimeClient(ServiceClient(), get_settings().server).ensure_lease(body)
     assert blocked.value.status_code == 403
 
 
@@ -773,13 +773,13 @@ async def test_llm_node_then_code_agent(
             "entry": "think",
             "nodes": {
                 "think": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Отвечай кратко.",
                     "tools": [],
                     "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 },
                 "agent": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -827,7 +827,7 @@ async def test_code_agent_guest_llm_proxy(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -876,7 +876,7 @@ async def test_code_agent_interrupt(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -928,7 +928,7 @@ async def test_code_agent_platform_effects(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -989,7 +989,7 @@ async def test_code_agent_docker_python3_cli(
             "entry": node_id,
             "nodes": {
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],
@@ -1098,9 +1098,9 @@ async def test_code_agent_guest_env_and_metadata_to_output_mapping(
             "name": flow_id,
             "entry": "seed",
             "nodes": {
-                "seed": {"type": "code", "code": SET_TICKET_CODE},
+                "seed": {"node_type": "code", "code": SET_TICKET_CODE},
                 node_id: {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python3", "main.py"],

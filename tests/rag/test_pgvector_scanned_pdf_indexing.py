@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from core.db.models.rag import VectorDocument
+from core.rag.models import VectorDocument
 from tests.core.files.corpus.manifest import CORPUS_DIR
 from tests.rag.test_pgvector_provider import (
     _upload_metadata,

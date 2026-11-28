@@ -21,6 +21,7 @@
 | `raw_controls`, `manual_pill` | hard | § 13 |
 | `localstorage_raw` | hard | § 14 |
 | `custom_primitive`, `hex_colors`, `innerhtml_raw` | hard, soft, soft | § 15 |
+| проба «Намерение» | — | § 17 |
 
 ## 1. Типы
 
@@ -350,3 +351,36 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 | `vi.spyOn(factory, 'reducer')` | reducer — чистая `(state, event) => state`; effect — фейковый `ctx` | нет |
 | `document.body.appendChild(el)` без очистки | `fixture` из `@open-wc/testing` | нет |
 | тест на vendored Lit, прод на npm `lit` | один npm `lit` (`references/playbooks.md` § Один Lit) | лог WTR |
+
+## 17. Честность состояния
+
+Экран показывает подтверждённое сервером или явно помеченное намерение. Норма — `ui_factories.mdc` § Намерение и исход; исходы и кадры — `references/immediate-intent.md`; срез — `references/playbooks.md` § Оптимизм → намерение.
+
+```ts
+// плохо: итог на запросе — список уже в новом порядке; отказ возвращает его перезагрузкой и toast
+case MAIL_EVENTS.FOLDERS_REORDER_REQUESTED:
+    return { ...state, folders: Object.freeze(mailFolders(p.folders, `${event.type}.folders`)) };
+
+// хорошо: на запросе — запись намерения; подтверждённый порядок пишет исход; отказ снимает запись и объясняет
+case MAIL_EVENTS.FOLDERS_REORDER_REQUESTED:
+    return { ...state, pendingFolderOrder: Object.freeze({ requestId: event.id, folders: p.folders }) };
+case MAIL_EVENTS.FOLDERS_LOADED:
+    return { ...state, folders: Object.freeze(mailFolders(p.folders, `${event.type}.folders`)), pendingFolderOrder: null };
+case MAIL_EVENTS.FOLDERS_REORDER_FAILED:
+    return { ...state, pendingFolderOrder: null, errorMessage: _mailFailureMessage(p) };
+```
+Детектор: проба «Намерение» (reducer-ветки `_requested`).
+
+| Плохо | Хорошо | Детектор |
+|---|---|---|
+| `this._pendingById = Object.freeze({ ...this._pendingById, [id]: target })` в компоненте, карточка рисуется в цели как готовая | запись намерения в slice фабрики, маркер на карточке из селектора фабрики | проба «Намерение» |
+| мутация `silent: true`, при `run() === null` элемент молча возвращается | причина `op.error` на месте элемента или toast операции; возврат с объяснением | проба «Намерение» (кандидаты) |
+| строка или кнопка без маркера между `_requested` и исходом | `?loading=${this._rules.isBusy(rule.rule_id)}`, `op.busy`, маркер намерения (`recipes.md` § 17) | нет |
+| спиннер крутится всё время terminal lookup без объяснения | подпись «ожидание затянулось» по сигналу транспорта | проба «Намерение» (возможность kit) |
+| закрытие вкладки молча теряет неподтверждённую мутацию | одно предупреждение `beforeunload` из core | проба «Намерение» (возможность kit) |
+| маркер мигает на ответе за 30 мс | порог около 100 мс motion-токеном | нет |
+| `{ work_item_id, direction: 'right' }` — смещение | `{ work_item_id, state, rank }` — абсолютная цель | нет |
+| исход предыдущего переноса перезаписывает свежее намерение | исход снимает только запись со своим `meta.causation_id` | нет |
+| возврат после отказа прыжком | FLIP-возврат motion-слоем, `prefers-reduced-motion` — без движения | нет |
+| клик без видимого отклика до ответа сервера | маркер намерения в том же кадре | нет |
+| элемент в очереди к внешней системе выглядит синхронизированным | состояние синхронизации на элементе до подтверждения | нет |

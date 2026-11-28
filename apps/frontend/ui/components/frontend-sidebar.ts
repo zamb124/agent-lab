@@ -60,7 +60,7 @@ export class FrontendSidebar extends PlatformElement {
             }
             .section-title {
                 font-size: var(--text-xs); font-weight: var(--font-semibold);
-                text-transform: uppercase; letter-spacing: 0.08em;
+                text-transform: uppercase; letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary); margin-bottom: var(--space-3); padding: 0 var(--space-3);
             }
             .service-link {

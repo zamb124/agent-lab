@@ -4,8 +4,9 @@
  * Хранит локальное состояние интерфейса чата:
  *   - selectionMode / selectedMessageIds — режим выбора нескольких сообщений
  *     для пакетных действий (forward / delete);
- *   - deletingMessageIds — id сообщений, которые сейчас анимируются как
- *     удаляемые (для CSS-перехода до того, как backend пришлёт push delete);
+ *   - deletingMessageIds — id сообщений, удаление которых ещё не подтверждено;
+ *     пузырь остаётся на месте и показывает ожидание;
+ *   - deleteErrors — текст отказа удаления по message_id;
  *   - forwardModal — { open, message } | null для модалки forward;
  *   - pinnedNavigateIndex — текущий индекс при цикле по pinned messages;
  *   - sidebarSectionOpen — состояние раскрытых секций sidebar (хранится в
@@ -32,6 +33,9 @@ export const chatUiResource = createSlice({
         selectionMode: false,
         selectedMessageIds: Object.freeze([]),
         deletingMessageIds: Object.freeze([]),
+        deleteErrors: Object.freeze({}),
+        reactionPending: Object.freeze({}),
+        reactionErrors: Object.freeze({}),
         forwardModal: null,
         pinnedNavigateIndex: 0,
         sidebarSectionOpen: EMPTY_SECTIONS,
@@ -44,6 +48,10 @@ export const chatUiResource = createSlice({
         SELECTION_CLEARED: 'selection_cleared',
         DELETION_STARTED: 'deletion_started',
         DELETION_FINISHED: 'deletion_finished',
+        DELETION_FAILED: 'deletion_failed',
+        REACTION_STARTED: 'reaction_started',
+        REACTION_FINISHED: 'reaction_finished',
+        REACTION_FAILED: 'reaction_failed',
         FORWARD_OPENED: 'forward_opened',
         FORWARD_CLOSED: 'forward_closed',
         PINNED_INDEX_SET: 'pinned_index_set',
@@ -58,6 +66,10 @@ export const chatUiResource = createSlice({
         clearSelection: 'selection_cleared',
         startDeletion: 'deletion_started',
         finishDeletion: 'deletion_finished',
+        failDeletion: 'deletion_failed',
+        startReaction: 'reaction_started',
+        finishReaction: 'reaction_finished',
+        failReaction: 'reaction_failed',
         openForward: 'forward_opened',
         closeForward: 'forward_closed',
         setPinnedIndex: 'pinned_index_set',
@@ -75,6 +87,9 @@ export const chatUiResource = createSlice({
                     selectionMode: false,
                     selectedMessageIds: Object.freeze([]),
                     deletingMessageIds: Object.freeze([]),
+                    deleteErrors: Object.freeze({}),
+                    reactionPending: Object.freeze({}),
+                    reactionErrors: Object.freeze({}),
                     forwardModal: null,
                     pinnedNavigateIndex: 0,
                     sidebarSearchQuery: '',
@@ -111,7 +126,17 @@ export const chatUiResource = createSlice({
                         merged.push(id);
                     }
                 }
-                return { ...s, deletingMessageIds: Object.freeze(merged) };
+                const deleteErrors = { ...s.deleteErrors };
+                for (const id of p.messageIds) {
+                    if (typeof id === 'string') {
+                        delete deleteErrors[id];
+                    }
+                }
+                return {
+                    ...s,
+                    deletingMessageIds: Object.freeze(merged),
+                    deleteErrors: Object.freeze(deleteErrors),
+                };
             }
             case 'sync/chat_ui/deletion_finished': {
                 const p = eventRecord(event.payload);
@@ -120,6 +145,51 @@ export const chatUiResource = createSlice({
                 return {
                     ...s,
                     deletingMessageIds: Object.freeze(s.deletingMessageIds.filter((x: unknown) => !remove.has(x))),
+                };
+            }
+            case 'sync/chat_ui/deletion_failed': {
+                const p = eventRecord(event.payload);
+                if (p === null || typeof p.messageId !== 'string' || p.messageId === '') return state;
+                if (typeof p.message !== 'string' || p.message === '') {
+                    throw new Error('sync/chat_ui: delete failure message required');
+                }
+                return {
+                    ...s,
+                    deletingMessageIds: Object.freeze(s.deletingMessageIds.filter((x: unknown) => x !== p.messageId)),
+                    deleteErrors: Object.freeze({ ...s.deleteErrors, [p.messageId]: p.message }),
+                };
+            }
+            case 'sync/chat_ui/reaction_started': {
+                const p = eventRecord(event.payload);
+                if (p === null || typeof p.messageId !== 'string' || p.messageId === '') return state;
+                if (typeof p.emoji !== 'string' || p.emoji === '') return state;
+                const reactionErrors = { ...s.reactionErrors };
+                delete reactionErrors[p.messageId];
+                return {
+                    ...s,
+                    reactionPending: Object.freeze({ ...s.reactionPending, [p.messageId]: p.emoji }),
+                    reactionErrors: Object.freeze(reactionErrors),
+                };
+            }
+            case 'sync/chat_ui/reaction_finished': {
+                const p = eventRecord(event.payload);
+                if (p === null || typeof p.messageId !== 'string' || p.messageId === '') return state;
+                const reactionPending = { ...s.reactionPending };
+                delete reactionPending[p.messageId];
+                return { ...s, reactionPending: Object.freeze(reactionPending) };
+            }
+            case 'sync/chat_ui/reaction_failed': {
+                const p = eventRecord(event.payload);
+                if (p === null || typeof p.messageId !== 'string' || p.messageId === '') return state;
+                if (typeof p.message !== 'string' || p.message === '') {
+                    throw new Error('sync/chat_ui: reaction failure message required');
+                }
+                const reactionPending = { ...s.reactionPending };
+                delete reactionPending[p.messageId];
+                return {
+                    ...s,
+                    reactionPending: Object.freeze(reactionPending),
+                    reactionErrors: Object.freeze({ ...s.reactionErrors, [p.messageId]: p.message }),
                 };
             }
             case 'sync/chat_ui/forward_opened': {

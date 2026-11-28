@@ -94,7 +94,7 @@ export class StockTsdLoginPage extends PlatformPage {
                 color: var(--text-inverse);
                 cursor: pointer;
             }
-            .manual-btn:disabled { opacity: 0.5; }
+            .manual-btn:disabled { opacity: var(--opacity-disabled); }
             .error {
                 display: flex;
                 align-items: center;

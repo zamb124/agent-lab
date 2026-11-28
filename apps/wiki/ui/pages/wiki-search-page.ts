@@ -10,6 +10,7 @@ import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 
 interface WikiSearchHit {
     wiki_page_id?: unknown;
@@ -71,6 +72,7 @@ export class WikiSearchPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: block;
@@ -81,14 +83,11 @@ export class WikiSearchPage extends PlatformPage {
             .wrap {
                 max-width: var(--wiki-page-max-width);
                 margin: 0 auto;
-                padding: var(--space-8) var(--space-6);
+                padding: var(--island-page-inset);
             }
 
-            .title {
-                margin: 0 0 var(--space-4);
-                font-size: var(--text-2xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
+            h1.title {
+                margin-bottom: var(--space-6);
             }
 
             .search-row {

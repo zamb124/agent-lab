@@ -76,6 +76,11 @@ from apps.flows.src.observability.flow_timing import (
     record_flow_task_enqueued,
 )
 from apps.flows.src.observability.handoff_timing import record_handoff_initiated
+from apps.flows.src.services.client_tool_dispatch import (
+    ClientToolDispatchStore,
+    ClientToolPendingCall,
+    ClientToolPendingRecord,
+)
 from apps.flows.src.services.execution_identity import resolve_execution_context
 from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layers_to_context
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
@@ -100,7 +105,12 @@ from apps.flows.src.state.cancellation import (
     set_cancellation_token,
 )
 from apps.flows.src.state.flow_deadline import apply_flow_wall_clock_deadline
-from apps.flows.src.state.interrupt import HandoffInterrupt, HandoffMode, OperatorTaskInterrupt
+from apps.flows.src.state.interrupt import (
+    ClientToolsInterrupt,
+    HandoffInterrupt,
+    HandoffMode,
+    OperatorTaskInterrupt,
+)
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
 from apps.flows.src.streaming import Emitter
@@ -109,8 +119,10 @@ from apps.flows.src.triggers.output_actions import OutputActionExecutor
 from apps.flows.src.triggers.trigger_type_contract import effective_output_actions_for_trigger
 from apps.idle.tasks.task_names import TASK_SEND_TASK_UPDATE
 from core.a2a import (
+    CLIENT_TOOL_RESULTS_MEDIA_TYPE,
     A2AApplicationError,
     A2AErrorCode,
+    ClientToolResultItem,
     message_to_json_dict,
     set_task_status_state,
 )
@@ -125,7 +137,6 @@ from core.clients.llm.mock_control import (
 )
 from core.clients.redis_client import RedisClient
 from core.context import clear_context, get_context, set_context
-from core.db.storage import Storage
 from core.files.file_ref import FileRef
 from core.logging import bind_session_agent, get_logger
 from core.mail.service import MailService
@@ -150,6 +161,7 @@ from core.ui_document.protocol import (
     FlowUIActionMessage,
 )
 from core.utils.background import run_with_log_context
+from core.utils.time import utcnow
 from core.variables.service import VariablesService
 from core.worktracker.models import TERMINAL_WORK_ITEM_STATES, WorkItem
 
@@ -157,7 +169,11 @@ logger = get_logger(__name__)
 
 
 # Вверх агент принимает текст и один data Part ui-action; файлы — Part.url.
-_INPUT_MEDIA_TYPES: tuple[str, ...] = ("text/plain", FLOW_UI_ACTION_MEDIA_TYPE)
+_INPUT_MEDIA_TYPES: tuple[str, ...] = (
+    "text/plain",
+    FLOW_UI_ACTION_MEDIA_TYPE,
+    CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+)
 
 
 def effective_stream_task_id_for_session(
@@ -233,7 +249,6 @@ class BaseChannel(ABC):
         flow_factory: FlowFactoryProtocol,
         tool_registry: ToolRegistryProtocol,
         projection_service: A2ATaskProjectionService,
-        shared_storage: Storage,
         channel_registry: ChannelRegistryProtocol,
         mail_service: MailService,
     ) -> None:
@@ -248,9 +263,11 @@ class BaseChannel(ABC):
         self._flow_factory: FlowFactoryProtocol = flow_factory
         self._tool_registry: ToolRegistryProtocol = tool_registry
         self._projection_service: A2ATaskProjectionService = projection_service
-        self._shared_storage: Storage = shared_storage
         self._channel_registry: ChannelRegistryProtocol = channel_registry
         self._mail_service: MailService = mail_service
+        # Redis-scoped helper по прецеденту CancellationToken: stateless логика + схема ключей,
+        # собирается в точке использования из уже инжектированного redis_client.
+        self._client_tool_dispatch = ClientToolDispatchStore(redis_client)
 
     # === Универсальный метод отправки сообщения ===
 
@@ -422,6 +439,49 @@ class BaseChannel(ABC):
             snapshot=snapshot,
         )
 
+    async def _reconcile_client_tool_dispatch(self, state: ExecutionState) -> None:
+        """Проецирует финальный interrupt state в dispatch-индекс устройств.
+
+        Инвариант: kind=client_tools → запись pending для подхвата компаньоном владельца;
+        любой другой исход (completed/canceled/HITL/breakpoint/handback) → очистка.
+        Индекс — ephemeral проекция: сбой Redis не должен ронять пользовательский flow.
+        """
+        try:
+            interrupt = state.interrupt
+            body = interrupt.body if interrupt is not None else None
+            if isinstance(body, ClientToolsInterrupt):
+                ctx = self.context
+                if ctx is None or ctx.active_company is None:
+                    logger.warning(
+                        "flows.client_tools.dispatch.no_company_context",
+                        task_id=state.task_id,
+                    )
+                    return
+                record = ClientToolPendingRecord(
+                    task_id=state.task_id,
+                    context_id=state.context_id,
+                    session_id=state.session_id,
+                    flow_id=self.flow_id,
+                    user_id=state.user_id,
+                    company_id=ctx.active_company.company_id,
+                    question=body.question,
+                    calls=[
+                        ClientToolPendingCall(
+                            tool_call_id=spec.tool_call_id,
+                            name=spec.name,
+                            arguments=spec.arguments,
+                            node_id=spec.node_id,
+                        )
+                        for spec in body.calls
+                    ],
+                    created_at=utcnow().isoformat(),
+                )
+                await self._client_tool_dispatch.mark_pending(record)
+            else:
+                await self._client_tool_dispatch.clear_pending(state.task_id)
+        except Exception:
+            logger.exception("flows.client_tools.dispatch.reconcile_failed", task_id=state.task_id)
+
     async def _save_terminal_state(
         self,
         session_id: str,
@@ -443,6 +503,7 @@ class BaseChannel(ABC):
             flow_id=self.flow_id,
             terminal_state=terminal_task_state,
         )
+        await self._reconcile_client_tool_dispatch(state)
 
     async def _resolve_session_id_for_a2a_lookup(self, lookup_id: str) -> str | None:
         """A2A GetTask / CancelTask передают ``id`` (= task_id из стрима или context_id).
@@ -488,6 +549,7 @@ class BaseChannel(ABC):
         user_id: str | None = None,
         ui_action: FlowUIActionMessage | None = None,
         share_grant: FlowUIShareGrant | None = None,
+        client_tool_results: list[ClientToolResultItem] | None = None,
     ) -> PreparedTaskParams:
         """
         Подготовка общих параметров для process_task.
@@ -599,6 +661,22 @@ class BaseChannel(ABC):
                 state.ui_slots if state is not None else {},
             ).content
 
+        if client_tool_results is not None:
+            # Fail-closed на границе запроса: результаты принимаются только под активное
+            # client_tools-прерывание этой сессии и только для ожидаемых tool_call_id.
+            interrupt_body = state.interrupt.body if state is not None and state.interrupt else None
+            if not isinstance(interrupt_body, ClientToolsInterrupt):
+                raise ValueError(
+                    "Unexpected client-tool-results: session has no active client_tools interrupt"
+                )
+            expected_ids = {spec.tool_call_id for spec in interrupt_body.calls}
+            unknown_ids = [item.tool_call_id for item in client_tool_results if item.tool_call_id not in expected_ids]
+            if unknown_ids:
+                raise ValueError(
+                    f"client-tool-results: unknown tool_call_id(s) {sorted(set(unknown_ids))!r} "
+                    "for the active client_tools interrupt"
+                )
+
         return PreparedTaskParams(
             task_id=task_id,
             context_id=context_id,
@@ -612,6 +690,7 @@ class BaseChannel(ABC):
             user_id=user_id or context_id,
             ui_action=ui_action,
             share_grant=share_grant,
+            client_tool_results=client_tool_results,
             is_takeover_user_reply=is_takeover_user_reply,
             takeover_work_item_id=takeover_work_item_id,
             is_handoff_user_reply=is_handoff_user_reply,
@@ -948,6 +1027,7 @@ class BaseChannel(ABC):
         state.initiator_user_id = initiator_user_id
         state.user_groups = user_groups
         state.ui_action = None
+        state.client_tool_results = None
 
         pinned_version = saved_state.flow_config_version if saved_state else None
         runtime_flow = await self._flow_factory.get_flow(
@@ -1116,6 +1196,11 @@ class BaseChannel(ABC):
 
             if params.is_resume and state.interrupt:
                 state.content = params.content
+                if params.client_tool_results is not None and isinstance(
+                    state.interrupt.body, ClientToolsInterrupt
+                ):
+                    # Transient input хода: раннер закроет батч результатами/отменами и очистит поле.
+                    state.client_tool_results = list(params.client_tool_results)
 
             if flow_config.timeout is not None:
                 _flow_t = int(flow_config.timeout)
@@ -1166,6 +1251,8 @@ class BaseChannel(ABC):
                     a2a_task_id=state.remote_wait.get("a2a_task_id"),
                 )
                 await self._save_state(params.session_id, state, snapshot=True)
+                await self._client_tool_dispatch.clear_pending(state.task_id)
+                await self._save_state(params.session_id, state, snapshot=True)
                 return FlowTaskResult(response="", task_state=None)
 
             final_response = state.response or ""
@@ -1183,7 +1270,7 @@ class BaseChannel(ABC):
                     if isinstance(raw_node, dict)
                     else {}
                 )
-                raw_node_type = node_config.get("type", "unknown")
+                raw_node_type = node_config.get("node_type", "unknown")
                 node_type = raw_node_type if isinstance(raw_node_type, str) else "unknown"
                 await self._save_terminal_state(params.session_id, state, "input-required")
                 await emitter.emit_breakpoint(node_id, node_type, state.breakpoint_state or {})

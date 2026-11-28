@@ -259,8 +259,9 @@ def crm_args_model_for(method: str) -> CrmArgsModel:
     raise ValueError(f"Unknown crm capability method: {method}")
 
 
-def _crm_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
-    client = CrmClient()
+def _crm_method_call(
+    client: CrmClient, method: str, args: BaseModel
+) -> Awaitable[JsonObject]:
     if method == "search_entities" and isinstance(args, CrmSearchEntitiesArgs):
         return client.search_entities(args)
     if method == "get_entity" and isinstance(args, CrmGetEntityArgs):
@@ -318,7 +319,7 @@ def _crm_method_call(method: str, args: BaseModel) -> Awaitable[JsonObject]:
     raise ValueError(f"Unsupported crm capability invoke: {method}")
 
 
-async def invoke_crm_client(method: str, kwargs: JsonObject) -> JsonValue:
+async def invoke_crm_client(client: CrmClient, method: str, kwargs: JsonObject) -> JsonValue:
     """Parse kwargs with the method's model and call CrmClient (Context must be active)."""
     args_model = crm_args_model_for(method)
     try:
@@ -326,6 +327,6 @@ async def invoke_crm_client(method: str, kwargs: JsonObject) -> JsonValue:
     except ValidationError as exc:
         raise ValueError(str(exc)) from exc
     try:
-        return await _crm_method_call(method, args)
+        return await _crm_method_call(client, method, args)
     except ServiceClientError as exc:
         raise ValueError(str(exc)) from exc

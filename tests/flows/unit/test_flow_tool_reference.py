@@ -35,7 +35,7 @@ def test_flow_tool_reference_rejects_unknown_call_type(call_type: object) -> Non
         FlowToolReference.model_validate(
             {
                 "tool_id": "coach",
-                "type": "flow",
+                "node_type": "flow",
                 "flow_id": "coach",
                 "call_type": call_type,
             }
@@ -59,11 +59,11 @@ def test_flow_tool_reference_requires_both_identifiers(missing_field: str) -> No
 def test_graph_node_accepts_handoff_only_on_specific_flow_tool() -> None:
     graph_node = GraphNodeConfig.model_validate(
         {
-            "type": "llm_node",
+            "node_type": "llm_node",
             "tools": [
                 {
                     "tool_id": "coach",
-                    "type": "flow",
+                    "node_type": "flow",
                     "flow_id": "coach",
                     "branch_id": "vip",
                     "call_type": "handoff",
@@ -82,7 +82,7 @@ def test_graph_llm_node_rejects_root_call_type() -> None:
     with pytest.raises(ValidationError, match="call_type is only allowed on flow nodes"):
         GraphNodeConfig.model_validate(
             {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "call_type": "handoff",
                 "tools": [],
             }
@@ -93,7 +93,7 @@ def test_graph_flow_node_rejects_hitl_handoff_mode_boolean() -> None:
     with pytest.raises(ValidationError):
         GraphNodeConfig.model_validate(
             {
-                "type": "flow",
+                "node_type": "flow",
                 "flow_id": "coach",
                 "handoff_mode": True,
             }
@@ -105,7 +105,7 @@ def test_node_as_tool_rejects_handoff_for_non_flow_node() -> None:
         NodeConfig.model_validate(
             {
                 "node_id": "nested_llm",
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "call_type": "handoff",
             }
         )

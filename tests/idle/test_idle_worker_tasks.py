@@ -149,6 +149,7 @@ async def test_file_retention_backfill_tick_updates_record_missing_retention(
 
 @pytest.mark.asyncio
 async def test_platform_schedules_gc_tick_runs_against_real_redis(
+    service_processes: ServiceProcesses,
     unique_id: str,
 ) -> None:
     """GC orphan keys тик на реальном TaskIQ broker Redis возвращает структуру."""
@@ -156,9 +157,11 @@ async def test_platform_schedules_gc_tick_runs_against_real_redis(
         platform_schedules_gc_tick,
     )
 
+    idle_di = await service_processes.di(IdleDi)
     result = await platform_schedules_gc_tick(
         schedule_task_id=f"gc_{unique_id}",
         company_id=None,
+        di=idle_di,
     )
 
     assert isinstance(result, dict)
@@ -171,13 +174,18 @@ async def test_platform_schedules_gc_tick_runs_against_real_redis(
 
 
 @pytest.mark.asyncio
-async def test_redis_inventory_tick_reports_db_sizes(unique_id: str) -> None:
+async def test_redis_inventory_tick_reports_db_sizes(
+    service_processes: ServiceProcesses,
+    unique_id: str,
+) -> None:
     """Redis inventory тик возвращает dbsize/no_ttl метрики для domain и broker Redis."""
     from apps.idle.tasks.redis_inventory_tasks import redis_inventory_tick
 
+    idle_di = await service_processes.di(IdleDi)
     result = await redis_inventory_tick(
         schedule_task_id=f"inv_{unique_id}",
         company_id=None,
+        di=idle_di,
     )
 
     assert isinstance(result, dict)

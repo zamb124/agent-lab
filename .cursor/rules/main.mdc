@@ -162,7 +162,7 @@ apps/<svc>/
 |---|---|---|
 | Пользователь, компания | `user_id` `User`; `company_id` `Company`, `company_subdomain` | `authorization.mdc` |
 | Пространство | `namespace` `Namespace`; векторный каталог — `namespace_id` | `namespace.mdc`, `rag.mdc` |
-| Flow, ветка, нода, ресурс | `flow_id` `FlowConfig`; `branch_id`; `node_id` `node_type`; `resource_id` `resource_type` | `flows.mdc` |
+| Flow, ветка, нода, ресурс | `flow_id` `flow_type` `FlowConfig`; `branch_id`; `node_id` `node_type`; `resource_id` `resource_type` | `flows.mdc` |
 | Сессия исполнения | `session_id` = `flow_id:context_id`; `task_id`; `task_state`, `terminal_task_state`, `terminal_task_error` | `flows_runtime.mdc` |
 | Flow UI, артефакт | `FlowUIDocument`, `page_id`, `block_id`, `slot_id`; `artifact_id` | `flow_ui.mdc`, `a2a.mdc` |
 | Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
@@ -174,12 +174,13 @@ apps/<svc>/
 | Задача, очередь, доска | `work_item_id` `WorkItem`; `work_queue_id`; `board_id`, `board_column_id` | `worktracker.mdc` |
 | Sync | `channel_id`, `thread_id`, `message_id`, `call_id`, `recording_id`, `link_token`, `git_ref_id` | `sync.mdc` |
 | Витрина, заказ | `shop_id` `Shop`, `shop_table_id`, `shop_product_id`, `shop_order_id`, `shop_domain_id` | `shop.mdc` |
+| Геоданные | ключ таблицы `geo_<entity>_id` (`geo_address_id`, `geo_building_id`, `geo_road_edge_id`, `geo_road_vertex_id`, `geo_region_id`, `geo_source_id`, `geo_enrich_item_id`, `geo_import_state_id`); фича слоя — `geo_feature_id`; внешний OSM — `osm_id` | `geo.mdc` |
 | Покупатель | `customer_id` `Customer`, `customer_address_id`; cookie `customer_token` | `customers.mdc` |
 | Почта, календарь | `company_mail_connection_id`, `mailbox_binding_id`; `event_id` `CalendarEvent`, `integration_id` | `mail.mdc` |
 | Голос, credential, расписание | `provider`/`model`/`voice`/`kind`; `credential_id`; `schedule_task_id`, `schedule_id` | `voice.mdc`, `integrations.mdc`, `taskiq.mdc` |
 | Событие, запрос, трейс | `PlatformEvent` (`event_id`, `type`, `payload`, `meta`); `request_id`, `trace_id`, `span_id` | `events.mdc`, `logging.mdc`, `tracing.mdc` |
 | Деньги, API-ключ, заявка | `usage_id` `UsageRecord`, `transaction_id`; `key_id` `ApiKeyRecord`; `lead_request_id` | `billing.mdc`, `authorization.mdc`, `frontend.mdc` |
-| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages` | `architecture.mdc`, `ai_models.mdc` |
+| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `capability_gateway_client` `CapabilityGatewayClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `llm_deployment` `LlmDeployment`; `ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
 
 | Смысл | Использовать | Не использовать |
 |---|---|---|

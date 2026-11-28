@@ -251,7 +251,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-tertiary) 35%, transparent);
             }
             .segment:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .segment-label {

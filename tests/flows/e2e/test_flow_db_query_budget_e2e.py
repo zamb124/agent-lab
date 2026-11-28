@@ -65,17 +65,17 @@ async def _create_parallel_llm_flow(client, flow_id: str) -> None:
             "entry": "entry_llm",
             "nodes": {
                 "entry_llm": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Return entry result.",
                     "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 },
                 "left_llm": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Return left result.",
                     "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 },
                 "right_llm": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Return right result.",
                     "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 },
@@ -135,9 +135,9 @@ async def test_parallel_llm_flow_db_query_budget(client, di, mock_llm_redis, uni
         assert persisted_state is not None
         assert persisted_state.terminal_task_state == "completed"
 
-        (history, total_history) = await di.workflow_runtime.get_state_history(session_id)
-        assert total_history >= 1
-        assert history[-1].event_type is WorkflowEventType.run_terminal
+        history = await di.workflow_runtime.get_state_history(session_id)
+        assert history.total >= 1
+        assert history.items[-1].event_type is WorkflowEventType.run_terminal
 
         session_event_count = await _count_session_workflow_events(flows_db_url, session_id)
         assert session_event_count >= 1, (

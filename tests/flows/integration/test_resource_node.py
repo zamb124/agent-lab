@@ -26,7 +26,7 @@ class TestResourceNode:
     async def test_create_node_registry(self, di) -> None:
         node = await create_node(
             "res_a",
-            {"type": NodeType.RESOURCE.value, "resources": {}},
+            {"node_type": NodeType.RESOURCE.value, "resources": {}},
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
         assert isinstance(node, ResourceNode)
@@ -36,7 +36,7 @@ class TestResourceNode:
     async def test_run_leaves_state_unchanged(self, di) -> None:
         node = ResourceNode(
             node_id="res_b",
-            config={"type": NodeType.RESOURCE.value, "resources": {}},
+            config={"node_type": NodeType.RESOURCE.value, "resources": {}},
             execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
         )
         state = _minimal_state()

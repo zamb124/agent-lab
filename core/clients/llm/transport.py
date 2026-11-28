@@ -77,7 +77,7 @@ async def _apply_catalog_reasoning_effort(client: LLMTransportClient, body: Json
     record = await AIModelRecord.by_provider_and_model_id(client.llm_provider, client.model)
     if record is None:
         return
-    adjusted = compatible_reasoning_effort(record.raw, effort)
+    adjusted = compatible_reasoning_effort(record.payload, effort)
     if adjusted == effort:
         return
     logger.info(

@@ -15,10 +15,8 @@ from core.scheduler.models import (
 class SchedulerClient:
     """Типизированный клиент scheduler control-plane."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._service_client: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._service_client: ServiceClient = service_client
 
     async def create_schedule(self, request: PlatformScheduleCreateRequest) -> PlatformScheduledTask:
         response = await self._service_client.post(

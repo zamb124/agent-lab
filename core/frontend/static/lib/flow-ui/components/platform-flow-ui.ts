@@ -26,7 +26,7 @@ import { normalizeFlowUIBranchId } from '../../a2a/a2a-codec.js';
 import { flowUIIsAbortError } from '../../a2a/a2a-stream.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { sessionFiles } from '../runtime/conversation.js';
-import type { FlowUiSendInput } from '../runtime/flow-ui-client.js';
+import type { ClientToolExecutionOutcome, ClientToolsInterruptWire, FlowUiSendInput } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { FlowUIClient } from '../runtime/flow-ui-client.js';
 import type { FlowUiBlock, FlowUiDocument, FlowUiHostLike, FlowUiPage, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -104,6 +104,8 @@ export class PlatformFlowUI extends LitElement {
     declare _hostComposerFiles: File[];
     store: FlowUIStore;
     client: FlowUIClient | null;
+    /** Хук клиентских инструментов (desktop companion): flow-ui передаёт его внутреннему FlowUIClient. */
+    clientToolsHandler: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
     private _error: unknown;
     private _hitl: FlowUIHitlTransport | null;
     private _generation: number;
@@ -178,6 +180,7 @@ export class PlatformFlowUI extends LitElement {
         this.voiceSessionActive = false;
         this.store = new FlowUIStore();
         this.client = null;
+        this.clientToolsHandler = null;
         this._status = 'idle';
         this._error = null;
         this._hostComposerText = '';
@@ -308,6 +311,7 @@ export class PlatformFlowUI extends LitElement {
                 getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
                 getVariables: () => (typeof this.getExtraMetadataVariables === 'function' ? this.getExtraMetadataVariables() : null),
                 getBreakpoints: () => (typeof this.getBreakpoints === 'function' ? this.getBreakpoints() : null),
+                onClientTools: this.clientToolsHandler,
                 store: this.store,
             });
             client.on('frame', (frame) => this._emit('flow-ui-a2a-frame', { contextId: client.contextId, frame }));
@@ -387,6 +391,12 @@ export class PlatformFlowUI extends LitElement {
         const mode = this.interactionPolicy?.mode;
         if (mode !== 'single_reply' && mode !== 'takeover') throw new Error(`platform-flow-ui: operator_handoff requires HITL mode, got ${JSON.stringify(mode)}`);
         return mode;
+    }
+
+    /** Припаркованная волна client tools без локального handler'а: исполнение ждёт companion. */
+    get clientToolsWaiting() {
+        if (this.client === null || this.clientToolsHandler) return null;
+        return this.client.parkedClientToolsInterrupt();
     }
 
     /** Ожидание оператора на стороне пользователя (interrupt operator_task в активном Task). */
@@ -627,6 +637,14 @@ export class PlatformFlowUI extends LitElement {
     }
 
     private _waitingBanner(locale: string) {
+        const clientTools = this.clientToolsWaiting;
+        if (clientTools) {
+            const toolNames = [...new Set(clientTools.calls.map((call) => call.name.replace(/^local_/, '')))].join(', ');
+            return html`<div class="input-required-banner client-tools-waiting" role="status">
+                <svg class="client-tools-waiting-icon" viewBox="0 -960 960 960" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M120-200q-33 0-56.5-23.5T40-280v-440q0-33 23.5-56.5T120-800h720q33 0 56.5 23.5T920-720v440q0 33-23.5 56.5T840-200H600l40 80h40q17 0 28.5 11.5T720-80q0 17-11.5 28.5T680-40H280q-17 0-28.5-11.5T240-80q0-17 11.5-28.5T280-120h40l40-80H120Zm0-80h720v-440H120v440Zm0 0v-440 440Z"/></svg>
+                <span>${flowUIText(locale, 'client_tools_waiting')} — ${toolNames}</span>
+            </div>`;
+        }
         const handoff = this.userHandoff;
         if (!handoff) return nothing;
         return html`<div class="input-required-banner" role="status">

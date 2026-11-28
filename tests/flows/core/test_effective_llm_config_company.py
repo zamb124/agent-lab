@@ -34,7 +34,7 @@ def _set_company(metadata: dict | None = None) -> None:
 def _node(llm: NodeLLMConfig, *, capability: str | None = None) -> NodeConfig:
     return NodeConfig(
         node_id="main",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Main",
         description="",
         llm=llm,

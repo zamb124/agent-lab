@@ -44,7 +44,7 @@ async def scheduled_namespace_integration_unified_sync(
         raise ValueError("oauth_user_id is required")
 
     for job in ("entities", "custom_fields"):
-        existing = await CRMTask.latest_active_by_data_keys_created_at_desc(
+        existing = await CRMTask.latest_active_by_payload_keys_created_at_desc(
             "namespace_integration_job",
             {"provider_id": pid, "job": job},
             ns,
@@ -64,7 +64,7 @@ async def scheduled_namespace_integration_unified_sync(
                     company_id=company_id,
                     namespace=ns,
                     user_id=uid,
-                    data={
+                    payload={
                         "schedule_task_id": schedule_task_id,
                         "provider_id": pid,
                         "blocking_task_id": existing.task_id,
@@ -95,7 +95,7 @@ async def scheduled_namespace_integration_unified_sync(
             company_id=company_id,
             namespace=ns,
             user_id=uid,
-            data={"schedule_task_id": schedule_task_id, "provider_id": pid},
+            payload={"schedule_task_id": schedule_task_id, "provider_id": pid},
             started_at=sync_started,
         )
     )
@@ -136,7 +136,7 @@ async def scheduled_namespace_integration_unified_sync(
             stage="completed",
             progress_pct=100,
             completed_at=done_at,
-            data_patch=done_patch,
+            payload_patch=done_patch,
         )
 
         logger.info(

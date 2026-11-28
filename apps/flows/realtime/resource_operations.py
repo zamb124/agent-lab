@@ -39,8 +39,8 @@ async def op_flows_resources_list(
         ResourceDefinition.list(limit=payload.limit, offset=payload.offset),
         ResourceDefinition.count_all(),
     )
-    if payload.type is not None:
-        resources = [item for item in resources if item.type == payload.type]
+    if payload.resource_type is not None:
+        resources = [item for item in resources if item.resource_type == payload.resource_type]
     return OffsetPage[ResourceDefinition](
         items=resources,
         total=total,
@@ -108,7 +108,7 @@ async def op_flows_resources_update(
         raise_invalid(ValueError("Resource patch contains invalid null field"))
     updated_resource = ResourceDefinition(
         resource_id=resource.resource_id,
-        type=resource.type,
+        resource_type=resource.resource_type,
         name=payload.name if "name" in fields_set else resource.name,
         description=(
             payload.description if "description" in fields_set else resource.description

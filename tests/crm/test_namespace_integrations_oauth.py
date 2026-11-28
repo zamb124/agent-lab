@@ -31,9 +31,8 @@ async def test_amocrm_authorize_redirect_uri_uses_brand_host(
         brand_host=host,
     )
     state_token = parse_qs(urlparse(url).query)["state"][0]
-    state_raw = await crm_di.oauth_service._storage.get(
+    state_raw = await crm_di.oauth_service._redis.get(
         f"{OAUTH_STATE_PREFIX}:{state_token}",
-        force_global=True,
     )
     assert isinstance(state_raw, str)
     state_payload = json.loads(state_raw)

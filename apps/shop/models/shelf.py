@@ -47,7 +47,7 @@ class ShopShelf(PlatformModel):
     subtitle: str = DbField(default="", max_length=200)
     product_ids: list[str] = DbField(default_factory=list, db_type="JSONB")
     category_id: str | None = DbField(default=None, max_length=64)
-    limit: int = DbField(default=10, ge=1, le=50, db_column="item_limit")
+    item_limit: int = DbField(default=10, ge=1, le=50)
     sort: int = DbField(default=0)
     is_active: bool = DbField(default=True)
     created_at: datetime = DbField()

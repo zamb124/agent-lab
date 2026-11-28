@@ -67,6 +67,10 @@ flows:
     public: true
     description: "Lara: единый ассистент платформы на Agent Skills (CRM, Flows, docs, workspace)"
 
+  - id: workspace_agent
+    public: true
+    description: "Workspace Agent: универсальный агент локальной рабочей папки Linnex Desktop (local_* tools + все корпоративные скиллы)"
+
   - id: psychologist_assistant
     public: true
     description: "Ассистент Лары Швед: эмпатичный агент с доступом к базе знаний через RAG и прямыми контактами психолога"

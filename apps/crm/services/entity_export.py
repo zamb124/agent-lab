@@ -67,7 +67,7 @@ async def export_entities_to_file(
     remaining = payload.limit
     cursor: str | None = None
     while remaining > 0:
-        batch, cursor, has_more = await entity_service.list_entities(
+        listed = await entity_service.list_entities(
             entity_type=payload.entity_type,
             entity_subtype=payload.entity_subtype,
             namespace=payload.namespace,
@@ -76,6 +76,8 @@ async def export_entities_to_file(
             limit=min(EXPORT_PAGE_SIZE, remaining),
             cursor=cursor,
         )
+        batch = listed.items
+        cursor = listed.next_cursor
         if payload.export_format == "csv":
             for entity in batch:
                 csv_writer.writerow(
@@ -100,7 +102,7 @@ async def export_entities_to_file(
                 first_json_row = False
                 _ = buffer.write(json.dumps(entity_response.model_dump(mode="json"), ensure_ascii=False))
         remaining -= len(batch)
-        if not has_more or cursor is None:
+        if not listed.has_more or cursor is None:
             break
     if payload.export_format == "json":
         _ = buffer.write("\n]")

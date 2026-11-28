@@ -7,17 +7,13 @@ import pytest
 
 from core.ai.provider_error import AIProviderErrorClass
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-from core.clients.llm.candidate_cooldown import (
-    candidate_cooldown_state_map,
-    cooldown_redis_key,
-    set_candidate_cooldown,
-)
+from core.clients.llm.candidate_cooldown import CandidateCooldownStore, cooldown_redis_key
 from core.clients.llm.candidates import candidate_key
 from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
 from core.clients.llm.provider_runtime_status import (
+    PROVIDER_HEALTH_TTL_SECONDS,
     LLMModelAvailability,
-    collect_free_pool_runtime_status,
-    probe_platform_free_providers,
+    LLMRuntimeStatusService,
 )
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -68,20 +64,21 @@ async def test_collect_free_pool_runtime_status_cooldown_and_chips(unique_id: st
     if not blocked_candidates:
         pytest.fail("groq test settings must resolve at least one api_key")
     redis = RedisClient(get_settings().database.redis_url)
+    cooldowns = CandidateCooldownStore(redis)
+    status_service = LLMRuntimeStatusService(redis, cooldowns, make_test_billing_service(), settings.llm, settings.server)
     cooldown_keys = [cooldown_redis_key(candidate) for candidate in blocked_candidates]
     try:
         for candidate in blocked_candidates:
-            await set_candidate_cooldown(
+            await cooldowns.set_cooldown(
                 candidate,
                 50,
                 error=_http_status_error(402, "Payment required"),
             )
-        mixed_status, mixed_providers = await collect_free_pool_runtime_status(
+        mixed_status, mixed_providers = await status_service.collect_free_pool_runtime_status(
             [
                 ("groq", blocked_model, True),
                 ("groq", live_model, True),
             ],
-            settings=settings,
         )
         assert mixed_status[("groq", blocked_model)].availability == LLMModelAvailability.COOLDOWN
         assert mixed_status[("groq", blocked_model)].error_class == (
@@ -100,9 +97,8 @@ async def test_collect_free_pool_runtime_status_cooldown_and_chips(unique_id: st
         assert openrouter_chip.configured is False
         assert openrouter_chip.availability == LLMModelAvailability.NOT_CONFIGURED
 
-        all_blocked_status, all_blocked_providers = await collect_free_pool_runtime_status(
+        all_blocked_status, all_blocked_providers = await status_service.collect_free_pool_runtime_status(
             [("groq", blocked_model, True)],
-            settings=settings,
         )
         assert all_blocked_status[("groq", blocked_model)].availability == (
             LLMModelAvailability.COOLDOWN
@@ -111,9 +107,8 @@ async def test_collect_free_pool_runtime_status_cooldown_and_chips(unique_id: st
         assert groq_blocked.availability == LLMModelAvailability.COOLDOWN
         assert groq_blocked.http_status == 402
 
-        disabled_status, _providers = await collect_free_pool_runtime_status(
+        disabled_status, _providers = await status_service.collect_free_pool_runtime_status(
             [("groq", blocked_model, False)],
-            settings=settings,
         )
         assert disabled_status[("groq", blocked_model)].availability == (
             LLMModelAvailability.DISABLED
@@ -151,22 +146,25 @@ async def test_probe_platform_free_providers_smoke_chat(
         }
     )
     redis = RedisClient(get_settings().database.redis_url)
+    cooldowns = CandidateCooldownStore(redis)
+    status_service = LLMRuntimeStatusService(redis, cooldowns, make_test_billing_service(), settings.llm, settings.server)
     try:
-        snapshots = await probe_platform_free_providers(settings=settings, billing_service=make_test_billing_service())
+        snapshots = await status_service.probe_providers()
         assert len(snapshots) == 1
         assert snapshots[0].provider == "groq"
         assert snapshots[0].ok is True
         assert snapshots[0].error_class is None
         assert [request.model for request in server.requests] == [smoke_model]
-        status_map, providers = await collect_free_pool_runtime_status(
+        status_map, providers = await status_service.collect_free_pool_runtime_status(
             [("groq", smoke_model, True)],
-            settings=settings,
         )
         assert status_map[("groq", smoke_model)].availability == LLMModelAvailability.AVAILABLE
         groq_chip = next(row for row in providers if row.provider == "groq")
         assert groq_chip.last_probe is not None
         assert groq_chip.last_probe.ok is True
         assert groq_chip.last_probe.probed_at is not None
+        health_ttl = await redis.ttl(health_key)
+        assert 1 <= health_ttl <= PROVIDER_HEALTH_TTL_SECONDS
     finally:
         _ = await redis.delete(health_key)
         await server.close()
@@ -208,25 +206,28 @@ async def test_probe_platform_free_providers_writes_cooldown_on_402(
         settings=settings,
     )
     redis = RedisClient(get_settings().database.redis_url)
+    cooldowns = CandidateCooldownStore(redis)
+    status_service = LLMRuntimeStatusService(redis, cooldowns, make_test_billing_service(), settings.llm, settings.server)
     cooldown_keys = [cooldown_redis_key(candidate) for candidate in candidates]
     try:
-        snapshots = await probe_platform_free_providers(settings=settings, billing_service=make_test_billing_service())
+        snapshots = await status_service.probe_providers()
         assert len(snapshots) == 1
         assert snapshots[0].ok is False
         assert snapshots[0].error_class == AIProviderErrorClass.PAYMENT_REQUIRED
-        states = await candidate_cooldown_state_map(candidates)
+        states = await cooldowns.state_map(candidates)
         assert candidate_key(candidates[0]) in states
         assert states[candidate_key(candidates[0])].record.error_class == (
             AIProviderErrorClass.PAYMENT_REQUIRED
         )
-        _status_map, providers = await collect_free_pool_runtime_status(
+        _status_map, providers = await status_service.collect_free_pool_runtime_status(
             [("groq", smoke_model, True)],
-            settings=settings,
         )
         groq_chip = next(row for row in providers if row.provider == "groq")
         assert groq_chip.last_probe is not None
         assert groq_chip.last_probe.ok is False
         assert groq_chip.availability == LLMModelAvailability.COOLDOWN
+        health_ttl = await redis.ttl(health_key)
+        assert 1 <= health_ttl <= PROVIDER_HEALTH_TTL_SECONDS
     finally:
         keys = [health_key, *cooldown_keys]
         _ = await redis.delete(*keys)

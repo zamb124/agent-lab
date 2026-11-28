@@ -14,6 +14,7 @@
   "account_label": "Почтовый ящик",
   "folders_section": "Папки",
   "folder_reorder_hint": "Перетащите, чтобы изменить порядок папок",
+  "folders_reorder_pending": "Сохраняем порядок...",
   "compose_new": "Написать",
   "back_to_list": "К списку",
   "folder_inbox": "Входящие",

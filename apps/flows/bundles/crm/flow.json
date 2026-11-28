@@ -10,7 +10,6 @@
   },
   "nodes": {
     "main": {
-      "type": "llm_node",
       "prompt": "prompts/main.md",
       "llm": {
         "model": "auto",
@@ -18,7 +17,8 @@
         "provider": "linnex_llm"
       },
       "tools": [],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [],
@@ -28,7 +28,6 @@
       "description": "Анализ текста и извлечение entities/relationships",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/analyze.md",
           "llm": {
             "model": "auto",
@@ -42,7 +41,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/analyze.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -52,7 +52,6 @@
       "description": "Создание ежедневных резюме",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/summarize.md",
           "llm": {
             "model": "auto",
@@ -63,7 +62,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/summarize.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -73,7 +73,6 @@
       "description": "Map-reduce: сводка по чанку до 5 карточек заметок",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/summarize_chunk.md",
           "llm": {
             "model": "auto",
@@ -84,7 +83,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/summarize.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -94,7 +94,6 @@
       "description": "Map-reduce: слияние промежуточных сводок за день",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/summarize_merge.md",
           "llm": {
             "model": "auto",
@@ -105,7 +104,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/summarize.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -115,7 +115,6 @@
       "description": "Слияние дневных CRM-сводок в сводку за диапазон дат",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/period_summarize_merge.md",
           "llm": {
             "model": "auto",
@@ -126,7 +125,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/summarize.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -136,7 +136,6 @@
       "description": "Сжатие большого файла до фактов для CRM-анализа",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/summarize_attachment.md",
           "llm": {
             "model": "auto",
@@ -147,7 +146,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/summarize_attachment.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -157,7 +157,6 @@
       "description": "Сравнивает две сущности и определяет дубликат ли это",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/deduplicate.md",
           "llm": {
             "model": "auto",
@@ -167,7 +166,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/deduplicate.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -177,7 +177,6 @@
       "description": "Пакетное сравнение нескольких пар извлечённая сущность vs кандидат из БД",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/deduplicate_batch.md",
           "llm": {
             "model": "auto",
@@ -187,7 +186,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/deduplicate_batch.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []
@@ -197,7 +197,6 @@
       "description": "Исправление черновика AI-анализа при ошибках схемы атрибутов",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/draft_repair.md",
           "llm": {
             "model": "auto",
@@ -207,7 +206,8 @@
           "tools": [],
           "structured_output": true,
           "output_schema_file": "schemas/draft_repair.output_schema.json",
-          "output_key": "response"
+          "output_key": "response",
+          "node_type": "llm_node"
         }
       },
       "edges": []

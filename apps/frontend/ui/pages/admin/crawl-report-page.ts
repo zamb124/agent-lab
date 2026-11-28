@@ -297,7 +297,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 background: color-mix(in srgb, var(--glass-solid-medium) 60%, transparent);
             }
             td { color: var(--text-primary); font-size: var(--text-sm); }

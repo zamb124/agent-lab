@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from a2a.types import Message
-
 from core.ai.embedding_client import AIEmbeddingClient, DeterministicAIEmbeddingClient
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
 from core.ai.models import AICostOrigin, ResolvedAIModel
+from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
     PROVIDER_LITSERVE,
     AICapability,
@@ -24,10 +23,10 @@ from core.ai.resolver import resolve_ai_model
 from core.billing.service import BillingService
 from core.clients.llm.billing import LLMClientBilling, billing_from_resolved_model
 from core.clients.llm.client import LLMClient
-from core.clients.llm.messages import MessageInput, StreamEvent
+from core.clients.llm.messages import StreamEvent
 from core.clients.llm.mock import MockLLM, get_or_create_global_mock_llm
 from core.clients.llm.runtime import (
-    create_llm_transport_client,
+    LLMClientFactory,
     should_use_platform_default_free_pool,
 )
 from core.clients.speech_override import SpeechOverride
@@ -69,7 +68,6 @@ from core.clients.voice_resolver import (
 from core.clients.voice_resolver import (
     resolve_stt_settings as _resolve_stt_settings,
 )
-from core.config import get_settings
 from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
 from core.config.openai_v1_base_url import provider_litserve_sdk_api_key
 from core.config.testing import is_testing
@@ -89,164 +87,6 @@ def _with_llm_billing(
     return client
 
 
-def create_llm_client_from_ai_model(
-    resolved: ResolvedAIModel,
-    *,
-    billing_service: BillingService,
-    temperature: float | None = None,
-    max_tokens: int | None = None,
-    variables: JsonObject | None = None,
-    allow_platform_paid_fallback: bool = True,
-    top_p: float | None = None,
-    top_k: int | None = None,
-    frequency_penalty: float | None = None,
-    presence_penalty: float | None = None,
-    seed: int | None = None,
-    reasoning_effort: ReasoningEffort | None = None,
-) -> LLMClient | MockLLM:
-    """Create an executable LLM client from the unified AI resolver contract."""
-    if resolved.capability not in {
-        AICapability.LLM_CHAT,
-        AICapability.LLM_SUMMARIZE,
-        AICapability.LLM_FORMAT_MARKDOWN,
-        AICapability.LLM_CODEGEN,
-        AICapability.LLM_VISION,
-        AICapability.IMAGE_GEN,
-        AICapability.IMAGE_EDIT,
-    }:
-        raise ValueError(f"capability {resolved.capability.value!r} is not executable as LLM")
-    if resolved.model is None or not resolved.model.strip():
-        raise ValueError(f"capability {resolved.capability.value}: resolved LLM model is empty")
-    if resolved.provider is None or not resolved.provider.strip():
-        raise ValueError(f"capability {resolved.capability.value}: resolved LLM provider is empty")
-    return _with_llm_billing(
-        create_llm_transport_client(
-            model_name=resolved.model,
-            provider=resolved.provider,
-            api_key=resolved.api_key,
-            base_url=resolved.base_url,
-            folder_id=resolved.folder_id,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            variables=variables,
-            allow_platform_paid_fallback=allow_platform_paid_fallback,
-            top_p=top_p,
-            top_k=top_k,
-            frequency_penalty=frequency_penalty,
-            presence_penalty=presence_penalty,
-            seed=seed,
-            reasoning_effort=reasoning_effort,
-            extra_request_headers=_string_headers(resolved.headers),
-            extra_request_body=resolved.body or None,
-            fallback_models=list(resolved.fallback_models or ()) or None,
-            billing_service=billing_service,
-        ),
-        billing_from_resolved_model(resolved),
-    )
-
-
-def create_llm_client_for_capability(
-    capability: AICapability,
-    *,
-    billing_service: BillingService,
-    include_platform_default: bool = True,
-    fallback_provider: str | None = None,
-    fallback_model: str | None = None,
-    temperature: float | None = None,
-    max_tokens: int | None = None,
-    allow_platform_paid_fallback: bool = True,
-    top_p: float | None = None,
-    top_k: int | None = None,
-    frequency_penalty: float | None = None,
-    presence_penalty: float | None = None,
-    seed: int | None = None,
-    reasoning_effort: ReasoningEffort | None = None,
-    fallback_models: Sequence[LLMCallConfig | JsonObject] | None = None,
-) -> LLMClient | MockLLM:
-    """Resolve and create an LLM client for a capability."""
-    selection = (
-        AISelection(provider=fallback_provider, model=fallback_model)
-        if fallback_provider is not None and fallback_model is not None
-        else None
-    )
-    resolved = resolve_ai_model(
-        capability,
-        selection=selection,
-        include_platform_default=include_platform_default,
-    )
-    if resolved is None:
-        raise ValueError(f"AI capability {capability.value}: LLM route is not configured")
-    merged_fallbacks: Sequence[LLMCallConfig | JsonObject] | None = (
-        fallback_models if fallback_models is not None else resolved.fallback_models
-    )
-    resolved_with_fallbacks = resolved.model_copy(
-        update={"fallback_models": tuple(merged_fallbacks or ())}
-    )
-    return create_llm_client_from_ai_model(
-        resolved_with_fallbacks,
-        billing_service=billing_service,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        allow_platform_paid_fallback=allow_platform_paid_fallback,
-        top_p=top_p,
-        top_k=top_k,
-        frequency_penalty=frequency_penalty,
-        presence_penalty=presence_penalty,
-        seed=seed,
-        reasoning_effort=reasoning_effort,
-    )
-
-
-def create_llm_client_from_call_config(
-    config: LLMCallConfig | None,
-    *,
-    billing_service: BillingService,
-    variables: JsonObject | None = None,
-    fallback_models: Sequence[LLMCallConfig | JsonObject] | None = None,
-    allow_platform_paid_fallback: bool = True,
-    cost_origin: str = "platform",
-    billing_resource_name: str | None = None,
-) -> LLMClient | MockLLM:
-    """Create an LLM client from an explicit per-call config."""
-    billing = LLMClientBilling(
-        cost_origin=cost_origin,
-        billing_resource_name=billing_resource_name,
-    )
-    if config is None:
-        return _with_llm_billing(
-            create_llm_transport_client(
-                variables=variables,
-                allow_platform_paid_fallback=allow_platform_paid_fallback,
-                billing_service=billing_service,
-            ),
-            billing,
-        )
-    return _with_llm_billing(
-        create_llm_transport_client(
-            model_name=config.model,
-            provider=config.provider,
-            api_key=config.api_key,
-            base_url=config.base_url,
-            folder_id=config.folder_id,
-            temperature=config.temperature,
-            max_tokens=config.max_tokens,
-            variables=variables,
-            allow_platform_paid_fallback=allow_platform_paid_fallback,
-            top_p=config.top_p,
-            top_k=config.top_k,
-            frequency_penalty=config.frequency_penalty,
-            presence_penalty=config.presence_penalty,
-            seed=config.seed,
-            reasoning_effort=config.reasoning_effort,
-            extra_request_headers=config.extra_request_headers,
-            extra_request_body=config.extra_request_body,
-            fallback_models=list(fallback_models or ()) or None,
-            billing_service=billing_service,
-        ),
-        billing,
-    )
-
-
 def _testing_vision_ai_model() -> ResolvedAIModel:
     return ResolvedAIModel(
         capability=AICapability.LLM_VISION,
@@ -263,7 +103,7 @@ def _explicit_vision_ai_model(model_name: str) -> ResolvedAIModel:
     resolved_model = str(split_model or requested_model).strip()
     if not resolved_model:
         raise ValueError('vision_model could not be parsed into a non-empty model')
-    resolved_provider = split_provider or get_settings().llm.provider
+    resolved_provider = split_provider or require_ai_platform().llm.provider
     if not str(resolved_provider).strip():
         raise ValueError('settings.llm.provider is required for an explicit vision_model')
     resolved = resolve_ai_model(
@@ -294,24 +134,126 @@ def resolve_vision_ai_model(model_name: str | None = None) -> ResolvedAIModel:
     return platform_default
 
 
-def create_vision_llm_client(
-    resolved: ResolvedAIModel,
-    *,
-    billing_service: BillingService,
-) -> LLMClient | MockLLM:
-    """Create a vision LLM client from the canonical ``llm_vision`` model."""
-    if resolved.capability != AICapability.LLM_VISION:
-        raise ValueError(f"capability {resolved.capability.value!r} is not executable as vision")
-    if resolved.model is None or not resolved.model.strip():
-        raise ValueError('vision LLM model is empty')
-    if is_testing():
-        return get_or_create_global_mock_llm(resolved.model)
-    return create_llm_client_from_ai_model(
-        resolved,
-        billing_service=billing_service,
-        temperature=0.1,
-        allow_platform_paid_fallback=True,
-    )
+class LLMRuntime:
+    """Исполняемые LLM-клиенты платформы по контракту AI-резолвера."""
+
+    def __init__(self, client_factory: LLMClientFactory) -> None:
+        self._client_factory: LLMClientFactory = client_factory
+
+    def client_from_ai_model(
+        self,
+        resolved: ResolvedAIModel,
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        variables: JsonObject | None = None,
+        allow_platform_paid_fallback: bool = True,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        frequency_penalty: float | None = None,
+        presence_penalty: float | None = None,
+        seed: int | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
+    ) -> LLMClient | MockLLM:
+        """Клиент маршрута ``resolve_ai_model``."""
+        if resolved.capability not in {
+            AICapability.LLM_CHAT,
+            AICapability.LLM_SUMMARIZE,
+            AICapability.LLM_FORMAT_MARKDOWN,
+            AICapability.LLM_CODEGEN,
+            AICapability.LLM_VISION,
+            AICapability.IMAGE_GEN,
+            AICapability.IMAGE_EDIT,
+        }:
+            raise ValueError(f"capability {resolved.capability.value!r} is not executable as LLM")
+        if resolved.model is None or not resolved.model.strip():
+            raise ValueError(f"capability {resolved.capability.value}: resolved LLM model is empty")
+        if resolved.provider is None or not resolved.provider.strip():
+            raise ValueError(f"capability {resolved.capability.value}: resolved LLM provider is empty")
+        return _with_llm_billing(
+            self._client_factory.create(
+                model_name=resolved.model,
+                provider=resolved.provider,
+                api_key=resolved.api_key,
+                base_url=resolved.base_url,
+                folder_id=resolved.folder_id,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                variables=variables,
+                allow_platform_paid_fallback=allow_platform_paid_fallback,
+                top_p=top_p,
+                top_k=top_k,
+                frequency_penalty=frequency_penalty,
+                presence_penalty=presence_penalty,
+                seed=seed,
+                reasoning_effort=reasoning_effort,
+                extra_request_headers=_string_headers(resolved.headers),
+                extra_request_body=resolved.body or None,
+                fallback_models=list(resolved.fallback_models or ()) or None,
+            ),
+            billing_from_resolved_model(resolved),
+        )
+
+    def client_from_call_config(
+        self,
+        config: LLMCallConfig | None,
+        *,
+        variables: JsonObject | None = None,
+        fallback_models: Sequence[LLMCallConfig | JsonObject] | None = None,
+        allow_platform_paid_fallback: bool = True,
+        cost_origin: str = "platform",
+        billing_resource_name: str | None = None,
+    ) -> LLMClient | MockLLM:
+        """Клиент явного per-call конфига ноды."""
+        billing = LLMClientBilling(
+            cost_origin=cost_origin,
+            billing_resource_name=billing_resource_name,
+        )
+        if config is None:
+            return _with_llm_billing(
+                self._client_factory.create(
+                    variables=variables,
+                    allow_platform_paid_fallback=allow_platform_paid_fallback,
+                ),
+                billing,
+            )
+        return _with_llm_billing(
+            self._client_factory.create(
+                model_name=config.model,
+                provider=config.provider,
+                api_key=config.api_key,
+                base_url=config.base_url,
+                folder_id=config.folder_id,
+                temperature=config.temperature,
+                max_tokens=config.max_tokens,
+                variables=variables,
+                allow_platform_paid_fallback=allow_platform_paid_fallback,
+                top_p=config.top_p,
+                top_k=config.top_k,
+                frequency_penalty=config.frequency_penalty,
+                presence_penalty=config.presence_penalty,
+                seed=config.seed,
+                reasoning_effort=config.reasoning_effort,
+                extra_request_headers=config.extra_request_headers,
+                extra_request_body=config.extra_request_body,
+                fallback_models=list(fallback_models or ()) or None,
+            ),
+            billing,
+        )
+
+    def vision_client(self, resolved: ResolvedAIModel) -> LLMClient | MockLLM:
+        """Клиент vision-маршрута ``llm_vision``."""
+        if resolved.capability != AICapability.LLM_VISION:
+            raise ValueError(f"capability {resolved.capability.value!r} is not executable as vision")
+        if resolved.model is None or not resolved.model.strip():
+            raise ValueError('vision LLM model is empty')
+        if is_testing():
+            return get_or_create_global_mock_llm(resolved.model)
+        return self.client_from_ai_model(
+            resolved,
+            temperature=0.1,
+            allow_platform_paid_fallback=True,
+        )
 
 
 def create_embedding_client_from_runtime(
@@ -334,7 +276,7 @@ def create_embedding_client_from_runtime(
             resolved_api_key = provider_litserve_sdk_api_key()
         else:
             resolved_api_key = resolve_provider_api_key_for_openai_compatible_calls(
-                get_settings().llm,
+                require_ai_platform().llm,
                 provider,
             )
     client_class = DeterministicAIEmbeddingClient if deterministic else AIEmbeddingClient
@@ -421,23 +363,6 @@ async def rerank_scores(
         extra_request_headers=extra_request_headers,
     )
     return await client.rerank_scores(endpoint_url, query, passages)
-
-
-async def chat_for_capability(
-    capability: AICapability,
-    messages: MessageInput,
-    *,
-    billing_service: BillingService,
-    include_platform_default: bool = True,
-    llm_context: JsonObject | None = None,
-) -> Message:
-    """Convenience one-shot chat through capability resolution."""
-    client = create_llm_client_for_capability(
-        capability,
-        billing_service=billing_service,
-        include_platform_default=include_platform_default,
-    )
-    return await client.chat(messages, llm_context=llm_context)
 
 
 async def create_voice_stt_client(
@@ -565,14 +490,10 @@ def reset_voice_runtime_for_tests() -> None:
 
 
 __all__ = [
+    "LLMRuntime",
     "StreamEvent",
-    "chat_for_capability",
     "create_embedding_client_from_ai_model",
     "create_embedding_client_from_runtime",
-    "create_llm_client_from_ai_model",
-    "create_llm_client_from_call_config",
-    "create_llm_client_for_capability",
-    "create_vision_llm_client",
     "create_voice_stt_client",
     "create_voice_stt_streamer",
     "create_voice_tts_client",

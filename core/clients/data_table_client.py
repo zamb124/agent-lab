@@ -29,10 +29,8 @@ _API = "/documents/api/v1"
 class DataTableClient:
     """REST client for office DataTable routes; namespace from context."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     def _ns_headers(self) -> dict[str, str]:
         return {NAMESPACE_HEADER: resolve_namespace_or_raise()}

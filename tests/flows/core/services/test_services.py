@@ -41,7 +41,7 @@ class TestFlowFactory:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Test prompt",
                     "next": None
                 }
@@ -83,7 +83,7 @@ class TestFlowFactory:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Test",
                     "next": None
                 }
@@ -117,7 +117,7 @@ class TestFlowFactory:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Test",
                     "next": None,
                 }
@@ -152,7 +152,7 @@ class TestFlowFactory:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Created",
                     "next": None
                 }
@@ -325,7 +325,7 @@ class TestFlowDiscoveryService:
         url = _refused_base_url()
         existing = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=url,
             name="Existing",
             status=ExternalAgentStatus.ACTIVE,
@@ -351,7 +351,7 @@ class TestFlowDiscoveryService:
         flow_id = f"unregister_{unique_id}"
         record = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://unregister-{unique_id}:8080",
             name="To Unregister",
             status=ExternalAgentStatus.ACTIVE,
@@ -370,7 +370,7 @@ class TestFlowDiscoveryService:
         flow_id = f"get_{unique_id}"
         record = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://get-{unique_id}:8080",
             name="Get Test",
             status=ExternalAgentStatus.ACTIVE,
@@ -389,7 +389,7 @@ class TestFlowDiscoveryService:
         url = f"http://url-{unique_id}:8080"
         record = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=url,
             name="URL Test",
             status=ExternalAgentStatus.ACTIVE,
@@ -408,14 +408,14 @@ class TestFlowDiscoveryService:
         inactive_id = f"list_inactive_{unique_id}"
         active = FlowConfig(
             flow_id=active_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://list-active-{unique_id}:8080",
             name="Active",
             status=ExternalAgentStatus.ACTIVE,
         )
         inactive = FlowConfig(
             flow_id=inactive_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://list-inactive-{unique_id}:8080",
             name="Inactive",
             status=ExternalAgentStatus.INACTIVE,
@@ -436,14 +436,14 @@ class TestFlowDiscoveryService:
         inactive_id = f"all_inactive_{unique_id}"
         active = FlowConfig(
             flow_id=active_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://all-active-{unique_id}:8080",
             name="Active",
             status=ExternalAgentStatus.ACTIVE,
         )
         inactive = FlowConfig(
             flow_id=inactive_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=f"http://all-inactive-{unique_id}:8080",
             name="Inactive",
             status=ExternalAgentStatus.INACTIVE,
@@ -465,7 +465,7 @@ class TestFlowDiscoveryService:
         flow_id = f"health_success_{unique_id}"
         record = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=agent_cards.url_a,
             name="Health Success",
             status=ExternalAgentStatus.ACTIVE,
@@ -488,7 +488,7 @@ class TestFlowDiscoveryService:
         flow_id = f"health_fail_{unique_id}"
         record = FlowConfig(
             flow_id=flow_id,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=_refused_base_url(),
             name="Health Fail",
             status=ExternalAgentStatus.ACTIVE,
@@ -519,14 +519,14 @@ class TestFlowDiscoveryService:
         ext_id_b = f"a_check_2_{unique_id}"
         row_a = FlowConfig(
             flow_id=ext_id_a,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=agent_cards.url_a,
             name="Check All 1",
             status=ExternalAgentStatus.ACTIVE,
         )
         row_b = FlowConfig(
             flow_id=ext_id_b,
-            type=FlowType.EXTERNAL,
+            flow_type=FlowType.EXTERNAL,
             url=agent_cards.url_b,
             name="Check All 2",
             status=ExternalAgentStatus.ACTIVE,

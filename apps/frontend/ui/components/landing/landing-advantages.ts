@@ -252,8 +252,8 @@ export class LandingAdvantages extends PlatformElement {
                         ${t('advantages.badge_agents')}
                     </a>
                     
-                    <a href="/products/rag" class="advantage-badge advantage-link">
-                        ${t('advantages.badge_rag')}
+                    <a href="/products/worktracker" class="advantage-badge advantage-link">
+                        ${t('advantages.badge_worktracker')}
                     </a>
                     
                     <a href="/products/crm" class="advantage-badge advantage-badge--featured advantage-link">

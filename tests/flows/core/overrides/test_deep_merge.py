@@ -127,7 +127,7 @@ class TestDeepMergeNodeConfig:
     def test_llm_node_prompt_override(self):
         """Переопределение prompt в llm_node."""
         base = {
-            "type": "llm_node",
+            "node_type": "llm_node",
             "prompt": "Ты агент компании {company_name}",
             "tools": ["calculator", "ask_user"],
             "llm": {"model": "gpt-4o", "temperature": 0.7},
@@ -138,7 +138,7 @@ class TestDeepMergeNodeConfig:
             "llm": {"temperature": 0.1},
         }
         result = deep_merge(base, override)
-        assert result["type"] == "llm_node"
+        assert result["node_type"] == "llm_node"
         assert result["prompt"] == "Новый промпт"
         assert result["tools"] == ["calculator", "ask_user"]
         assert result["llm"]["model"] == "gpt-4o"
@@ -154,7 +154,7 @@ class TestDeepMergeNodeConfig:
 
     def test_function_node_code_override(self):
         """Переопределение code в function node."""
-        base = {"type": "code", "code": "def run(s): return s"}
+        base = {"node_type": "code", "code": "def run(s): return s"}
         override = {"code": "def run(s): s['modified'] = True; return s"}
         result = deep_merge(base, override)
         assert "modified" in result["code"]
@@ -223,12 +223,12 @@ class TestDeepMergeBranchConfig:
     def test_skill_nodes_merge(self):
         """Merge nodes в skill."""
         base_nodes = {
-            "main": {"type": "llm_node", "prompt": "Base", "tools": ["t1"]},
-            "helper": {"type": "code", "code": "def run(s): return s"},
+            "main": {"node_type": "llm_node", "prompt": "Base", "tools": ["t1"]},
+            "helper": {"node_type": "code", "code": "def run(s): return s"},
         }
         skill_nodes = {"main": {"prompt": "Skill prompt", "llm": {"temperature": 0.1}}}
         result = deep_merge(base_nodes, skill_nodes)
-        assert result["main"]["type"] == "llm_node"
+        assert result["main"]["node_type"] == "llm_node"
         assert result["main"]["prompt"] == "Skill prompt"
         assert result["main"]["tools"] == ["t1"]
         assert result["main"]["llm"]["temperature"] == 0.1

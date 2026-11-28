@@ -24,7 +24,6 @@ def _make_billing(
     return BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices=_minimal_base_prices(),
-        shared_storage=None,
         balance_enforcement_enabled=enforcement,
         balance_enforcement_exempt_company_ids=exempt or [],
     )

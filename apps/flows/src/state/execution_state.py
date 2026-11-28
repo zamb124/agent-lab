@@ -39,6 +39,7 @@ from apps.flows.src.state.mutation_policy import (
     guard_setattr_if_user_code,
 )
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
+from core.a2a.client_tools import ClientToolResultItem
 from core.a2a.codec import messages_from_json_list, messages_to_json_list
 from core.clients.llm.messages import LLMToolCall
 from core.errors import FrozenStateFieldError
@@ -823,6 +824,10 @@ class ExecutionState(FlexibleBaseModel):
     ui_action: FlowUIAction | None = Field(
         default=None,
         description="Событие текущего хода от интерактивного блока интерфейса",
+    )
+    client_tool_results: list[ClientToolResultItem] | None = Field(
+        default=None,
+        description="Результаты локальных инструментов текущего хода от клиентского моста (transient input)",
     )
     ui_slots: dict[str, list[FlowUIBlock]] = Field(
         default_factory=dict,

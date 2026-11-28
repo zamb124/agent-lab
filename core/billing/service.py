@@ -9,24 +9,9 @@ import copy
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
 
-from core.context import get_context
-from core.i18n import t
-from core.logging import get_logger
-from core.models.billing_models import (
-    BillingCostOrigin,
-    TariffPlan,
-    UsageRecord,
-    UsageType,
-)
-from core.models.i18n_models import Language
-from core.models.identity_models import Company, User
-from core.tracing.models import Span
-from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
-
-if TYPE_CHECKING:
-    from core.db.storage import Storage
+from oxyde.exceptions import UniqueViolationError
 
 from core.billing.default_settlement_rules import default_settlement_rules_document
 from core.billing.exceptions import BillingBalanceBlockedError
@@ -38,11 +23,27 @@ from core.billing.settlement_rules import (
     resolve_matched_rules_by_priority_asc,
 )
 from core.billing.span_billing_settlement import SpanBillingSettlement
-from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.context import get_context
+from core.i18n import t
+from core.logging import get_logger
+from core.models.billing_models import (
+    BillingCostOrigin,
+    TariffPlan,
+    UsageRecord,
+    UsageType,
+)
+from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID, BillingResourcePrice
+from core.models.billing_settlement_rules import (
+    PLATFORM_SETTLEMENT_RULES_ID,
+    BillingSettlementRules,
+)
+from core.models.i18n_models import Language
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.tracing.models import Span
+from core.types import JsonObject, require_json_object
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
-STORAGE_SETTLEMENT_RULES_JSON = "billing:settlement_rules_json"
 
 BALANCE_BLOCK_OPERATION_LLM = "llm"
 BALANCE_BLOCK_OPERATION_EMBEDDING = "embedding"
@@ -69,37 +70,6 @@ _BALANCE_BLOCK_OPERATION_I18N_KEYS: dict[str, str] = {
     BALANCE_BLOCK_OPERATION_GUEST_RUNTIME: "billing.notifications.blocked_operation.guest_runtime",
 }
 
-def company_resource_prices_storage_key(company_id: str) -> str:
-    return f"billing:company:{company_id}:resource_base_prices_json"
-
-def company_settlement_rules_storage_key(company_id: str) -> str:
-    return f"billing:company:{company_id}:settlement_rules_json"
-
-def _settlement_rules_document_to_storage_json(doc: SettlementRulesDocument) -> str:
-    return json.dumps(doc.model_dump(mode="json"), ensure_ascii=False)
-
-
-def _merge_resource_base_price_override(
-    merged: dict[str, dict[str, float]],
-    raw_json: str,
-    storage_key: str,
-) -> None:
-    data = parse_json_object(raw_json, storage_key)
-    for category, resources_value in data.items():
-        resources = require_json_object(resources_value, f"{storage_key}.{category}")
-        bucket = merged.setdefault(category, {})
-        for resource_name, price_value in resources.items():
-            bucket[resource_name] = _json_price_to_float(price_value, f"{storage_key}.{category}.{resource_name}")
-
-
-def _json_price_to_float(value: JsonValue, field_name: str) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a number")
-    if isinstance(value, int | float | str):
-        return float(value)
-    raise ValueError(f"{field_name} must be a number")
-
-
 class UsageStatsBucket(TypedDict):
     cost: float
     calls: int
@@ -123,12 +93,9 @@ class BillingService:
         self,
         tariff_prices: dict[TariffPlan, dict[str, dict[str, float]]] | None = None,
         resource_base_prices: dict[str, dict[str, float]] | None = None,
-        shared_storage: Storage | None = None,
         balance_enforcement_enabled: bool = True,
         balance_enforcement_exempt_company_ids: list[str] | None = None,
     ):
-        self._shared_storage: Storage | None = shared_storage
-
         if tariff_prices is None:
             raise ValueError(
                 'tariff_prices is required: pass from settings.billing.tariff_prices'
@@ -285,12 +252,10 @@ class BillingService:
 
     async def get_effective_resource_base_prices(self) -> dict[str, dict[str, float]]:
         merged = copy.deepcopy(self._resource_base_prices_static)
-        if self._shared_storage is None:
-            return merged
-        raw = await self._shared_storage.get("billing:resource_base_prices_json")
-        if not raw:
-            return merged
-        _merge_resource_base_price_override(merged, raw, "billing:resource_base_prices_json")
+        override = await BillingResourcePrice.catalog_for_company(PLATFORM_PRICE_COMPANY_ID)
+        for category, resources in override.items():
+            bucket = merged.setdefault(category, {})
+            bucket.update(resources)
         _ = merged.pop("tool", None)
         return merged
 
@@ -327,58 +292,68 @@ class BillingService:
 
     async def get_effective_resource_base_prices_for_company(self, company_id: str) -> dict[str, dict[str, float]]:
         merged = await self.get_effective_resource_base_prices()
-        if self._shared_storage is None:
-            return merged
-        raw = await self._shared_storage.get(company_resource_prices_storage_key(company_id))
-        if not raw:
-            return merged
-        _merge_resource_base_price_override(merged, raw, company_resource_prices_storage_key(company_id))
+        override = await BillingResourcePrice.catalog_for_company(company_id)
+        for category, resources in override.items():
+            bucket = merged.setdefault(category, {})
+            bucket.update(resources)
         _ = merged.pop("tool", None)
         return merged
 
+    async def platform_price_override(self) -> dict[str, dict[str, float]] | None:
+        catalog = await BillingResourcePrice.catalog_for_company(PLATFORM_PRICE_COMPANY_ID)
+        if not catalog:
+            return None
+        return catalog
+
+    async def company_price_override(self, company_id: str) -> dict[str, dict[str, float]] | None:
+        catalog = await BillingResourcePrice.catalog_for_company(company_id)
+        if not catalog:
+            return None
+        return catalog
+
+    async def save_resource_price_catalog(
+        self,
+        company_id: str,
+        catalog: dict[str, dict[str, float]],
+    ) -> None:
+        await BillingResourcePrice.replace_catalog(company_id, catalog)
+
     async def load_settlement_rules_document(self) -> SettlementRulesDocument:
-        """Устаревший глобальный каталог (только чтение для миграции). Джоба и API используют per-company."""
-        if self._shared_storage is None:
+        """Глобальный каталог платформы. Джоба и API компании читают свой документ."""
+        row = await BillingSettlementRules.for_scope(PLATFORM_SETTLEMENT_RULES_ID)
+        if row is None:
             return SettlementRulesDocument()
-        raw = await self._shared_storage.get(STORAGE_SETTLEMENT_RULES_JSON)
-        if not raw:
-            return SettlementRulesDocument()
-        return parse_settlement_rules_json(raw)
+        return parse_settlement_rules_json(json.dumps(row.document))
 
     async def load_settlement_rules_document_for_company(self, company_id: str) -> SettlementRulesDocument:
         """
-        Правила settlement компании: ключ per-company в storage.
+        Правила settlement компании в ``billing_settlement_rules``.
 
-        Ключ отсутствует или rules пустой — в ключ пишется кодовый дефолт (default_settlement_rules_document).
-        Глобальный billing:settlement_rules_json не подмешивается: он только для load_settlement_rules_document()
-        (чтение без записи в компанию).
+        Строки нет или rules пустой — пишется кодовый дефолт.
+        Глобальный документ ``platform`` сюда не подмешивается.
         """
         if not company_id:
             raise ValueError('company_id is required for settlement rules')
-        if self._shared_storage is None:
-            return default_settlement_rules_document()
 
-        key = company_settlement_rules_storage_key(company_id)
-        raw = await self._shared_storage.get(key)
-        if raw:
-            existing = parse_settlement_rules_json(raw)
+        row = await BillingSettlementRules.for_scope(company_id)
+        if row is not None:
+            existing = parse_settlement_rules_json(json.dumps(row.document))
             if existing.rules:
                 return existing
 
         fresh = default_settlement_rules_document()
-        _ = await self._shared_storage.set(
-            key,
-            _settlement_rules_document_to_storage_json(fresh),
+        await BillingSettlementRules.save_document(
+            company_id,
+            company_id,
+            require_json_object(fresh.model_dump(mode="json"), "settlement_rules"),
         )
         return fresh
 
     async def ensure_settlement_rules_materialized_for_all_companies(self, *, limit: int = 50_000) -> int:
         """
-        Для каждой компании в хранилище вызывает load_settlement_rules_document_for_company:
-        отсутствующий или пустой rules в Redis заменяется кодовым дефолтом.
+        Для каждой компании вызывает load_settlement_rules_document_for_company:
+        отсутствующий или пустой документ заменяется кодовым дефолтом.
         """
-        if self._shared_storage is None:
-            return 0
         companies = await Company.list(limit=limit)
         for company in companies:
             _ = await self.load_settlement_rules_document_for_company(company.company_id)
@@ -391,12 +366,10 @@ class BillingService:
     ) -> None:
         if not company_id:
             raise ValueError('company_id is required')
-        if self._shared_storage is None:
-            raise RuntimeError('shared_storage is not configured: cannot persist settlement rules')
-        key = company_settlement_rules_storage_key(company_id)
-        _ = await self._shared_storage.set(
-            key,
-            _settlement_rules_document_to_storage_json(document),
+        await BillingSettlementRules.save_document(
+            company_id,
+            company_id,
+            require_json_object(document.model_dump(mode="json"), "settlement_rules"),
         )
 
     async def record_usage(
@@ -409,6 +382,8 @@ class BillingService:
         quantity: int = 1,
         metadata: JsonObject | None = None,
         cost_origin: BillingCostOrigin = COST_ORIGIN_PLATFORM,
+        span_id: str | None = None,
+        rule_id: str | None = None,
     ) -> str:
         """Записывает использование ресурса. Возвращает usage_id.
 
@@ -427,6 +402,11 @@ class BillingService:
         if not actual_company:
             raise ValueError(f"Company {company.company_id} not found in the database")
 
+        if span_id is not None and rule_id is not None:
+            settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
+            if settled is not None:
+                return settled.usage_id
+
         is_company = cost_origin == COST_ORIGIN_COMPANY
         effective_cost = 0.0 if is_company else cost
 
@@ -443,6 +423,8 @@ class BillingService:
             cost=effective_cost,
             quantity=quantity,
             metadata=record_metadata,
+            span_id=span_id,
+            rule_id=rule_id,
         )
 
         logger.info(
@@ -452,7 +434,15 @@ class BillingService:
             cost_origin=cost_origin,
         )
 
-        _ = await UsageRecord.set(usage_record)
+        try:
+            _ = await UsageRecord.set(usage_record)
+        except UniqueViolationError:
+            if span_id is None or rule_id is None:
+                raise
+            settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
+            if settled is None:
+                raise
+            return settled.usage_id
 
         if not is_company:
             balance_before = actual_company.balance
@@ -509,9 +499,21 @@ class BillingService:
         resource_name = rule.resolve_resource_name(span)
 
         if quantity == 0:
-            skip_usage_id = f"skipped:zero_quantity:{span_id}:{rule.rule_id}"
-            await settlement.mark(span_id, rule.rule_id, skip_usage_id)
-            return skip_usage_id
+            return await self.record_usage(
+                user,
+                company,
+                resource_name,
+                0.0,
+                usage_type=usage_type,
+                quantity=0,
+                metadata={
+                    "span_id": span_id,
+                    "rule_id": rule.rule_id,
+                    "settlement_skipped": "zero_quantity",
+                },
+                span_id=span_id,
+                rule_id=rule.rule_id,
+            )
 
         unit_cost = await self._unit_cost_for_company(company, resource_name)
         cost = unit_cost * quantity
@@ -535,8 +537,9 @@ class BillingService:
             quantity=quantity,
             metadata=meta,
             cost_origin=span.billing_cost_origin_or_default(),
+            span_id=span_id,
+            rule_id=rule.rule_id,
         )
-        await settlement.mark(span_id, rule.rule_id, usage_id)
         return usage_id
 
     async def settle_pending_span_in_job(

@@ -189,39 +189,31 @@ class MockLLM:
     - Worker читает ответы из Redis
     """
 
-    def __init__(self, model_name: str = "mock-gpt-4"):
+    def __init__(
+        self,
+        model_name: str = "mock-gpt-4",
+        *,
+        redis_client: RedisClient | None = None,
+        redis_key: str | None = None,
+        strict_redis_queue: bool = False,
+    ) -> None:
         if not model_name.strip():
             raise ValueError("MockLLM model is required")
+        if redis_key is not None and redis_key.strip() == "":
+            raise ValueError("MockLLM redis_key must not be empty")
+        if redis_key is not None and redis_client is None:
+            raise ValueError("MockLLM redis_key requires redis_client")
+        if strict_redis_queue and redis_key is None:
+            raise ValueError("MockLLM strict_redis_queue requires redis_key")
         self.model: str = model_name
         self.llm_provider: str = "mock"
         self._response_queue: list[MockLLMQueuedResponse] = []
         self._responses: dict[str, str] = {}
         self._tool_responses: dict[str, JsonObject] = {}
         self._default_response: str = "Mock LLM ответ"
-        self._redis_client: RedisClient | None = None
-        self._redis_key_override: str | None = None
-        self._strict_redis_queue: bool = False
-
-    def set_redis_client(self, redis_client: RedisClient) -> "MockLLM":
-        """Устанавливает Redis клиент для межпроцессного обмена."""
-        self._redis_client = redis_client
-        return self
-
-    def bind_redis_queue(
-        self, redis_client: RedisClient, key: str, *, strict: bool = True
-    ) -> "MockLLM":
-        """
-        Привязывает экземпляр к конкретной Redis-очереди ответов.
-
-        Используется Mock Control System: каждая llm-нода читает строго свою
-        очередь `mock_control:{session_id}:node:{node_id}` (или общую llm).
-        При strict=True исчерпание очереди — ошибка (fail-closed), без
-        тихого паттерн-фолбэка на дефолтный ответ.
-        """
-        self._redis_client = redis_client
-        self._redis_key_override = key
-        self._strict_redis_queue = strict
-        return self
+        self.redis_client: RedisClient | None = redis_client
+        self._redis_key_override: str | None = redis_key
+        self._strict_redis_queue: bool = strict_redis_queue
 
     def configure(
         self,
@@ -260,7 +252,7 @@ class MockLLM:
         ключ. Иначе ключ выводится из test scope текущего запроса
         (`mock_llm:responses:<scope>`); без scope Redis-очередь не используется.
         """
-        if not self._redis_client:
+        if self.redis_client is None:
             return None
 
         if self._redis_key_override is not None:
@@ -278,10 +270,10 @@ class MockLLM:
         очереди — ошибка (fail-closed): молчаливый паттерн-ответ маскировал бы
         недобор ответов в тесте.
         """
-        if not self._redis_client:
+        if self.redis_client is None:
             raise RuntimeError("_pop_single_redis_key called without a Redis client")
         try:
-            redis_response_payload = await self._redis_client.eval(
+            redis_response_payload = await self.redis_client.eval(
                 _MOCK_LLM_REDIS_POP_SCRIPT, 1, key
             )
             if redis_response_payload is None:
@@ -325,15 +317,13 @@ class MockLLM:
         как `{"file": True, "mime_type": ...}` без bytes — журнал должен
         оставаться компактным даже для multimodal вызовов.
         """
-        if not self._redis_client:
+        if self.redis_client is None:
             return
         scope = resolve_test_scope()
         if scope is None:
             return
 
-        normalized_messages = [
-            _normalize_message_for_capture(message) for message in messages
-        ]
+        normalized_messages = [_normalize_message_for_capture(message) for message in messages]
         record: JsonObject = {
             "model": model or self.model,
             "messages": normalized_messages,
@@ -343,7 +333,7 @@ class MockLLM:
         if llm_context is not None:
             record["llm_context"] = llm_context
         try:
-            _ = await self._redis_client.rpush(
+            _ = await self.redis_client.rpush(
                 mock_llm_capture_key(scope),
                 json.dumps(record, ensure_ascii=False),
                 ttl_seconds=_MOCK_LLM_REDIS_TTL_SECONDS,
@@ -380,9 +370,7 @@ class MockLLM:
             return self._process_response(redis_response, messages)
 
         if self._redis_key_override is not None and self._strict_redis_queue:
-            raise ValueError(
-                f"MockLLM strict queue exhausted: {self._redis_key_override}"
-            )
+            raise ValueError(f"MockLLM strict queue exhausted: {self._redis_key_override}")
 
         return self._generate_from_patterns(messages)
 
@@ -425,7 +413,9 @@ class MockLLM:
                 }
             elif mock_response.get("type") == "tool_calls":
                 # Множественные tool_calls - ПАРАЛЛЕЛЬНОЕ выполнение
-                calls = require_json_array(mock_response.get("calls", []), "mock_llm.response.calls")
+                calls = require_json_array(
+                    mock_response.get("calls", []), "mock_llm.response.calls"
+                )
                 tool_calls: JsonArray = []
                 for call_index, raw_call in enumerate(calls):
                     call = require_json_object(raw_call, "mock_llm.response.calls[]")
@@ -442,13 +432,15 @@ class MockLLM:
                         if isinstance(raw_tool_call_id, str) and raw_tool_call_id
                         else f"call_mock_{tool_name}_{len(messages)}_{call_index}"
                     )
-                    tool_calls.append({
-                        "id": tool_call_id,
-                        "type": "function",
-                        "function": {"name": tool_name, "arguments": json.dumps(arguments)},
-                        "name": tool_name,
-                        "arguments": arguments,
-                    })
+                    tool_calls.append(
+                        {
+                            "id": tool_call_id,
+                            "type": "function",
+                            "function": {"name": tool_name, "arguments": json.dumps(arguments)},
+                            "name": tool_name,
+                            "arguments": arguments,
+                        }
+                    )
                 return {
                     "content": "",
                     "reasoning": None,
@@ -487,14 +479,16 @@ class MockLLM:
 
         last_message = messages[-1]
         content_str = get_message_text(last_message)
-        metadata = (
-            mapping_from_struct(last_message.metadata) if last_message.metadata else {}
-        )
+        metadata = mapping_from_struct(last_message.metadata) if last_message.metadata else {}
         if metadata and metadata.get("tool_call_id"):
             for key, mock_response_text in self._responses.items():
                 if key.lower() in content_str.lower():
                     return {"content": mock_response_text, "reasoning": None, "tool_calls": None}
-            return {"content": content_str or self._default_response, "reasoning": None, "tool_calls": None}
+            return {
+                "content": content_str or self._default_response,
+                "reasoning": None,
+                "tool_calls": None,
+            }
 
         for key, tool_config in self._tool_responses.items():
             if key.lower() in content_str.lower():
@@ -948,28 +942,25 @@ def get_global_mock_llm(model: str = "mock-gpt-4") -> MockLLM | None:
     return _global_mock_registry.get(model)
 
 
-def get_or_create_global_mock_llm(model: str = "mock-gpt-4") -> MockLLM:
-    """Получает или регистрирует process-local MockLLM."""
+def get_or_create_global_mock_llm(
+    model: str = "mock-gpt-4",
+    *,
+    redis_client: RedisClient | None = None,
+) -> MockLLM:
+    """Process-local MockLLM. Redis задаётся при первой регистрации."""
+    if not model.strip():
+        raise ValueError("MockLLM model is required")
     mock_llm = _global_mock_registry.get(model)
     if mock_llm is None:
-        mock_llm = MockLLM(model_name=model)
+        mock_llm = MockLLM(model_name=model, redis_client=redis_client)
         _global_mock_registry[model] = mock_llm
-    return mock_llm
-
-
-def configure_mock_llm_redis(
-    redis_client: RedisClient, model: str = "mock-gpt-4"
-) -> MockLLM | None:
-    """Настраивает MockLLM для чтения из Redis.
-
-    Очередь ответов адресуется test scope текущего запроса
-    (`mock_llm:responses:<scope>`), поэтому один процесс безопасно обслуживает
-    параллельные тесты без общих ключей и скана.
-    """
-    mock_llm = get_global_mock_llm(model)
-    if mock_llm:
-        _ = mock_llm.set_redis_client(redis_client)
-        logger.info("mock_llm.redis_configured")
+        return mock_llm
+    if redis_client is None:
+        return mock_llm
+    if mock_llm.redis_client is None:
+        raise RuntimeError(f"MockLLM {model} was created without Redis")
+    if mock_llm.redis_client is not redis_client:
+        raise RuntimeError(f"MockLLM {model} is already bound to another Redis client")
     return mock_llm
 
 

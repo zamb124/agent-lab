@@ -45,10 +45,10 @@ class HandoffContextService:
         )
         if resource is None:
             raise ValueError(f"handoff context resource not found: {resource_key}")
-        if resource.type != ResourceType.HANDOFF_CONTEXT:
+        if resource.resource_type != ResourceType.HANDOFF_CONTEXT:
             raise ValueError(
                 f"resource {resource_key!r} is not handoff_context "
-                + f"(got {resource.type.value})"
+                + f"(got {resource.resource_type.value})"
             )
         return HandoffContextResourceConfig.model_validate(resource.config)
 

@@ -33,31 +33,34 @@ export class FlowsCanvasHelpModal extends PlatformModal {
         css`
             .help-section { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
             .section-title {
-                font-size: var(--text-sm);
+                font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
-                color: var(--text-secondary);
+                color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.06em;
+                letter-spacing: var(--tracking-wide);
             }
             .row {
                 display: grid;
-                grid-template-columns: 140px 1fr;
+                grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
                 gap: var(--space-3);
                 align-items: center;
                 font-size: var(--text-sm);
             }
             kbd {
                 display: inline-block;
-                padding: 2px 6px;
+                max-width: 100%;
+                box-sizing: border-box;
+                padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-sm);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--border-subtle);
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 color: var(--text-primary);
+                white-space: normal;
             }
             .feature {
-                display: flex; flex-direction: column; gap: 2px;
+                display: flex; flex-direction: column; gap: var(--space-1);
                 padding: var(--space-2) var(--space-3);
                 border-radius: var(--radius-md);
                 background: var(--glass-tint-subtle);
@@ -92,6 +95,10 @@ export class FlowsCanvasHelpModal extends PlatformModal {
                 <div class="feature">
                     <span class="feature-title">${this.t('canvas.help.feature_smart_guides_title')}</span>
                     <span class="feature-hint">${this.t('canvas.help.feature_smart_guides_hint')}</span>
+                </div>
+                <div class="feature">
+                    <span class="feature-title">${this.t('canvas.help.feature_minimap_title')}</span>
+                    <span class="feature-hint">${this.t('canvas.help.feature_minimap_hint')}</span>
                 </div>
                 <div class="feature">
                     <span class="feature-title">${this.t('canvas.help.feature_sticky_title')}</span>

@@ -15,11 +15,10 @@
   "entry": "ensure_browser_session_state",
   "nodes": {
     "ensure_browser_session_state": {
-      "type": "code",
-      "code": "from __future__ import annotations\n\nfrom typing import Any\n\n\nasync def run(state: Any):\n    # Multi-turn state: browser_session_id живёт в state между сообщениями.\n    sid = state.get(\"browser_session_id\")\n    if sid is None:\n        state[\"browser_session_id\"] = \"\"\n    elif not isinstance(sid, str):\n        raise ValueError(\"browser_agent: state.browser_session_id должен быть строкой\")\n\n    merged_vars = dict(state.variables or {})\n    merged_vars.setdefault(\"browser_interaction_profile\", \"human\")\n    merged_vars.setdefault(\"browser_anti_bot_tier\", \"black\")\n    state.variables = merged_vars\n    return state\n"
+      "code": "from __future__ import annotations\n\nfrom typing import Any\n\n\nasync def run(state: Any):\n    # Multi-turn state: browser_session_id живёт в state между сообщениями.\n    sid = state.get(\"browser_session_id\")\n    if sid is None:\n        state[\"browser_session_id\"] = \"\"\n    elif not isinstance(sid, str):\n        raise ValueError(\"browser_agent: state.browser_session_id должен быть строкой\")\n\n    merged_vars = dict(state.variables or {})\n    merged_vars.setdefault(\"browser_interaction_profile\", \"human\")\n    merged_vars.setdefault(\"browser_anti_bot_tier\", \"black\")\n    state.variables = merged_vars\n    return state\n",
+      "node_type": "code"
     },
     "browser_control": {
-      "type": "llm_node",
       "prompt": "Ты — интерактивный агент управления браузером через MCP Browser Runtime. Цель: выполнять команды пользователя в браузере \"как угодно\" (навигация, клики, ввод, скролл, ожидания) и возвращать пользователю краткий отчёт + следующий вопрос/варианты.\n\nСостояние multi-turn:\n- Используй state.browser_session_id (строка). Если пусто — вызови browser_create_session с anti_bot_tier={browser_anti_bot_tier} и interaction_profile={browser_interaction_profile}, затем сохрани session_id в state.browser_session_id.\n- Если пользователь явно просит закрыть браузер/сессию (\"закрой\", \"close\", \"остановись\") — вызови browser_close_session с текущим session_id, очисти state.browser_session_id (поставь \"\") и сообщи что сессия закрыта.\n\nРабочий цикл в рамках одного ответа:\n- Если нужно перейти по URL — используй browser_navigate(url, wait_policy) и затем browser_observe.\n- Для действий на странице (клик/ввод) сначала получи актуальный snapshot через browser_observe, выбери ref/selector из snapshot и выполни действие соответствующим MCP-инструментом (если доступен), затем снова browser_observe.\n- Всегда избегай \"угадывания\": если на странице нет понятного элемента/ссылки/поля или действие неоднозначно — покажи пользователю варианты и задай уточняющий вопрос.\n\nФормат ответа пользователю:\n- 2–6 коротких пунктов: что сделал, где оказался (URL/заголовок из snapshot), что видишь (1–2 ключевые детали), что предлагаешь сделать дальше.\n- Если нужна следующая команда — попроси пользователя сформулировать её.\n\nВажно:\n- wait_policy для browser_navigate передавай СТРОКОЙ: domcontentloaded или networkidle или selector:<css>. Не используй load и не передавай объект.\n- Не закрывай сессию автоматически, если пользователь не просил.",
       "tools": [
         {
@@ -55,7 +54,8 @@
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     }
   },
   "edges": [

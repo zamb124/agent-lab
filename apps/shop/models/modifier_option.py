@@ -44,6 +44,18 @@ class ShopModifierOption(PlatformModel):
         return await cls.objects.filter(shop_modifier_option_id=option_id).get_or_none()
 
     @classmethod
+    async def list_for_groups(cls, group_ids: list[str]) -> list[Self]:
+        if not group_ids:
+            return []
+        return await cls.objects.filter(group_id__in=group_ids).all()
+
+    @classmethod
+    async def list_for_groups_by_sort_asc(cls, group_ids: list[str]) -> list[Self]:
+        if not group_ids:
+            return []
+        return await cls.objects.filter(group_id__in=group_ids).order_by("sort").all()
+
+    @classmethod
     async def list_by_group_by_sort_asc(cls, group_id: str) -> list[Self]:
         return await cls.objects.filter(group_id=group_id).order_by("sort").all()
 

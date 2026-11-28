@@ -41,18 +41,16 @@ def _http_service_for_files_segment(route_segment: str) -> str:
 class FilesClient:
     def __init__(
         self,
+        service_client: ServiceClient,
         *,
         service: str | None = None,
-        service_client: ServiceClient | None = None,
     ) -> None:
         """
         Args:
             service: имя процесса (`crm`, `office`) или public segment (`documents`).
                 None → segment текущего процесса.
         """
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+        self._http: ServiceClient = service_client
         self._route_segment: str
         self._http_service: str
         if service is None:

@@ -58,6 +58,7 @@ async def summarize_text(
     model: str | None = None,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     kwargs: JsonObject = {"text": text}
     if max_output_tokens is not None:
@@ -73,7 +74,7 @@ async def summarize_text(
         state,
         allowed_capabilities=["text.summarize"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="text.summarize",

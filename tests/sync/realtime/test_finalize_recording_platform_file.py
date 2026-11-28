@@ -58,6 +58,7 @@ async def test_call_recording_register_platform_file_then_download_ok(
             raw_original_name=f"{recording_id}.mp4",
             raw_storage_url="https://example.invalid/egress-location",
             storage_id=PLATFORM_STORAGE_ID,
+            s3=get_settings().s3,
         )
         assert file_size == len(payload)
 

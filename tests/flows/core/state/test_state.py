@@ -121,12 +121,12 @@ class TestDurableWorkflowProjection:
             payload=_manual_superstep_payload("step-2"),
         )
 
-        history, total = await workflow_runtime.get_state_history(session_id)
+        history = await workflow_runtime.get_state_history(session_id)
         state_at_first = await workflow_runtime.load_state_at_sequence(session_id, 1)
         state_at_second = await workflow_runtime.load_state_at_sequence(session_id, 2)
 
-        assert total == 2
-        assert [event.sequence for event in history] == [1, 2]
+        assert history.total == 2
+        assert [event.sequence for event in history.items] == [1, 2]
         assert state_at_first is not None
         assert state_at_first.content == "first"
         assert state_at_first.variables == {"step": 1}
@@ -238,12 +238,12 @@ class TestDurableWorkflowProjection:
 
         retry = await workflow_runtime.retry_from_failure(session_id)
         retried = await workflow_runtime.get_state(session_id)
-        history, _ = await workflow_runtime.get_state_history(session_id)
+        history = await workflow_runtime.get_state_history(session_id)
 
         assert retry.reason.value == "retry"
         assert retried is not None
         assert retried.current_nodes == ["n1"]
-        assert history[-1].event_type is WorkflowEventType.retry_scheduled
+        assert history.items[-1].event_type is WorkflowEventType.retry_scheduled
 
     @pytest.mark.asyncio
     async def test_projection_rehydrates_after_cache_delete(
@@ -295,13 +295,13 @@ class TestDurableWorkflowProjection:
         _ = await workflow_runtime.save_terminal_state(session_id, state, "completed")
 
         loaded = await workflow_runtime.get_state(session_id)
-        history, total = await workflow_runtime.get_state_history(session_id)
+        history = await workflow_runtime.get_state_history(session_id)
 
         assert loaded is not None
         assert loaded.terminal_task_state == "completed"
         assert loaded.response == "done"
-        assert total == 2
-        assert history[-1].event_type is WorkflowEventType.run_terminal
+        assert history.total == 2
+        assert history.items[-1].event_type is WorkflowEventType.run_terminal
 
     @pytest.mark.asyncio
     async def test_resolve_session_by_task_or_context(

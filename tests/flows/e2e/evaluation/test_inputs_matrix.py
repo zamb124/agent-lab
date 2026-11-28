@@ -180,7 +180,7 @@ async def test_a6_node_id_preferred_over_legacy_inline_node(
                     [contains_check("Echo")],
                     node_id="eval_tester",
                     node={
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "This inline node must not win.",
                     },
                 )
@@ -209,7 +209,7 @@ async def test_a7_tester_node_with_llm_records_billing(
             flow_id,
             extra_nodes={
                 "eval_tester": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "name": "Billed Tester",
                     "prompt": "Generate one short user message.",
                     "store": {"evaluation_role": "tester"},

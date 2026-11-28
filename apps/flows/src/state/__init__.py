@@ -25,6 +25,7 @@ from .execution_state import (
     snapshot_frozen_fields,
 )
 from .interrupt import (
+    ClientToolsInterrupt,
     HandoffMode,
     InterruptBody,
     InterruptData,
@@ -81,6 +82,7 @@ __all__ = [
     "UserMessageInterrupt",
     "OperatorTaskInterrupt",
     "OAuthInterrupt",
+    "ClientToolsInterrupt",
     "interrupt_body_public_question",
     "interrupt_to_response_dict",
     "parse_interrupt_body_from_external_dict",

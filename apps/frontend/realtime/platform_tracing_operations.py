@@ -354,7 +354,7 @@ async def op_platform_tracing_spans(
             user_id_for_search = resolved_user
             user_id_query_for_search = None
     try:
-        items, next_cursor = await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
+        page = await Span.admin_span_page_and_cursor_by_start_time_and_span_id_desc(
             service_name=payload.service_name,
             company_id=company_id_for_search,
             user_id=user_id_for_search,
@@ -372,8 +372,10 @@ async def op_platform_tracing_spans(
         )
     except ValueError as exc:
         raise_invalid(exc)
-    enriched = await _enrich_span_items(items)
-    return CursorPage[PlatformTracingSpanItem](items=enriched, next_cursor=next_cursor, has_more=next_cursor is not None)
+    enriched = await _enrich_span_items(page.items)
+    return CursorPage[PlatformTracingSpanItem](
+        items=enriched, next_cursor=page.next_cursor, has_more=page.has_more
+    )
 
 
 async def op_platform_tracing_trace_tree(

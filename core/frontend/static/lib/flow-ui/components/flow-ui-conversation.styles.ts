@@ -189,11 +189,10 @@ export const conversationStyles = css`
     }
     .icon-btn:hover:not(:disabled) { background: var(--flow-ui-surface-hover); }
     .icon-btn:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
-    .icon-btn:disabled { opacity: .4; cursor: default; }
+    .icon-btn:disabled { opacity: var(--opacity-disabled); cursor: default; }
     .icon-btn .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .icon-btn.send { background: var(--flow-ui-accent); color: var(--flow-ui-on-accent); }
     .icon-btn.send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
-    .icon-btn.send:disabled { opacity: .45; }
     .icon-btn.send .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     .icon-btn.stop { background: var(--flow-ui-text); color: var(--flow-ui-page-background); }
     .icon-btn.stop .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }

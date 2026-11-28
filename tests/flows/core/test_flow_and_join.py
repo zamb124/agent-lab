@@ -47,7 +47,7 @@ def _bump_node(
     di: FlowsDi,
     incoming_policy: str | None = None,
 ) -> _BumpNode:
-    config = {"type": "test"}
+    config = {"node_type": "test"}
     if incoming_policy is not None:
         config["incoming_policy"] = incoming_policy
     return _BumpNode(node_id, config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
@@ -92,9 +92,9 @@ async def test_parallel_wave_interrupt_keeps_completed_sibling_state(
     di: FlowsDi, unique_id: str
 ) -> None:
     nodes = {
-        "start": _SetVariableNode("start", {"type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
-        "left": _SetVariableNode("left", {"type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
-        "right": _InterruptNode("right", {"type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
+        "start": _SetVariableNode("start", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
+        "left": _SetVariableNode("left", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
+        "right": _InterruptNode("right", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
     }
     flow = Flow(
         flow_id="parallel_interrupt",
@@ -314,9 +314,9 @@ async def test_flow_validator_warns_fan_in_without_policy() -> None:
 
     validator = FlowValidator()
     nodes = {
-        "a": {"type": "code", "code": "def execute(a,s): return {}"},
-        "b": {"type": "code", "code": "def execute(a,s): return {}"},
-        "c": {"type": "code", "code": "def execute(a,s): return {}"},
+        "a": {"node_type": "code", "code": "def execute(a,s): return {}"},
+        "b": {"node_type": "code", "code": "def execute(a,s): return {}"},
+        "c": {"node_type": "code", "code": "def execute(a,s): return {}"},
     }
     edges = [
         {"from_node": "a", "to_node": "c"},
@@ -334,8 +334,8 @@ async def test_flow_validator_rejects_edge_involving_resource_node() -> None:
 
     validator = FlowValidator()
     nodes = {
-        "a": {"type": "code", "code": "def execute(a,s): return {}"},
-        "r": {"type": "resource", "resources": {}},
+        "a": {"node_type": "code", "code": "def execute(a,s): return {}"},
+        "r": {"node_type": "resource", "resources": {}},
     }
     edges = [{"from_node": "a", "to_node": "r"}]
     result = await validator.validate(nodes, edges, "a", {}, flow_id="x")
@@ -349,8 +349,8 @@ async def test_flow_validator_no_exit_ignores_isolated_resource_node() -> None:
 
     validator = FlowValidator()
     nodes = {
-        "a": {"type": "code", "code": "def execute(a,s): return {}"},
-        "r": {"type": "resource"},
+        "a": {"node_type": "code", "code": "def execute(a,s): return {}"},
+        "r": {"node_type": "resource"},
     }
     edges = [{"from_node": "a", "to_node": None}]
     result = await validator.validate(nodes, edges, "a", {}, flow_id="x")

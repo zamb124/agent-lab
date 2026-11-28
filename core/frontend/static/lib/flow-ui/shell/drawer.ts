@@ -612,7 +612,7 @@ export class FlowUIDrawer extends LitElement {
                 style=${gesturesOn && cluster !== null ? this._clusterStyle('launcher') : ''}
                 aria-label=${this.open ? 'Close assistant' : 'Open assistant'}
                 @pointerdown=${this._onLauncherPointerDown}
-            ><img src=${logoSrc} alt="" aria-hidden="true"></button>`}`;
+            ><img src=${logoSrc} alt="" aria-hidden="true"><span class="launcher__close" aria-hidden="true"></span></button>`}`;
     }
 }
 

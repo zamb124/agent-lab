@@ -250,11 +250,10 @@ class StockCatalogService:
     async def list_products(
         self, *, company_id: str, limit: int, offset: int
     ) -> OffsetPage[StockProductView]:
-        facets = await StockProduct.list_page_by_created_desc(
+        page = await StockProduct.page_by_created_at_desc(
             company_id, limit=limit, offset=offset
         )
-        total = await StockProduct.count_for_company(company_id)
-        product_ids = [row.product_id for row in facets]
+        product_ids = [row.product_id for row in page.items]
         resolved = await self._catalog.resolve_many(
             company_id=company_id,
             product_ids=product_ids,
@@ -273,10 +272,10 @@ class StockCatalogService:
                     resolved[row.product_id],
                     _product_codes(codes_by_product.get(row.product_id, [])),
                 )
-                for row in facets
+                for row in page.items
                 if row.product_id in resolved
             ],
-            total=total,
+            total=page.total,
             limit=limit,
             offset=offset,
         )

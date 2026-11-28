@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NoReturn
 
 from core.clients.service_client import ServiceClient, ServiceClientError
-from core.config import get_settings
+from core.config.models import ServerConfig
 from core.guest_runtime.models import (
     GuestBuildBusyError,
     GuestEnsureLeaseRequest,
@@ -40,13 +40,12 @@ def reraise_farm_error(exc: ServiceClientError) -> NoReturn:
 
 
 class GuestRuntimeClient:
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient, server: ServerConfig) -> None:
+        self._http: ServiceClient = service_client
+        self._server: ServerConfig = server
 
     def a2a_url(self, flow_id: str, node_id: str) -> str:
-        base = get_settings().server.get_service_url("guest_runtime").rstrip("/")
+        base = self._server.get_service_url("guest_runtime").rstrip("/")
         return f"{base}{_API}/a2a/{flow_id}/{node_id}"
 
     async def rebuild(self, body: GuestRebuildRequest) -> GuestRebuildResponse:

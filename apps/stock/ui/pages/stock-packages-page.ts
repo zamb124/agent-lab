@@ -154,7 +154,6 @@ export class StockPackagesPage extends PlatformPage {
             <page-header
                 title=${c?.name ?? this._selectedId}
                 subtitle=${`${this.t('packages.current_location')}: ${this._locationName(c?.parent_id)}`}
-                dense
             >
                 <platform-button slot="actions" variant="secondary" density="compact" @click=${() => { this._moveOpen = !this._moveOpen; }}>
                     <platform-icon name="truck" size="14"></platform-icon> ${this.t('packages.move')}

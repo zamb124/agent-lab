@@ -169,7 +169,7 @@ async def _create_modes_flow(client: Any, flow_id: str) -> None:
             "entry": "compose",
             "nodes": {
                 "compose": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": (
                         "async def run(args, state):\n"
                         "    state['response'] = "

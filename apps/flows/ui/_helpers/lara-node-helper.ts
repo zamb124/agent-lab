@@ -79,7 +79,7 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
     const nodes = isPlainObject(branchData.nodes) ? branchData.nodes : {};
     const edges = Array.isArray(branchData.edges) ? branchData.edges : [];
     const node = nodeId && isPlainObject(nodes[nodeId]) ? nodes[nodeId] : null;
-    const nodeType = node && typeof node.type === 'string' ? node.type : null;
+    const nodeType = node && typeof node.node_type === 'string' ? node.node_type : null;
     const requestKind = _optionString(options, ['request_kind', 'requestKind'], 'chat');
     const assistantBranchId = _optionString(options, ['assistant_branch_id', 'assistantBranchId'], LARA_FLOWS_BRANCH_ID);
     const editorDirty = Boolean(editorState.isDirty);

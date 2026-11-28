@@ -336,7 +336,7 @@ class FlowListIndexItem(StrictBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     flow_id: str
-    type: FlowType
+    flow_type: FlowType
 
 
 class FlowConfig(CompanyScopedModel):
@@ -356,7 +356,7 @@ class FlowConfig(CompanyScopedModel):
     company_id: str = DbField(default="", db_index=True)
     flow_row_id: str = DbField(default="", db_pk=True, db_type="TEXT")
     is_current: bool = DbField(default=False, db_index=True)
-    type: FlowType = Field(default=FlowType.LOCAL, description="Тип flow (local/external)")
+    flow_type: FlowType = Field(default=FlowType.LOCAL, description="Тип flow (local/external)")
 
     @field_validator("flow_id", mode="before")
     @classmethod
@@ -573,12 +573,12 @@ class FlowConfig(CompanyScopedModel):
     @model_validator(mode="after")
     def validate_flow_type_fields(self) -> "FlowConfig":
         """Валидация полей в зависимости от типа flow."""
-        if self.type == FlowType.LOCAL:
+        if self.flow_type == FlowType.LOCAL:
             if not self.entry:
                 raise ValueError("LOCAL flow must have 'entry' field")
             if not self.nodes:
                 raise ValueError("LOCAL flow must have 'nodes' field")
-        elif self.type == FlowType.EXTERNAL:
+        elif self.flow_type == FlowType.EXTERNAL:
             if not self.url:
                 raise ValueError("EXTERNAL flow must have 'url' field")
         return self
@@ -760,7 +760,7 @@ class FlowConfig(CompanyScopedModel):
         while True:
             rows = await cls._current_flows().limit(_PAGE).offset(offset).all()
             items.extend(
-                FlowListIndexItem(flow_id=row.flow_id, type=row.type) for row in rows
+                FlowListIndexItem(flow_id=row.flow_id, flow_type=row.flow_type) for row in rows
             )
             if len(rows) < _PAGE:
                 return items

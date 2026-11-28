@@ -41,7 +41,7 @@ async def test_flow_from_config_requires_node_constructor() -> None:
                 "flow_id": "strict_flow",
                 "name": "Strict",
                 "entry": "n",
-                "nodes": {"n": {"type": "resource"}},
+                "nodes": {"n": {"node_type": "resource"}},
                 "edges": [{"from_node": "n", "to_node": None}],
             }
         )
@@ -50,12 +50,12 @@ async def test_flow_from_config_requires_node_constructor() -> None:
 @pytest.mark.asyncio
 async def test_create_node_requires_node_constructor() -> None:
     with pytest.raises(TypeError, match="node_constructor"):
-        _ = await create_node("n", {"type": "resource"})
+        _ = await create_node("n", {"node_type": "resource"})
 
 
 def test_side_effect_node_constructor_requires_execution() -> None:
     with pytest.raises(TypeError, match="execution"):
-        _ = CodeNode("code", config={"type": "code", "code": "def execute(args, state): pass"})
+        _ = CodeNode("code", config={"node_type": "code", "code": "def execute(args, state): pass"})
 
 
 @pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_flow_run_requires_existing_workflow_instance() -> None:
         flow_id="strict_flow",
         name="Strict",
         entry="n",
-        nodes={"n": _PureNode("n", {"type": "resource"}, execution=execution, redis_client=redis_client)},
+        nodes={"n": _PureNode("n", {"node_type": "resource"}, execution=execution, redis_client=redis_client)},
         edges=[],
         interface=default_chat_document(),
         execution=execution,
@@ -83,7 +83,7 @@ async def test_side_effect_node_run_requires_existing_workflow_instance() -> Non
     runtime = _NoWorkflowRuntime()
     node = CodeNode(
         "code",
-        config={"type": "code", "code": "def execute(args, state): return {}"},
+        config={"node_type": "code", "code": "def execute(args, state): return {}"},
         execution=execution_context_for(runtime),
         redis_client=RedisClient.__new__(RedisClient),
     )

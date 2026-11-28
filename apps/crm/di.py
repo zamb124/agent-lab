@@ -14,6 +14,7 @@ from apps.crm.services.crm_work_item_service import CrmWorkItemService
 from apps.crm.services.entity_service import EntityService
 from apps.crm.services.graph_service import GraphService
 from apps.crm.services.integration_auto_sync_service import IntegrationAutoSyncService
+from apps.crm.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.crm.services.lara_namespace_service import LaraNamespaceService
 from apps.crm.services.namespace_template_service import NamespaceTemplateService
 from apps.crm.services.note_processing_service import NoteProcessingService
@@ -24,9 +25,6 @@ from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.clients.a2a_client import A2AClient
 from core.clients.redis_client import RedisClient
-from core.clients.scheduler_client import SchedulerClient
-from core.clients.service_client import ServiceClient
-from core.db.storage import SharedStorage
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.identity.integration_external_author import IntegrationExternalAuthorService
@@ -36,6 +34,7 @@ from core.rag.base_provider import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from core.rag.post_retrieval_rerank import RerankScoreCache
+from core.text_transforms import TextTransformService
 from core.worktracker.access_service import WorkQueueAccessService
 from core.worktracker.queue_access import WorkQueueAccessPort
 
@@ -56,21 +55,8 @@ def crm_a2a_client(settings: CRMSettings) -> A2AClient:
 
 
 @recipe
-def scheduler_client(service_client: ServiceClient) -> SchedulerClient:
-    return SchedulerClient(service_client=service_client)
-
-
-@recipe
 def work_queue_access(authz_service: AuthzService) -> WorkQueueAccessPort:
     return WorkQueueAccessService(authz_service)
-
-
-@recipe
-def integration_external_author_service(
-    storage: SharedStorage,
-    authz_service: AuthzService,
-) -> IntegrationExternalAuthorService:
-    return IntegrationExternalAuthorService(storage=storage, authz=authz_service)
 
 
 @recipe
@@ -104,9 +90,7 @@ CRM_RECIPES = (
     crm_rag_provider,
     rerank_score_cache,
     crm_a2a_client,
-    scheduler_client,
     work_queue_access,
-    integration_external_author_service,
     integration_registry,
 )
 
@@ -120,6 +104,7 @@ class CrmDi(PlatformDi, recipes=CRM_RECIPES):
     crm_work_item_service: CrmWorkItemService
     entity_service: EntityService
     graph_service: GraphService
+    knowledge_import_text_store: KnowledgeImportTextStore
     integration_auto_sync_service: IntegrationAutoSyncService
     integration_registry: IntegrationRegistry
     lara_namespace_service: LaraNamespaceService
@@ -127,6 +112,7 @@ class CrmDi(PlatformDi, recipes=CRM_RECIPES):
     note_processing_service: NoteProcessingService
     suggest_service: SuggestService
     task_service: TaskService
+    text_transform_service: TextTransformService
     user_person_service: UserPersonService
 
 

@@ -118,7 +118,7 @@ export class StockHomePage extends PlatformPage {
         const names = this._nameMaps();
         return html`
             <div class="wrap">
-                <page-header title=${this.t('home.title')} subtitle=${this.t('home.subtitle')} dense></page-header>
+                <page-header title=${this.t('home.title')} subtitle=${this.t('home.subtitle')}></page-header>
                 ${this._warehouses.loading || this._pulse.busy
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : !pulse

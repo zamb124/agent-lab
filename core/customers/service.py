@@ -14,7 +14,6 @@ from core.customers.enums import (
 )
 from core.customers.models import Customer, CustomerIdentity
 from core.customers.ref import CustomerRef
-from core.utils.ids import generate_id
 
 
 class CustomerService:
@@ -27,8 +26,7 @@ class CustomerService:
         found = await Customer.get_by_phone(phone_e164)
         if found is not None:
             return found
-        customer = Customer(customer_id=generate_id("cust"), phone_e164=phone_e164, name=name)
-        return await Customer.objects.create(instance=customer)
+        return await Customer.create(phone_e164=phone_e164, name=name)
 
     async def get(self, customer_id: str) -> Customer | None:
         return await Customer.get(customer_id)
@@ -47,8 +45,7 @@ class CustomerService:
         existing = await CustomerIdentity.get_by_provider_user(provider, provider_user_id)
         if existing is not None:
             return existing
-        identity = CustomerIdentity(
-            identity_id=generate_id("custid"),
+        return await CustomerIdentity.create(
             customer_id=customer_id,
             provider=provider,
             provider_user_id=provider_user_id,
@@ -56,7 +53,6 @@ class CustomerService:
             verification_method=verification_method,
             scope_company_id=scope_company_id,
         )
-        return await CustomerIdentity.objects.create(instance=identity)
 
     async def set_name(self, customer_id: str, name: str) -> Customer | None:
         """Имя профиля кабинета покупателя (`POST /customer-auth/me`)."""

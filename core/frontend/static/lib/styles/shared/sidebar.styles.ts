@@ -286,7 +286,7 @@ export const sidebarStyles = css`
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         text-transform: uppercase;
-        letter-spacing: 0.08em;
+        letter-spacing: var(--tracking-wide);
         color: var(--text-tertiary);
         padding: var(--space-2) var(--space-3);
         margin-bottom: var(--space-2);
@@ -511,7 +511,7 @@ export const sidebarSectionStyles = css`
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         text-transform: uppercase;
-        letter-spacing: 0.08em;
+        letter-spacing: var(--tracking-wide);
         color: var(--text-tertiary);
         display: flex;
         align-items: center;

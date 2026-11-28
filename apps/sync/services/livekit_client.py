@@ -30,8 +30,40 @@ from core.billing.service import (
     BALANCE_BLOCK_OPERATION_LIVEKIT_ROOM,
     BillingService,
 )
+from core.config.models import CallsConfig
+from core.logging import get_logger
+from core.platform_brand.resolver import resolve_context_host, resolve_livekit_public_url
 from core.tracing.operation_span import traced_operation
 from core.types import OtelAttributeValue
+from core.utils.domain import is_local
+
+logger = get_logger(__name__)
+
+
+def livekit_client(calls: CallsConfig, billing_service: BillingService) -> LiveKitClient:
+    return LiveKitClient(
+        url=calls.livekit_url,
+        api_key=calls.livekit_api_key,
+        api_secret=calls.livekit_api_secret,
+        billing_service=billing_service,
+    )
+
+
+def livekit_public_url(calls: CallsConfig) -> str:
+    host = resolve_context_host()
+    if host is not None and not is_local(host):
+        try:
+            return resolve_livekit_public_url(host)
+        except ValueError as exc:
+            logger.info(
+                "sync_livekit_public_url_host_unresolved",
+                host=host,
+                error=str(exc),
+            )
+    configured = calls.livekit_public_url or calls.livekit_url
+    if str(configured).strip() == "":
+        raise ValueError("calls.livekit_public_url or calls.livekit_url must be configured")
+    return str(configured).strip()
 
 
 def _livekit_traced_attrs(
@@ -43,9 +75,9 @@ def _livekit_traced_attrs(
     cid = company_id.strip()
     uid = user_id.strip()
     if cid == "":
-        raise ValueError('company_id is required for a traced LiveKit operation.')
+        raise ValueError("company_id is required for a traced LiveKit operation.")
     if uid == "":
-        raise ValueError('user_id is required for a traced LiveKit operation.')
+        raise ValueError("user_id is required for a traced LiveKit operation.")
     return {
         trace_attributes.ATTR_TENANT_COMPANY_ID: cid,
         trace_attributes.ATTR_USER_ID: uid,
@@ -64,10 +96,12 @@ class LiveKitClient:
         api_secret: str,
         billing_service: BillingService,
     ) -> None:
-        if not api_key:
-            raise ValueError('livekit_api_key is not set in configuration')
-        if not api_secret:
-            raise ValueError('livekit_api_secret is not set in configuration')
+        if url.strip() == "":
+            raise ValueError("calls.livekit_url must be configured")
+        if api_key.strip() == "":
+            raise ValueError("livekit_api_key is not set in configuration")
+        if api_secret.strip() == "":
+            raise ValueError("livekit_api_secret is not set in configuration")
         self._url: str = url
         self._api_key: str = api_key
         self._api_secret: str = api_secret
@@ -133,7 +167,7 @@ class LiveKitClient:
     ) -> list[EgressInfo]:
         """Возвращает egress-процессы для комнаты."""
         if room_name == "":
-            raise ValueError('room_name is required for list_egress.')
+            raise ValueError("room_name is required for list_egress.")
         request = ListEgressRequest(room_name=room_name)
         if active is not None:
             request.active = active
@@ -160,17 +194,17 @@ class LiveKitClient:
     ) -> EgressInfo:
         """Запускает room egress и пишет файл сразу в S3."""
         if room_name == "":
-            raise ValueError('room_name is required to start egress.')
+            raise ValueError("room_name is required to start egress.")
         if filepath == "":
-            raise ValueError('filepath is required to start egress.')
+            raise ValueError("filepath is required to start egress.")
         if s3_access_key == "":
-            raise ValueError('s3_access_key is required to start egress.')
+            raise ValueError("s3_access_key is required to start egress.")
         if s3_secret_key == "":
-            raise ValueError('s3_secret_key is required to start egress.')
+            raise ValueError("s3_secret_key is required to start egress.")
         if s3_region == "":
-            raise ValueError('s3_region is required to start egress.')
+            raise ValueError("s3_region is required to start egress.")
         if s3_bucket == "":
-            raise ValueError('s3_bucket is required to start egress.')
+            raise ValueError("s3_bucket is required to start egress.")
 
         s3_upload = S3Upload(
             access_key=s3_access_key,
@@ -239,21 +273,21 @@ class LiveKitClient:
     ) -> EgressInfo:
         """Сегментированный egress одного аудиотрека (микрофон) в S3 для «речи в ленту»."""
         if room_name == "":
-            raise ValueError('room_name is required to start track composite egress.')
+            raise ValueError("room_name is required to start track composite egress.")
         if audio_track_id == "":
-            raise ValueError('audio_track_id is required to start track composite egress.')
+            raise ValueError("audio_track_id is required to start track composite egress.")
         if filepath_prefix == "":
-            raise ValueError('filepath_prefix is required to start track composite egress.')
+            raise ValueError("filepath_prefix is required to start track composite egress.")
         if segment_duration_seconds <= 0:
-            raise ValueError('segment_duration_seconds must be greater than 0.')
+            raise ValueError("segment_duration_seconds must be greater than 0.")
         if s3_access_key == "":
-            raise ValueError('s3_access_key is required to start track composite egress.')
+            raise ValueError("s3_access_key is required to start track composite egress.")
         if s3_secret_key == "":
-            raise ValueError('s3_secret_key is required to start track composite egress.')
+            raise ValueError("s3_secret_key is required to start track composite egress.")
         if s3_region == "":
-            raise ValueError('s3_region is required to start track composite egress.')
+            raise ValueError("s3_region is required to start track composite egress.")
         if s3_bucket == "":
-            raise ValueError('s3_bucket is required to start track composite egress.')
+            raise ValueError("s3_bucket is required to start track composite egress.")
 
         s3_upload = S3Upload(
             access_key=s3_access_key,
@@ -320,7 +354,7 @@ class LiveKitClient:
     ) -> EgressInfo:
         """Останавливает egress-процесс по id."""
         if egress_id == "":
-            raise ValueError('egress_id is required for stop_egress.')
+            raise ValueError("egress_id is required for stop_egress.")
         request = StopEgressRequest(egress_id=egress_id)
         async with traced_operation(
             "livekit.egress.stop",
@@ -350,8 +384,6 @@ class LiveKitClient:
             can_subscribe=True,
         )
         token = (
-            AccessToken(self._api_key, self._api_secret)
-            .with_identity(identity)
-            .with_grants(grants)
+            AccessToken(self._api_key, self._api_secret).with_identity(identity).with_grants(grants)
         )
         return token.to_jwt()

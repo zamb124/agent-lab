@@ -177,12 +177,12 @@ export class SyncChatList extends PlatformElement {
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: pointer;
-                transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
+                transition: color var(--motion-duration-micro);
             }
             .search-scope-btn:hover { color: var(--text-secondary); background: var(--glass-tint-medium); }
             .search-scope-btn.is-active {
                 color: var(--accent);
-                background: var(--glass-solid-subtle);
+                background: var(--accent-subtle);
             }
 
             .body {
@@ -222,7 +222,7 @@ export class SyncChatList extends PlatformElement {
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
-                letter-spacing: 0.06em;
+                letter-spacing: var(--tracking-wide);
             }
 
             .section-content {

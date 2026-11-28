@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from apps.flows.src.services.web_snapshot import BrowserSnapshotDescribe, DuckDuckGoBrowserSearch
 from apps.flows.src.state import ExecutionState
+from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.types import JsonObject
 
 
 class BrowserClient:
     """Поиск ссылок и снимок страницы через MCP browser."""
+
+    def __init__(self, capability_gateway_client: CapabilityGatewayClient) -> None:
+        self._capability_gateway: CapabilityGatewayClient = capability_gateway_client
 
     async def duckduckgo_links(
         self,
@@ -42,6 +46,7 @@ class BrowserClient:
         ingest_source: str = "simple_crawler",
     ) -> str:
         describe = BrowserSnapshotDescribe(
+            self._capability_gateway,
             server_id=server_id,
             navigation_timeout_ms=navigation_timeout_ms,
             ingest_source=ingest_source,
@@ -58,6 +63,7 @@ class BrowserClient:
         ingest_source: str = "simple_crawler",
     ) -> JsonObject:
         describe = BrowserSnapshotDescribe(
+            self._capability_gateway,
             server_id=server_id,
             navigation_timeout_ms=navigation_timeout_ms,
             ingest_source=ingest_source,

@@ -14,6 +14,9 @@ from core.capabilities.tokens import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.clients.documents_client import DocumentsClient
+from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.context import reset_context
 from core.errors.boundary import (
     PlatformAccessDeniedError,
@@ -161,9 +164,18 @@ async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
         first = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         second = await _connect(service, company_id, name="ext-b", bucket="ext-b")
         _ = await service.set_route(company_id, source_kind=None, storage_id=first.storage_id)
+        settings = get_settings()
         chunked = ChunkedUploadService(
             files_route_segment="frontend",
             tree=frontend_di.document_tree_service,
+            redis_client=frontend_di.redis_client,
+            upload_session_ttl_seconds=settings.files.upload_session_ttl_seconds,
+            max_upload_bytes=settings.files.max_upload_bytes,
+            chunk_size_bytes=settings.files.chunk_size_bytes,
+            s3_enabled=settings.s3.enabled,
+            s3_bucket_name=settings.s3.bucket_name,
+            documents_client=DocumentsClient(ServiceClient()),
+            max_source_bytes=settings.guest_runtime.max_source_bytes,
         )
         body = b"chunked-pinned"
         started = await chunked.init_upload(
@@ -397,6 +409,7 @@ async def test_call_recording_egress_pins_storage_id(frontend_di):
             raw_original_name="call.mp4",
             raw_storage_url=f"{_EXT}/{key}",
             storage_id=pinned.storage_id,
+            s3=get_settings().s3,
         )
         stored = await FileRecord.objects.filter(company_id=company_id, original_name="call.mp4").all()
         assert len(stored) == 1

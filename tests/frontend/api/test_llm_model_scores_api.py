@@ -7,7 +7,7 @@ from httpx2 import AsyncClient
 from core.ai.models import AIModelRecord, LLMModelScore
 from core.ai.provider_error import AIProviderErrorClass
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
-from core.clients.llm.candidate_cooldown import cooldown_redis_key, set_candidate_cooldown
+from core.clients.llm.candidate_cooldown import CandidateCooldownStore, cooldown_redis_key
 from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -58,7 +58,7 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
             supported_parameters=("tools",),
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Unit Test 80B"},
+            payload={"name": "Unit Test 80B"},
         )
     )
     payload = {
@@ -230,7 +230,7 @@ async def test_llm_model_scores_list_reads_redis_cooldown(
             supported_parameters=("tools",),
             is_free=True,
             free_reason="zero_price_catalog",
-            raw={"name": "Cooldown Unit"},
+            payload={"name": "Cooldown Unit"},
         )
     )
     upsert_response = await frontend_client.put(
@@ -257,9 +257,10 @@ async def test_llm_model_scores_list_reads_redis_cooldown(
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     response = httpx2.Response(429, text="rate limited by provider", request=request)
     http_error = httpx2.HTTPStatusError("429", request=request, response=response)
-    for candidate in configs:
-        await set_candidate_cooldown(candidate, 40, error=http_error)
     redis = RedisClient(settings.database.redis_url)
+    cooldowns = CandidateCooldownStore(redis)
+    for candidate in configs:
+        await cooldowns.set_cooldown(candidate, 40, error=http_error)
     try:
         list_response = await frontend_client.get(
             "/frontend/api/platform/llm-model-scores",

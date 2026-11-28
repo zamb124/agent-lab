@@ -47,9 +47,10 @@ async def sync_list_messages(
     after: str | None = None,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().list_messages(
+    return await sync_client.list_messages(
         channel_id, limit=limit, before=before, after=after
     )
 
@@ -74,9 +75,10 @@ async def sync_send_message(
     mentioned_user_ids: list[str] | None = None,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().send_message(
+    return await sync_client.send_message(
         channel_id,
         text=text,
         thread_id=thread_id,
@@ -100,9 +102,10 @@ async def sync_edit_message(
     text: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().edit_message(channel_id, message_id=message_id, text=text)
+    return await sync_client.edit_message(channel_id, message_id=message_id, text=text)
 
 
 @tool(
@@ -119,9 +122,10 @@ async def sync_delete_message(
     message_id: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().delete_message(channel_id, message_id=message_id)
+    return await sync_client.delete_message(channel_id, message_id=message_id)
 
 
 @tool(
@@ -140,9 +144,10 @@ async def sync_react_message(
     emoji: str | None = None,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().react_message(channel_id, message_id=message_id, emoji=emoji)
+    return await sync_client.react_message(channel_id, message_id=message_id, emoji=emoji)
 
 
 @tool(
@@ -160,6 +165,7 @@ async def sync_mark_message_read(
     message_id: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().mark_message_read(channel_id, message_id=message_id)
+    return await sync_client.mark_message_read(channel_id, message_id=message_id)

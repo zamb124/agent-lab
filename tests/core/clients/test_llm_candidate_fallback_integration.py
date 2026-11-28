@@ -35,7 +35,6 @@ from core.ai.llm_config import LLMCallConfig
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
 from core.ai.runtime import should_use_platform_default_free_pool
 from core.clients.llm.client import LLMClient
-from core.clients.llm.runtime import create_llm_transport_client as create_transport_llm_client
 from core.config import BaseSettings, get_settings, set_settings
 from core.config.models import (
     LLMConfig,
@@ -47,6 +46,7 @@ from core.config.models import (
 )
 from core.llm_context import LLMContextBudget, LLMContextProfile, LLMContextRetrievalPolicy
 from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.llm_runtime import make_test_cooldowns, make_test_llm_client_factory
 
 
 @dataclass(frozen=True)
@@ -226,6 +226,7 @@ def _candidate(
 def _client_for(server: _OpenAICompatibleTestServer, candidates: list[LLMCallConfig]) -> LLMClient:
     return LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
         model=candidates[0].model,
         api_key=candidates[0].api_key,
         base_url=candidates[0].base_url,
@@ -689,6 +690,7 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_tools() -> N
         )
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=str(candidate.model),
             api_key=str(candidate.api_key),
             base_url=candidate.base_url,
@@ -789,7 +791,7 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(
+            client = make_test_llm_client_factory().create(
                 model_name="openrouter/primary",
                 fallback_models=[
                     {
@@ -803,8 +805,7 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
                         "top_p": 0.8,
                         "extra_request_headers": {"X-Fallback": "openai"},
                     },
-                ],
-        billing_service=make_test_billing_service(),
+                ]
     )
     finally:
         set_settings(original_settings)
@@ -864,7 +865,7 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(billing_service=make_test_billing_service())
+            client = make_test_llm_client_factory().create()
     finally:
         set_settings(original_settings)
 
@@ -908,8 +909,7 @@ def test_create_transport_llm_client_default_pool_can_disable_paid_fallback_for_
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(allow_platform_paid_fallback=False,
-        billing_service=make_test_billing_service())
+            client = make_test_llm_client_factory().create(allow_platform_paid_fallback=False)
     finally:
         set_settings(original_settings)
 
@@ -955,11 +955,10 @@ def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy()
             settings=settings,
         ) is True
         with _production_llm_env():
-            client = create_transport_llm_client(
+            client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
-                allow_platform_paid_fallback=False,
-        billing_service=make_test_billing_service(),
+                allow_platform_paid_fallback=False
     )
     finally:
         set_settings(original_settings)
@@ -999,8 +998,7 @@ def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_ro
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(allow_platform_paid_fallback=False,
-        billing_service=make_test_billing_service())
+            client = make_test_llm_client_factory().create(allow_platform_paid_fallback=False)
     finally:
         set_settings(original_settings)
 
@@ -1029,11 +1027,10 @@ def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(
+            client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name="openrouter:qwen/qwen3-coder:free",
-                allow_platform_paid_fallback=False,
-        billing_service=make_test_billing_service(),
+                allow_platform_paid_fallback=False
     )
     finally:
         set_settings(original_settings)
@@ -1064,7 +1061,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
     try:
         set_settings(settings)
         with _production_llm_env():
-            client = create_transport_llm_client(
+            client = make_test_llm_client_factory().create(
                 provider="openrouter",
                 model_name="primary/model",
                 fallback_models=[
@@ -1072,8 +1069,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
                         provider=LINNEX_LLM_PROVIDER,
                         model=LINNEX_LLM_AUTO_MODEL,
                     )
-                ],
-        billing_service=make_test_billing_service(),
+                ]
     )
     finally:
         set_settings(original_settings)
@@ -1191,6 +1187,7 @@ async def test_all_free_fail_then_paid_succeeds(unique_id: str) -> None:
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=free_model,
             api_key="test-key",
             base_url=server.base_url,
@@ -1226,6 +1223,7 @@ async def test_all_free_and_paid_fail_raises_last_http_error(unique_id: str) -> 
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=free_model,
             api_key="test-key",
             base_url=server.base_url,
@@ -1262,6 +1260,7 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_files() -> N
         )
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=str(candidate.model),
             api_key=str(candidate.api_key),
             base_url=candidate.base_url,
@@ -1305,6 +1304,7 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_response_for
         )
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=str(candidate.model),
             api_key=str(candidate.api_key),
             base_url=candidate.base_url,
@@ -1339,6 +1339,7 @@ async def test_paid_fallback_used_when_free_has_no_tools() -> None:
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="free-no-tools",
             api_key="test-key",
             base_url=server.base_url,
@@ -1382,6 +1383,7 @@ async def test_paid_without_tools_does_not_guess() -> None:
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="free-no-tools",
             api_key="test-key",
             base_url=server.base_url,
@@ -1425,6 +1427,7 @@ async def test_authored_fallback_used_when_free_has_no_tools() -> None:
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="free-no-tools",
             api_key="test-key",
             base_url=server.base_url,
@@ -1465,6 +1468,7 @@ async def test_explicit_byok_without_tools_uses_first_candidate() -> None:
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="byok-no-tools",
             api_key="test-key",
             base_url=server.base_url,
@@ -1493,6 +1497,7 @@ async def test_explicit_byok_without_tools_uses_first_candidate() -> None:
 async def test_empty_candidates_platform_pool_without_paid_raises() -> None:
     client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
         model="unused",
         api_key="test-key",
         base_url="https://example.invalid/v1",
@@ -1521,6 +1526,7 @@ async def test_filter_then_cap_keeps_tool_capable_platform_free_beyond_global_ra
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="no-tools-0",
             api_key="test-key",
             base_url=server.base_url,
@@ -1572,6 +1578,7 @@ async def test_filter_then_cap_keeps_file_capable_platform_free_beyond_global_ra
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="text-0",
             api_key="test-key",
             base_url=server.base_url,
@@ -1631,6 +1638,7 @@ async def test_filter_then_cap_keeps_json_capable_platform_free_beyond_global_ra
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="plain-0",
             api_key="test-key",
             base_url=server.base_url,
@@ -1688,6 +1696,7 @@ async def test_filter_then_cap_limits_matching_platform_free_candidates() -> Non
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model="tools-0",
             api_key="test-key",
             base_url=server.base_url,
@@ -1789,6 +1798,7 @@ async def test_stream_uses_redis_cooldown_and_retry_after(unique_id: str) -> Non
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=fail_model,
             api_key="test-key",
             base_url=server.base_url,
@@ -1835,6 +1845,7 @@ async def test_stream_uses_redis_cooldown_and_http_date_retry_after(unique_id: s
     try:
         client = LLMClient(
         billing_service=make_test_billing_service(),
+        cooldowns=make_test_cooldowns(),
             model=fail_model,
             api_key="test-key",
             base_url=server.base_url,

@@ -57,7 +57,7 @@ export class PlatformMetricCard extends PlatformElement {
                 line-height: 1.35;
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.04em;
+                letter-spacing: var(--tracking-wide);
                 display: -webkit-box;
                 -webkit-box-orient: vertical;
                 -webkit-line-clamp: 2;
@@ -76,8 +76,11 @@ export class PlatformMetricCard extends PlatformElement {
                 color: var(--text-primary);
             }
             .refresh-indicator {
-                width: 6px;
-                height: 6px;
+                position: absolute;
+                top: var(--space-3);
+                right: var(--space-3);
+                width: var(--space-2);
+                height: var(--space-2);
                 border-radius: var(--radius-full);
                 background: var(--accent);
                 opacity: 0;

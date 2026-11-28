@@ -13,9 +13,9 @@ from apps.frontend.seo.analytics import (
 
 def test_surface_marketing_pages() -> None:
     assert surface_of("/") == "page"
-    assert surface_of("/products/rag") == "page"
+    assert surface_of("/products/documents") == "page"
     assert surface_of("/en") == "page"
-    assert surface_of("/en/products/rag") == "page"
+    assert surface_of("/en/products/documents") == "page"
     assert surface_of("roadmap/") == "page"
 
 
@@ -45,9 +45,9 @@ def test_surface_non_public() -> None:
 
 
 def test_locale() -> None:
-    assert locale_of("/en/products/rag") == "en"
+    assert locale_of("/en/products/documents") == "en"
     assert locale_of("/en") == "en"
-    assert locale_of("/products/rag") == "ru"
+    assert locale_of("/products/documents") == "ru"
 
 
 def test_classify_ua_bots() -> None:

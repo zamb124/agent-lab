@@ -15,7 +15,7 @@ def test_layout_then_assemble_restores_prompt_and_code(tmp_path: Path) -> None:
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "prompt": "Hello\nworld\n",
                 "language": "python",
                 "code": "async def run(args, state):\n    return state\n",

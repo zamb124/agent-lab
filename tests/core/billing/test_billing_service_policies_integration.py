@@ -6,18 +6,18 @@ BillingService: can_use_resource, stats, reset_monthly_billing, ошибки mer
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from core.billing.default_settlement_rules import default_settlement_rules_document
 from core.billing.service import (
-    STORAGE_SETTLEMENT_RULES_JSON,
     BillingService,
-    company_resource_prices_storage_key,
-    company_settlement_rules_storage_key,
 )
 from core.models.billing_models import DEFAULT_TARIFF_PRICES, UsageRecord, UsageType
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.billing_settlement_rules import (
+    PLATFORM_SETTLEMENT_RULES_ID,
+    BillingSettlementRules,
+)
 from core.models.identity_models import Company, User
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
@@ -70,7 +70,6 @@ async def test_can_use_resource_insufficient_balance(frontend_di, unique_id, sys
     billing = BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices={"llm": {"*": 9999.0}},
-        shared_storage=None,
     )
     cid = f"poor_{unique_id}"
     company = Company(
@@ -106,12 +105,11 @@ async def test_can_use_resource_monthly_budget_block(frontend_di, unique_id, sys
     await Company.set(company)
     user = await User.get(system_user_id)
     assert user is not None
-    key = company_resource_prices_storage_key(cid)
-    await frontend_di.shared_storage.set(key, json.dumps({"llm": {"*": 10.0}}), force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {"llm": {"*": 10.0}})
     ok, reason = await billing.can_use_resource(user, company, "llm:x", quantity=1)
     assert ok is False
     assert "лимит" in reason.lower() or "Превышен" in reason
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio
@@ -137,41 +135,10 @@ async def test_tool_billing_category_always_zero_even_with_storage_override(
         balance=0.0,
     )
     await Company.set(company)
-    key = company_resource_prices_storage_key(cid)
-    await frontend_di.shared_storage.set(key, json.dumps({"tool": {"*": 10.0}}), force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {"tool": {"*": 10.0}})
     unit = await billing.get_resource_cost_for_company(company, "tool:calc")
     assert unit == 0.0
-    await frontend_di.shared_storage.delete(key, force_global=True)
-
-
-def test_merge_resource_base_price_override_invalid_json_raises() -> None:
-    """Невалидный override валится на parse (общий путь global и company merge).
-
-    Без записи глобального ключа: невалидный billing:resource_base_prices_json
-    в shared storage ломал бы параллельные тесты, читающие effective-прайс."""
-    from core.billing.service import _merge_resource_base_price_override
-
-    with pytest.raises(ValueError, match="must be a JSON object"):
-        _merge_resource_base_price_override(
-            {"llm": {"*": 1.0}},
-            '"not-an-object"',
-            "billing:resource_base_prices_json",
-        )
-
-
-@pytest.mark.asyncio
-async def test_get_effective_resource_base_prices_for_company_invalid_override_raises(
-    frontend_di, unique_id
-) -> None:
-    billing = frontend_di.billing_service
-    cid = f"badov_{unique_id}"
-    key = company_resource_prices_storage_key(cid)
-    await frontend_di.shared_storage.set(key, "[]", force_global=True)
-    try:
-        with pytest.raises(ValueError, match="must be a JSON object"):
-            await billing.get_effective_resource_base_prices_for_company(cid)
-    finally:
-        await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {})
 
 
 def test_parse_settlement_rules_invalid_root_raises() -> None:
@@ -268,20 +235,17 @@ async def test_load_settlement_rules_empty_company_json_materializes_code_defaul
         current_month_spent=0.0,
     )
     await Company.set(company)
-    ckey = company_settlement_rules_storage_key(cid)
-    prev = await frontend_di.shared_storage.get(ckey, force_global=True)
+    await BillingSettlementRules.save_document(cid, cid, {})
     try:
-        await frontend_di.shared_storage.set(ckey, "{}", force_global=True)
         doc = await billing.load_settlement_rules_document_for_company(cid)
         assert len(doc.rules) >= 1
-        raw_after = await frontend_di.shared_storage.get(ckey, force_global=True)
-        assert raw_after is not None
-        assert len(json.loads(raw_after).get("rules", [])) >= 1
+        stored = await BillingSettlementRules.for_scope(cid)
+        assert stored is not None
+        rules = stored.document.get("rules")
+        assert isinstance(rules, list)
+        assert len(rules) >= 1
     finally:
-        if prev is not None:
-            await frontend_di.shared_storage.set(ckey, prev, force_global=True)
-        else:
-            await frontend_di.shared_storage.delete(ckey, force_global=True)
+        _ = await BillingSettlementRules.delete_by_id(cid)
 
 
 @pytest.mark.asyncio
@@ -301,8 +265,7 @@ async def test_load_settlement_rules_for_company_ignores_legacy_global_json(
         current_month_spent=0.0,
     )
     await Company.set(company)
-    ckey = company_settlement_rules_storage_key(cid)
-    await frontend_di.shared_storage.delete(ckey, force_global=True)
+    _ = await BillingSettlementRules.delete_by_id(cid)
     global_doc = {
         "version": 1,
         "application_mode": "first_win",
@@ -317,25 +280,25 @@ async def test_load_settlement_rules_for_company_ignores_legacy_global_json(
         ],
     }
     expected_n = len(default_settlement_rules_document().rules)
-    prev_global = await frontend_di.shared_storage.get(STORAGE_SETTLEMENT_RULES_JSON, force_global=True)
+    prev_global = await BillingSettlementRules.for_scope(PLATFORM_SETTLEMENT_RULES_ID)
     try:
-        await frontend_di.shared_storage.set(
-            STORAGE_SETTLEMENT_RULES_JSON,
-            json.dumps(global_doc),
-            force_global=True,
-        )
+        await BillingSettlementRules.save_document(PLATFORM_SETTLEMENT_RULES_ID, "", global_doc)
         doc = await billing.load_settlement_rules_document_for_company(cid)
         assert len(doc.rules) == expected_n
         assert doc.rules[0].rule_id != f"g_{unique_id}"
-        raw_co = await frontend_di.shared_storage.get(ckey, force_global=True)
-        assert raw_co is not None
-        stored_ids = {r["rule_id"] for r in json.loads(raw_co)["rules"]}
+        stored = await BillingSettlementRules.for_scope(cid)
+        assert stored is not None
+        rules = stored.document.get("rules")
+        assert isinstance(rules, list)
+        stored_ids = {rule["rule_id"] for rule in rules if isinstance(rule, dict)}
         assert f"g_{unique_id}" not in stored_ids
     finally:
-        await frontend_di.shared_storage.delete(ckey, force_global=True)
-        if prev_global is not None:
-            await frontend_di.shared_storage.set(
-                STORAGE_SETTLEMENT_RULES_JSON, prev_global, force_global=True
-            )
+        _ = await BillingSettlementRules.delete_by_id(cid)
+        if prev_global is None:
+            _ = await BillingSettlementRules.delete_by_id(PLATFORM_SETTLEMENT_RULES_ID)
         else:
-            await frontend_di.shared_storage.delete(STORAGE_SETTLEMENT_RULES_JSON, force_global=True)
+            await BillingSettlementRules.save_document(
+                PLATFORM_SETTLEMENT_RULES_ID,
+                prev_global.company_id,
+                prev_global.document,
+            )

@@ -149,7 +149,7 @@ class ResourceDefinition(CompanyScopedModel):
         unique_together: list[tuple[str, str]] = [("company_id", "resource_id")]
 
     resource_id: str = DbField(min_length=1, db_index=True, description="Уникальный ID ресурса")
-    type: ResourceType = DbField(description="Тип ресурса")
+    resource_type: ResourceType = DbField(description="Тип ресурса")
     config: JsonObject = DbField(db_type="JSONB", description="Конфигурация ресурса")
     company_id: str = DbField(default="", db_index=True)
     resource_row_id: str = DbField(default="", db_pk=True, db_type="TEXT")
@@ -215,13 +215,13 @@ class ResourceDefinition(CompanyScopedModel):
 
     def get_typed_config(self) -> ResourceConfigUnion:
         """Возвращает типизированный конфиг."""
-        return parse_typed_resource_config(self.type, self.config)
+        return parse_typed_resource_config(self.resource_type, self.config)
 
 
 class ResourceListPayload(StrictBaseModel):
     limit: int = Field(default=200, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
-    type: ResourceType | None = None
+    resource_type: ResourceType | None = None
 
 
 class ResourceIdPayload(StrictBaseModel):
@@ -269,17 +269,17 @@ class ResourceReference(BaseModel):
     Ссылка на ресурс в FlowConfig/NodeConfig.
 
     Может быть:
-    1. Inline - type + config (полное определение)
+    1. Inline - resource_type + config (полное определение)
     2. Reference - resource_id (ссылка на shared ресурс из БД)
     3. Reference с override - resource_id + config (ссылка + переопределение)
 
     Примеры:
-    - Inline: {"type": "llm", "config": {"provider": "openrouter", "model": "..."}}
+    - Inline: {"resource_type": "llm", "config": {"provider": "openrouter", "model": "..."}}
     - Reference: {"resource_id": "company_llm"}
     - Override: {"resource_id": "gpt4", "config": {"temperature": 0.3}}
     """
 
-    type: ResourceType | None = Field(default=None, description="Тип ресурса (для inline)")
+    resource_type: ResourceType | None = Field(default=None, description="Тип ресурса (для inline)")
     resource_id: str | None = Field(default=None, description="ID shared ресурса из БД")
     config: JsonObject | None = Field(default=None, description="Конфигурация или override")
     name: str | None = Field(default=None)
@@ -300,19 +300,21 @@ class ResourceReference(BaseModel):
 
     @model_validator(mode="after")
     def validate_reference_or_inline(self) -> "ResourceReference":
-        """Проверяет что указан либо type (inline), либо resource_id (reference)."""
-        if self.type is None and self.resource_id is None:
-            raise ValueError("ResourceReference must have either 'type' (inline) or 'resource_id' (reference)")
-        if self.type is not None and self.resource_id is not None:
-            raise ValueError("ResourceReference cannot have both 'type' and 'resource_id'")
-        if self.type is not None and self.config is None:
+        """Проверяет что указан либо resource_type (inline), либо resource_id (reference)."""
+        if self.resource_type is None and self.resource_id is None:
+            raise ValueError(
+                "ResourceReference must have either 'resource_type' (inline) or 'resource_id' (reference)"
+            )
+        if self.resource_type is not None and self.resource_id is not None:
+            raise ValueError("ResourceReference cannot have both 'resource_type' and 'resource_id'")
+        if self.resource_type is not None and self.config is None:
             raise ValueError("Inline ResourceReference must have 'config'")
         return self
 
     @property
     def is_inline(self) -> bool:
         """True если это inline ресурс."""
-        return self.type is not None
+        return self.resource_type is not None
 
     @property
     def is_reference(self) -> bool:

@@ -49,10 +49,8 @@ CellValue = str | int | float | bool | None
 class DocumentsClient:
     """REST client for office documents; namespace from context via X-Platform-Namespace."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     def _ns_headers(self) -> dict[str, str]:
         return {NAMESPACE_HEADER: resolve_namespace_or_raise()}
@@ -587,7 +585,7 @@ class DocumentsClient:
                 kwargs["budget"] = budget
             args = DocumentsReadArgs.model_validate(kwargs)
         resolved_file = args.file_id.strip()
-        files_client = FilesClient(service="office")
+        files_client = FilesClient(self._http, service="office")
         record = await files_client.get_record(resolved_file)
         title = record.original_name
         content_type = record.content_type

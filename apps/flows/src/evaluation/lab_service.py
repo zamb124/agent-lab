@@ -156,8 +156,7 @@ from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import coerce_usage_token_count, get_part_text, part_has_text
 from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model, create_llm_client_from_call_config
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
 from core.clients.llm import LLMClient, MockLLM
 from core.context import get_context, require_active_company
 from core.errors.boundary import PlatformNotFoundError
@@ -338,14 +337,14 @@ class EvaluationLabService:
         workflow_runtime: DurableWorkflowRuntime,
         tool_registry: ToolRegistry,
         node_constructor: NodeConstructor,
-        billing_service: BillingService,
+        llm_runtime: LLMRuntime,
     ):
         self._flow_factory: FlowFactory = flow_factory
         self._node_registry: NodeRegistry = node_registry
         self._workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self._tool_registry: ToolRegistry = tool_registry
         self._node_constructor: NodeConstructor = node_constructor
-        self._billing_service: BillingService = billing_service
+        self._llm_runtime: LLMRuntime = llm_runtime
         self._event_locks: dict[str, asyncio.Lock] = {}
 
     async def create_suite(self, request: EvaluationSuiteCreateRequest) -> EvaluationSuite:
@@ -867,8 +866,7 @@ class EvaluationLabService:
             pass_threshold=request.pass_threshold,
             created_at=_utc_now(),
         )
-        _ = await EvaluationRubricVersion.set(version)
-        return version
+        return await EvaluationRubricVersion.create(version)
 
     async def list_rubric_versions(self, rubric_id: str) -> list[EvaluationRubricVersion]:
         _ = await self._require_rubric(rubric_id)
@@ -1551,19 +1549,19 @@ class EvaluationLabService:
                 self._trace_span(span)
                 for span in await Span.list_for_trace_by_start_time_asc(case_run.trace_id)
             ]
-        workflow_records, _ = await self._workflow_runtime.get_state_history(
+        workflow_records = await self._workflow_runtime.get_state_history(
             case_run.session_id,
             limit=1000,
         )
-        workflow_events = [self._workflow_event(record) for record in workflow_records]
-        node_steps = self._trace_node_steps(workflow_records)
+        workflow_events = [self._workflow_event(record) for record in workflow_records.items]
+        node_steps = self._trace_node_steps(workflow_records.items)
         return EvaluationCaseRunTrace(
             case_run=case_run,
             spans=spans,
             workflow_events=workflow_events,
             node_steps=node_steps,
-            tool_calls=self._trace_tool_calls(workflow_records),
-            state_diffs=self._trace_state_diffs(workflow_records),
+            tool_calls=self._trace_tool_calls(workflow_records.items),
+            state_diffs=self._trace_state_diffs(workflow_records.items),
         )
 
     async def create_monitor(
@@ -1651,7 +1649,7 @@ class EvaluationLabService:
         if monitor.state != EvaluationMonitorState.ACTIVE:
             raise EvaluationMonitorNotActive(str(monitor.state))
         limit = min(request.limit, monitor.max_traces_per_sample)
-        traces, _ = await Span.trace_group_page_by_start_time_desc_and_span_count(
+        page = await Span.trace_group_page_by_latest_start_time_desc(
             user_id=monitor.filter.user_id,
             session_id=monitor.filter.session_id,
             flow_id=monitor.flow_id,
@@ -1661,7 +1659,7 @@ class EvaluationLabService:
             offset=0,
         )
         observations: list[EvaluationMonitorObservation] = []
-        for trace in traces:
+        for trace in page.items:
             if not self._monitor_trace_is_sampled(trace.trace_id, monitor.sampling_rate):
                 continue
             observation = self._monitor_observation(monitor, trace)
@@ -2468,12 +2466,12 @@ class EvaluationLabService:
         check: EvaluationCheckTraceAssertion,
         state: ExecutionState,
     ) -> CheckOutcome:
-        records, _ = await self._workflow_runtime.get_state_history(
+        records = await self._workflow_runtime.get_state_history(
             state.session_id,
             limit=1000,
         )
         passed = False
-        for record in records:
+        for record in records.items:
             payload = record.payload
             if check.assertion == EvaluationTraceAssertion.NODE_COMPLETED:
                 if isinstance(payload, NodeCompletedPayload) and payload.node_id == check.value:
@@ -2782,7 +2780,7 @@ class EvaluationLabService:
                 event_type=WorkflowEventType.node_scheduled,
                 payload=NodeScheduledPayload(
                     node_id=node_config.node_id,
-                    node_type=node_config.type.value,
+                    node_type=node_config.node_type.value,
                     current_nodes=[node_config.node_id],
                 ),
             )
@@ -2799,7 +2797,7 @@ class EvaluationLabService:
                 event_type=WorkflowEventType.node_write_recorded,
                 payload=NodeWriteRecordedPayload(
                     node_id=node_config.node_id,
-                    node_type=node_config.type.value,
+                    node_type=node_config.node_type.value,
                     state_delta=build_state_delta(before_state, result_state),
                 ),
             )
@@ -2809,7 +2807,7 @@ class EvaluationLabService:
                 event_type=WorkflowEventType.node_completed,
                 payload=NodeCompletedPayload(
                     node_id=node_config.node_id,
-                    node_type=node_config.type.value,
+                    node_type=node_config.node_type.value,
                 ),
             )
             return result_state
@@ -3904,9 +3902,8 @@ class EvaluationLabService:
             company_resolved = resolve_ai_model(capability, include_platform_default=False)
             if node_config.llm is not None or company_resolved is not None:
                 effective: EffectiveLLMConfig = resolve_effective_llm_config_for_node(node_config)
-                return create_llm_client_from_call_config(
+                return self._llm_runtime.client_from_call_config(
                     effective.config,
-                    billing_service=self._billing_service,
                     variables=state.variables if state is not None else None,
                     fallback_models=effective.config.fallback_models,
                     cost_origin=effective.cost_origin,
@@ -3918,9 +3915,7 @@ class EvaluationLabService:
         )
         if resolved is None:
             raise EvaluationLabValidationError("evaluation LLM is not available")
-        return create_llm_client_from_ai_model(
-            resolved, billing_service=self._billing_service
-        )
+        return self._llm_runtime.client_from_ai_model(resolved)
 
     async def _judge_pairwise_with_llm(
         self,

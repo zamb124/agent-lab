@@ -499,6 +499,10 @@ export class PlatformMailModal extends PlatformModal {
                 min-height: 0;
                 overflow: auto;
             }
+            .folder-reorder-status {
+                padding: 0 var(--space-3);
+                color: var(--text-tertiary);
+            }
             .folder-insert-gap {
                 height: 4px;
                 margin: 0 var(--space-2);
@@ -1964,9 +1968,13 @@ export class PlatformMailModal extends PlatformModal {
     }
 
     _toastErr(event: PlatformEvent): void {
-        const message = isPlainRecord(event.payload) && typeof event.payload.message === 'string'
+        const payloadMessage = isPlainRecord(event.payload) && typeof event.payload.message === 'string'
             ? event.payload.message
             : '';
+        const message = payloadMessage.length > 0 ? payloadMessage : this._mailSelect.value.errorMessage;
+        if (message === null || message.length === 0) {
+            throw new Error(`platform-mail-modal: failure message required for ${event.type}`);
+        }
         this.toast('err_generic', { type: 'error', vars: { message } });
     }
 
@@ -3788,7 +3796,9 @@ export class PlatformMailModal extends PlatformModal {
 
     _renderNav(mail: MailState, active: MailBindingRecord | null) {
         const upcoming = this._upcomingEvents();
-        const selectableFolders = mail.folders.filter((folder) => folder.selectable !== false);
+        const pendingOrder = mail.pendingFolderOrder;
+        const folderSource = pendingOrder === null ? mail.folders : pendingOrder.folders;
+        const selectableFolders = folderSource.filter((folder) => folder.selectable !== false);
         const missingRoles = mail.missingStandardRoles;
         return html`
             <nav class="mail-nav">
@@ -3801,7 +3811,10 @@ export class PlatformMailModal extends PlatformModal {
                     ${this.t('compose_new')}
                 </platform-button>
                 <div class="nav-section-title">${this.t('folders_section')}</div>
-                <div class="nav-folders">
+                <div class="nav-folders" aria-busy=${pendingOrder === null ? 'false' : 'true'}>
+                    ${pendingOrder === null
+                        ? nothing
+                        : html`<div class="folder-reorder-status" role="status">${this.t('folders_reorder_pending')}</div>`}
                     ${selectableFolders.length === 0
                         ? html`<div class="empty empty-nav">${this.t('empty_folders')}</div>`
                         : html`

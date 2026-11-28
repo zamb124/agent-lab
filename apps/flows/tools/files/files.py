@@ -206,14 +206,13 @@ async def read_file(
     max_nested: int = MAX_NESTED_DEFAULT,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     all_files = state.files
     if not all_files:
         raise ValueError("No files to read")
 
-    resolved_compression = (
-        compression if compression is not None else CompressionMode.NEVER
-    )
+    resolved_compression = compression if compression is not None else CompressionMode.NEVER
     if names:
         file_refs, errors = _resolve_file_refs_for_read(state, names)
         resolved_names = names
@@ -245,8 +244,7 @@ async def read_file(
     if not file_refs and errors:
         raise ValueError(
             "; ".join(
-                err.error if err.error else f"File '{err.file_name}' not found"
-                for err in errors
+                err.error if err.error else f"File '{err.file_name}' not found" for err in errors
             )
         )
     if not file_refs:
@@ -267,7 +265,7 @@ async def read_file(
         state,
         allowed_capabilities=["files.read"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.read",
@@ -304,6 +302,7 @@ async def create_file(
     content_mode: Literal["auto", "markdown", "base64", "raw"] = "auto",
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     """Создаёт файл в хранилище через capability files.create. Подробное описание и примеры JSON — в description tool (см. _CREATE_FILE_TOOL_DESCRIPTION)."""
     name = original_name.strip()
@@ -318,7 +317,7 @@ async def create_file(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
@@ -367,13 +366,14 @@ async def replace_file(
     content_mode: Literal["auto", "markdown", "base64", "raw"] = "raw",
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.replace"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.replace",
@@ -395,8 +395,8 @@ class EditFileArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
     file_id: str = Field(..., min_length=1, description="ID текстового файла.")
-    old_string: str = Field(..., min_length=1, description="Точный фрагмент для замены.")
-    new_string: str = Field(..., description="Новый фрагмент. Может быть пустым.")
+    search_text: str = Field(..., min_length=1, description="Точный фрагмент для замены.")
+    replacement_text: str = Field(..., description="Новый фрагмент. Может быть пустым.")
     replace_all: bool = Field(
         default=False,
         description="Заменить все вхождения. Без флага требуется ровно одно.",
@@ -415,25 +415,26 @@ class EditFileArgs(BaseModel):
 )
 async def edit_file(
     file_id: str,
-    old_string: str,
-    new_string: str,
+    search_text: str,
+    replacement_text: str,
     replace_all: bool = False,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.edit"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.edit",
             kwargs={
                 "file_id": file_id,
-                "old_string": old_string,
-                "new_string": new_string,
+                "search_text": search_text,
+                "replacement_text": replacement_text,
                 "replace_all": replace_all,
             },
         ),
@@ -454,8 +455,7 @@ class ListFilesArgs(BaseModel):
 @tool(
     name="list_files",
     description=(
-        "Список живых файлов компании, которые пользователь может читать. "
-        "Чужие компании не видны."
+        "Список живых файлов компании, которые пользователь может читать. Чужие компании не видны."
     ),
     tags=["files"],
     parameters_model=ListFilesArgs,
@@ -466,13 +466,14 @@ async def list_files(
     limit: int = 50,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.list"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.list",
@@ -504,13 +505,14 @@ async def glob_files(
     limit: int = 50,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.glob"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.glob",
@@ -549,6 +551,7 @@ async def grep_files(
     limit: int = 50,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     if glob == "":
         raise ValueError("glob must be a non-empty string")
@@ -560,7 +563,7 @@ async def grep_files(
     kwargs: JsonObject = {"pattern": pattern, "name": name, "limit": limit}
     if glob is not None:
         kwargs["glob"] = glob
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.grep",
@@ -580,13 +583,15 @@ async def grep_files(
     parameters_model=DeleteFileArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def delete_file(file_id: str, *, state: ExecutionState) -> JsonObject:
+async def delete_file(
+    file_id: str, *, state: ExecutionState, capability_gateway_client: CapabilityGatewayClient
+) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.delete"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.delete",
@@ -603,7 +608,7 @@ class LocateImageRegionsArgs(StrictBaseModel):
     sections: JsonArray = Field(
         ...,
         description=(
-            "Секции: у item.photo={file_id,page} NanoBanana вырежет фото с этой страницы; "
+            "Секции: у item.photo={file_id,page} image edit вырежет фото с этой страницы; "
             "photo=null — пропуск. Промпт — crop_prompt_template caller'а."
         ),
     )
@@ -611,7 +616,7 @@ class LocateImageRegionsArgs(StrictBaseModel):
         ...,
         min_length=1,
         description=(
-            "Шаблон промпта NanoBanana crop. Плейсхолдеры: {name}, {page}, {ingredients}."
+            "Шаблон промпта image edit. Плейсхолдеры: {name}, {page}, {ingredients}."
         ),
     )
     studio_prompt_template: str = Field(
@@ -650,7 +655,7 @@ class MaterializeImageRegionsArgs(StrictBaseModel):
 @tool(
     name="files_locate_image_regions",
     description=(
-        "Crop dish photos via NanoBanana (Google generateContent, nano_banana.model). "
+        "Crop dish photos via image edit (resolved image_edit model). "
         "Each item.photo must be {file_id, page} of the source page that contains the dish; "
         "photo=null skips. Prompt text is crop_prompt_template from the caller "
         "(placeholders {name}, {page}, {ingredients}); optional studio_prompt_template "
@@ -669,6 +674,7 @@ async def files_locate_image_regions(
     crop_prompt_template: str,
     studio_prompt_template: str = "",
     include_bytes_b64: bool = False,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     _ = require_json_array(sections, "files_locate_image_regions.sections")
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
@@ -676,7 +682,7 @@ async def files_locate_image_regions(
         state,
         allowed_capabilities=["files.locate_image_regions"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.locate_image_regions",
@@ -711,6 +717,7 @@ async def files_materialize_image_regions(
     sections: JsonArray,
     attachment_file_ids: list[str] | None = None,
     include_bytes_b64: bool = False,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonObject:
     _ = require_json_array(sections, "files_materialize_image_regions.sections")
     ids = attachment_file_ids if attachment_file_ids is not None else []
@@ -719,7 +726,7 @@ async def files_materialize_image_regions(
         state,
         allowed_capabilities=["files.materialize_image_regions"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.materialize_image_regions",

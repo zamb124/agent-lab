@@ -18,7 +18,7 @@ alwaysApply: false
 - Invite JWT — `InviteTokenData`, `InviteTokenService` (`core/utils/invite_tokens.py`): отдельный тип токена, не сессионный `TokenData`. Поля: `typ="invite"`, `aud="invite"`, `company_id`, `role`, `invited_by` (обязателен), `jti` (uuid4), `iat`, `exp`; срок — `INVITE_EXPIRES_SECONDS` (7 дней).
 - `PlatformShortLink` (`core/short_links/models.py`), таблица `platform_short_links`, PK `code`: `kind`, `payload` (JSONB), `expires_at`. Виды — `core/short_links/kinds.py`: `company_invite` (`CompanyInvitePayload.jwt`), `sync_call_join` (`SyncCallJoinPayload`: `link_token`, `company_id`), `flow_preview_embed`, `flow_ui_session_share`; payload — `core/short_links/payloads.py`.
 - `ShortLinkService` (`core/short_links/service.py`) — выпуск `mint_*`, публичный URL `{server.platform_public_base_url}/l/{code}`, резолв редиректа, JWT инвайта по коду (`get_invite_jwt_by_code`: только `company_invite` с неистёкшим сроком).
-- Одноразовость — Redis-ключ `invite:used:{jti}` с TTL = остаток жизни токена (`burn_invite_token`, SET NX).
+- Одноразовость — Redis-ключ `invite:used:{jti}` с TTL = остаток жизни токена (`InviteTokenService.burn`, SET NX на Redis клиента процесса).
 
 ## Инварианты
 
@@ -26,7 +26,7 @@ alwaysApply: false
 - Generate — `op_invites_generate` (`apps/frontend/realtime/company_operations.py`): `require_company_admin` активной компании, роль из `COMPANY_ROLES`, short link `company_invite` с тем же сроком, что у JWT.
 - Preview по `short_code` отдаёт компанию, роль и пригласившего без авторизации и без расхода токена; использованный токен — 410.
 - Accept: уже участник компании получает идемпотентный успех `already_member=true` без расхода токена и с перевыпуском сессии на компанию приглашения.
-- Иначе токен расходуется атомарно `burn_invite_token` до добавления в компанию; повторный расход — 410.
+- Иначе токен расходуется атомарно `InviteTokenService.burn` до добавления в компанию; повторный расход — 410.
 - Добавление — роли в `company.members` и `user.companies` с dual-write OpenFGA fail-closed (`set_company_member_roles`, `core/identity/company_membership.py`), `user.active_company_id` и personal namespace (`ensure_personal_namespace_for_user`) → `namespace.mdc § Инварианты`.
 - После accept short link удаляется, SESSION JWT перевыпускается на компанию приглашения (`rebind_session_to_company`, `core/utils/auth_session_rebind.py`) в cookie; клиент уходит на поддомен из ответа (`subdomain`).
 - Истёкший JWT — 410, поддельный или чужого типа — 403, неизвестный или истёкший код — 404.

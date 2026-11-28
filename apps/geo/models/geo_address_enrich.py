@@ -30,7 +30,7 @@ class GeoAddressEnrich(PlatformModel):
         table_name: str = "geo_address_enrich"
         unique_together: list[tuple[str, str]] = [("osm_type", "osm_id")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_address_enrich_id: int | None = DbField(default=None, db_pk=True)
     osm_type: str = DbField(max_length=16)
     osm_id: int = DbField(db_type="BIGINT")
     gar_guid: str = DbField(default="", db_type="TEXT")
@@ -77,7 +77,7 @@ class GeoAddressEnrich(PlatformModel):
                   SELECT guid FROM geo_gar_houses
                   WHERE active AND guid <> ''
               )
-            RETURNING id
+            RETURNING geo_address_enrich_id
             """,
             using="geo",
         )

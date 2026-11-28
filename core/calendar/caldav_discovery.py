@@ -11,7 +11,7 @@ from enum import StrEnum
 
 import httpx2
 
-from core.config import get_settings
+from core.config.models import CalendarSyncConfig
 from core.http import get_httpx_client
 from core.logging import get_logger
 from core.models import CalendarProvider
@@ -148,6 +148,7 @@ async def resolve_caldav_target(
     *,
     mail_domain: str,
     imap_host: str,
+    calendar_sync: CalendarSyncConfig,
 ) -> CaldavAutolinkResolution:
     """
     Где CalDAV этого ящика: домен-пресет -> IMAP-host-пресет -> well-known проба.
@@ -181,16 +182,17 @@ async def resolve_caldav_target(
             detail=f"imap host preset {imap_host.strip().lower()}",
         )
 
-    config = get_settings().calendar_sync
-    if not config.autolink_well_known_probe_enabled:
+    if not calendar_sync.autolink_well_known_probe_enabled:
         return CaldavAutolinkResolution(
             kind=CaldavAutolinkKind.UNSUPPORTED,
             detail=f"no CalDAV preset for {normalized_domain}, well-known probe is disabled",
         )
+    if calendar_sync.autolink_probe_timeout_seconds <= 0:
+        raise ValueError("calendar_sync.autolink_probe_timeout_seconds must be greater than 0.")
 
     probed_base_url = await probe_well_known_caldav(
         normalized_domain,
-        timeout_seconds=config.autolink_probe_timeout_seconds,
+        timeout_seconds=calendar_sync.autolink_probe_timeout_seconds,
     )
     if probed_base_url is None:
         return CaldavAutolinkResolution(

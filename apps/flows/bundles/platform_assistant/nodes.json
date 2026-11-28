@@ -1,7 +1,6 @@
 [
   {
     "id": "platform_assistant_main",
-    "type": "llm_node",
     "name": "Платформенный ассистент",
     "description": "Deprecated alias of Lara skill roots — prefer flow_id lara",
     "prompt": "prompts/main.md",
@@ -25,6 +24,7 @@
       "model": "auto",
       "temperature": 0.2,
       "provider": "linnex_llm"
-    }
+    },
+    "node_type": "llm_node"
   }
 ]

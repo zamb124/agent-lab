@@ -75,7 +75,7 @@ export class PlatformPaletteColorPicker extends PlatformElement {
                 box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 12%, transparent);
             }
             .swatch:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .swatch:focus-visible {
@@ -87,7 +87,7 @@ export class PlatformPaletteColorPicker extends PlatformElement {
             .swatch.active {
                 box-shadow:
                     0 0 0 2px var(--glass-solid-strong),
-                    0 0 0 4px color-mix(in srgb, #3f4959 55%, transparent);
+                    0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
             }
             .clear {
                 flex-shrink: 0;
@@ -105,7 +105,7 @@ export class PlatformPaletteColorPicker extends PlatformElement {
                 color: var(--text-primary);
             }
             .clear:disabled {
-                opacity: 0.5;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
         `,

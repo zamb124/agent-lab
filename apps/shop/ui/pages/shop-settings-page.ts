@@ -136,7 +136,7 @@ export class ShopSettingsPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
-            .head { flex-shrink: 0; padding: var(--space-5) var(--space-6) 0; }
+            .head { flex-shrink: 0; padding: var(--island-page-inset) var(--island-page-inset) 0; }
             .settings {
                 flex: 1;
                 min-height: 0;
@@ -144,7 +144,7 @@ export class ShopSettingsPage extends PlatformPage {
                 grid-template-columns: 240px minmax(0, 1fr);
             }
             .nav {
-                padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+                padding: var(--space-3) var(--space-3) var(--space-3) var(--island-page-inset);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-1);

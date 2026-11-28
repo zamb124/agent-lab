@@ -5,12 +5,10 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 
 import pytest
 
-from core.billing.service import company_resource_prices_storage_key
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
     SettlementRule,
@@ -18,7 +16,8 @@ from core.billing.settlement_rules import (
     SettlementRulesDocument,
 )
 from core.billing.span_billing_settlement import SpanBillingSettlement
-from core.models.billing_models import DEFAULT_TARIFF_PRICES, TariffPlan
+from core.models.billing_models import DEFAULT_TARIFF_PRICES, TariffPlan, UsageRecord
+from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company
 from core.tracing.models import Span
 from core.types import JsonObject
@@ -78,7 +77,7 @@ async def test_settle_span_rule_charge_idempotent(frontend_di, unique_id, system
         quantity_from="const:1",
         match=SettlementRuleMatch(operation_name_prefix=f"op.{unique_id}."),
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
 
     uid1 = await billing.settle_span_rule_charge(
@@ -93,12 +92,9 @@ async def test_settle_span_rule_charge_idempotent(frontend_di, unique_id, system
     )
     assert uid1 == uid2
 
-    raw = await frontend_di.shared_storage.get(
-        f"billing:settled:{span_id}:{rule_id}",
-        force_global=True,
-    )
-    assert raw is not None
-    assert raw == uid1 or json.loads(raw) == uid1
+    stored = await UsageRecord.by_span_and_rule(span_id, rule_id)
+    assert stored is not None
+    assert stored.usage_id == uid1
 
 
 @pytest.mark.asyncio
@@ -144,7 +140,7 @@ async def test_settle_pending_two_rules_two_usages(frontend_di, unique_id, syste
             ),
         ],
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
 
     n = await billing.settle_pending_span_in_job(
@@ -181,11 +177,7 @@ async def test_company_price_override_changes_unit_cost(frontend_di, unique_id, 
     base_llm = float(global_only.get("llm", {}).get("*", 0.0))
     target = base_llm + 123.45
 
-    await frontend_di.shared_storage.set(
-        company_resource_prices_storage_key(company_id),
-        json.dumps({"llm": {"*": target}}),
-        force_global=True,
-    )
+    await BillingResourcePrice.replace_catalog(company_id, {"llm": {"*": target}})
 
     merged = await billing.get_effective_resource_base_prices_for_company(company_id)
     assert merged["llm"]["*"] == pytest.approx(target)
@@ -224,7 +216,7 @@ async def test_settle_span_rule_charge_missing_user_id_raises(
         company_id=company_id,
         user_id=None,
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
     with pytest.raises(ValueError, match="user_id"):
         await billing.settle_span_rule_charge(
@@ -257,7 +249,7 @@ async def test_settle_pending_empty_rules_document_raises(
         company_id=company_id,
         user_id=system_user_id,
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
     doc = SettlementRulesDocument()
     with pytest.raises(ValueError, match="at least one enabled rule"):
@@ -300,7 +292,7 @@ async def test_settle_pending_rules_no_match_returns_zero(
             ),
         ],
     )
-    settlement = SpanBillingSettlement(frontend_di.shared_storage)
+    settlement = SpanBillingSettlement()
     billing = frontend_di.billing_service
     n = await billing.settle_pending_span_in_job(
         span=span,
@@ -329,16 +321,8 @@ async def test_two_companies_same_resource_different_override_unit_cost(
             current_month_spent=0.0,
         )
         await Company.set(co)
-    await frontend_di.shared_storage.set(
-        company_resource_prices_storage_key(c_low),
-        json.dumps({"llm": {"*": 1.0}}),
-        force_global=True,
-    )
-    await frontend_di.shared_storage.set(
-        company_resource_prices_storage_key(c_high),
-        json.dumps({"llm": {"*": 10.0}}),
-        force_global=True,
-    )
+    await BillingResourcePrice.replace_catalog(c_low, {"llm": {"*": 1.0}})
+    await BillingResourcePrice.replace_catalog(c_high, {"llm": {"*": 10.0}})
     cl = await Company.get(c_low)
     ch = await Company.get(c_high)
     assert cl is not None and ch is not None
@@ -346,9 +330,5 @@ async def test_two_companies_same_resource_different_override_unit_cost(
     high_u = await billing.get_resource_cost_for_company(ch, "llm:x")
     assert low_u == pytest.approx(1.0 * mult)
     assert high_u == pytest.approx(10.0 * mult)
-    await frontend_di.shared_storage.delete(
-        company_resource_prices_storage_key(c_low), force_global=True
-    )
-    await frontend_di.shared_storage.delete(
-        company_resource_prices_storage_key(c_high), force_global=True
-    )
+    await BillingResourcePrice.replace_catalog(c_low, {})
+    await BillingResourcePrice.replace_catalog(c_high, {})

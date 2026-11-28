@@ -9,7 +9,6 @@ from apps.idle.tasks.task_names import TASK_PAYMENT_SYNC_TICK
 from core.clients.payment.factory import PaymentProviderFactory
 from core.config import get_settings
 from core.logging import get_logger
-from core.payments.service import PaymentService
 from core.payments.sync_service import PaymentSyncService
 from core.tasks import platform_task
 
@@ -30,13 +29,7 @@ async def payment_sync_tick(
         logger.debug("idle.payment_sync_tick")
         return {"companies_checked": 0, "total_updated": 0}
 
-    payment_service = PaymentService(
-        storage=di.shared_storage,
-    )
-    sync_service = PaymentSyncService(
-        payment_service=payment_service,
-        storage=di.shared_storage,
-    )
+    sync_service = PaymentSyncService(payment_service=di.payment_service)
 
     if not PaymentProviderFactory.get_available_providers():
         PaymentProviderFactory.initialize()

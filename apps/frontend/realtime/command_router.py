@@ -89,6 +89,12 @@ from apps.frontend.realtime.company_storage_operations import (
     op_company_storages_probe,
     op_company_storages_rotate,
 )
+from apps.frontend.realtime.desktop_auth_operations import (
+    DesktopAuthApprovePayload,
+    DesktopAuthExchangePayload,
+    op_desktop_auth_approve,
+    op_desktop_auth_exchange,
+)
 from apps.frontend.realtime.embed_operations import (
     CreateEmbedConfigRequest,
     EmbedCodePayload,
@@ -209,6 +215,12 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/badges/unbind_requested": BADGES_UNBIND_OPERATION,
     "frontend/invites/generate_requested": Operation(payload_model=InviteGeneratePayload, fn=op_invites_generate),
     "frontend/api_keys/list_requested": Operation(payload_model=OffsetPayload, fn=op_api_keys_list),
+    "frontend/desktop_auth/approve_requested": Operation(
+        payload_model=DesktopAuthApprovePayload, fn=op_desktop_auth_approve
+    ),
+    "frontend/desktop_auth/exchange_requested": Operation(
+        payload_model=DesktopAuthExchangePayload, fn=op_desktop_auth_exchange
+    ),
     "frontend/api_keys/create_requested": Operation(payload_model=ApiKeyCreate, fn=op_api_keys_create),
     "frontend/api_keys/update_requested": Operation(payload_model=ApiKeyRenamePayload, fn=op_api_keys_rename),
     "frontend/api_keys/remove_requested": Operation(payload_model=ApiKeyIdPayload, fn=op_api_keys_revoke),

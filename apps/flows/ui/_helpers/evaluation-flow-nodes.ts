@@ -108,14 +108,14 @@ export function isPortlessCanvasNode(node: unknown) {
     if (!isPlainObject(node)) {
         return false;
     }
-    if (asString(node.type) === 'resource') {
+    if (asString(node.node_type) === 'resource') {
         return true;
     }
     return isEvaluationRoleNode(node);
 }
 
 /**
- * Подпись типа на карточке канвы: роль evaluation или node.type.
+ * Подпись типа на карточке канвы: роль evaluation или node.node_type.
  * @param {unknown} node
  * @returns {string}
  */
@@ -127,7 +127,7 @@ export function canvasNodeTypeSubtitle(node: unknown) {
     if (role === 'judge' || role === 'tester') {
         return role;
     }
-    return asString(node.type);
+    return asString(node.node_type);
 }
 
 /**
@@ -216,7 +216,7 @@ export function flowBodyWithNode(flow: unknown, branchId: unknown, nodeId: strin
         throw new Error('flowBodyWithNode: nodeConfig object required');
     }
     const body = flowUpdateBodyBase(flow);
-    body.nodes[nodeId] = { ...nodeConfig, type: 'llm_node' };
+    body.nodes[nodeId] = { ...nodeConfig, node_type: 'llm_node' };
     const normalizedBranch = typeof branchId === 'string' ? branchId.trim() : '';
     if (normalizedBranch.length > 0 && normalizedBranch !== 'default' && normalizedBranch !== 'base') {
         const branches = isPlainObject(body.branches) ? { ...body.branches } : {};
@@ -224,7 +224,7 @@ export function flowBodyWithNode(flow: unknown, branchId: unknown, nodeId: strin
             ? branches[normalizedBranch]
             : { name: normalizedBranch };
         const branchNodes = isPlainObject(existing.nodes) ? { ...existing.nodes } : {};
-        branchNodes[nodeId] = { ...nodeConfig, type: 'llm_node' };
+        branchNodes[nodeId] = { ...nodeConfig, node_type: 'llm_node' };
         branches[normalizedBranch] = {
             ...existing,
             nodes: branchNodes,

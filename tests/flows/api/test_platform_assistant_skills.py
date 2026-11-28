@@ -16,10 +16,14 @@ from apps.flows.src.services.platform_assistant_skills import (
 )
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
+from core.clients.files_client import FilesClient
+from core.clients.service_client import ServiceClient
 from tests.flows.agent_skills_harness import (
     company_scope,
     make_skill_state,
 )
+
+_PEER_CLIENTS = (FilesClient(ServiceClient()),)
 
 
 @pytest.mark.asyncio
@@ -207,7 +211,7 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
                 for b in host.context_blocks
             )
 
-            ref_result = await read_agent_skill_reference.run(
+            ref_result = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
                 {
                     "agent_skill_id": "document-workspace",
                     "original_name": "document-workspace-reference.md",

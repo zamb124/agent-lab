@@ -112,6 +112,7 @@ COMMAND_WS_HTTP_ALLOWLIST: frozenset[str] = frozenset(
         "frontend/public_site_bundle",
         "frontend/public_blog_list",
         "frontend/public_blog_post",
+        "frontend/desktop_auth_exchange",
     }
 )
 

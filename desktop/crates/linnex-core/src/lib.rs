@@ -15,6 +15,7 @@ pub mod local_tools;
 pub mod os_sandbox;
 pub mod permission;
 pub mod platform_client;
+pub mod session_registry;
 pub mod workspace;
 pub mod workspace_jail;
 

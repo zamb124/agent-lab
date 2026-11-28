@@ -21,10 +21,12 @@ from apps.stock.models.enums import (
     StockTracking,
     ValuationMethod,
 )
+from apps.stock.models.location import StockLocation
 from apps.stock.models.move import StockMove
 from apps.stock.models.move_line import StockMoveLine
 from apps.stock.models.route import StockRouteStepSpec
 from apps.stock.models.scan import ScanContext, ScanFlow, ScanLineDraft
+from apps.stock.models.warehouse import StockWarehouse
 from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
@@ -1166,9 +1168,10 @@ class TestLocationContainerErrors:
     ) -> None:
         """Склад без виртуального контура компании: init обязателен
         до первого склада, иначе приходу некуда «прийти из»."""
+        company = f"co-{unique_id}"
         with pytest.raises(PlatformConflictError) as exc_company_not_initialized:
             await stock_di.warehouse_service.create_warehouse(
-                company_id=f"co-{unique_id}",
+                company_id=company,
                 code=f"WH{unique_id[:8]}",
                 name=f"Warehouse {unique_id}",
                 owner_user_id="test_user",
@@ -1177,6 +1180,10 @@ class TestLocationContainerErrors:
             )
 
         assert exc_company_not_initialized.value.error_code == "company_not_initialized"
+        # Отказ валидируется до первой записи: ни карточки склада,
+        # ни дерева локаций в компании не остаётся.
+        assert await StockWarehouse.count_for_company(company) == 0
+        assert await StockLocation.list_by_usage_and_name_asc(company) == []
     async def test_warehouse_code_conflict(
         self, stock_di, unique_id: str
     ) -> None:

@@ -1031,6 +1031,7 @@
   },
   "code_workbench": {
       "examples": "Примеры",
+      "example_inserted": "Пример вставлен в позицию курсора",
       "examples_aria": "Готовые примеры кода",
     "tab_params": "Параметры",
     "main_tab_aria": "Режим редактора кода",

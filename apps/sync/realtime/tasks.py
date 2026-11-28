@@ -9,12 +9,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 from urllib.parse import urlparse
-from uuid import uuid4
 
 from livekit.protocol.egress import EgressInfo
 
@@ -37,7 +34,6 @@ from apps.sync.models.messages import (
     TextPlainContent,
 )
 from apps.sync.realtime.operations import MessagesSendPayload, op_messages_send
-from apps.sync.realtime.speech_to_chat_workflow import run_speech_to_chat_poll_cycle
 from apps.sync.realtime.task_names import (
     SYNC_AGGREGATE_CALL_TRANSCRIPT,
     SYNC_FINALIZE_RECORDING,
@@ -46,11 +42,10 @@ from apps.sync.realtime.task_names import (
     SYNC_TRANSCRIBE_VIDEO_MESSAGE,
 )
 from apps.sync.sender_display import guest_display_name_from_sender_id, sender_brief_for_message
-from apps.sync.services.livekit_client import LiveKitClient
+from apps.sync.services.livekit_client import livekit_client
 from core.billing.service import BillingService
 from core.clients.files_client import FilesClient
-from core.clients.redis_from_url import redis_client_from_url
-from core.config import get_settings
+from core.config.models import CallsConfig, S3Config
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.events import publish_events
@@ -76,35 +71,11 @@ from core.types import parse_json_object
 logger = get_logger(__name__)
 
 
-class _TranscribeAudioRedis(Protocol):
-    def set(
-        self,
-        name: str,
-        value: str,
-        *,
-        ex: int | None = None,
-        nx: bool = False,
-    ) -> Awaitable[bool | None]: ...
-
-    def eval(self, script: str, numkeys: int, *keys_and_args: str) -> Awaitable[str | int | None]: ...
-
-    def aclose(self) -> Awaitable[None]: ...
-
-
-_TRANSCRIBE_AUDIO_LOCK_RELEASE_LUA = """
-if redis.call('get', KEYS[1]) == ARGV[1] then
-  return redis.call('del', KEYS[1])
-else
-  return 0
-end
-"""
-
-
-
-
 def _sync_call_aggregate_empty_body() -> str:
     """Текст сообщения в ленте, если нечего агрегировать (строка из core/i18n/translations/ru/sync.json)."""
-    path = Path(__file__).resolve().parents[3] / "core" / "i18n" / "translations" / "ru" / "sync.json"
+    path = (
+        Path(__file__).resolve().parents[3] / "core" / "i18n" / "translations" / "ru" / "sync.json"
+    )
     data = parse_json_object(path.read_text(encoding="utf-8"), "i18n ru/sync.json")
     key = "call_aggregate_empty_body"
     if key not in data:
@@ -163,6 +134,7 @@ async def _resolve_livekit_egress_result(
     room_name: str,
     timeout_seconds: float,
     billing_service: BillingService,
+    calls: CallsConfig,
     expected_egress_id: str | None = None,
 ) -> tuple[str, str]:
     if room_name == "":
@@ -172,17 +144,11 @@ async def _resolve_livekit_egress_result(
     if expected_egress_id is not None and expected_egress_id == "":
         raise ValueError("expected_egress_id must not be an empty string.")
 
-    settings = get_settings()
     wait_timeout_seconds = float(timeout_seconds)
-    poll_interval_seconds = settings.calls.finalize_recording_egress_poll_interval_seconds
+    poll_interval_seconds = calls.finalize_recording_egress_poll_interval_seconds
     elapsed_seconds = 0.0
     last_observed = "none"
-    livekit_client = LiveKitClient(
-        url=settings.calls.livekit_url,
-        api_key=settings.calls.livekit_api_key,
-        api_secret=settings.calls.livekit_api_secret,
-        billing_service=billing_service,
-    )
+    room_client = livekit_client(calls, billing_service)
     logger.info(
         "sync.resolve_egress_result",
         room=room_name,
@@ -192,7 +158,7 @@ async def _resolve_livekit_egress_result(
 
     while True:
         logger.info("sync.resolve_egress_result", room=room_name, elapsed=elapsed_seconds)
-        egress_items = await livekit_client.list_egress(room_name=room_name, active=None)
+        egress_items = await room_client.list_egress(room_name=room_name, active=None)
         logger.info("sync.resolve_egress_result", room=room_name, items=len(egress_items))
         if len(egress_items) > 0:
             sorted_items = sorted(egress_items, key=_egress_sort_key, reverse=True)
@@ -222,7 +188,7 @@ async def _resolve_livekit_egress_result(
                     egress_id=egress_id,
                     status=status,
                     ended_at=ended_at,
-                    location='yes' if location else 'no',
+                    location="yes" if location else "no",
                     error=error,
                 )
                 if location is not None:
@@ -398,6 +364,7 @@ def _extract_video_info(contents: list[MessageContentModel]) -> VideoAttachmentC
         return block.data
     raise ValueError("Message does not contain file/video.")
 
+
 async def _send_message_as_actor(
     di: Di,
     *,
@@ -454,14 +421,16 @@ async def _register_platform_file_record_for_call_recording(
     raw_original_name: str,
     raw_storage_url: str,
     storage_id: str,
+    s3: S3Config,
 ) -> int:
     """
     GET /{segment}/api/v1/files/download/{id} на любом mount читает FileRepository (shared).
     Без записи здесь — 404 для плеера, скачивания и transcribe_video.
     """
-    settings = get_settings()
-    if not settings.s3.enabled or settings.s3.bucket_name == "":
-        raise ValueError("S3 is not configured: cannot register the meeting recording in FileRepository.")
+    if not s3.enabled or s3.bucket_name == "":
+        raise ValueError(
+            "S3 is not configured: cannot register the meeting recording in FileRepository."
+        )
 
     s3_key = _call_recording_s3_object_key(
         company_id=company_id,
@@ -473,7 +442,9 @@ async def _register_platform_file_record_for_call_recording(
 
     content_length = meta.content_length
     if content_length < 0:
-        raise ValueError(f"S3 head_object for meeting recording: invalid ContentLength: {content_length}")
+        raise ValueError(
+            f"S3 head_object for meeting recording: invalid ContentLength: {content_length}"
+        )
     content_type = meta.content_type.strip()
     if content_type == "":
         raise ValueError("S3 head_object for meeting recording: empty ContentType")
@@ -561,9 +532,9 @@ async def sync_finalize_recording_task(
         },
     ) as finalize_span:
         try:
-            settings = get_settings()
+            recordings = di.call_recording_service
             raw_file_id = recording.raw_file_id or recording.recording_id
-            egress_timeout_seconds = settings.calls.finalize_recording_egress_wait_timeout_seconds
+            egress_timeout_seconds = recordings.calls.finalize_recording_egress_wait_timeout_seconds
             if recording.provider_job_id is None or recording.provider_job_id == "":
                 raise ValueError(
                     f"Recording {recording.recording_id} has no provider_job_id to look up the egress result."
@@ -572,12 +543,13 @@ async def sync_finalize_recording_task(
                 room_name=call.livekit_room_name,
                 timeout_seconds=egress_timeout_seconds,
                 billing_service=di.billing_service,
+                calls=recordings.calls,
                 expected_egress_id=recording.provider_job_id,
             )
             finalize_span.set_attribute(trace_attributes.ATTR_LIVEKIT_EGRESS_ID, provider_job_id)
             raw_storage_url = _normalize_storage_url_for_worker(
                 storage_url=raw_storage_url,
-                testing=settings.testing,
+                testing=recordings.testing,
             )
             logger.info(
                 "sync.sync_finalize_recording_task",
@@ -588,7 +560,9 @@ async def sync_finalize_recording_task(
             parsed_storage_url = urlparse(raw_storage_url)
             raw_original_name = parsed_storage_url.path.rsplit("/", 1)[-1]
             if raw_original_name == "":
-                raise ValueError(f"Failed to determine egress file name from URL: {raw_storage_url}")
+                raise ValueError(
+                    f"Failed to determine egress file name from URL: {raw_storage_url}"
+                )
             recording_file_size = await _register_platform_file_record_for_call_recording(
                 files_service=di.files_service,
                 raw_file_id=raw_file_id,
@@ -600,6 +574,7 @@ async def sync_finalize_recording_task(
                 raw_original_name=raw_original_name,
                 raw_storage_url=raw_storage_url,
                 storage_id=recording.storage_id,
+                s3=di.call_recording_service.s3,
             )
             raw_file = SyncFile(
                 file_id=raw_file_id,
@@ -658,7 +633,11 @@ async def sync_finalize_recording_task(
                 payload=send_payload,
                 channel="sync_finalize_recording",
             )
-            logger.info("sync.sync_finalize_recording_task", recording_id=recording.recording_id, channel_id=recording.channel_id)
+            logger.info(
+                "sync.sync_finalize_recording_task",
+                recording_id=recording.recording_id,
+                channel_id=recording.channel_id,
+            )
         except Exception as exc:
             logger.error(
                 "sync.sync_finalize_recording_task",
@@ -714,7 +693,9 @@ async def transcribe_audio_message_core(
     if source_message.deleted_at is not None:
         raise ValueError("Cannot transcribe a deleted message.")
 
-    source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
+    source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+        message_id
+    )
     audio_info = _extract_audio_info(source_contents)
     if audio_info.file_id == "":
         raise ValueError("file/audio.file_id is required.")
@@ -723,18 +704,9 @@ async def transcribe_audio_message_core(
     if audio_info.content_type == "":
         raise ValueError("file/audio.content_type is required.")
 
-    settings = get_settings()
-    redis_url = settings.database.redis_url
-    if redis_url.strip() == "":
-        raise ValueError("database.redis_url is required for sync_transcribe_audio_message_task.")
-
-    r = redis_client_from_url(_TranscribeAudioRedis, redis_url, decode_responses=False)
-    lock_key = f"sync:transcribe_audio:{company_id}:{message_id}"
-    token = uuid4().hex
-    lock_ttl = settings.transcribe_audio_redis_lock_ttl_seconds
-    acquired = await r.set(lock_key, token, nx=True, ex=lock_ttl)
-    if not acquired:
-        await r.aclose()
+    transcription = di.audio_transcription
+    token = await transcription.try_lock(company_id, message_id)
+    if token is None:
         logger.info("sync.transcribe_audio", message_id=message_id)
         return
     try:
@@ -751,7 +723,9 @@ async def transcribe_audio_message_core(
                     trace_attributes.ATTR_CHANNEL_ID: channel_id,
                 },
             ) as stt_span:
-                audio_bytes = await FilesClient(service="sync").get_bytes(audio_info.file_id)
+                audio_bytes = await FilesClient(di.service_client, service="sync").get_bytes(
+                    audio_info.file_id
+                )
                 if not audio_bytes:
                     raise ValueError("Audio message file is empty.")
                 audio_len = len(audio_bytes)
@@ -763,7 +737,7 @@ async def transcribe_audio_message_core(
                     audio_bytes=audio_bytes,
                     file_name=audio_info.original_name,
                     content_type=audio_info.content_type,
-                    language=settings.voice.stt.default_language,
+                    language=transcription.default_language,
                 )
                 stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, used_provider)
                 # Пустой text — нет речи в аудио; статус DONE, UI показывает no_speech.
@@ -782,9 +756,7 @@ async def transcribe_audio_message_core(
                     message_id=message_id,
                     company_id=company_id,
                 )
-                done_recipients = await di.channel_access_service.list_member_user_ids(
-                    channel_id
-                )
+                done_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
                 await publish_events(
                     [
                         event_message_updated(
@@ -810,9 +782,7 @@ async def transcribe_audio_message_core(
                 message_id=message_id,
                 company_id=company_id,
             )
-            fail_audio_recipients = await di.channel_access_service.list_member_user_ids(
-                    channel_id
-                )
+            fail_audio_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
             await publish_events(
                 [
                     event_message_updated(
@@ -829,8 +799,7 @@ async def transcribe_audio_message_core(
                 error=str(exc),
             )
     finally:
-        _ = await r.eval(_TRANSCRIBE_AUDIO_LOCK_RELEASE_LUA, 1, lock_key, token)
-        await r.aclose()
+        await transcription.release(company_id, message_id, token)
 
 
 @platform_task(SYNC_TRANSCRIBE_AUDIO_MESSAGE)
@@ -867,14 +836,14 @@ async def transcribe_video_message_core(
     if source_message.deleted_at is not None:
         raise ValueError("Cannot transcribe a deleted message.")
 
-    source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
+    source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+        message_id
+    )
     video_info = _extract_video_info(source_contents)
     if video_info.file_id == "":
         raise ValueError("file/video.file_id is required.")
     if video_info.original_name == "":
         raise ValueError("file/video.original_name is required.")
-
-    settings = get_settings()
 
     try:
         async with traced_operation(
@@ -889,7 +858,9 @@ async def transcribe_video_message_core(
                 trace_attributes.ATTR_CHANNEL_ID: channel_id,
             },
         ) as video_stt_span:
-            video_bytes = await FilesClient(service="sync").get_bytes(video_info.file_id)
+            video_bytes = await FilesClient(di.service_client, service="sync").get_bytes(
+                video_info.file_id
+            )
             if not video_bytes:
                 raise ValueError("Video message file is empty.")
             video_stt_span.set_attribute(trace_attributes.ATTR_STT_AUDIO_BYTES, len(video_bytes))
@@ -906,7 +877,7 @@ async def transcribe_video_message_core(
                 audio_bytes=audio_bytes,
                 file_name=audio_name,
                 content_type="audio/mpeg",
-                language=settings.voice.stt.default_language,
+                language=di.audio_transcription.default_language,
             )
             video_stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, used_provider)
             # Пустой text — нет речи; статус DONE, UI показывает no_speech.
@@ -925,9 +896,7 @@ async def transcribe_video_message_core(
                 message_id=message_id,
                 company_id=company_id,
             )
-            done_video_recipients = await di.channel_access_service.list_member_user_ids(
-                    channel_id
-                )
+            done_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
             await publish_events(
                 [
                     event_message_updated(
@@ -953,9 +922,7 @@ async def transcribe_video_message_core(
             message_id=message_id,
             company_id=company_id,
         )
-        fail_video_recipients = await di.channel_access_service.list_member_user_ids(
-                    channel_id
-                )
+        fail_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
         await publish_events(
             [
                 event_message_updated(
@@ -1023,7 +990,9 @@ async def sync_aggregate_call_transcript_task(
         )
         aggregate_span.set_attribute("platform.sync.call_aggregate_lane_count", len(rows))
         for m in rows:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+                m.message_id
+            )
             has_audio = any(c.type == MessageContentType.FILE_AUDIO for c in contents)
             has_video = any(c.type == MessageContentType.FILE_VIDEO for c in contents)
             if has_audio:
@@ -1038,7 +1007,9 @@ async def sync_aggregate_call_transcript_task(
                     )
             if has_video:
                 video = _extract_video_info(
-                    await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+                    await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+                        m.message_id
+                    )
                 )
                 if video.transcription_status != AudioTranscriptionStatus.DONE:
                     await transcribe_video_message_core(
@@ -1056,10 +1027,11 @@ async def sync_aggregate_call_transcript_task(
             company_id=company_id,
         )
         for m in fresh_rows:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+                m.message_id
+            )
             only_boundary = (
-                len(contents) == 1
-                and contents[0].type == MessageContentType.CALL_BOUNDARY
+                len(contents) == 1 and contents[0].type == MessageContentType.CALL_BOUNDARY
             )
             if only_boundary:
                 continue
@@ -1128,11 +1100,6 @@ async def sync_aggregate_call_transcript_task(
         )
 
 
-def _speech_to_chat_poll_sleep_seconds(*, is_continuation: bool) -> float:
-    stc = get_settings().calls.speech_to_chat
-    return float(stc.poll_interval_seconds if is_continuation else stc.poll_initial_delay_seconds)
-
-
 @platform_task(SYNC_SPEECH_TO_CHAT_POLL)
 async def sync_speech_to_chat_poll_task(
     *,
@@ -1149,7 +1116,9 @@ async def sync_speech_to_chat_poll_task(
     if delay_override_seconds is not None:
         await asyncio.sleep(delay_override_seconds)
     else:
-        await asyncio.sleep(_speech_to_chat_poll_sleep_seconds(is_continuation=is_continuation))
+        await asyncio.sleep(
+            di.speech_to_chat_poll.poll_sleep_seconds(is_continuation=is_continuation)
+        )
     call_row = await SyncCall.require_company_call(call_id, company_id)
     poll_user_id = call_row.created_by_user_id
 
@@ -1165,13 +1134,10 @@ async def sync_speech_to_chat_poll_task(
             trace_attributes.ATTR_CALL_ID: call_id,
         },
     ):
-        outcome = await run_speech_to_chat_poll_cycle(
-            call_id=call_id, company_id=company_id, di=di
-        )
+        outcome = await di.speech_to_chat_poll.run_cycle(call_id=call_id, company_id=company_id)
     if outcome.schedule_next:
-        stc = get_settings().calls.speech_to_chat
         next_delay = (
-            stc.poll_lock_busy_retry_seconds
+            di.speech_to_chat_poll.lock_busy_retry_seconds()
             if outcome.next_delay == "lock_busy"
             else None
         )

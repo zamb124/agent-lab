@@ -4,6 +4,7 @@
  */
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import { COMPANIES_EVENTS, type CompanyRecord } from '@platform/lib/events/reducers/companies.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -38,6 +39,7 @@ function _userIsOwnerOfCompany(companyRecord: CompanyRecord | undefined) {
 export class SelectCompanyPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 box-sizing: border-box;
@@ -54,10 +56,6 @@ export class SelectCompanyPage extends PlatformPage {
                 width: 100%;
                 max-width: 40rem;
                 text-align: center;
-                color: var(--text-primary);
-                font-size: var(--text-2xl);
-                font-weight: 600;
-                letter-spacing: -0.02em;
             }
             platform-empty-state {
                 flex: 1 1 auto;
@@ -239,7 +237,7 @@ export class SelectCompanyPage extends PlatformPage {
                 `;
 
         return html`
-            <h1 class="page-title">${this.t('select_company.title')}</h1>
+            <h1 class="title page-title">${this.t('select_company.title')}</h1>
             ${this._companiesLoadingSel.value && companies.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : companies.length === 0

@@ -38,9 +38,10 @@ async def sync_list_channels(
     offset: int = 0,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().list_channels(namespace, limit=limit, offset=offset)
+    return await sync_client.list_channels(namespace, limit=limit, offset=offset)
 
 
 @tool(
@@ -56,9 +57,10 @@ async def sync_list_channel_members(
     channel_id: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().list_channel_members(channel_id)
+    return await sync_client.list_channel_members(channel_id)
 
 
 @tool(
@@ -75,9 +77,10 @@ async def sync_mark_channel_read(
     channel_id: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().mark_channel_read(channel_id)
+    return await sync_client.mark_channel_read(channel_id)
 
 
 @tool(
@@ -97,9 +100,10 @@ async def sync_create_channel(
     is_private: bool = False,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().create_channel(
+    return await sync_client.create_channel(
         type,
         name=name,
         namespace=namespace,
@@ -123,9 +127,10 @@ async def sync_update_channel(
     is_private: bool | None = None,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().update_channel(
+    return await sync_client.update_channel(
         channel_id, name=name, is_private=is_private
     )
 
@@ -145,9 +150,10 @@ async def sync_add_channel_member(
     role: Literal["member", "admin"] = "member",
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().add_channel_member(
+    return await sync_client.add_channel_member(
         channel_id, user_id=user_id, role=role
     )
 
@@ -166,8 +172,9 @@ async def sync_channel_notification_settings(
     notifications_muted: bool,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().channel_notification_settings(
+    return await sync_client.channel_notification_settings(
         channel_id, notifications_muted=notifications_muted
     )

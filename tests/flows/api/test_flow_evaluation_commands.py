@@ -66,7 +66,7 @@ async def _create_eval_flow(client: AsyncClient, flow_id: str, headers: dict[str
             "entry": "echo",
             "nodes": {
                 "echo": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": (
                         "async def run(args, state):\n"
                         "    state['response'] = f\"Echo: {state['content']}\"\n"

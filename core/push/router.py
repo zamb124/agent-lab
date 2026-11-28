@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.context import get_context
 from core.logging import get_logger
-from core.push.apns_service import get_apns_push_service
+from core.push.channels import get_push_channels
 from core.push.delivery import deliver_offline_push
 from core.push.models import PushSubscription
 from core.push.schemas import (
@@ -17,7 +17,6 @@ from core.push.schemas import (
     TestPushResponse,
     VapidPublicKeyResponse,
 )
-from core.push.service import get_web_push_service
 
 logger = get_logger(__name__)
 
@@ -27,15 +26,11 @@ router = APIRouter(prefix="/api/push", tags=["push"])
 @router.get("/vapid-public-key", response_model=VapidPublicKeyResponse)
 async def get_vapid_public_key() -> VapidPublicKeyResponse:
     """Получить публичный VAPID ключ для подписки"""
-    push_service = get_web_push_service()
+    web_push = get_push_channels().web_push
+    if web_push is None:
+        raise HTTPException(status_code=503, detail="Push notifications are not configured")
 
-    if not push_service or not push_service.is_configured:
-        raise HTTPException(
-            status_code=503,
-            detail="Push notifications are not configured"
-        )
-
-    return VapidPublicKeyResponse(publicKey=push_service.vapid_public_key)
+    return VapidPublicKeyResponse(publicKey=web_push.vapid_public_key)
 
 
 @router.post("/subscribe", response_model=SubscribeResponse)
@@ -90,9 +85,8 @@ async def test_send_push(
     Требует авторизации и наличия подписки.
     """
     user_id = _require_current_user_id()
-    web_push = get_web_push_service()
-    apns = get_apns_push_service()
-    if (not web_push or not web_push.is_configured) and (not apns or not apns.is_configured):
+    channels = get_push_channels()
+    if channels.web_push is None and channels.apns_push is None:
         raise HTTPException(status_code=503, detail="Push not configured")
 
     subscriptions = await PushSubscription.list_by_last_used_at_desc(user_id)

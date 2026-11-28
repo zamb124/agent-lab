@@ -1001,7 +1001,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         if (!isPlainObject(refRaw)) {
             return false;
         }
-        const inlineType = typeof refRaw.type === 'string' ? refRaw.type.trim() : '';
+        const inlineType = typeof refRaw.resource_type === 'string' ? refRaw.resource_type.trim() : '';
         if (inlineType === 'llm') {
             return true;
         }
@@ -1010,7 +1010,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             return false;
         }
         const def = catalogRow(catalog, rid);
-        return def !== null && def.type === 'llm';
+        return def !== null && def.resource_type === 'llm';
     }
 
     /**
@@ -1087,7 +1087,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             for (const [key, ref] of Object.entries(next)) {
                 const rid = pinnedResourceId(ref, key);
                 const row = catalogRow(catalog, rid);
-                if (row !== null && row.type === 'llm') delete next[key];
+                if (row !== null && row.resource_type === 'llm') delete next[key];
             }
         };
 
@@ -1108,7 +1108,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
 
         const def = catalogRow(catalog, resourceId);
 
-        if (this.flowNodeType === 'llm_node' && def !== null && def.type === 'llm') {
+        if (this.flowNodeType === 'llm_node' && def !== null && def.resource_type === 'llm') {
             const next = { ...resources };
             dropPinnedLlm(next);
             next[resourceId] = { resource_id: resourceId };
@@ -1473,7 +1473,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                             return html`
                                 <div class="item-row">
                                     <span class="grow">${def ? def.name : key}</span>
-                                    <span class="meta">${def ? def.type : ''}</span>
+                                    <span class="meta">${def ? def.resource_type : ''}</span>
                                     <platform-button
                                         variant="ghost"
                                         icon-only

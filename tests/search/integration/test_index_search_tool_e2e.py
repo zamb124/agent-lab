@@ -3,8 +3,13 @@
 import pytest
 
 from apps.flows.tools.web.index_search import index_search
+from core.clients.search_client import SearchClient
+from core.clients.service_client import ServiceClient
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
+
+_PEER_CLIENTS = (SearchClient(ServiceClient()),)
+
 
 pytestmark = pytest.mark.timeout(120, func_only=True)
 
@@ -64,7 +69,7 @@ async def test_index_search_tool_calls_real_search_service(
     assert rag_ready.status_code == 200
     assert rag_ready.json().get("results")
 
-    payload = await index_search.run(
+    payload = await index_search.with_dependencies(_PEER_CLIENTS).run(
         {"query": doc_text, "search_index_ids": [search_index_id], "limit": 5},
         make_test_state(),
     )
@@ -110,7 +115,7 @@ async def test_index_search_tool_fail_closed_empty_index(
     )
     assert namespace_response.status_code in {201, 400}
 
-    payload = await index_search.run(
+    payload = await index_search.with_dependencies(_PEER_CLIENTS).run(
         {
             "query": f"empty_tool_index_query_{unique_id}",
             "search_index_ids": [search_index_id],

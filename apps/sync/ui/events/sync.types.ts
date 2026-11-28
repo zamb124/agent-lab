@@ -31,6 +31,9 @@ export interface SyncChatUiSlice extends Record<string, unknown> {
     selectionMode: boolean;
     selectedMessageIds: readonly unknown[];
     deletingMessageIds: readonly unknown[];
+    deleteErrors: Readonly<Record<string, string>>;
+    reactionPending: Readonly<Record<string, string>>;
+    reactionErrors: Readonly<Record<string, string>>;
     forwardModal: unknown;
     pinnedNavigateIndex: number;
     sidebarSectionOpen: Readonly<Record<string, boolean>>;
@@ -50,6 +53,7 @@ export interface SyncChannelMessagesData extends Record<string, unknown> {
     loading: boolean;
     loadingOlder: boolean;
     loadingNewer: boolean;
+    olderError: string | null;
     error: unknown;
     pagination: {
         hasOlder: boolean;

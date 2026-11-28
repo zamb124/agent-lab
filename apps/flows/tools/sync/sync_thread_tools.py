@@ -31,9 +31,10 @@ async def sync_list_threads(
     offset: int = 0,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().list_threads(channel_id, limit=limit, offset=offset)
+    return await sync_client.list_threads(channel_id, limit=limit, offset=offset)
 
 
 @tool(
@@ -48,9 +49,10 @@ async def sync_get_thread(
     thread_id: str,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().get_thread(thread_id)
+    return await sync_client.get_thread(thread_id)
 
 
 @tool(
@@ -68,9 +70,10 @@ async def sync_create_thread(
     title: str | None = None,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().create_thread(
+    return await sync_client.create_thread(
         channel_id, root_message_id=root_message_id, title=title
     )
 
@@ -93,8 +96,9 @@ async def sync_list_thread_messages(
     offset: int = 0,
     *,
     state: ExecutionState,
+    sync_client: SyncClient,
 ) -> JsonObject:
     _ = state
-    return await SyncClient().list_thread_messages(
+    return await sync_client.list_thread_messages(
         channel_id, thread_id=thread_id, limit=limit, offset=offset
     )

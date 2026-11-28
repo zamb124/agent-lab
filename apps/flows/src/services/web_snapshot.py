@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.runners.capability_context import capability_execution_context
-from apps.flows.src.services.mcp_client import get_mcp_client
+from apps.flows.src.services.mcp_client import MCPClient
 from apps.flows.src.state import ExecutionState
 from core.capabilities import CapabilityCallRequest
 from core.clients.capability_gateway_client import CapabilityGatewayClient
@@ -116,10 +116,10 @@ async def _mcp_json(
     config = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company(cleaned_server_id))
     if config is None:
         raise ValueError(f"MCP server not found: {cleaned_server_id}")
-    client = await get_mcp_client(
-        config=config,
-        variables=state.variables,
-        timeout=_MCP_CALL_TIMEOUT_SECONDS,
+    client = await MCPClient.open(
+        config,
+        state.variables,
+        _MCP_CALL_TIMEOUT_SECONDS,
     )
     result = await client.call_tool(tool_name, arguments)
     if result.is_error:
@@ -298,6 +298,7 @@ class BrowserSnapshotDescribe(Describe):
 
     def __init__(
         self,
+        capability_gateway_client: CapabilityGatewayClient,
         *,
         server_id: str = "browser",
         navigation_timeout_ms: int = 30000,
@@ -309,6 +310,7 @@ class BrowserSnapshotDescribe(Describe):
             raise ValueError("navigation_timeout_ms must be >= 1")
         if ingest_source.strip() == "":
             raise ValueError("ingest_source is required")
+        self._capability_gateway: CapabilityGatewayClient = capability_gateway_client
         self._server_id: str = server_id.strip()
         self._navigation_timeout_ms: int = navigation_timeout_ms
         self._ingest_source: str = ingest_source.strip()
@@ -367,7 +369,7 @@ class BrowserSnapshotDescribe(Describe):
             state,
             allowed_capabilities=["files.read"],
         )
-        response = await CapabilityGatewayClient().call(
+        response = await self._capability_gateway.call(
             CapabilityCallRequest(
                 context=execution_context,
                 name="files.read",

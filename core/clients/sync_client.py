@@ -34,10 +34,8 @@ _API = "/sync/api/v1"
 class SyncClient:
     """REST client for sync messaging / channels / threads."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     @staticmethod
     def message_brief(raw: JsonObject) -> JsonObject:

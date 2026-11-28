@@ -438,13 +438,13 @@ async def test_code_agent_copy_tree_and_delete(
             "entry": "src",
             "nodes": {
                 "src": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python", "main.py"],
                 },
                 "dst": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                     "invoke_argv": ["python", "main.py"],
@@ -512,7 +512,7 @@ async def test_code_agent_rebuild_without_argv_400(
             "entry": "agent",
             "nodes": {
                 "agent": {
-                    "type": "code_agent",
+                    "node_type": "code_agent",
                     "language": "python",
                     "invoke_kind": "cli",
                 }

@@ -209,7 +209,7 @@ async def test_reload_from_bundle_returns_400_when_no_bundle_directory(
             "flow_id": flow_id,
             "name": "API only",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "test", "tools": []}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "test", "tools": []}},
             "edges": [{"from_node": "main", "to_node": None}],
         },
     )

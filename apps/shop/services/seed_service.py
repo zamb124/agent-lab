@@ -435,7 +435,7 @@ class ShopSeedService:
                     sort=sort,
                     priority=spec.priority,
                     stacking=spec.stacking,
-                    window=dict(spec.window),
+                    active_window=dict(spec.window),
                     condition=self._resolve_refs(spec.condition, prod_ids, cat_ids),
                     action=self._resolve_refs(spec.action, prod_ids, cat_ids),
                     created_at=now,
@@ -493,7 +493,7 @@ class ShopSeedService:
                     category_id=(
                         cat_ids[spec.category_key] if spec.category_key else None
                     ),
-                    limit=spec.limit,
+                    item_limit=spec.limit,
                     sort=sort,
                     is_active=True,
                     created_at=now,
@@ -542,7 +542,7 @@ class ShopSeedService:
                     subtitle=spec.subtitle,
                     image_file_id=image_file_id,
                     link=link,
-                    window=dict(spec.window),
+                    display_window=dict(spec.window),
                     sort=sort,
                     is_active=True,
                     created_at=now,

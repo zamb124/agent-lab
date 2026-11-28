@@ -16,7 +16,7 @@ from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PROVIDER_LITSERVE,
 )
-from core.config.base import BaseSettings
+from core.clients.llm.deployment import LlmDeployment
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
@@ -68,7 +68,7 @@ _OpenAICompatibleProviderConfig = (
 
 
 def _configured_provider_config(
-    settings: BaseSettings,
+    settings: LlmDeployment,
     provider: str,
 ) -> _OpenAICompatibleProviderConfig | None:
     if provider not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
@@ -76,7 +76,7 @@ def _configured_provider_config(
     return llm_provider_block(settings.llm, provider)
 
 
-def _yandex_openai_root(settings: BaseSettings) -> str:
+def _yandex_openai_root(settings: LlmDeployment) -> str:
     yandex_config = settings.llm.yandex
     if yandex_config is None:
         return normalize_openai_v1_base_url("https://llm.api.cloud.yandex.net/v1")
@@ -165,7 +165,7 @@ def _ensure_known_provider(provider: str) -> None:
         raise ValueError(f"Unknown LLM provider: {provider}")
 
 
-def _get_default_base_url(provider: str, settings: BaseSettings) -> str:
+def _get_default_base_url(provider: str, settings: LlmDeployment) -> str:
     """Возвращает base_url по умолчанию для провайдера."""
     if provider == "yandex":
         return _yandex_openai_root(settings)
@@ -184,7 +184,7 @@ def _get_default_base_url(provider: str, settings: BaseSettings) -> str:
     raise ValueError(f"Unknown LLM provider: {provider}")
 
 
-def _github_default_headers(settings: BaseSettings) -> dict[str, str]:
+def _github_default_headers(settings: LlmDeployment) -> dict[str, str]:
     provider_config = settings.llm.github
     api_version = (
         provider_config.api_version
@@ -218,7 +218,7 @@ def _provider_display_name(provider: str) -> str:
 
 
 def _configured_openai_compatible_provider(
-    settings: BaseSettings,
+    settings: LlmDeployment,
     provider: str,
 ) -> _OpenAICompatibleProviderConfig:
     provider_config = _configured_provider_config(settings, provider)
@@ -236,7 +236,7 @@ def _resolve_default_base_url(
     config_base_url_is_set: bool,
     inherit_transport: bool,
     inherit_transport_from: LLMCallConfig | None,
-    settings: BaseSettings,
+    settings: LlmDeployment,
 ) -> str | None:
     if config_base_url_is_set:
         return explicit_base_url
@@ -250,7 +250,7 @@ def _resolve_default_base_url(
 def _resolve_llm_call_config(
     config: LLMCallConfig,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     variables: JsonObject | None = None,
     inherit_transport_from: LLMCallConfig | None = None,
     source: str | None = None,
@@ -413,7 +413,7 @@ def _resolved_llm_configs(
     primary_config: LLMCallConfig,
     fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
     *,
-    settings: BaseSettings,
+    settings: LlmDeployment,
     variables: JsonObject | None,
 ) -> list[LLMCallConfig]:
     resolved_primary = _resolve_llm_call_config(
@@ -441,7 +441,7 @@ def _resolved_llm_configs(
     return resolved_configs
 
 
-def _platform_default_pool_is_configured(settings: BaseSettings) -> bool:
+def _platform_default_pool_is_configured(settings: LlmDeployment) -> bool:
     free_pool_config = settings.llm.platform_free_pool
     return free_pool_config.enabled and any(
         provider_is_configured_for_free_pool(settings.llm, provider)
@@ -456,7 +456,7 @@ def _should_use_platform_default_pool(
     api_key: str | None,
     base_url: str | None,
     folder_id: str | None,
-    settings: BaseSettings,
+    settings: LlmDeployment,
 ) -> bool:
     has_explicit_transport = any(
         value is not None and str(value).strip()

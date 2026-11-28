@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-from oxyde import execute_raw
-
 from apps.shop.models import Shop, ShopMarketItem, ShopProduct, ShopStatus
 from apps.shop.models.badge_icons import BADGE_ICONS
 from apps.shop.services.shop_service import shop_scopes
@@ -26,38 +24,8 @@ from core.events import PlatformEvent
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.pagination import OffsetPage
 from core.tasks import enqueue
-from core.types import JsonObject, JsonValue
+from core.types import JsonObject
 from core.utils.time import utcnow
-
-_SEARCH_WHERE = """
-    FROM shop_market_items
-    WHERE shop_id IN ({in_clause})
-      AND (
-          name ILIKE $2 ESCAPE '\\'
-          OR COALESCE(description, '') ILIKE $2 ESCAPE '\\'
-          OR name % $1::text
-          OR name <% $1::text
-          OR COALESCE(description, '') % $1::text
-          OR COALESCE(description, '') <% $1::text
-      )
-"""
-
-_SEARCH_SELECT = (
-    """
-    SELECT shop_id, product_id, name, description, portion, badges, price_minor, photo_file_id,
-           GREATEST(
-               word_similarity($1::text, name),
-               word_similarity($1::text, COALESCE(description, '')) * 0.5
-           ) AS score
-    """
-    + _SEARCH_WHERE
-    + """
-    ORDER BY score DESC, name ASC
-    LIMIT {limit_param} OFFSET {offset_param}
-"""
-)
-
-_SEARCH_COUNT = "SELECT count(*) AS total " + _SEARCH_WHERE
 
 
 def _like_pattern(needle: str) -> str:
@@ -66,14 +34,6 @@ def _like_pattern(needle: str) -> str:
         needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     )
     return f"%{escaped}%"
-
-
-def _badge_keys(row: dict[str, JsonValue]) -> list[str]:
-    """Колонка ``badges`` — JSON-массив строк; прочие формы отбрасываются."""
-    value = row.get("badges")
-    if not isinstance(value, list):
-        return []
-    return [key for key in value if isinstance(key, str)]
 
 
 class AggregateService:
@@ -86,8 +46,8 @@ class AggregateService:
         catalog_service: CatalogService,
     ) -> None:
         self._storefront: StorefrontService = storefront
-        self._service_client: ServiceClient = service_client
         self._catalog: CatalogService = catalog_service
+        self._geo: GeoClient = GeoClient(service_client, company_id=SYSTEM_COMPANY_ID)
 
     async def address_suggest(
         self, query: str, *, lat: float | None = None, lng: float | None = None
@@ -99,9 +59,7 @@ class AggregateService:
         на `/aggregate/geocode` (Enter без выбора подсказки).
         """
         try:
-            hits = await GeoClient(
-                http=self._service_client, company_id=SYSTEM_COMPANY_ID
-            ).suggest(q=query, lat=lat, lng=lng, limit=8)
+            hits = await self._geo.suggest(q=query, lat=lat, lng=lng, limit=8)
         except ServiceClientError:
             return {"items": [], "geo_unavailable": True}
         return {
@@ -150,23 +108,13 @@ class AggregateService:
             return OffsetPage(items=[], total=0, limit=limit, offset=offset)
         by_shop = {s.shop_id: s for s in shops}
         like = _like_pattern(needle)
-        in_clause = ", ".join(f"${i + 3}" for i in range(len(shop_ids)))
-        tail = len(shop_ids) + 3
-        rows = await execute_raw(
-            _SEARCH_SELECT.format(
-                in_clause=in_clause,
-                limit_param=f"${tail}",
-                offset_param=f"${tail + 1}",
-            ),
-            [needle, like, *shop_ids, limit, offset],
-            using="shop",
+        rows, total = await ShopMarketItem.search_page_by_score_desc(
+            shop_ids,
+            needle=needle,
+            like=like,
+            limit=limit,
+            offset=offset,
         )
-        count_rows = await execute_raw(
-            _SEARCH_COUNT.format(in_clause=in_clause),
-            [needle, like, *shop_ids],
-            using="shop",
-        )
-        total: int = count_rows[0]["total"] if count_rows else 0
         badge_defs = {
             sid: {
                 b["key"]: {"label": b["label"], "icon_path": BADGE_ICONS.get(b["icon"], "")}
@@ -176,25 +124,24 @@ class AggregateService:
         }
         items: list[dict[str, object]] = [
             {
-                "product_id": row["product_id"],
-                "name": row["name"],
-                "description": row["description"],
-                "portion": row["portion"],
+                "product_id": row.product_id,
+                "name": row.name,
+                "description": row.description,
+                "portion": row.portion,
                 "badges": [
-                    badge_defs[row["shop_id"]][key]
-                    for key in _badge_keys(row)
-                    if key in badge_defs[row["shop_id"]]
+                    badge_defs[row.shop_id][key]
+                    for key in row.badges
+                    if key in badge_defs[row.shop_id]
                 ],
-                "price_minor": row["price_minor"],
-                "photo_file_id": row["photo_file_id"],
-                "shop_slug": by_shop[row["shop_id"]].slug,
-                "shop_name": by_shop[row["shop_id"]].name,
-                "shop_kind": by_shop[row["shop_id"]].kind.value,
-                "shop_city": by_shop[row["shop_id"]].city,
-                "currency": by_shop[row["shop_id"]].currency,
+                "price_minor": row.price_minor,
+                "photo_file_id": row.photo_file_id,
+                "shop_slug": by_shop[row.shop_id].slug,
+                "shop_name": by_shop[row.shop_id].name,
+                "shop_kind": by_shop[row.shop_id].kind.value,
+                "shop_city": by_shop[row.shop_id].city,
+                "currency": by_shop[row.shop_id].currency,
             }
             for row in rows
-            if row["shop_id"] in by_shop
         ]
         return OffsetPage(items=items, total=total, limit=limit, offset=offset)
 

@@ -8,6 +8,8 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef
 from core.files.reader import ReadLane
@@ -16,6 +18,9 @@ from core.types import require_json_array, require_json_object
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _MOCK_VISION = "MOCK_VISION"
 _TEXT_MARKER = "Hello PDF text marker"
@@ -47,7 +52,7 @@ async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.single_table",
     )
     files = require_json_array(payload["files"], "read_file.single_table.files")
@@ -74,7 +79,7 @@ async def test_read_file_pdf_text_only_stays_text_lane(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.da_1p",
     )
     files = require_json_array(payload["files"], "read_file.da_1p.files")
@@ -117,7 +122,7 @@ async def test_read_file_pdf_text_and_embedded_image_merged(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.text_and_image",
     )
     files = require_json_array(payload["files"], "read_file.text_and_image.files")

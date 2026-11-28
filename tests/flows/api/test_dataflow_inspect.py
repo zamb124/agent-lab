@@ -44,12 +44,12 @@ async def test_dataflow_inspect_inline_payload(client: AsyncClient, unique_id: s
             "entry": "code_1",
             "nodes": {
                 "code_1": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "python",
                     "code": "async def run(a,s):\n    state.topic='x'\n    return {}",
                 },
                 "llm_1": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "{topic}",
                     "input_mapping": {"topic": "@state:topic"},
                 },
@@ -71,7 +71,7 @@ async def test_dataflow_inspect_flow_id_from_db(client: AsyncClient, unique_id: 
             "flow_id": flow_id,
             "name": "Inspect DB",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "{topic}"}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "{topic}"}},
             "edges": [{"from_node": "main", "to_node": None}],
             "variables": {},
         },
@@ -101,7 +101,7 @@ async def test_dataflow_inspect_malformed_node_type_422(client: AsyncClient) -> 
         "/flows/api/v1/flows/dataflow/inspect",
         json={
             "entry": "bad",
-            "nodes": {"bad": {"type": "not_a_real_node_type"}},
+            "nodes": {"bad": {"node_type": "not_a_real_node_type"}},
             "edges": [],
             "variables": {},
         },
@@ -114,7 +114,7 @@ async def test_dataflow_inspect_graph_issues_entry_not_found(client: AsyncClient
         "/flows/api/v1/flows/dataflow/inspect",
         json={
             "entry": "missing",
-            "nodes": {"a": {"type": "llm_node", "prompt": "ok"}},
+            "nodes": {"a": {"node_type": "llm_node", "prompt": "ok"}},
             "edges": [],
             "variables": {},
         },
@@ -133,7 +133,7 @@ async def test_dataflow_inspect_entry_canvas_realistic_inputs(
             "flow_id": f"inspect_canvas_{unique_id}",
             "branch_id": "default",
             "entry": "llm_1",
-            "nodes": {"llm_1": {"type": "llm_node", "prompt": "ok"}},
+            "nodes": {"llm_1": {"node_type": "llm_node", "prompt": "ok"}},
             "edges": [],
             "variables": {
                 "company_name": {"value": "ACME"},
@@ -182,7 +182,7 @@ async def test_dataflow_inspect_rest_and_op_share_payload(
             "flow_id": flow_id,
             "name": "Inspect Command",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "{topic}"}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "{topic}"}},
             "edges": [{"from_node": "main", "to_node": None}],
         },
     )

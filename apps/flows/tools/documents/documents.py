@@ -79,12 +79,13 @@ async def _bind_from_state(
     file_name: str | None,
     title: str | None,
     catalog_id: str | None,
+    documents_client: DocumentsClient,
 ) -> tuple[FileRef, JsonObject, str]:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=file_name)
     if item.file_id is None:
         raise ValueError("File has no file_id; interactive editing is unavailable.")
     namespace = resolve_namespace_or_raise()
-    office_document = await DocumentsClient().from_file(
+    office_document = await documents_client.from_file(
         file_id=item.file_id,
         title=title,
         catalog_id=catalog_id,
@@ -100,6 +101,7 @@ async def _apply_document_mutation(
     title: str | None,
     catalog_id: str | None,
     mutate: Callable[[str], Awaitable[JsonObject]],
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     item, office_document, namespace = await _bind_from_state(
         state=state,
@@ -107,6 +109,7 @@ async def _apply_document_mutation(
         file_name=file_name,
         title=title,
         catalog_id=catalog_id,
+        documents_client=documents_client,
     )
     document_file_id = _require_document_file_id(office_document, "documents.from_file")
     mutation_result = require_json_object(
@@ -161,6 +164,7 @@ async def documents_open_file(
     catalog_id: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     item, office_document, namespace = await _bind_from_state(
         state=state,
@@ -168,6 +172,7 @@ async def documents_open_file(
         file_name=file_name,
         title=title,
         catalog_id=catalog_id,
+        documents_client=documents_client,
     )
     enriched = with_document_capability(item, office_document, namespace)
     upsert_state_file(state, enriched)
@@ -205,8 +210,9 @@ async def documents_replace_text(
     catalog_id: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
-    client = DocumentsClient()
+    client = documents_client
     tool_call_id = _tool_call_id()
 
     async def _mutate(document_file_id: str) -> JsonObject:
@@ -225,6 +231,7 @@ async def documents_replace_text(
         title=title,
         catalog_id=catalog_id,
         mutate=_mutate,
+        documents_client=documents_client,
     )
 
 
@@ -246,8 +253,9 @@ async def documents_append_text(
     catalog_id: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
-    client = DocumentsClient()
+    client = documents_client
     tool_call_id = _tool_call_id()
 
     async def _mutate(document_file_id: str) -> JsonObject:
@@ -264,6 +272,7 @@ async def documents_append_text(
         title=title,
         catalog_id=catalog_id,
         mutate=_mutate,
+        documents_client=documents_client,
     )
 
 
@@ -286,8 +295,9 @@ async def documents_update_cells(
     catalog_id: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
-    client = DocumentsClient()
+    client = documents_client
     tool_call_id = _tool_call_id()
 
     async def _mutate(document_file_id: str) -> JsonObject:
@@ -305,6 +315,7 @@ async def documents_update_cells(
         title=title,
         catalog_id=catalog_id,
         mutate=_mutate,
+        documents_client=documents_client,
     )
 
 
@@ -326,9 +337,10 @@ async def documents_create_empty(
     spreadsheet_format: Literal["xlsx", "csv"] | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().create_empty(
+    return await documents_client.create_empty(
         title=title,
         catalog_id=catalog_id,
         document_type=document_type,
@@ -347,13 +359,10 @@ async def documents_create_empty(
     permission=_PERM,
 )
 async def documents_rename(
-    file_id: str,
-    title: str,
-    *,
-    state: ExecutionState,
+    file_id: str, title: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().rename(file_id=file_id, title=title)
+    return await documents_client.rename(file_id=file_id, title=title)
 
 
 @tool(
@@ -367,13 +376,10 @@ async def documents_rename(
     permission=_PERM,
 )
 async def documents_move(
-    file_id: str,
-    catalog_id: str,
-    *,
-    state: ExecutionState,
+    file_id: str, catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().move(file_id=file_id, catalog_id=catalog_id)
+    return await documents_client.move(file_id=file_id, catalog_id=catalog_id)
 
 
 @tool(
@@ -392,9 +398,10 @@ async def documents_copy(
     title: str | None = None,
     *,
     state: ExecutionState,
+    documents_client: DocumentsClient,
 ) -> JsonObject:
     _ = state
-    return await DocumentsClient().copy(file_id=file_id, catalog_id=catalog_id, title=title)
+    return await documents_client.copy(file_id=file_id, catalog_id=catalog_id, title=title)
 
 
 @tool(
@@ -407,9 +414,11 @@ async def documents_copy(
     parameters_model=DocumentsFileIdArgs,
     permission=_PERM,
 )
-async def documents_delete(file_id: str, *, state: ExecutionState) -> JsonObject:
+async def documents_delete(
+    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
+) -> JsonObject:
     _ = state
-    return await DocumentsClient().delete(file_id)
+    return await documents_client.delete(file_id)
 
 
 @tool(
@@ -422,24 +431,25 @@ async def documents_delete(file_id: str, *, state: ExecutionState) -> JsonObject
     parameters_model=DocumentsEmptyArgs,
     permission=_PERM,
 )
-async def documents_list_deleted(*, state: ExecutionState) -> JsonObject:
+async def documents_list_deleted(
+    *, state: ExecutionState, documents_client: DocumentsClient
+) -> JsonObject:
     _ = state
-    return await DocumentsClient().list_deleted()
+    return await documents_client.list_deleted()
 
 
 @tool(
     name="documents_restore",
-    description=(
-        "Restores a soft-deleted Documents binding from trash. "
-        "Returns document brief."
-    ),
+    description=("Restores a soft-deleted Documents binding from trash. Returns document brief."),
     tags=_TAGS,
     parameters_model=DocumentsFileIdArgs,
     permission=_PERM,
 )
-async def documents_restore(file_id: str, *, state: ExecutionState) -> JsonObject:
+async def documents_restore(
+    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
+) -> JsonObject:
     _ = state
-    return await DocumentsClient().restore(file_id)
+    return await documents_client.restore(file_id)
 
 
 @tool(
@@ -452,6 +462,8 @@ async def documents_restore(file_id: str, *, state: ExecutionState) -> JsonObjec
     parameters_model=DocumentsFileIdArgs,
     permission=_PERM,
 )
-async def documents_permanent_delete(file_id: str, *, state: ExecutionState) -> JsonObject:
+async def documents_permanent_delete(
+    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
+) -> JsonObject:
     _ = state
-    return await DocumentsClient().permanent_delete(file_id)
+    return await documents_client.permanent_delete(file_id)

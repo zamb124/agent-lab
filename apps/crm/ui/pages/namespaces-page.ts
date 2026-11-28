@@ -56,29 +56,35 @@ export class CRMNamespacesPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
+            @media (max-width: 767px) {
+                :host {
+                    padding: var(--island-page-inset-compact);
+                }
+            }
 
             .breadcrumbs-wrap {
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0;
                 margin-top: var(--space-2);
                 margin-bottom: var(--space-2);
             }
 
             .header-wrap {
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0;
             }
 
             .toolbar {
                 display: flex;
                 gap: var(--space-2);
-                padding: 0 var(--space-4) var(--space-3);
+                padding: 0;
+                margin-bottom: var(--space-3);
             }
 
             .body {
                 flex: 1;
                 min-height: 0;
-                padding: 0 var(--space-4) var(--space-4);
+                padding: 0;
                 overflow-y: auto;
             }
 

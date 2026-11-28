@@ -30,6 +30,7 @@ alwaysApply: false
 ### Почта
 
 - Runtime (sync, send, папки, IDLE, мутации) резолвит подключение только по `binding.company_mail_connection_id` → `build_mail_server_port` (`core/mail/factory.py`) и секрет ящика; `CompanyMailConnection.for_company` в runtime не используется. `[без гейта]`
+- Методы `MailService`, которые читают или пишут строки компании, принимают `company_id: str` от вызывающего. HTTP (`core/api/mail.py`) и `MailClient` берут его из активной компании контекста. Нет активной компании — `MailConfigError` `active_company is required for mail operations`. `healthcheck_personal_credentials` читает активную компанию сам: проверяемые креды ещё не записаны. Канал email передаёт `require_active_company().company_id`. `[без гейта]`
 - У пользователя много user-ящиков (company и personal), `is_default` ровно у одного.
 - Вход в IMAP и SMTP — только по паролю ящика (у внешнего провайдера — пароль приложения). `[без гейта]`
 - `company`-scope создаёт админ; `personal` создаёт любой пользователь для себя: подключение 1:1 с ящиком, без provision, логин проверяется healthcheck до сохранения, сразу после — обновление папок и постановка sync. `[без гейта]`
@@ -47,8 +48,8 @@ alwaysApply: false
 
 - IMAP и SMTP несут только письма; события календаря идут отдельным каналом: CalDAV (`CalDavClient`, `core/calendar/service.py`) для `CALDAV_PROVIDERS`, Google — своим API в тот же `CalendarEvent`. Sync и отключение интеграции — по `integration_id`, не по `provider`. `[без гейта]`
 - Один токен без ящика и один на ящик для `(company_id, user_id, provider, service)` держит `IntegrationCredential.upsert_by_credential_id`; ящики одного провайдера не перезаписывают друг друга. `[без гейта]`
-- Эндпоинт CalDAV ящика определяет `resolve_caldav_target` (`core/calendar/caldav_discovery.py`): доменные пресеты, пресеты IMAP-хоста, затем проба RFC 6764 `/.well-known/caldav`; Gmail — `needs_oauth`.
-- Авто-привязка: `connect_personal_mailbox` пробует всегда, company-ящик — один раз при `calendar_autolink_status=disabled`; итог пишется в `calendar_autolink_status`; сбой календаря не откатывает привязку почты; 401 CalDAV на почтовом пароле — `needs_password` без интеграции.
+- Эндпоинт CalDAV ящика определяет `resolve_caldav_target` (`core/calendar/caldav_discovery.py`): доменные пресеты, пресеты IMAP-хоста, затем проба RFC 6764 `/.well-known/caldav`; Gmail — `needs_oauth`. Секцию `calendar_sync` передаёт вызывающий: `CalendarService` берёт её из DI. `[без гейта]`
+- Авто-привязка: `MailService` берёт `CalendarSyncConfig` из DI. `autolink_enabled` false пишет `calendar_autolink_status=disabled` и detail `calendar_sync.autolink_enabled is false`, мост не вызывается. `connect_personal_mailbox` пробует всегда, когда флаг включён; company-ящик — один раз при `calendar_autolink_status=disabled`; итог пишется в `calendar_autolink_status`; сбой календаря не откатывает привязку почты; 401 CalDAV на почтовом пароле — `needs_password` без интеграции.
 - Мост почта → календарь — `MailCalendarBridge` (`core/mail/ports.py`, реализация `CalendarService`); `unbind_mailbox` снимает календарные credentials ящика.
 - iMIP REQUEST входящего письма → `CalendarService.upsert_imip_event` с `source_id=imip:{uid}` и `mailbox_binding_id` письма. `[без гейта]`
 
@@ -62,7 +63,7 @@ alwaysApply: false
 ## Интеграции
 
 - Права — `MailService` через `AuthzService`: owner reassign и участники role-ящика пишут tuples fail-closed; `GET /bindings/me` — ящики с FGA `can_view` и серверный `can_admin`; backfill — `python -m core.mail.authz` → `authorization.mdc § Канон`.
-- Платформенная встреча календаря (`source=platform`, `kind=meeting`) создаёт ссылку и канал Sync через `ServiceClient` → `sync.mdc § Инварианты`; уведомления о событиях внешних календарей шлёт `calendar_sync_tick` через `notify_user`.
+- Платформенная встреча календаря (`source=platform`, `kind=meeting`) создаёт ссылку и канал Sync через `ServiceClient` → `sync.mdc § Инварианты`. `CalendarService` берёт `ServerConfig` из DI; пустой `platform_public_base_url` поднимает `Sync meeting requires server.platform_public_base_url in configuration.` до вызова Sync. Уведомления о событиях внешних календарей шлёт `calendar_sync_tick` через `notify_user`.
 - Срок CRM-задачи в календаре — `due_date` парного `WorkItem(crm_activity)` из REST worktracker → `worktracker.mdc § Модель`.
 - Прод-креды: секция `mail` и ENV `MAIL__*` → `configuration.mdc § Канон`.
 

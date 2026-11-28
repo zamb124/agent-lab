@@ -96,7 +96,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         "entry": "python_node",
         "nodes": {
                 "python_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "python",
                     "code": (
                         "async def run(args, state):\n"
@@ -107,14 +107,14 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
                     ),
                 },
                 "javascript_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "javascript",
                     "code": (
                         "async function run(args, state) {\n"
                         "  const edited = await files.edit({\n"
                         "    file_id: state.file_id,\n"
-                        "    old_string: 'alpha',\n"
-                        "    new_string: 'beta',\n"
+                        "    search_text: 'alpha',\n"
+                        "    replacement_text: 'beta',\n"
                         "  });\n"
                         "  state.pipeline = [...state.pipeline, 'javascript'];\n"
                         "  state.file_id = edited.file_id;\n"
@@ -123,7 +123,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
                     ),
                 },
                 "go_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "go",
                     "code": (
                         "package main\n\n"
@@ -207,7 +207,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         "            if action == 'read':\n"
         "                await files.get_bytes(file_id=args['file_id'])\n"
         "            elif action == 'edit':\n"
-        "                await files.edit(file_id=args['file_id'], old_string='beta', new_string='nope')\n"
+        "                await files.edit(file_id=args['file_id'], search_text='beta', replacement_text='nope')\n"
         "            else:\n"
         "                await files.delete(file_id=args['file_id'])\n"
         "        except Exception as exc:\n"
@@ -274,13 +274,13 @@ async def run(args, state):
     created = await files.create(content="alpha alpha", original_name="edit.txt", content_mode="raw")
     ambiguous = None
     try:
-        await files.edit(file_id=created["file_id"], old_string="alpha", new_string="x")
+        await files.edit(file_id=created["file_id"], search_text="alpha", replacement_text="x")
     except Exception as exc:
         ambiguous = str(exc)
     edited = await files.edit(
         file_id=created["file_id"],
-        old_string="alpha",
-        new_string="beta",
+        search_text="alpha",
+        replacement_text="beta",
         replace_all=True,
     )
     body = await files.get_bytes(file_id=created["file_id"])
@@ -300,14 +300,14 @@ async function run(args, state) {
   });
   let ambiguous = null;
   try {
-    await files.edit({file_id: created.file_id, old_string: "alpha", new_string: "x"});
+    await files.edit({file_id: created.file_id, search_text: "alpha", replacement_text: "x"});
   } catch (error) {
     ambiguous = String(error);
   }
   const edited = await files.edit({
     file_id: created.file_id,
-    old_string: "alpha",
-    new_string: "beta",
+    search_text: "alpha",
+    replacement_text: "beta",
     replace_all: true,
   });
   const body = await files.get_bytes({file_id: created.file_id});
@@ -336,16 +336,16 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     fileID := createdMap["file_id"]
     _, ambiguousErr := files.Edit(map[string]any{
         "file_id": fileID,
-        "old_string": "alpha",
-        "new_string": "x",
+        "search_text": "alpha",
+        "replacement_text": "x",
     })
     if ambiguousErr == nil {
         return nil, fmt.Errorf("ambiguous edit must fail")
     }
     edited, err := files.Edit(map[string]any{
         "file_id": fileID,
-        "old_string": "alpha",
-        "new_string": "beta",
+        "search_text": "alpha",
+        "replacement_text": "beta",
         "replace_all": true,
     })
     if err != nil {
@@ -385,8 +385,8 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     {
         await files.Edit(new Dictionary<string, object?> {
             ["file_id"] = created["file_id"],
-            ["old_string"] = "alpha",
-            ["new_string"] = "x",
+            ["search_text"] = "alpha",
+            ["replacement_text"] = "x",
         });
         ambiguous = "";
     }
@@ -396,8 +396,8 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     }
     var edited = (Dictionary<string, object?>)(await files.Edit(new Dictionary<string, object?> {
         ["file_id"] = created["file_id"],
-        ["old_string"] = "alpha",
-        ["new_string"] = "beta",
+        ["search_text"] = "alpha",
+        ["replacement_text"] = "beta",
         ["replace_all"] = true,
     }))!;
     var body = (Dictionary<string, object?>)(await files.GetBytes(new Dictionary<string, object?> {
@@ -561,7 +561,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         "entry": "python_node",
         "nodes": {
             "python_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "async def run(args, state):\n"
@@ -572,7 +572,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
                 ),
             },
             "typescript_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "typescript",
                 "code": typescript_code,
             },
@@ -665,7 +665,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         "entry": "csharp_node",
         "nodes": {
             "csharp_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "csharp",
                 "code": (
                     "using System.Collections.Generic;\n"
@@ -782,7 +782,7 @@ async def test_files_list_glob_grep_stay_inside_company(
         "entry": "python_node",
         "nodes": {
             "python_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "async def run(args, state):\n"
@@ -795,7 +795,7 @@ async def test_files_list_glob_grep_stay_inside_company(
                 ),
             },
             "typescript_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "typescript",
                 "code": typescript_code,
             },
@@ -1216,7 +1216,7 @@ async def test_files_search_variations_on_every_language(
         "entry": "python_node",
         "nodes": {
             "python_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": (
                     "async def run(args, state):\n"
@@ -1234,7 +1234,7 @@ async def test_files_search_variations_on_every_language(
                 ),
             },
             "typescript_node": {
-                "type": "code",
+                "node_type": "code",
                 "language": "typescript",
                 "code": typescript_code,
             },
@@ -1510,10 +1510,10 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
         "name": "File page walk",
         "entry": "python_node",
         "nodes": {
-            "python_node": {"type": "code", "language": "python", "code": python_code},
-            "typescript_node": {"type": "code", "language": "typescript", "code": typescript_code},
-            "go_node": {"type": "code", "language": "go", "code": go_code},
-            "csharp_node": {"type": "code", "language": "csharp", "code": csharp_code},
+            "python_node": {"node_type": "code", "language": "python", "code": python_code},
+            "typescript_node": {"node_type": "code", "language": "typescript", "code": typescript_code},
+            "go_node": {"node_type": "code", "language": "go", "code": go_code},
+            "csharp_node": {"node_type": "code", "language": "csharp", "code": csharp_code},
         },
         "edges": [
             {"from_node": "python_node", "to_node": "typescript_node"},

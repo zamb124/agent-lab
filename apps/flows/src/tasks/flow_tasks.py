@@ -8,6 +8,7 @@ from apps.flows.src.channels.types import PreparedTaskParams
 from apps.flows.src.flow_ui.action import ui_action_from_message
 from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
 from core.a2a import message_from_json_dict
+from core.a2a.client_tools import client_tool_results_from_message
 from core.context import set_context
 from core.files.file_ref import FileRef
 from core.logging import get_logger
@@ -83,7 +84,6 @@ async def process_flow_task(
         flow_factory=di.flow_factory,
         tool_registry=di.tool_registry,
         projection_service=di.a2a_task_projection_service,
-        shared_storage=di.shared_storage,
         channel_registry=di.channel_registry,
         mail_service=di.mail_service,
         flow_ui_share_service=di.flow_ui_share_service,
@@ -96,6 +96,9 @@ async def process_flow_task(
     )
     # TaskIQ везёт только JSON сообщения, поэтому ui-action Part разбирается заново в worker.
     ui_action = ui_action_from_message(parsed_message) if parsed_message is not None else None
+    client_tool_results_msg = (
+        client_tool_results_from_message(parsed_message) if parsed_message is not None else None
+    )
 
     params = PreparedTaskParams(
         task_id=task_id or "",
@@ -110,6 +113,9 @@ async def process_flow_task(
         user_id=user_id,
         initiator_user_id=initiator_user_id,
         ui_action=ui_action,
+        client_tool_results=(
+            client_tool_results_msg.results if client_tool_results_msg is not None else None
+        ),
     )
 
     result = await channel_instance.process_task(params)

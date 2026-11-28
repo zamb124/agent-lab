@@ -28,6 +28,7 @@ from apps.flows.src.runtime.nodes import (
     RemoteFlowNode,
 )
 from apps.flows.src.state import ExecutionState
+from core.config import get_settings
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 
@@ -50,9 +51,7 @@ class TestSGRWithStructuredOutput:
     """
 
     @pytest.mark.asyncio
-    async def test_sgr_full_flow_tool_function_exit(
-        self, di: FlowsDi, mock_llm_with_queue
-    ):
+    async def test_sgr_full_flow_tool_function_exit(self, di: FlowsDi, mock_llm_with_queue):
         """
         Полный SGR flow: AgentSO -> tool1 -> AgentSO -> tool2(function) -> AgentSO -> done(exit).
 
@@ -91,7 +90,7 @@ class TestSGRWithStructuredOutput:
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": """You are a coordinator. Based on current state, decide next action.
 Available actions: tool1, tool2, done.
 Return JSON with next_action and reason.""",
@@ -107,21 +106,33 @@ Return JSON with next_action and reason.""",
                     "additionalProperties": False,
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         # Tool1 - CodeNode (CodeTool)
         tool1_node = CodeNode(
             node_id="tool1",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"tool1_result": "Data fetched successfully", "data": [1, 2, 3]}
 """,
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # Tool2 - CodeNode: доступ через канонический state dict.
@@ -133,8 +144,9 @@ async def run(args, state):
 """
         tool2_node = CodeNode(
             node_id="tool2",
-            config={"type": NodeType.CODE.value, "code": tool2_code},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            config={"node_type": NodeType.CODE.value, "code": tool2_code},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # Done - CodeNode (exit type): строгий доступ к полям
@@ -147,8 +159,9 @@ async def run(args, state):
 """
         done_node = CodeNode(
             node_id="done",
-            config={"type": NodeType.CODE.value, "code": done_code},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            config={"node_type": NodeType.CODE.value, "code": done_code},
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # Создаем Agent с conditional edges
@@ -175,7 +188,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         # Запускаем flow
@@ -221,7 +235,7 @@ async def run(args, state):
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Coordinator",
                 "structured_output": True,
                 "output_schema": {
@@ -234,43 +248,59 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         # Tool1
         tool1_node = CodeNode(
             node_id="tool1",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": "async def run(args, state):\n    return {'tool1_done': True, 'payload': 'data123'}",
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # RemoteAgent - реальный сервер из docker-compose
         remote_node = RemoteFlowNode(
             node_id="remote",
             config={
-                "type": NodeType.REMOTE_FLOW.value,
+                "node_type": NodeType.REMOTE_FLOW.value,
                 "url": test_a2a_sample,
                 "input_mapping": {"content": "@state:payload"},
                 "headers": {"X-API-Key": "test-api-key-12345"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, a2a_client=di.node_constructor.a2a_client, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            a2a_client=di.node_constructor.a2a_client,
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         # Done - строгий доступ к полям
         done_node = CodeNode(
             node_id="done",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"final": f"Summary: {state['summary']}", "remote_result": state["response"]}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         flow = Flow(
@@ -293,7 +323,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         state = make_state(
@@ -313,9 +344,7 @@ async def run(args, state):
         assert len(result.remote_result) > 0
 
     @pytest.mark.asyncio
-    async def test_sgr_loop_with_counter(
-        self, di: FlowsDi, mock_llm_with_queue
-    ):
+    async def test_sgr_loop_with_counter(self, di: FlowsDi, mock_llm_with_queue):
         """
         SGR с циклом: AgentSO вызывает action несколько раз пока не достигнет условия.
 
@@ -346,7 +375,7 @@ async def run(args, state):
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Check counter. If < 3, return increment. Otherwise done.",
                 "structured_output": True,
                 "output_schema": {
@@ -358,14 +387,25 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         # Increment: инициализируем counter и history в начальном state
         increment_node = CodeNode(
             node_id="increment",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     current = state["counter"]
@@ -373,20 +413,22 @@ async def run(args, state):
     return {"counter": current + 1, "history": history + [f"inc_{current}"]}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # Done: строгий доступ
         done_node = CodeNode(
             node_id="done",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"response": f"Done! Counter={state['counter']}, History={state['history']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         flow = Flow(
@@ -410,7 +452,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         # Начальный state с counter и history
@@ -423,9 +466,7 @@ async def run(args, state):
         assert "Counter=3" in result.response
 
     @pytest.mark.asyncio
-    async def test_sgr_conditional_branching(
-        self, di: FlowsDi, mock_llm_with_queue
-    ):
+    async def test_sgr_conditional_branching(self, di: FlowsDi, mock_llm_with_queue):
         """
         SGR с условным ветвлением: AgentSO выбирает путь на основе данных.
 
@@ -452,7 +493,7 @@ async def run(args, state):
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Analyze request. Urgent -> fast_track, Normal -> standard_track, then done.",
                 "structured_output": True,
                 "output_schema": {
@@ -465,45 +506,59 @@ async def run(args, state):
                     "required": ["next_action"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         # fast_track: строгий доступ к state dict.
         fast_track = CodeNode(
             node_id="fast_track",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"processed_by": "FAST", "fast_result": f"Urgent handling: {state['priority']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         standard_track = CodeNode(
             node_id="standard_track",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"processed_by": "STANDARD", "standard_result": "Normal handling"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # done: строгий доступ к state dict.
         done_node = CodeNode(
             node_id="done",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"response": f"Completed via {state['processed_by']}: {state['result']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         flow = Flow(
@@ -534,7 +589,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         state = make_state(
@@ -577,7 +633,7 @@ async def run(args, state):
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Coordinator. Execute tool1, tool2, tool3, then done.",
                 "structured_output": True,
                 "output_schema": {
@@ -593,54 +649,70 @@ async def run(args, state):
                     "required": ["next_action", "step"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         # 2. CodeNode - CodeTool
         tool1_node = CodeNode(
             node_id="tool1",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"tool1_executed": True, "tool1_data": "from_inline_tool"}
 """,
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # 3. CodeNode: строгий доступ к state.tool1_data
         tool2_node = CodeNode(
             node_id="tool2",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     prev = state["tool1_data"]
     return {"tool2_executed": True, "tool2_data": f"processed_{prev}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # 4. RemoteFlowNode (реальный test-a2a-agent из docker-compose)
         tool3_node = RemoteFlowNode(
             node_id="tool3",
             config={
-                "type": NodeType.REMOTE_FLOW.value,
+                "node_type": NodeType.REMOTE_FLOW.value,
                 "url": test_a2a_sample,
                 "input_mapping": {"content": "@state:tool2_data"},
                 "headers": {"X-API-Key": "test-api-key-12345"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, a2a_client=di.node_constructor.a2a_client, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            a2a_client=di.node_constructor.a2a_client,
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         # 5. Exit CodeNode: строгий доступ ко всем полям
         done_node = CodeNode(
             node_id="done",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {
@@ -653,7 +725,8 @@ async def run(args, state):
     }
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         flow = Flow(
@@ -682,7 +755,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         state = make_state(
@@ -751,7 +825,7 @@ async def run(args, state):
         agent_so = LlmNode(
             node_id="agent_so",
             config={
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Coordinator with error handling",
                 "structured_output": True,
                 "output_schema": {
@@ -764,39 +838,52 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
 
         risky_node = CodeNode(
             node_id="risky",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"error_occurred": True, "error_message": "Operation failed safely"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # recovery: строгий доступ к state dict.
         recovery_node = CodeNode(
             node_id="recovery",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {"recovered": True, "recovery_log": f"Recovered from: {state['error_message']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         # done: строгий доступ ко всем полям
         done_node = CodeNode(
             node_id="done",
             config={
-                "type": NodeType.CODE.value,
+                "node_type": NodeType.CODE.value,
                 "code": """
 async def run(args, state):
     return {
@@ -806,7 +893,8 @@ async def run(args, state):
     }
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
         )
 
         flow = Flow(
@@ -831,7 +919,8 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
         state = make_state(flow_id="sgr_recovery", unique_id="recovery", content="Start risky flow")

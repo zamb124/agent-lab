@@ -15,7 +15,7 @@ export const stockPageStyles = css`
     .wrap {
         max-width: 1100px;
         margin: 0 auto;
-        padding: var(--space-6);
+        padding: var(--island-page-inset);
         box-sizing: border-box;
     }
 
@@ -137,7 +137,7 @@ export const stockPageStyles = css`
     .control-row.decision-apply platform-field { min-width: 160px; }
 
     @media (max-width: 767px) {
-        .wrap { padding: var(--space-3); }
+        .wrap { padding: var(--island-page-inset-compact); }
         .toolbar platform-modal-search-field { max-width: none; }
         .toolbar platform-searchable-combobox { max-width: none; flex: 1 1 100%; }
         .control-row.decision-apply { flex-direction: column; align-items: stretch; }

@@ -52,6 +52,7 @@ pytest_plugins = [
     "tests.fixtures.search_platform",
     "tests.fixtures.capability_gateway",
     "tests.fixtures.openfga",
+    "tests.fixtures.platform_redis_stores",
     "tests.profiling.plugin",
     "tests.core.files.conftest",
     "tests.core.mail.live.personal_conftest",
@@ -780,8 +781,7 @@ def mock_llm() -> MockLLM:
     Единственный мок в тестах - имитация ответов LLM.
     Все остальное (state, flow, nodes, tools) - реальные объекты.
     """
-    return setup_mock_responses(default_response="Test response",
-        billing_service=make_test_billing_service())
+    return setup_mock_responses(default_response="Test response")
 
 
 @pytest.fixture
@@ -800,8 +800,7 @@ def mock_llm_with_queue():
     """
 
     def _factory(responses: List[Any]) -> MockLLM:
-        return setup_mock_responses(response_queue=responses,
-        billing_service=make_test_billing_service())
+        return setup_mock_responses(response_queue=responses)
 
     return _factory
 
@@ -1383,24 +1382,6 @@ def frontend_di(frontend_app):
     return require_di(frontend_app, FrontendDi)
 
 
-@pytest_asyncio.fixture
-async def storage(di):
-    """
-    Storage для тестов репозиториев.
-    Берётся из FlowsDi.
-    """
-    return di.storage
-
-
-@pytest_asyncio.fixture
-async def storage_shared(di):
-    """
-    Shared Storage для тестов глобальных репозиториев.
-    Используется для is_global=True репозиториев.
-    """
-    return di.shared_storage
-
-
 @pytest.fixture(scope="session")
 def inline_tools():
     """
@@ -1547,7 +1528,7 @@ async def test_agent(app, di):
         flow_id="test_agent",
         name="Test Agent",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Test prompt", "next": None}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Test prompt", "next": None}},
     )
     await FlowConfig.create_version(agent)
     yield agent
@@ -1769,7 +1750,7 @@ async def test_node_in_db(di, unique_id):
 
     node_id = f"test_node_{unique_id}"
     node = NodeConfig(
-        node_id=node_id, name="Test Node", type=NodeType.LLM_NODE, prompt="Test prompt"
+        node_id=node_id, name="Test Node", node_type=NodeType.LLM_NODE, prompt="Test prompt"
     )
     await NodeConfig.set(node)
     yield node_id
@@ -1786,7 +1767,7 @@ async def test_agent_for_tool(di, unique_id):
         flow_id=flow_id,
         name="Test Agent as Tool",
         entry="main",
-        nodes={"main": {"type": "code", "code": "async def run(args, state):\n    return state"}},
+        nodes={"main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}},
     )
     await FlowConfig.create_version(agent)
     yield flow_id

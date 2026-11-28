@@ -126,18 +126,22 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
                 return [_FakeEvent("existing-event")]
             return [_FakeEvent("existing-event"), _FakeEvent("new-event")]
 
-    class _FakeStorage:
+    class _FakeRedis:
         def __init__(self) -> None:
-            self._data = {}
+            self._data: set[str] = set()
 
-        async def get(self, key: str, force_global: bool = False):
-            _ = force_global
-            return self._data.get(key)
-
-        async def set(self, key: str, value: str, ttl: int, force_global: bool = False):
-            _ = (ttl, force_global)
-            self._data[key] = value
+        async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
+            _ = value, ttl_seconds
+            if key in self._data:
+                return False
+            self._data.add(key)
             return True
+
+        async def delete(self, key: str) -> int:
+            if key in self._data:
+                self._data.remove(key)
+                return 1
+            return 0
 
     sent_notifications = {"count": 0}
 
@@ -156,7 +160,7 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
         (),
         {
             "calendar_service": _FakeCalendarService(),
-            "shared_storage": _FakeStorage(),
+            "redis_client": _FakeRedis(),
         },
     )()
 
@@ -191,7 +195,7 @@ class TestProcessAgentTask:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['response'] = 'Initialized'\n    return state",
                 }
             },
@@ -278,7 +282,7 @@ class TestProcessAgentTask:
             entry="main",
             nodes={
                 "main": {
-                    "type": "flow",
+                    "node_type": "flow",
                     "config": {},
                 }
             },
@@ -329,7 +333,7 @@ class TestProcessAgentTaskResume:
             entry="main",
             nodes={
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['response'] = 'Resumed'\n    return state",
                 }
             },
@@ -414,12 +418,12 @@ class TestProcessFlowTaskSequentialLlmNodes:
             entry="first",
             nodes={
                 "first": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Reply exactly: FIRST_OK",
                     "tools": [],
                 },
                 "second": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Reply exactly: SECOND_OK",
                     "tools": [],
                 },

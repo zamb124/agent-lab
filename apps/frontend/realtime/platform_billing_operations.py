@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 
 from pydantic import Field
@@ -20,20 +19,19 @@ from apps.frontend.models import (
     PlatformTracingFacetItemsResponse,
 )
 from core.billing.default_settlement_rules import default_settlement_rules_document
-from core.billing.service import company_resource_prices_storage_key
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.errors.boundary import PlatformNotFoundError
 from core.identity.system_bootstrap import SYSTEM_COMPANY_SUBDOMAIN
 from core.models import StrictBaseModel
 from core.models.billing_models import UsageRecord, UsageType
+from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.pagination import OffsetPage
 from core.request_scope import require_system_admin
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
-from core.types import JsonObject, parse_json_object, require_json_object
+from core.types import JsonObject, require_json_object
 from core.websocket import EmptyPayload, raise_invalid
 
-STORAGE_PRICES_KEY = "billing:resource_base_prices_json"
 BILLING_COMPANY_LIST_CAP = 2000
 COMPANIES_OVERVIEW_MAX_LIMIT = 500
 
@@ -183,11 +181,10 @@ async def op_platform_billing_companies_overview(
 ) -> OffsetPage[PlatformBillingCompanyOverviewItem]:
     _ = user
     _ = await require_system_admin(di.authz_service)
-    companies, _ = await Company.page_named_after_system_by_name_and_company_id_asc(
+    page = await Company.page_named_after_system_by_name_and_company_id_asc(
         limit=payload.limit,
         offset=payload.offset,
     )
-    total = await Company.count_all()
     return OffsetPage[PlatformBillingCompanyOverviewItem](
         items=[
             PlatformBillingCompanyOverviewItem(
@@ -200,9 +197,9 @@ async def op_platform_billing_companies_overview(
                 monthly_budget=company.monthly_budget,
                 current_month_spent=company.current_month_spent,
             )
-            for company in companies
+            for company in page.items
         ],
-        total=total,
+        total=page.total,
         limit=payload.limit,
         offset=payload.offset,
     )
@@ -262,13 +259,6 @@ async def op_platform_billing_facet_companies(
     )
 
 
-async def _storage_price_override(di: Di, key: str) -> PriceCatalog | None:
-    raw = await di.shared_storage.get(key)
-    if not raw:
-        return None
-    return validate_price_catalog(parse_json_object(raw, key))
-
-
 async def op_platform_billing_prices(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> PlatformBillingPricesResponse:
@@ -277,7 +267,7 @@ async def op_platform_billing_prices(
     return PlatformBillingPricesResponse(
         static_base=di.billing_service.get_static_resource_base_prices(),
         effective=await di.billing_service.get_effective_resource_base_prices(),
-        storage_override=await _storage_price_override(di, STORAGE_PRICES_KEY),
+        storage_override=await di.billing_service.platform_price_override(),
     )
 
 
@@ -287,7 +277,7 @@ async def op_platform_billing_prices_update(
     _ = user
     _ = await require_system_admin(di.authz_service)
     catalog = validate_price_catalog(payload.catalog)
-    _ = await di.shared_storage.set(STORAGE_PRICES_KEY, json.dumps(catalog))
+    await di.billing_service.save_resource_price_catalog(PLATFORM_PRICE_COMPANY_ID, catalog)
     return StatusOk()
 
 
@@ -335,7 +325,7 @@ async def op_platform_billing_company_prices(
     cid = payload.company_id.strip()
     if not cid:
         raise_invalid(ValueError("company_id must not be empty"))
-    override = await _storage_price_override(di, company_resource_prices_storage_key(cid))
+    override = await di.billing_service.company_price_override(cid)
     effective = await di.billing_service.get_effective_resource_base_prices_for_company(cid)
     company = await Company.get(cid)
     tariff_plan = company.tariff_plan if company is not None else None
@@ -365,8 +355,7 @@ async def op_platform_billing_company_prices_update(
     if not cid:
         raise_invalid(ValueError("company_id must not be empty"))
     catalog = validate_price_catalog(payload.catalog)
-    _ = await di.shared_storage.set(
-        company_resource_prices_storage_key(cid), json.dumps(catalog)    )
+    await di.billing_service.save_resource_price_catalog(cid, catalog)
     return StatusOk()
 
 

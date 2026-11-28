@@ -56,6 +56,7 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
     "work-items",
     "work-queues",
     "work-boards",
+    "desktop-workspace",
     "wiki-pages",
     "wiki-access",
     "wiki-discovery",

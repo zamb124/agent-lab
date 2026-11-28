@@ -1,4 +1,5 @@
 """L3 wiring: llm_node registry gate and company/runtime policy."""
+
 from __future__ import annotations
 
 from typing import cast
@@ -13,6 +14,7 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, LLMContextPatch
+from core.config import get_settings
 from core.context import clear_context, set_context
 from core.di import require_di
 from core.llm_context import LLMContextProfile
@@ -59,7 +61,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
     flow_id = f"ctx_registry_{unique_id}"
     node_config = NodeConfig(
         node_id=f"node_{unique_id}",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Registry gate",
         description="",
         prompt="Hi",
@@ -79,7 +81,18 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         node_id=node_config.node_id,
         config=cast(JsonObject, node_config.model_dump(mode="json")),
         node_config=node_config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
     runner = await node.get_runner(state)
     assert isinstance(runner.llm_context_policy, LLMContextProfile)
@@ -99,7 +112,7 @@ async def test_llm_node_applies_company_llm_context_patch(
     flow_id = f"ctx_company_{unique_id}"
     node_config = NodeConfig(
         node_id=f"node_{unique_id}",
-        type=NodeType.LLM_NODE,
+        node_type=NodeType.LLM_NODE,
         name="Company patch",
         description="",
         prompt="Hi",
@@ -128,7 +141,18 @@ async def test_llm_node_applies_company_llm_context_patch(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
             node_config=node_config,
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, llm_context_memory_store=di.node_constructor.llm_context_memory_store, namespace_service=di.node_constructor.namespace_service, authz_service=di.node_constructor.authz_service, tool_registry=di.tool_registry, workflow_runtime=di.node_constructor.workflow_runtime, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            redis_client=di.node_constructor.redis_client,
+            flow_factory=di.flow_factory,
+            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            namespace_service=di.node_constructor.namespace_service,
+            authz_service=di.node_constructor.authz_service,
+            tool_registry=di.tool_registry,
+            workflow_runtime=di.node_constructor.workflow_runtime,
+            text_transform_service=di.node_constructor.text_transform_service,
+            emitter_factory=di.node_constructor.emitter_factory,
+            llm_runtime=di.node_constructor.llm_runtime,
+            image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
         assert runner.llm_context_policy is not None

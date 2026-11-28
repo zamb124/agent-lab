@@ -41,6 +41,7 @@ from core.tracing.context import reset_current_trace_context, set_current_trace_
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
 from core.types import JsonObject, parse_json_value
+from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
 CAPABILITY_CALL_PATH = "/capability-gateway/api/v1/capabilities/call"
@@ -450,7 +451,11 @@ class _NodeMultiplexedSupervisor:
                 start_new_session=True,
             )
             self._process = process
-            self._reader_task = asyncio.create_task(self._read_loop(process))
+            self._reader_task = run_with_log_context(
+                self._read_loop(process),
+                name="code_runner_node.supervisor_read",
+                background_kind="code_runner",
+            )
             return process
 
     async def _read_loop(self, process: asyncio.subprocess.Process) -> None:

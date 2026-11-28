@@ -6,6 +6,8 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.context import get_context, set_context
 from core.files.file_ref import FileRef
 from core.models.identity_models import User
@@ -14,6 +16,9 @@ from tests.core.files.corpus.e2e_helpers import execution_state_for_files
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _TEXT = "fake-text.txt"
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
@@ -57,7 +62,7 @@ async def test_read_file_via_gateway_txt(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
     result = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.result",
     )
     assert result["success"] is True
@@ -85,7 +90,7 @@ async def test_read_file_missing_name_error_in_envelope(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
     result = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": ["definitely-missing.txt", file_ref.original_name]},
             state,
         ),
@@ -114,7 +119,7 @@ async def test_read_file_nested_refs_upsert_into_state(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
     result = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "names": [file_ref.original_name],
                 "nested_mode": "refs",
@@ -160,4 +165,4 @@ async def test_read_file_requires_persisted_file_id() -> None:
         ],
     )
     with pytest.raises(ValueError, match="file_id"):
-        _ = await read_file.run({"names": ["local-only.txt"]}, state)
+        _ = await read_file.with_dependencies(_PEER_CLIENTS).run({"names": ["local-only.txt"]}, state)

@@ -1,56 +1,27 @@
-"""Идемпотентность списания: составной ключ span_id + rule_id."""
+"""Идемпотентность списания: уникальность (span_id, rule_id) на UsageRecord."""
 
 from __future__ import annotations
 
-import json
-from typing import TYPE_CHECKING
-
-from core.types import parse_json_value
-
-if TYPE_CHECKING:
-    from core.db.storage import Storage
-
-_SETTLED_PREFIX = "billing:settled:"
-
-
-def _usage_id_from_storage_raw(raw: str, *, span_id: str, rule_id: str) -> str:
-    """
-    Storage хранит JSONB: json.dumps(usage_id) при записи превращается в скаляр string;
-    при чтении AsyncPG может отдать уже Python-str без JSON-кавычек — тогда json.loads падает.
-    """
-    stripped = raw.strip()
-    if not stripped:
-        raise ValueError(f"settlement composite key {span_id!r}/{rule_id!r}: usage_id is empty")
-    try:
-        parsed = parse_json_value(stripped, "settlement.usage_id")
-    except ValueError as exc:
-        if stripped.startswith(("{", "[", '"')):
-            raise ValueError(
-                f"settlement composite key {span_id!r}/{rule_id!r}: expected usage_id string"
-            ) from exc
-        return raw
-    if not isinstance(parsed, str):
-        raise ValueError(
-            f"settlement composite key {span_id!r}/{rule_id!r}: expected usage_id string, got {type(parsed).__name__}"
-        )
-    return parsed
+from core.models.billing_models import UsageRecord
 
 
 class SpanBillingSettlement:
-    def __init__(self, storage: "Storage") -> None:
-        self._storage: Storage = storage
-
-    def _composite_key(self, span_id: str, rule_id: str) -> str:
-        return f"{_SETTLED_PREFIX}{span_id}:{rule_id}"
-
     async def get_usage_id(self, span_id: str, rule_id: str) -> str | None:
-        raw = await self._storage.get(self._composite_key(span_id, rule_id))
-        if raw:
-            return _usage_id_from_storage_raw(raw, span_id=span_id, rule_id=rule_id)
-        return None
+        row = await UsageRecord.by_span_and_rule(span_id, rule_id)
+        if row is None:
+            return None
+        return row.usage_id
 
     async def mark(self, span_id: str, rule_id: str, usage_id: str) -> None:
-        _ = await self._storage.set(
-            self._composite_key(span_id, rule_id),
-            json.dumps(usage_id),
-        )
+        """Привязывает уже записанный usage к паре span/rule. Пара уже есть — no-op."""
+        existing = await UsageRecord.by_span_and_rule(span_id, rule_id)
+        if existing is not None:
+            return
+        row = await UsageRecord.get(usage_id)
+        if row is None:
+            raise ValueError(
+                f"usage {usage_id} not found for settlement {span_id}/{rule_id}"
+            )
+        row.span_id = span_id
+        row.rule_id = rule_id
+        _ = await row.save()

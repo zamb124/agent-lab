@@ -733,7 +733,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             : this.t('evaluation.case_editor.tester_node_default_prompt');
         const name = this._nextEvaluationNodeName(evaluationRole);
         const nodeConfig = {
-            type: 'llm_node',
+            node_type: 'llm_node',
             name,
             prompt,
             store: { evaluation_role: evaluationRole },

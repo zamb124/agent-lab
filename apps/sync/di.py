@@ -2,6 +2,8 @@
 
 from typing import Annotated
 
+from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
+from apps.sync.services.audio_transcription import SyncAudioTranscription
 from apps.sync.services.call_link_service import SyncCallLinkService
 from apps.sync.services.call_service import SyncCallService
 from apps.sync.services.channel_service import SyncChannelService
@@ -10,11 +12,76 @@ from apps.sync.services.message_service import SyncMessageService
 from apps.sync.services.recording_service import SyncCallRecordingService
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from apps.sync.services.thread_service import SyncThreadService
-from core.di import http_di, task_di
+from core.authz.service import AuthzService
+from core.billing.service import BillingService
+from core.clients.redis_client import RedisClient
+from core.config.base import BaseSettings
+from core.config.models import CallsConfig, S3Config, SpeechProvidersConfig
+from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
+from core.files.service import FilesService
 
 
-class SyncDi(PlatformDi):
+@recipe
+def speech_to_chat_poll(
+    redis_client: RedisClient,
+    calls: CallsConfig,
+    s3: S3Config,
+    settings: BaseSettings,
+    files_service: FilesService,
+    message_service: SyncMessageService,
+    billing_service: BillingService,
+) -> SpeechToChatPoll:
+    return SpeechToChatPoll(
+        redis_client,
+        calls,
+        s3,
+        settings.testing,
+        files_service,
+        message_service,
+        billing_service,
+    )
+
+
+@recipe
+def audio_transcription(
+    redis_client: RedisClient,
+    voice: SpeechProvidersConfig,
+    settings: BaseSettings,
+) -> SyncAudioTranscription:
+    return SyncAudioTranscription(
+        redis_client,
+        settings.transcribe_audio_redis_lock_ttl_seconds,
+        voice.stt.default_language,
+    )
+
+
+@recipe
+def call_recording_service(
+    authz: AuthzService,
+    channel_access: SyncChannelAccessService,
+    billing_service: BillingService,
+    calls: CallsConfig,
+    s3: S3Config,
+    settings: BaseSettings,
+) -> SyncCallRecordingService:
+    return SyncCallRecordingService(
+        authz,
+        channel_access,
+        billing_service,
+        calls,
+        s3,
+        settings.recording_max_duration_seconds,
+        settings.testing,
+    )
+
+
+class SyncDi(
+    PlatformDi,
+    recipes=(speech_to_chat_poll, audio_transcription, call_recording_service),
+):
+    speech_to_chat_poll: SpeechToChatPoll
+    audio_transcription: SyncAudioTranscription
     channel_access_service: SyncChannelAccessService
     call_recording_service: SyncCallRecordingService
     call_link_service: SyncCallLinkService

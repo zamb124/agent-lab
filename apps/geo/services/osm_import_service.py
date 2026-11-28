@@ -20,13 +20,17 @@ from typing import TYPE_CHECKING
 
 import osmium
 from osmium.osm import Node, Relation, Way, osm_entity_bits
-from oxyde import execute_raw
-from pydantic import BaseModel
 
 from apps.geo.config import GeoSettings
+from apps.geo.models.geo_address import GeoAddress
+from apps.geo.models.geo_barrier import GeoBarrier
 from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
 from apps.geo.models.geo_region import GeoRegion
+from apps.geo.models.geo_road_edge import GeoRoadEdge
+from apps.geo.models.geo_road_vertex import GeoRoadVertex
 from apps.geo.models.geo_stats import GeoStats
+from apps.geo.models.geo_traffic_signal import GeoTrafficSignal
+from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.geo_coverage_service import GeoCoverageService
 from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
 from core.db.advisory_lock import try_session_advisory_lock
@@ -341,12 +345,6 @@ def _mode_costs(tags: TagList, highway: str, length_m: float, settings: GeoSetti
     return out
 
 
-class _RegionCountRow(BaseModel):
-    entity: str
-    region: str
-    c: int
-
-
 class _RowBuilder:
     """Строки БД из объектов OSM без накопления: каждый вызов возвращает список.
 
@@ -648,8 +646,7 @@ class OsmImportService:
     async def _ensure_state(self) -> GeoImportState:
         state = await GeoImportState.get_state()
         if state is None:
-            state = GeoImportState(id=1, updated_at=datetime.now(UTC))
-            _ = await GeoImportState.objects.create(instance=state)
+            state = await GeoImportState.create_singleton()
         return state
 
     async def _download_if_newer(
@@ -806,216 +803,50 @@ class OsmImportService:
     async def _bulk_insert_addresses(
         self, rows: list[dict[str, SqlParameterValue]], generation: int
     ) -> None:
-        # bind-лимит Postgres 65535 — пачка ограничена ~5K строк по 12 колонок
-        cols = 12
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(rows), bs):
-            chunk = rows[i : i + bs]
-            values = ",".join(
-                "(" + ",".join(f"${j * cols + k}" for k in range(1, cols + 1)) + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for r in chunk:
-                params.extend(
-                    [
-                        r["osm_type"], r["osm_id"], r["display_name"], r["city"],
-                        r["street"], r["housenumber"], r["postcode"], r["lat"],
-                        r["lng"], r["region"], generation, datetime.now(UTC),
-                    ]
-                )
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_addresses
-                    (osm_type, osm_id, display_name, city, street, housenumber,
-                     postcode, lat, lng, region, generation, created_at)
-                VALUES {values}
-                ON CONFLICT (osm_type, osm_id, generation) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoAddress.insert_osm_batch(
+            rows, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _bulk_insert_vertices(
         self,
         vertices: list[tuple[int, float, float, str]],
         generation: int,
     ) -> None:
-        cols = 5
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(vertices), bs):
-            chunk = vertices[i : i + bs]
-            values = ",".join(
-                "(" + ",".join(f"${j * cols + k}" for k in range(1, cols + 1)) + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for vid, lat, lng, region in chunk:
-                params.extend([vid, lat, lng, region, generation])
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_road_vertices (node_id, lat, lng, region, generation)
-                VALUES {values}
-                ON CONFLICT (node_id, generation) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoRoadVertex.insert_osm_batch(
+            vertices, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _bulk_insert_edges(
         self, rows: list[dict[str, SqlParameterValue]], generation: int
     ) -> None:
-        cols = 21
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(rows), bs):
-            chunk = rows[i : i + bs]
-            values = ",".join(
-                "(" + ",".join(f"${j * cols + k}" for k in range(1, cols + 1)) + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for r in chunk:
-                params.extend(
-                    [
-                        r["source"], r["target"], r["src_lat"], r["src_lng"],
-                        r["dst_lat"], r["dst_lng"], r["length_m"], r["car_cost"],
-                        r["car_reverse_cost"], r["foot_cost"], r["foot_reverse_cost"],
-                        r["bike_cost"], r["bike_reverse_cost"],
-                        r["scooter_cost"], r["scooter_reverse_cost"],
-                        r["oneway"], r["highway"], r["name"], r["osm_way_id"],
-                        r["region"], generation,
-                    ]
-                )
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_road_edges
-                    (source, target, src_lat, src_lng, dst_lat, dst_lng,
-                     length_m, car_cost, car_reverse_cost, foot_cost,
-                     foot_reverse_cost, bike_cost, bike_reverse_cost,
-                     scooter_cost, scooter_reverse_cost,
-                     oneway, highway, name, osm_way_id, region, generation)
-                VALUES {values}
-                ON CONFLICT (generation, osm_way_id, source, target) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoRoadEdge.insert_osm_batch(
+            rows, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _bulk_insert_restrictions(
         self, rows: list[dict[str, SqlParameterValue]], generation: int
     ) -> None:
-        cols = 9
-        # Nullable-колонки: None-бинд execute_raw не выводит тип — явный каст.
-        casts = ["", "", "", "", "::bigint", "::bigint", "", "", ""]
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(rows), bs):
-            chunk = rows[i : i + bs]
-            values = ",".join(
-                "("
-                + ",".join(
-                    f"${j * cols + k}{casts[k - 1]}" for k in range(1, cols + 1)
-                )
-                + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for r in chunk:
-                params.extend(
-                    [
-                        r["osm_relation_id"], r["restriction"], r["from_way"],
-                        r["to_way"], r["via_node"], r["via_way"], r["region"],
-                        generation, datetime.now(UTC),
-                    ]
-                )
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_turn_restrictions
-                    (osm_relation_id, restriction, from_way, to_way,
-                     via_node, via_way, region, generation, created_at)
-                VALUES {values}
-                ON CONFLICT (osm_relation_id, generation) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoTurnRestriction.insert_osm_batch(
+            rows, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _bulk_insert_barriers(
         self, rows: list[dict[str, SqlParameterValue]], generation: int
     ) -> None:
-        cols = 11
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(rows), bs):
-            chunk = rows[i : i + bs]
-            values = ",".join(
-                "(" + ",".join(f"${j * cols + k}" for k in range(1, cols + 1)) + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for r in chunk:
-                params.extend(
-                    [
-                        r["osm_node_id"], r["barrier"], r["block_car"],
-                        r["block_foot"], r["block_bike"], r["block_scooter"],
-                        r["lat"], r["lng"], r["region"],
-                        generation, datetime.now(UTC),
-                    ]
-                )
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_barriers
-                    (osm_node_id, barrier, block_car, block_foot,
-                     block_bike, block_scooter, lat, lng, region,
-                     generation, created_at)
-                VALUES {values}
-                ON CONFLICT (osm_node_id, generation) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoBarrier.insert_osm_batch(
+            rows, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _bulk_insert_signals(
         self, rows: list[dict[str, SqlParameterValue]], generation: int
     ) -> None:
-        cols = 6
-        bs = min(self._settings.import_batch_size, 60_000 // cols)
-        for i in range(0, len(rows), bs):
-            chunk = rows[i : i + bs]
-            values = ",".join(
-                "(" + ",".join(f"${j * cols + k}" for k in range(1, cols + 1)) + ")"
-                for j in range(len(chunk))
-            )
-            params: list[SqlParameterValue] = []
-            for r in chunk:
-                params.extend(
-                    [
-                        r["osm_node_id"], r["lat"], r["lng"], r["region"],
-                        generation, datetime.now(UTC),
-                    ]
-                )
-            _ = await execute_raw(
-                f"""
-                INSERT INTO geo_traffic_signals
-                    (osm_node_id, lat, lng, region, generation, created_at)
-                VALUES {values}
-                ON CONFLICT (osm_node_id, generation) DO NOTHING
-                """,
-                params,
-                using="geo",
-            )
+        await GeoTrafficSignal.insert_osm_batch(
+            rows, generation=generation, batch_size=self._settings.import_batch_size
+        )
 
     async def _resolve_restriction_coords(self, generation: int) -> None:
         """Координаты ``via``-узлов из вершин поколения — geom для слоя."""
-        _ = await execute_raw(
-            """
-            UPDATE geo_turn_restrictions r
-            SET via_lat = v.lat, via_lng = v.lng
-            FROM geo_road_vertices v
-            WHERE r.generation = $1 AND v.generation = $1
-              AND v.node_id = r.via_node
-            """,
-            [generation],
-            using="geo",
-        )
+        await GeoTurnRestriction.fill_via_coordinates(generation)
 
     async def _apply_overlays(self, generation: int) -> None:
         """Перенос вечных оверлеев на новое поколение.
@@ -1024,111 +855,35 @@ class OsmImportService:
         (побеждает всегда) → тумбстоуны (удаление) → закрытия дорог.
         Строки generation=0 (manual) сюда не входят — они не поколение.
         """
-        _ = await execute_raw(
-            """
-            UPDATE geo_addresses a
-            SET gar_guid = e.gar_guid,
-                canonical_name = e.canonical_name,
-                cadastral_number = e.cadastral_number
-            FROM geo_address_enrich e
-            WHERE a.generation = $1
-              AND a.osm_type = e.osm_type AND a.osm_id = e.osm_id
-            """,
-            [generation],
-            using="geo",
-        )
-        _ = await execute_raw(
-            """
-            UPDATE geo_addresses a
-            SET display_name = COALESCE(o.display_name, a.display_name),
-                city = COALESCE(o.city, a.city),
-                street = COALESCE(o.street, a.street),
-                housenumber = COALESCE(o.housenumber, a.housenumber),
-                postcode = COALESCE(o.postcode, a.postcode),
-                lat = COALESCE(o.lat, a.lat),
-                lng = COALESCE(o.lng, a.lng)
-            FROM geo_address_overrides o
-            WHERE a.generation = $1
-              AND a.osm_type = o.osm_type AND a.osm_id = o.osm_id
-              AND NOT o.suppressed
-            """,
-            [generation],
-            using="geo",
-        )
-        _ = await execute_raw(
-            """
-            DELETE FROM geo_addresses a
-            USING geo_address_overrides o
-            WHERE a.generation = $1
-              AND a.osm_type = o.osm_type AND a.osm_id = o.osm_id
-              AND o.suppressed
-            """,
-            [generation],
-            using="geo",
-        )
-        for entity, table, key_col in (
-            ("barrier", "geo_barriers", "osm_node_id"),
-            ("signal", "geo_traffic_signals", "osm_node_id"),
-            ("restriction", "geo_turn_restrictions", "osm_relation_id"),
-            ("edge", "geo_road_edges", "osm_way_id"),
-        ):
-            _ = await execute_raw(
-                f"""
-                DELETE FROM {table} x
-                USING geo_suppressions s
-                WHERE x.generation = $1
-                  AND s.entity = $2 AND x.{key_col} = s.osm_id
-                """,
-                [generation, entity],
-                using="geo",
-            )
-        for mode in ("car", "foot", "bike", "scooter"):
-            _ = await execute_raw(
-                f"""
-                UPDATE geo_road_edges e
-                SET {mode}_cost = -1, {mode}_reverse_cost = -1
-                FROM geo_edge_overrides o
-                WHERE e.generation = $1
-                  AND e.osm_way_id = o.osm_way_id
-                  AND COALESCE((o.cost_masks->>'{mode}')::boolean, false)
-                """,
-                [generation],
-                using="geo",
-            )
+        await GeoAddress.apply_enrich(generation)
+        await GeoAddress.apply_overrides(generation)
+        await GeoAddress.delete_overridden_suppressed(generation)
+        await GeoBarrier.delete_suppressed(generation)
+        await GeoTrafficSignal.delete_suppressed(generation)
+        await GeoTurnRestriction.delete_suppressed(generation)
+        await GeoRoadEdge.delete_suppressed(generation)
+        await GeoRoadEdge.apply_override_masks(generation)
 
     async def _generation_counts(
         self, generation: int
     ) -> dict[str, dict[str, int]]:
         """Счётчики поколения после ON CONFLICT-дедупа: per-регион + totals."""
-        rows = await execute_raw(
-            """
-            SELECT 'addresses' AS entity, region, count(*)::bigint AS c
-            FROM geo_addresses WHERE generation=$1 GROUP BY region
-            UNION ALL
-            SELECT 'vertices', region, count(*)::bigint
-            FROM geo_road_vertices WHERE generation=$1 GROUP BY region
-            UNION ALL
-            SELECT 'edges', region, count(*)::bigint
-            FROM geo_road_edges WHERE generation=$1 GROUP BY region
-            UNION ALL
-            SELECT 'restrictions', region, count(*)::bigint
-            FROM geo_turn_restrictions WHERE generation=$1 GROUP BY region
-            UNION ALL
-            SELECT 'barriers', region, count(*)::bigint
-            FROM geo_barriers WHERE generation=$1 GROUP BY region
-            UNION ALL
-            SELECT 'signals', region, count(*)::bigint
-            FROM geo_traffic_signals WHERE generation=$1 GROUP BY region
-            """,
-            [generation],
-            using="geo",
+        counted = (
+            ("addresses", await GeoAddress.count_by_region(generation)),
+            ("vertices", await GeoRoadVertex.count_by_region(generation)),
+            ("edges", await GeoRoadEdge.count_by_region(generation)),
+            ("restrictions", await GeoTurnRestriction.count_by_region(generation)),
+            ("barriers", await GeoBarrier.count_by_region(generation)),
+            ("signals", await GeoTrafficSignal.count_by_region(generation)),
         )
         per_region: dict[str, int] = {}
         totals: dict[str, int] = {}
-        for r in rows:
-            row = _RegionCountRow.model_validate(r)
-            per_region[f"{row.entity}:{row.region}"] = row.c
-            totals[row.entity] = totals.get(row.entity, 0) + row.c
+        for entity, by_region in counted:
+            total = 0
+            for region, count in by_region.items():
+                per_region[f"{entity}:{region}"] = count
+                total += count
+            totals[entity] = total
         return {"per_region": per_region, "totals": totals}
 
     async def _publish(
@@ -1173,20 +928,13 @@ class OsmImportService:
         await GeoRegion.mark_imported([r.name for r in regions])
         # Чистка старых поколений — после свопа, батчами; generation=0 —
         # вечнозелёные строки (manual), чистка их не трогает.
-        for table in (
-            "geo_addresses",
-            "geo_road_vertices",
-            "geo_road_edges",
-            "geo_turn_restrictions",
-            "geo_barriers",
-            "geo_traffic_signals",
-            "geo_stats",
-        ):
-            _ = await execute_raw(
-                f"DELETE FROM {table} WHERE generation < $1 AND generation > 0",
-                [next_generation],
-                using="geo",
-            )
+        await GeoAddress.delete_generations_before(next_generation)
+        await GeoRoadVertex.delete_generations_before(next_generation)
+        await GeoRoadEdge.delete_generations_before(next_generation)
+        await GeoTurnRestriction.delete_generations_before(next_generation)
+        await GeoBarrier.delete_generations_before(next_generation)
+        await GeoTrafficSignal.delete_generations_before(next_generation)
+        await GeoStats.delete_generations_before(next_generation)
         logger.info(
             "geo.import.published",
             generation=next_generation,

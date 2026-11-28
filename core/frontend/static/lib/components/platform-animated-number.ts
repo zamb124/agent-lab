@@ -74,7 +74,9 @@ export class PlatformAnimatedNumber extends PlatformElement {
     }
 
     override firstUpdated(): void {
+        if (this._displayValue === this.value) return;
         this._displayValue = this.value;
+        this.requestUpdate();
     }
 
     _cancelAnimation(): void {

@@ -57,7 +57,7 @@ def test_catalog_heuristic_uses_model_size_and_context() -> None:
         supported_parameters=("tools",),
         is_free=True,
         free_reason="zero_price_catalog",
-        raw={"name": "Vendor 120B"},
+        payload={"name": "Vendor 120B"},
     )
     total, breakdown = catalog_heuristic(record, AICapability.LLM_CHAT)
     assert total > 50.0
@@ -91,7 +91,7 @@ def test_aa_intelligence_beats_heuristic() -> None:
         supported_parameters=("tools",),
         is_free=True,
         free_reason="zero_price_catalog",
-        raw={"name": "Qwen3 Coder 480B"},
+        payload={"name": "Qwen3 Coder 480B"},
         artificial_analysis=ArtificialAnalysisIndices(
             intelligence_index=42.0,
             coding_index=96.0,
@@ -187,7 +187,7 @@ def test_no_aa_uses_heuristic() -> None:
         supported_parameters=("tools",),
         is_free=True,
         free_reason="zero_price_catalog",
-        raw={"name": "Vendor 120B"},
+        payload={"name": "Vendor 120B"},
     )
     result = compute_platform_model_score(record, AICapability.LLM_CHAT)
     heuristic, _ = catalog_heuristic(record, AICapability.LLM_CHAT)

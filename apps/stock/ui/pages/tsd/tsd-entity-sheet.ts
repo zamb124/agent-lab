@@ -111,14 +111,14 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             .head-body {
                 display: flex;
                 flex-direction: column;
-                gap: 4px;
+                gap: var(--space-1);
                 min-width: 0;
             }
             .kind {
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
-                letter-spacing: 0.06em;
+                letter-spacing: var(--tracking-wide);
                 color: var(--text-tertiary);
             }
             .name {
@@ -137,7 +137,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 font-weight: var(--font-semibold);
                 color: var(--text-secondary);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
             }
             .quant-list {
                 display: flex;
@@ -150,7 +150,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 gap: var(--space-2);
                 padding: var(--space-3) var(--space-4);
                 border-radius: var(--radius-lg);
-                background: var(--surface-2);
+                background: var(--bg-secondary);
             }
             .lot-row {
                 display: flex;

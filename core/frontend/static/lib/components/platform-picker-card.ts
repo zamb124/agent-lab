@@ -52,7 +52,7 @@ export class PlatformPickerCard extends PlatformElement {
             }
 
             :host([disabled]) .picker-card {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
                 pointer-events: none;
             }
@@ -151,6 +151,7 @@ export class PlatformPickerCard extends PlatformElement {
                 tabindex=${this.disabled ? '-1' : '0'}
                 role="button"
                 aria-pressed=${this.selected ? 'true' : 'false'}
+                aria-disabled=${this.disabled ? 'true' : 'false'}
                 @click=${this._onClick}
                 @keydown=${this._onKeydown}
             >

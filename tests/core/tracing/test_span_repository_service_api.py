@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from core.pagination import encode_cursor
 from core.tracing.models import Span
 
 
@@ -125,11 +126,13 @@ class TestSpanRepositoryServiceQuery:
                     start_time=base + timedelta(microseconds=i),
                 )
             )
-        rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
-            service_name=svc,
-            operation_name="sync.pull",
-            limit=10,
-        )
+        rows = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=svc,
+                operation_name="sync.pull",
+                limit=10,
+            )
+        ).items
         assert len(rows) == 2
         assert {r.operation_name for r in rows} == {"sync.pull"}
 
@@ -151,11 +154,13 @@ class TestSpanRepositoryServiceQuery:
                     event_type=et,
                 )
             )
-        rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
-            service_name=svc,
-            event_type="embed.started",
-            limit=10,
-        )
+        rows = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=svc,
+                event_type="embed.started",
+                limit=10,
+            )
+        ).items
         assert len(rows) == 2
         assert {r.event_type for r in rows} == {"embed.started"}
 
@@ -188,20 +193,24 @@ class TestSpanRepositoryServiceQuery:
                 namespace="ns1",
             )
         )
-        a_only, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
-            service_name=svc,
-            company_id="company_a",
-            limit=10,
-        )
+        a_only = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=svc,
+                company_id="company_a",
+                limit=10,
+            )
+        ).items
         assert len(a_only) == 1
         assert a_only[0].company_id == "company_a"
 
-        ns_only, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
-            service_name=svc,
-            company_id="company_b",
-            namespace="ns1",
-            limit=10,
-        )
+        ns_only = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=svc,
+                company_id="company_b",
+                namespace="ns1",
+                limit=10,
+            )
+        ).items
         assert len(ns_only) == 1
         assert ns_only[0].span_id == f"{unique_id}_c2"
 
@@ -228,11 +237,14 @@ class TestSpanRepositoryServiceQuery:
         seen: set[str] = set()
         pages = 0
         while True:
-            rows, next_c = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+            page = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
                 service_name=svc,
                 limit=page_size,
                 cursor=cursor,
             )
+            rows = page.items
+            next_c = page.next_cursor
+            assert page.has_more is (next_c is not None)
             pages += 1
             for r in rows:
                 assert r.span_id not in seen
@@ -242,6 +254,41 @@ class TestSpanRepositoryServiceQuery:
             cursor = next_c
             assert pages <= 5
         assert len(seen) == n
+
+    async def test_span_page_same_start_time_orders_span_id_desc(self, di, unique_id: str):
+        """Одинаковое время: страница идёт по span_id вниз, курсор — общий encode_cursor."""
+        svc = f"tie_{unique_id}"
+        start = datetime(2024, 6, 1, tzinfo=timezone.utc)
+        for suffix in ("a", "m", "z"):
+            await Span.insert_span_once(
+                _span_row(
+                    span_id=f"{unique_id}_{suffix}",
+                    trace_id=f"{unique_id}_tt_{suffix}",
+                    service_name=svc,
+                    operation_name="tie.job",
+                    start_time=start,
+                )
+            )
+        first = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+            service_name=svc,
+            limit=2,
+        )
+        assert [row.span_id for row in first.items] == [
+            f"{unique_id}_z",
+            f"{unique_id}_m",
+        ]
+        assert first.has_more is True
+        assert first.next_cursor == encode_cursor(
+            first.items[-1].start_time, first.items[-1].span_id
+        )
+        second = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+            service_name=svc,
+            limit=2,
+            cursor=first.next_cursor,
+        )
+        assert [row.span_id for row in second.items] == [f"{unique_id}_a"]
+        assert second.has_more is False
+        assert second.next_cursor is None
 
     async def test_span_page_and_cursor_for_service_invalid_cursor_raises(self, di, unique_id: str):
         with pytest.raises(ValueError, match="cursor"):
@@ -282,8 +329,16 @@ class TestSpanRepositoryServiceQuery:
                 start_time=base,
             )
         )
-        crm_rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(service_name=f"crm_{unique_id}", limit=20)
-        sync_rows, _ = await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(service_name=f"sync_{unique_id}", limit=20)
+        crm_rows = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=f"crm_{unique_id}", limit=20
+            )
+        ).items
+        sync_rows = (
+            await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
+                service_name=f"sync_{unique_id}", limit=20
+            )
+        ).items
         assert len(crm_rows) == 1
         assert len(sync_rows) == 1
         assert crm_rows[0].operation_name == "entity.save"

@@ -24,8 +24,8 @@ from a2a.types import (
 from google.protobuf.json_format import MessageToDict, ParseDict
 
 from core.a2a import make_task_status, platform_task_state_to_a2a, struct_from_mapping
+from core.clients.process_store import ProcessStore
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from core.http import get_httpx_client
 from core.logging import get_logger
 from core.test_scope import TEST_SCOPE_HEADER, resolve_test_scope
@@ -41,16 +41,28 @@ REDIS_PREFIX = "push_notification:"
 REDIS_TTL = 86400 * 7  # 7 суток
 
 logger = get_logger(__name__)
-_redis_client: RedisClient | None = None
 
 
-def _get_redis() -> RedisClient:
-    """Получает или создает изолированный RedisClient для push уведомлений."""
-    global _redis_client
-    if _redis_client is None:
-        settings = get_settings()
-        _redis_client = RedisClient(settings.database.redis_url)
-    return _redis_client
+class PushNotificationStore:
+    """Конфиги A2A push notification в Redis процесса."""
+
+    def __init__(self, redis_client: RedisClient) -> None:
+        self.redis: RedisClient = redis_client
+
+
+_installed: ProcessStore[PushNotificationStore] = ProcessStore("PushNotificationStore")
+
+
+def install_push_notification_store(store: PushNotificationStore) -> None:
+    _installed.install(store)
+
+
+def reset_push_notification_store() -> None:
+    _installed.reset()
+
+
+def _redis() -> RedisClient:
+    return _installed.require().redis
 
 
 def _config_to_json(config: TaskPushNotificationConfig) -> str:
@@ -87,7 +99,7 @@ async def _load_config_ids(redis: RedisClient, task_id: str) -> list[str]:
 
 async def set_push_config(params: TaskPushNotificationConfig) -> TaskPushNotificationConfig:
     """Сохраняет конфигурацию push notification (CreateTaskPushNotificationConfig)."""
-    redis = _get_redis()
+    redis = _redis()
 
     task_id = params.task_id.strip()
     if not task_id:
@@ -125,7 +137,7 @@ async def get_push_config(
     params: GetTaskPushNotificationConfigRequest,
 ) -> TaskPushNotificationConfig | None:
     """Получает конфигурацию push notification."""
-    redis = _get_redis()
+    redis = _redis()
     task_id = params.task_id.strip()
     if not task_id:
         raise ValueError("GetTaskPushNotificationConfigRequest.task_id is required")
@@ -149,7 +161,7 @@ async def list_push_configs(
     params: ListTaskPushNotificationConfigsRequest,
 ) -> ListTaskPushNotificationConfigsResponse:
     """Список конфигураций для задачи (cursor pageToken)."""
-    redis = _get_redis()
+    redis = _redis()
     task_id = params.task_id.strip()
     if not task_id:
         raise ValueError("ListTaskPushNotificationConfigsRequest.task_id is required")
@@ -187,7 +199,7 @@ async def list_push_configs(
 
 async def delete_push_config(params: DeleteTaskPushNotificationConfigRequest) -> None:
     """Удаляет конфигурацию push notification."""
-    redis = _get_redis()
+    redis = _redis()
     task_id = params.task_id.strip()
     config_id = params.id.strip()
     if not task_id:

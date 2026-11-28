@@ -50,9 +50,7 @@ async def ensure_runet_platform_seeded() -> None:
                     updated_at=now,
                 )
             )
-    profile = await CrawlProfile.objects.filter(
-        crawl_profile_id=RUNET_PLATFORM_CRAWL_PROFILE_ID
-    ).get_or_none()
+    profile = await CrawlProfile.by_crawl_profile_id(RUNET_PLATFORM_CRAWL_PROFILE_ID)
     if profile is None:
         with suppress(IntegrityError):
             _ = await CrawlProfile.create(

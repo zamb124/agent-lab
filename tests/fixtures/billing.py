@@ -14,7 +14,6 @@ def make_test_billing_service(
     return BillingService(
         tariff_prices=DEFAULT_TARIFF_PRICES,
         resource_base_prices={"llm": {"*": 1.0}, "embedding": {"*": 1.0}},
-        shared_storage=None,
         balance_enforcement_enabled=balance_enforcement_enabled,
         balance_enforcement_exempt_company_ids=[],
     )

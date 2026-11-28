@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import pytest
 
 from core.ai.company_settings import (
@@ -18,6 +17,7 @@ from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.text_transforms.service import TextTransformService
+from tests.fixtures.llm_runtime import make_test_llm_runtime
 
 
 @pytest.fixture(autouse=True)
@@ -158,7 +158,7 @@ def test_linnex_llm_company_override_supports_vision_capability():
 
 def test_text_transform_resolves_explicit_custom_provider(monkeypatch):
     monkeypatch.setattr("core.ai.company_settings.resolver.decrypt_secret", lambda token: "plain-key")
-    service = TextTransformService(make_test_billing_service())
+    service = TextTransformService(make_test_llm_runtime())
 
     resolved = service._resolve_company_llm_args(
         AICapability.LLM_SUMMARIZE,
@@ -177,7 +177,7 @@ def test_text_transform_resolves_explicit_custom_provider(monkeypatch):
 
 
 def test_text_transform_uses_linnex_default_without_company_override():
-    service = TextTransformService(make_test_billing_service())
+    service = TextTransformService(make_test_llm_runtime())
 
     resolved = service._resolve_company_llm_args(
         AICapability.LLM_SUMMARIZE,

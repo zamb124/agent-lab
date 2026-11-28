@@ -20,7 +20,7 @@ from core.types import JsonObject
 
 async def _shared_resource(resource_id: str, resource_type: ResourceType, config: JsonObject) -> str:
     _ = await ResourceDefinition.set(
-        ResourceDefinition(resource_id=resource_id, type=resource_type, config=config)
+        ResourceDefinition(resource_id=resource_id, resource_type=resource_type, config=config)
     )
     return resource_id
 
@@ -74,8 +74,8 @@ def _config() -> LLMContextConfig:
 async def test_infers_unique_inline_llm_context_resource() -> None:
     key = await infer_unique_llm_context_resource_key_from_merged_maps(
         flow_resources={
-            "ctx": {"type": "llm_context", "config": {"profile": "agent"}},
-            "llm": {"type": "llm", "config": {"provider": "openrouter", "model": "m"}},
+            "ctx": {"resource_type": "llm_context", "config": {"profile": "agent"}},
+            "llm": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "m"}},
         },
         skill_resources=None,
         node_resources_raw={},
@@ -88,8 +88,8 @@ async def test_infers_unique_inline_llm_context_resource() -> None:
 async def test_multiple_context_resources_are_not_inferred() -> None:
     key = await infer_unique_llm_context_resource_key_from_merged_maps(
         flow_resources={
-            "ctx_a": {"type": "llm_context", "config": {"profile": "agent"}},
-            "ctx_b": {"type": "llm_context", "config": {"profile": "compact"}},
+            "ctx_a": {"resource_type": "llm_context", "config": {"profile": "agent"}},
+            "ctx_b": {"resource_type": "llm_context", "config": {"profile": "compact"}},
         },
         skill_resources=None,
         node_resources_raw={},
@@ -144,7 +144,7 @@ async def test_resolves_shared_context_resource_with_reference_patch(unique_id: 
 async def test_resolves_inferred_context_resource_patch() -> None:
     patch = await resolve_llm_context_resource_patch(
         llm_context_resource_key=None,
-        flow_resources={"ctx": {"type": "llm_context", "config": {"profile": "agent"}}},
+        flow_resources={"ctx": {"resource_type": "llm_context", "config": {"profile": "agent"}}},
         skill_resources=None,
         node_resources_raw={},
     )
@@ -157,7 +157,7 @@ async def test_resolves_inferred_context_resource_patch() -> None:
 async def test_inline_context_resource_allows_empty_patch() -> None:
     patch = await resolve_llm_context_resource_patch(
         llm_context_resource_key="ctx",
-        flow_resources={"ctx": {"type": "llm_context", "config": {}}},
+        flow_resources={"ctx": {"resource_type": "llm_context", "config": {}}},
         skill_resources=None,
         node_resources_raw={},
     )
@@ -170,7 +170,7 @@ async def test_runtime_policy_applies_company_resource_node_call_order() -> None
     policy = await resolve_llm_context_policy_for_runtime(
         llm_context_resource_key="ctx",
         flow_resources={
-            "ctx": {"type": "llm_context", "config": {"profile": "agent", "memory": "flow"}},
+            "ctx": {"resource_type": "llm_context", "config": {"profile": "agent", "memory": "flow"}},
         },
         skill_resources=None,
         node_resources_raw={},
@@ -193,7 +193,7 @@ async def test_explicit_context_resource_key_rejects_wrong_type() -> None:
         await resolve_llm_context_resource_patch(
             llm_context_resource_key="llm",
             flow_resources={
-                "llm": {"type": "llm", "config": {"provider": "openrouter", "model": "m"}},
+                "llm": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "m"}},
             },
             skill_resources=None,
             node_resources_raw={},
@@ -212,7 +212,7 @@ async def test_context_resource_resolution_errors_are_strict(unique_id: str) -> 
     with pytest.raises(ValueError, match="is missing"):
         await resolve_llm_context_resource_patch(
             llm_context_resource_key="missing",
-            flow_resources={"ctx": {"type": "llm_context", "config": {}}},
+            flow_resources={"ctx": {"resource_type": "llm_context", "config": {}}},
             skill_resources=None,
             node_resources_raw={},
         )
@@ -222,7 +222,7 @@ async def test_context_resource_resolution_errors_are_strict(unique_id: str) -> 
             llm_context_resource_key="ctx",
             flow_resources={
                 "ctx": ResourceReference.model_construct(
-                    type=ResourceType.LLM_CONTEXT,
+                    resource_type=ResourceType.LLM_CONTEXT,
                     config=None,
                     resource_id=None,
                 )

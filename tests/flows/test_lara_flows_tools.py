@@ -46,6 +46,7 @@ def _bound(tool, di: FlowsDi):
             FlowsClient(
                 lara_facade=di.lara_facade,
                 tool_approval_store=ToolApprovalStore(di.node_constructor.redis_client),
+                service_client=di.service_client,
             )
         ]
     )
@@ -69,7 +70,7 @@ async def _create_test_flow(flows_client, unique_id: str, auth_headers_system: d
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Main",
                 "prompt": "Initial prompt",
                 "tools": ["ask_user"],
@@ -168,7 +169,7 @@ async def test_flows_list_nodes_returns_index_without_prompt_bodies(
     assert data["entry"] == "main"
     assert len(data["nodes"]) == 1
     assert data["nodes"][0]["node_id"] == "main"
-    assert data["nodes"][0]["type"] == "llm_node"
+    assert data["nodes"][0]["node_type"] == "llm_node"
     assert "prompt" not in data["nodes"][0]
     assert "ask_user" in data["nodes"][0]["tools"]
 

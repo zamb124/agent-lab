@@ -17,9 +17,9 @@ import httpx2
 from bs4 import BeautifulSoup
 
 from core.clients.rag_client import RagClient
-from core.config import get_settings
 from core.http import get_httpx_client
 from core.http.client import ProxyStrategy
+from core.platform_brand.resolver import BrandResolver, require_primary_brand
 from core.rag.models import RAGMetadata, RAGMetadataFilter
 from core.types import (
     JsonArray,
@@ -43,14 +43,13 @@ _STANDALONE_HASH_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
-def _default_pravo_headers() -> dict[str, str]:
-    settings = get_settings()
-    primary_domain = settings.primary_platform_domain
-    brand = settings.platform_brands[primary_domain]
-    apex = primary_domain
+def pravo_request_headers(brand_resolver: BrandResolver) -> dict[str, str]:
+    brand = require_primary_brand(brand_resolver)
+    primary_domain = brand_resolver.primary_platform_domain.strip()
+    platform_name = brand.platform_name.strip()
     return {
         "User-Agent": (
-            f"Mozilla/5.0 (compatible; {brand.platform_name}PravoClient/1.0; +https://{apex}); "
+            f"Mozilla/5.0 (compatible; {platform_name}PravoClient/1.0; +https://{primary_domain}); "
             "lang=ru"
         ),
         "Accept": "application/json, text/html, text/plain;q=0.9, */*;q=0.8",
@@ -117,10 +116,15 @@ def _optional_json_string(value: JsonValue | None, field_name: str) -> str | Non
 class PravoClient:
     """Клиент IPS pravo.gov.ru для каталога и загрузки текстов НПА."""
 
-    def __init__(self, timeout: float = _DEFAULT_TIMEOUT_SECONDS, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        brand_resolver: BrandResolver,
+        timeout: float = _DEFAULT_TIMEOUT_SECONDS,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         extra_headers = headers if headers is not None else {}
         self._timeout: float = timeout
-        self._headers: dict[str, str] = {**_default_pravo_headers(), **extra_headers}
+        self._headers: dict[str, str] = {**pravo_request_headers(brand_resolver), **extra_headers}
 
     @staticmethod
     def extract_legislation_document_hash(ref: str) -> str:
@@ -237,6 +241,7 @@ class PravoClient:
         query: str,
         limit: int = 5,
         force_refresh: bool = False,
+        rag: RagClient,
     ) -> JsonObject:
         """Семантический поиск по одному НПА: при отсутствии чанков — fetch IPS → ingest → search."""
         doc_hash = self.extract_legislation_document_hash(document_ref)
@@ -248,8 +253,6 @@ class PravoClient:
                 {"document_id": rag_document_id},
             ],
         }
-        rag = RagClient()
-
         if not force_refresh:
             raw_first = await rag.search(
                 namespace_id,

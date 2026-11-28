@@ -36,6 +36,7 @@ from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from apps.flows.src.durable_execution.models.workflow_snapshot import WorkflowSnapshot
 from apps.flows.src.state.execution_state import ExecutionState
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.time import utcnow
 
@@ -174,10 +175,14 @@ class WorkflowInstance(PlatformModel):
         flow_branch_id: str | None = None,
         updated_from: datetime | None = None,
         updated_to: datetime | None = None,
-        limit: int | None = 50,
+        limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[WorkflowInstance], int]:
-        """Окно голов компании и total того же фильтра, ORDER BY updated_at DESC. Пустая строка в flow_id, user_id или flow_branch_id не фильтрует. updated_from и updated_to равные None не фильтруют. limit is None не ограничивает, по умолчанию 50."""
+    ) -> OffsetPage[WorkflowInstance]:
+        """Окно голов компании, ORDER BY updated_at DESC. total — число голов фильтра. Пустая строка в flow_id, user_id или flow_branch_id не фильтрует. updated_from и updated_to равные None не фильтруют. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         query = WorkflowInstance.objects.filter(company_id=company_id)
         if flow_id:
             query = query.filter(flow_id=flow_id)
@@ -190,10 +195,13 @@ class WorkflowInstance(PlatformModel):
         if updated_to is not None:
             query = query.filter(updated_at__lte=updated_to)
         total = await query.count()
-        page = query.order_by("-updated_at")
-        if limit is not None:
-            page = page.limit(limit).offset(offset)
-        return await page.all(), total
+        rows = await query.order_by("-updated_at").limit(limit).offset(offset).all()
+        return OffsetPage[WorkflowInstance](
+            items=[WorkflowInstance.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def event_records_and_total_by_sequence_asc(
@@ -204,14 +212,23 @@ class WorkflowInstance(PlatformModel):
         execution_branch_id: str | None = None,
         limit: int = 200,
         offset: int = 0,
-    ) -> tuple[list[WorkflowEventRecord], int]:
-        """Окно событий сессии и total того же фильтра, ORDER BY sequence ASC. execution_branch_id is None не фильтрует. limit по умолчанию 200."""
+    ) -> OffsetPage[WorkflowEventRecord]:
+        """Окно событий сессии, ORDER BY sequence ASC. total — число событий фильтра. execution_branch_id is None не фильтрует. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         query = WorkflowEvent.objects.filter(company_id=company_id, session_id=session_id)
         if execution_branch_id is not None:
             query = query.filter(execution_branch_id=execution_branch_id)
         total = await query.count()
         rows = await query.order_by("sequence").limit(limit).offset(offset).all()
-        return [cls._workflow_event_record(row) for row in rows], total
+        return OffsetPage[WorkflowEventRecord](
+            items=[cls._workflow_event_record(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def event_record_by_type_or_latest_sequence_desc(

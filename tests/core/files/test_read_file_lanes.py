@@ -6,12 +6,17 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.reader import ContentMode, ReadLane
 from core.types import require_json_object
 from tests.core.files.corpus.helpers import corpus_stt_company_id
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _AUTO_DETECT = (
     ("fake-text.txt", ReadLane.TEXT),
@@ -51,7 +56,7 @@ async def test_read_file_auto_detects_lane(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.lane",
     )
     assert payload["files"][0]["read_lane"] == expected_lane.value
@@ -71,7 +76,7 @@ async def test_read_file_on_image_auto_uses_vision(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
-        await read_file.run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.image",
     )
     file_result = payload["files"][0]
@@ -91,7 +96,7 @@ async def test_read_file_pdf_text_page_range(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": [file_ref.original_name], "page_start": 0, "page_end": 1},
             state,
         ),
@@ -114,7 +119,7 @@ async def test_read_file_large_pdf_text_extraction(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": [file_ref.original_name], "page_start": 0, "page_end": 0},
             state,
         ),
@@ -138,7 +143,7 @@ async def test_read_file_audio_uses_stt_lane(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.run(
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "names": [file_ref.original_name],
                 "transcription_company_id": corpus_stt_company_id(unique_id),

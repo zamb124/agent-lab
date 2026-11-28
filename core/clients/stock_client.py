@@ -36,10 +36,8 @@ def _list_params(
 class StockClient:
     """Доступ к складскому домену: quants, transfers, valuation, pulse."""
 
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._http: ServiceClient = service_client
 
     # --- чтение ---
 

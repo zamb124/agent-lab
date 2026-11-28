@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 from datetime import date
 
 import pytest
@@ -20,19 +19,9 @@ from core.models.identity_models import Company, NamespaceKind, User
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from core.worktracker.models import WorkItem, WorkItemState
+from tests.fixtures.billing import make_test_billing_service
 
 pytestmark = pytest.mark.timeout(30, func_only=True)
-
-
-def _test_shared_storage():
-    from apps.crm.config import get_crm_settings
-    from core.context import get_context
-    from core.db.storage import SharedStorage, Storage
-
-    shared_url = get_crm_settings().database.shared_url
-    if shared_url is None or shared_url == "":
-        raise ValueError("database.shared_url is required")
-    return SharedStorage(Storage(db_url=shared_url, get_context_func=get_context))
 
 
 @pytest.mark.asyncio
@@ -91,7 +80,6 @@ async def test_amocrm_import_tasks_upsert_and_relationships(
             namespace_service=crm_di.namespace_service,
             task_service=crm_di.task_service,
             integration_external_author=IntegrationExternalAuthorService(
-                storage=_test_shared_storage(),
                 authz=crm_di.authz_service,
             ),
             entity_access=crm_di.crm_entity_access_service,
@@ -220,7 +208,6 @@ async def test_amocrm_import_tasks_skips_unmapped_parent(
             namespace_service=crm_di.namespace_service,
             task_service=crm_di.task_service,
             integration_external_author=IntegrationExternalAuthorService(
-                storage=_test_shared_storage(),
                 authz=crm_di.authz_service,
             ),
             entity_access=crm_di.crm_entity_access_service,

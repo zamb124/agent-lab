@@ -143,7 +143,7 @@ class TestEntityResponseList:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Use calculator then answer",
                         "tools": ["calculator"],
                         "llm": {"provider": "linnex_llm", "model": "auto"},

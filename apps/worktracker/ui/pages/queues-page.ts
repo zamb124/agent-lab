@@ -6,6 +6,7 @@ import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
@@ -29,6 +30,7 @@ export class WorktrackerQueuesPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         buttonStyles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex;
@@ -36,12 +38,6 @@ export class WorktrackerQueuesPage extends PlatformPage {
                 min-height: 0;
                 flex: 1;
                 width: 100%;
-            }
-            .page-title-inline {
-                font-size: var(--text-2xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                letter-spacing: var(--tracking-tight);
             }
             .create-card {
                 margin-bottom: var(--space-5);
@@ -164,8 +160,8 @@ export class WorktrackerQueuesPage extends PlatformPage {
         const queues = this._queues.items;
         return html`
             <platform-breadcrumbs></platform-breadcrumbs>
-            <page-header dense actions-overflow="visible">
-                <span slot="leading" class="page-title-inline">${this.t('queues_page.title')}</span>
+            <page-header actions-overflow="visible">
+                <span slot="leading" class="title">${this.t('queues_page.title')}</span>
                 <worktracker-icon-action
                     slot="actions"
                     icon="plus"

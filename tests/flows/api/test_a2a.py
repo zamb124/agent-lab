@@ -1138,7 +1138,7 @@ class TestA2ABranches:
             flow_id=fid,
             name="Branch mutation test",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             edges=[{"from_node": "main", "to_node": None}],
         )
         await FlowConfig.create_version(fc)
@@ -1168,9 +1168,9 @@ class TestA2ABranches:
                 "name": "Test Branch with Edges",
                 "entry": "node1",
                 "nodes": {
-                    "node1": {"type": "llm_node", "prompt": "Test prompt"},
+                    "node1": {"node_type": "llm_node", "prompt": "Test prompt"},
                     "node2": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['result'] = 'ok'\n    return state",
                     },
                 },

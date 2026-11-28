@@ -51,7 +51,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
         entry="agent",
         nodes={
             "agent": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Context layer agent",
                 "prompt": f"SYSTEM_DEFAULT_{flow_id}",
                 "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
@@ -61,9 +61,9 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
         },
         edges=[Edge(from_node="agent", to_node=None)],
         resources={
-            "ctx": {"type": "llm_context", "config": context_config()},
+            "ctx": {"resource_type": "llm_context", "config": context_config()},
             "kb": {
-                "type": "rag",
+                "resource_type": "rag",
                 "config": rag_config(
                     namespace=namespaces["default"], collection_id=collections["default"]
                 ),
@@ -79,7 +79,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
                         "llm_context": {"budget": {"active_window_tokens": 20}},
                         "resources": {
                             "kb": {
-                                "type": "rag",
+                                "resource_type": "rag",
                                 "config": rag_config(
                                     namespace=namespaces["node_override"],
                                     collection_id=collections["node_override"],
@@ -96,7 +96,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
                 resources={
                     "ctx": {"resource_id": shared_ctx_id},
                     "kb": {
-                        "type": "rag",
+                        "resource_type": "rag",
                         "config": rag_config(
                             namespace=shared_namespace, collection_id=shared_collection
                         ),

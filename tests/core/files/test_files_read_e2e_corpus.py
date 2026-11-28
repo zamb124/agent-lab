@@ -11,6 +11,8 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.reader import FileReader
 from core.files.reader.models import ReadFileArgs
 from core.types import JsonObject, require_json_object
@@ -24,6 +26,9 @@ from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import require_corpus_bytes, store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 _MOCK_VISION_TEXT = "MOCK_VISION"
 
@@ -107,7 +112,7 @@ async def test_read_file_tool_corpus_file(
     if read_kwargs.transcription_company_id is not None:
         tool_payload["transcription_company_id"] = read_kwargs.transcription_company_id
     payload = require_json_object(
-        await read_file.run(tool_payload, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run(tool_payload, state),
         "read_file.result",
     )
 

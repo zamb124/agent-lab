@@ -512,7 +512,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
             return this.t('namespace_tasks_page.type_unknown');
         }
         if (taskType === 'namespace_integration_job') {
-            const data = task.data;
+            const data = task.payload;
             if (!isPlainRecord(data)) {
                 return this.t('namespace_tasks_page.type_unknown');
             }

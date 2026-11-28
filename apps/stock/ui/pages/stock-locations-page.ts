@@ -263,7 +263,7 @@ export class StockLocationsPage extends PlatformPage {
         const quants = this._quantsFor(loc);
         const tab = this._tab;
         return html`
-            <page-header title=${loc.name} subtitle=${loc.complete_name} dense>
+            <page-header title=${loc.name} subtitle=${loc.complete_name}>
                 <platform-button slot="actions" variant="secondary" density="compact"
                     @click=${() => this.openModal(StockLocationModal, { locationId: loc.location_id })}
                 ><platform-icon name="edit" size="14"></platform-icon> ${this.t('explorer.edit')}</platform-button>

@@ -196,7 +196,13 @@ async def _commit[R: BaseModel](
 ) -> LaneRun[R]:
     lock_timeout_ms = get_settings().lanes.lock_timeout_ms
     async with atomic(using=using):
-        _ = await execute_raw(f"SET LOCAL lock_timeout = '{lock_timeout_ms}ms'", [], using=using)
+        if lock_timeout_ms <= 0:
+            raise ValueError("lanes.lock_timeout_ms must be positive")
+        _ = await execute_raw(
+            "SELECT set_config('lock_timeout', $1, true)",
+            [f"{lock_timeout_ms}ms"],
+            using=using,
+        )
         wait_started = time.perf_counter()
         seqs = await LaneCursor.next_seq(ordered, company_id=company_id, using=using)
         lane_wait_ms = round((time.perf_counter() - wait_started) * 1000.0, 3)

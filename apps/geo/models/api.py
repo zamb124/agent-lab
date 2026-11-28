@@ -24,7 +24,7 @@ class GeoPoint(StrictBaseModel):
 class GeoAddressHit(StrictBaseModel):
     """Адрес из справочника."""
 
-    id: int
+    geo_address_id: int
     osm_type: str
     osm_id: int
     display_name: str
@@ -182,7 +182,7 @@ class GeoRegionUpsertRequest(StrictBaseModel):
 class GeoRegionItem(StrictBaseModel):
     """Регион покрытия со счётчиками активного поколения."""
 
-    id: int
+    geo_region_id: int
     name: str
     title: str
     kind: str
@@ -210,7 +210,7 @@ class GeoRegionNameRequest(StrictBaseModel):
 class GeoSourceItem(StrictBaseModel):
     """Источник из allowlist-реестра с лицензией."""
 
-    id: int
+    geo_source_id: int
     name: str
     title: str
     kind: str
@@ -273,7 +273,7 @@ class GeoEnrichListRequest(StrictBaseModel):
 
 
 class GeoEnrichItemResponse(StrictBaseModel):
-    id: int
+    geo_enrich_item_id: int
     kind: str
     payload: JsonObject
     priority: int
@@ -339,7 +339,7 @@ class GeoFeature(StrictBaseModel):
     """GeoJSON-фича канонического слоя."""
 
     layer: str
-    id: str
+    geo_feature_id: str
     geometry: JsonObject
     properties: JsonObject
 

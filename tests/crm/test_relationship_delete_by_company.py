@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from datetime import UTC, datetime
 
 import pytest
@@ -12,6 +11,7 @@ from apps.crm.models.relationship import Relationship
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
+from core.pagination import encode_cursor
 
 
 async def _edge(company_id: str, relationship_id: str, source: str) -> Relationship:
@@ -214,7 +214,7 @@ async def test_touching_includes_both_ends_and_company_filter(unique_id: str) ->
         )
     )
 
-    touched_ids = {row.relationship_id for row in await Relationship.query_touching(entity_id).all()}
+    touched_ids = {row.relationship_id for row in await Relationship.list_touching_unordered(entity_id)}
     assert touched_ids == {
         outgoing.relationship_id,
         incoming.relationship_id,
@@ -222,10 +222,10 @@ async def test_touching_includes_both_ends_and_company_filter(unique_id: str) ->
     }
     company_ids = {
         row.relationship_id
-        for row in await Relationship.query_touching_in_company(entity_id, company_id).all()
+        for row in await Relationship.list_touching_in_company_unordered(entity_id, company_id)
     }
     assert company_ids == {outgoing.relationship_id, incoming.relationship_id}
-    assert await Relationship.query_touching(f"missing-{unique_id}").all() == []
+    assert await Relationship.list_touching_unordered(f"missing-{unique_id}") == []
     for owner, row in (
         (company_id, outgoing),
         (company_id, incoming),
@@ -409,12 +409,17 @@ async def test_graph_page_orders_by_created_at_and_hides_other_company(unique_id
         first = await Relationship.graph_page_by_created_at_and_relationship_id_asc(limit=1, cursor=None)
         assert [row.relationship_id for row in first.items] == [older.relationship_id]
         assert first.has_more is True
-        assert first.next_cursor is not None
+        assert first.next_cursor == encode_cursor(
+            first.items[0].created_at, first.items[0].relationship_id
+        )
         second = await Relationship.graph_page_by_created_at_and_relationship_id_asc(limit=1, cursor=first.next_cursor)
         assert [row.relationship_id for row in second.items] == [newer.relationship_id]
-        bad_cursor = base64.urlsafe_b64encode(b'{"ts": 1, "id": "x"}').decode()
-        with pytest.raises(ValueError, match="relationship graph cursor has invalid shape"):
-            _ = await Relationship.graph_page_by_created_at_and_relationship_id_asc(limit=1, cursor=bad_cursor)
+        assert second.has_more is False
+        assert second.next_cursor is None
+        with pytest.raises(ValueError, match="Invalid cursor"):
+            _ = await Relationship.graph_page_by_created_at_and_relationship_id_asc(
+                limit=1, cursor="not-a-cursor"
+            )
         _bind_company(other_company_id)
         foreign_page = await Relationship.graph_page_by_created_at_and_relationship_id_asc(limit=10, cursor=None)
         assert [row.relationship_id for row in foreign_page.items] == [f"page-foreign-{unique_id}"]

@@ -25,6 +25,7 @@ from apps.idle.tasks.task_names import (
     TASK_A2A_PENDING_SWEEP_TICK,
     TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK,
     TASK_CALENDAR_SYNC_TICK,
+    TASK_CBR_RATE_REFRESH,
     TASK_FILE_RETENTION_BACKFILL_TICK,
     TASK_FILE_RETENTION_PURGE_TICK,
     TASK_PAYMENT_SYNC_TICK,
@@ -601,6 +602,14 @@ async def ensure_platform_schedules(
         cron=mail_sync_cfg.cron,
         log_label="Mail IDLE supervisor",
         run_now_on_start=False,
+    )
+    await _ensure_calendar_schedule(
+        scheduler_service=scheduler_service,
+        config_enabled=not is_testing(),
+        task_name=TASK_CBR_RATE_REFRESH.name,
+        cron=settings.billing.cbr_refresh_cron,
+        log_label="CBR USD/RUB",
+        run_now_on_start=True,
     )
     billing_cfg = settings.billing.span_settlement
     await _ensure_calendar_schedule(

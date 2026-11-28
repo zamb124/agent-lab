@@ -5,7 +5,6 @@ MockLLM - единственный мок.
 Tools - реальные.
 State и messages - A2A типы.
 """
-
 import pytest
 
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
@@ -15,6 +14,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.misc.math_tools import calculator
 from core.clients.llm import LLMToolCall
+from core.config import get_settings
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 
 
@@ -56,7 +56,7 @@ class TestReactAgentWithToolCalls:
         """Конфиг агента."""
         return NodeConfig(
             node_id="test_agent",
-            type="llm_node",
+            node_type="llm_node",
             name="Test Agent",
             description="Agent for testing",
             prompt="You are a helpful assistant",
@@ -71,8 +71,8 @@ class TestReactAgentWithToolCalls:
             tools=[calculator_tool],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         assert runner is not None
 
     @pytest.mark.asyncio
@@ -83,8 +83,8 @@ class TestReactAgentWithToolCalls:
             tools=[calculator_tool],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         assert runner is not None
 
 
@@ -96,7 +96,7 @@ class TestReactAgentStreaming:
         """Конфиг агента."""
         return NodeConfig(
             node_id="stream_agent",
-            type="llm_node",
+            node_type="llm_node",
             name="Stream Agent",
             description="Agent for streaming tests",
             prompt="You are a helpful assistant",
@@ -111,8 +111,8 @@ class TestReactAgentStreaming:
             tools=[calculator],
             llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         assert runner is not None
 
 
@@ -150,7 +150,7 @@ class TestToolExecution:
         _ = app
         node_config = NodeConfig(
             node_id="test_agent",
-            type="llm_node",
+            node_type="llm_node",
             name="Test Agent",
             prompt="Test",
         )
@@ -159,8 +159,8 @@ class TestToolExecution:
             tools=[_InterruptingTool(), _StateWritingTool()],
             llm=None,
             prompt="Test",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
         context_id = f"test-context-{unique_id}"
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",

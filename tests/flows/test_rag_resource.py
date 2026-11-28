@@ -1,15 +1,17 @@
 """Контракт RAGResource: поиск через HTTP RAG API (ASGI); add_document через pgvector в той же БД."""
 
-from tests.fixtures.billing import make_test_billing_service
 import uuid
 
 import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.resources.rag_resource import RAGResource
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.billing import make_test_billing_service
 
 
 @pytest.mark.asyncio
@@ -36,6 +38,7 @@ async def test_search_via_rag_asgi_hybrid_channels(
             "rerank": False,
         },
         namespace_service=di.namespace_service,
+        rag_client=RagClient(ServiceClient()),
     )
     await r.add_document("d1", body, metadata={"category": "pets"}, name="n.txt")
 
@@ -61,6 +64,7 @@ async def test_add_document_passes_metadata_through(
         namespace=ns,
         namespace_service=di.namespace_service,
         billing_service=di.billing_service,
+        rag_client=RagClient(ServiceClient()),
     )
     await r.add_document(
         "fid",
@@ -86,6 +90,7 @@ async def test_add_document_merges_index_profile_config(
         namespace=ns,
         namespace_service=di.namespace_service,
         index_profile_config={"split": {"chunk_size": 256}},
+        rag_client=RagClient(ServiceClient()),
     )
     await r.add_document(
         "fid",

@@ -27,7 +27,7 @@ def _code_node(app: FastAPI, node_id: str, language: str, code: str) -> CodeNode
     di = _flows_di(app)
     return CodeNode(
         node_id=node_id,
-        config={"type": "code", "language": language, "code": code},
+        config={"node_type": "code", "language": language, "code": code},
         execution=execution_context_for(di.node_constructor.workflow_runtime),
         redis_client=di.node_constructor.redis_client,
     )

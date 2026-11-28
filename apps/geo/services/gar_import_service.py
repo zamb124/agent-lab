@@ -614,6 +614,7 @@ class GarImportService:
                 stop=stop,
             ),
             name="geo.gar_import.stream_archive",
+            background_kind="background",
         )
         houses = 0
         try:
@@ -664,8 +665,8 @@ class GarImportService:
             return
         for orphan in work_dir.glob("gar_*.zip"):
             orphan.unlink(missing_ok=True)
-        for legacy in work_dir.glob("state_*.json"):
-            legacy.unlink(missing_ok=True)
+        for stale_state in work_dir.glob("state_*.json"):
+            stale_state.unlink(missing_ok=True)
 
     async def _match_and_apply(
         self, *, region: str, version: int
@@ -690,7 +691,7 @@ class GarImportService:
         last_object_id = 0
         pages = 0
         while True:
-            page = await GeoGarHouse.match_page(
+            page = await GeoGarHouse.list_after_object_id_by_object_id_asc(
                 region=region,
                 version=version,
                 last_object_id=last_object_id,

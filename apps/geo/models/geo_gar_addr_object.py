@@ -11,15 +11,30 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import ClassVar
+from typing import ClassVar, TypedDict
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
+from apps.geo.models.sql_row import sql_int, sql_str
 from core.models.platform_model import PlatformModel
-from core.types import SqlParameterValue
+from core.types import JsonObject, SqlParameterValue, require_json_object
 
 _BATCH = 5000
+
+
+class GarAddrObjectSqlRow(TypedDict):
+    """Имя объекта ГАР из ``geo_gar_addr_objects``."""
+
+    object_id: int
+    name: str
+
+
+def _gar_addr_object_sql_row(raw: JsonObject) -> GarAddrObjectSqlRow:
+    return {
+        "object_id": sql_int(raw, "object_id"),
+        "name": sql_str(raw, "name"),
+    }
 
 
 class GeoGarAddrObject(PlatformModel):
@@ -33,7 +48,7 @@ class GeoGarAddrObject(PlatformModel):
         table_name: str = "geo_gar_addr_objects"
         unique_together: list[tuple[str, str]] = [("region", "object_id")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_gar_addr_object_id: int | None = DbField(default=None, db_pk=True)
     region: str = DbField(max_length=64)
     object_id: int = DbField(db_type="BIGINT")
     name: str = DbField(default="", db_type="TEXT")
@@ -84,7 +99,7 @@ class GeoGarAddrObject(PlatformModel):
         """Имена заданных объектов региона — контекст PATH для чанка домов."""
         if not object_ids:
             return {}
-        rows: list[dict[str, object]] = await execute_raw(
+        rows = await execute_raw(
             """
             SELECT object_id, name FROM geo_gar_addr_objects
             WHERE region = $1
@@ -93,7 +108,11 @@ class GeoGarAddrObject(PlatformModel):
             [region, ",".join(str(object_id) for object_id in object_ids)],
             using="geo",
         )
-        return {int(str(row["object_id"])): str(row["name"]) for row in rows}
+        parsed = [
+            _gar_addr_object_sql_row(require_json_object(row, "geo_gar_addr_objects"))
+            for row in rows
+        ]
+        return {row["object_id"]: row["name"] for row in parsed}
 
     @classmethod
     async def delete_region(cls, *, region: str, chunk_size: int = _BATCH) -> int:
@@ -108,7 +127,7 @@ class GeoGarAddrObject(PlatformModel):
                     WHERE region = $1
                     LIMIT $2
                 )
-                RETURNING id
+                RETURNING geo_gar_addr_object_id
                 """,
                 [region, chunk_size],
                 using="geo",

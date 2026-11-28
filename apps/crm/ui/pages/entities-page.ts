@@ -56,6 +56,7 @@ import type {
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 
 import { cssVar } from '@platform/lib/utils/css-var.js';
 const MERGE_DRAG_MIME = 'application/x-crm-entity-merge';
@@ -186,6 +187,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     static override styles: CSSResultGroup = [
         CRMNamespacePage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex;
@@ -227,11 +229,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                font-size: 42px;
-                line-height: 1;
-                font-weight: 700;
-                color: var(--text-primary);
-                margin: 0;
                 white-space: nowrap;
             }
 

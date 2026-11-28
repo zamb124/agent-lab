@@ -214,7 +214,7 @@ async def _create_ask_user_llm_flow(client: AsyncClient, flow_id: str) -> None:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Use ask_user when you need a clarifying question.",
                     "tools": ["ask_user"],
                 },

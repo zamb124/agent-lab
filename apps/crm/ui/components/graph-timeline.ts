@@ -45,8 +45,8 @@ export class CRMGraphTimeline extends PlatformElement {
                 flex-direction: column;
                 align-items: center;
                 width: 56px;
-                padding: 8px 4px;
-                gap: 8px;
+                padding: var(--space-2) var(--space-1);
+                gap: var(--space-2);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: 14px;
@@ -58,7 +58,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 font-size: 9px;
                 color: var(--text-secondary);
                 text-transform: uppercase;
-                letter-spacing: 0.06em;
+                letter-spacing: var(--tracking-wide);
             }
 
             .sliders {
@@ -155,7 +155,7 @@ export class CRMGraphTimeline extends PlatformElement {
             }
 
             @media (max-width: 767px) {
-                :host { width: 48px; padding: 4px; }
+                :host { width: 48px; padding: var(--space-1); }
                 .sliders { height: 100px; }
                 .slider { width: 100px; }
             }

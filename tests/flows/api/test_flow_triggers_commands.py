@@ -41,7 +41,7 @@ def _flow_create_body(flow_id: str, name: str) -> dict[str, object]:
         "name": name,
         "description": "trigger command",
         "entry": "main",
-        "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+        "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
         "edges": [{"from_node": "main", "to_node": None}],
     }
 

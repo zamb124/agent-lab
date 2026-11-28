@@ -243,6 +243,145 @@ export const workItemsResource = createResourceCollection<WorkItem>({
     },
 });
 
+export interface WorkItemMoveIntent {
+    readonly requestId: string;
+    readonly state: string;
+}
+
+export interface WorkItemMoveFailure {
+    readonly requestId: string;
+    readonly message: string;
+}
+
+function isMoveIntent(value: unknown): value is WorkItemMoveIntent {
+    return isPlainRecord(value) && typeof value.requestId === 'string' && typeof value.state === 'string' && value.state.length > 0;
+}
+
+function isMoveFailure(value: unknown): value is WorkItemMoveFailure {
+    return isPlainRecord(value) && typeof value.requestId === 'string' && typeof value.message === 'string' && value.message.length > 0;
+}
+
+export function requireWorkItemMoveRecords(state: AsyncOpSlice<unknown>): {
+    pendingMoves: Readonly<Record<string, WorkItemMoveIntent>>;
+    moveErrors: Readonly<Record<string, WorkItemMoveFailure>>;
+} {
+    if (!isPlainRecord(state.pendingMoves) || !isPlainRecord(state.moveErrors)) {
+        throw new Error('worktracker/work_item_move: pendingMoves and moveErrors required');
+    }
+    const pendingMoves: Record<string, WorkItemMoveIntent> = {};
+    for (const [workItemId, intent] of Object.entries(state.pendingMoves)) {
+        if (!isMoveIntent(intent)) {
+            throw new Error(`worktracker/work_item_move: pending move ${workItemId} is invalid`);
+        }
+        pendingMoves[workItemId] = intent;
+    }
+    const moveErrors: Record<string, WorkItemMoveFailure> = {};
+    for (const [workItemId, failure] of Object.entries(state.moveErrors)) {
+        if (!isMoveFailure(failure)) {
+            throw new Error(`worktracker/work_item_move: move error ${workItemId} is invalid`);
+        }
+        moveErrors[workItemId] = failure;
+    }
+    return { pendingMoves, moveErrors };
+}
+
+function withoutMoveKey<T>(source: Readonly<Record<string, T>>, workItemId: string): Record<string, T> {
+    const next: Record<string, T> = {};
+    for (const [id, value] of Object.entries(source)) {
+        if (id !== workItemId) {
+            next[id] = value;
+        }
+    }
+    return next;
+}
+
+function moveRequest(payload: unknown): { workItemId: string; state: string | null } {
+    if (!isPlainRecord(payload)) {
+        throw new Error('worktracker/work_item_move: payload required');
+    }
+    const workItemId = payload.work_item_id;
+    if (typeof workItemId !== 'string' || workItemId.length === 0) {
+        throw new Error('worktracker/work_item_move: work_item_id required');
+    }
+    if (payload.state === undefined || payload.state === null) {
+        return { workItemId, state: null };
+    }
+    if (typeof payload.state !== 'string' || payload.state.length === 0) {
+        throw new Error('worktracker/work_item_move: state must be a non-empty string');
+    }
+    return { workItemId, state: payload.state };
+}
+
+function pendingMoveId(pendingMoves: Readonly<Record<string, WorkItemMoveIntent>>, requestId: string | null): string | null {
+    if (requestId === null) {
+        return null;
+    }
+    let found: string | null = null;
+    for (const [workItemId, intent] of Object.entries(pendingMoves)) {
+        if (intent.requestId !== requestId) {
+            continue;
+        }
+        if (found !== null) {
+            throw new Error(`worktracker/work_item_move: request ${requestId} matches more than one card`);
+        }
+        found = workItemId;
+    }
+    return found;
+}
+
+function failureMessage(payload: unknown): string {
+    if (!isPlainRecord(payload) || typeof payload.message !== 'string' || payload.message.length === 0) {
+        throw new Error('worktracker/work_item_move: FAILED message required');
+    }
+    return payload.message;
+}
+
+function workItemMoveReducer(
+    state: AsyncOpSlice<WorkItem>,
+    event: PlatformEvent,
+    events: Readonly<Record<string, string>>,
+): AsyncOpSlice<WorkItem> {
+    const current = requireWorkItemMoveRecords(state);
+    if (event.type === events.REQUESTED) {
+        const request = moveRequest(event.payload);
+        if (request.state === null) {
+            return state;
+        }
+        return {
+            ...state,
+            pendingMoves: Object.freeze({
+                ...withoutMoveKey(current.pendingMoves, request.workItemId),
+                [request.workItemId]: Object.freeze({ requestId: event.id, state: request.state }),
+            }),
+            moveErrors: Object.freeze(withoutMoveKey(current.moveErrors, request.workItemId)),
+        };
+    }
+    if (event.type === events.SUCCEEDED) {
+        // Список на экране приходит отдельным props и обновляется после ответа.
+        // Намерение держится, пока подтверждённый state карточки не совпадёт с целью.
+        return state;
+    }
+    if (event.type !== events.FAILED) {
+        return state;
+    }
+    const workItemId = pendingMoveId(current.pendingMoves, event.meta.causation_id);
+    if (workItemId === null) {
+        return state;
+    }
+    const intent = current.pendingMoves[workItemId];
+    if (intent === undefined) {
+        throw new Error(`worktracker/work_item_move: pending move ${workItemId} missing`);
+    }
+    return {
+        ...state,
+        pendingMoves: Object.freeze(withoutMoveKey(current.pendingMoves, workItemId)),
+        moveErrors: Object.freeze({
+            ...withoutMoveKey(current.moveErrors, workItemId),
+            [workItemId]: Object.freeze({ requestId: intent.requestId, message: failureMessage(event.payload) }),
+        }),
+    };
+}
+
 export const workItemMoveOp = createAsyncOp<WorkItem>({
     name: 'worktracker/work_item_move',
     silent: true,
@@ -250,6 +389,11 @@ export const workItemMoveOp = createAsyncOp<WorkItem>({
     wsTimeoutMs: 5_000,
     commandType: 'worktracker/work_items/move_requested',
     restMirror: { method: 'POST', path: '/worktracker/api/v1/work-items/:work_item_id/move' },
+    extraInitial: {
+        pendingMoves: Object.freeze({}),
+        moveErrors: Object.freeze({}),
+    },
+    extraReducer: workItemMoveReducer,
 });
 
 export const workItemClaimOp = createAsyncOp<WorkItem>({

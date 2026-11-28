@@ -67,23 +67,27 @@ class RelationshipType(PlatformModel):
         return self
 
     @classmethod
-    def query_by_system_in_company(
+    def _in_company(
         cls,
         company_id: str,
         *,
         include_system: bool,
     ) -> Query[Self]:
-        """Запрос типов связи компании. include_system=False оставляет только несистемные. Порядка нет."""
         rows = cls.objects.filter(company_id=company_id)
         if not include_system:
             return rows.filter(is_system=False)
         return rows
 
     @classmethod
+    async def list_unordered(cls, company_id: str, *, include_system: bool) -> list[Self]:
+        """Типы связи компании без порядка. include_system=False оставляет только несистемные."""
+        return await cls._in_company(company_id, include_system=include_system).all()
+
+    @classmethod
     async def list_by_type_id_asc(cls, company_id: str, *, include_system: bool) -> list[Self]:
         """Типы связи компании, ORDER BY type_id ASC. Предела нет. include_system=False оставляет только несистемные."""
         return await (
-            cls.query_by_system_in_company(company_id, include_system=include_system)
+            cls._in_company(company_id, include_system=include_system)
             .order_by("type_id")
             .all()
         )
@@ -98,7 +102,7 @@ class RelationshipType(PlatformModel):
         offset: int,
     ) -> OffsetPage[Self]:
         """Страница типов связи компании, ORDER BY type_id ASC. include_system=False оставляет только несистемные. limit и offset в теле не проверяются."""
-        rows = cls.query_by_system_in_company(company_id, include_system=include_system)
+        rows = cls._in_company(company_id, include_system=include_system)
         total = await rows.count()
         types = await rows.order_by("type_id").limit(limit).offset(offset).all()
         return OffsetPage[cls](items=types, total=total, limit=limit, offset=offset)

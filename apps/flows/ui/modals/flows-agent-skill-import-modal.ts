@@ -89,10 +89,22 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                 color: var(--text-secondary);
                 font-family: var(--font-mono);
             }
+            .import-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
         `,
     ];
     private _importOp: OpController;
     private _skills: ResourceController;
+    private _ignoredImportRequestId: string | null;
 
     constructor() {
         super();
@@ -102,19 +114,49 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
         this._preview = null;
         this._step = 'paste';
         this._fileName = '';
+        this._ignoredImportRequestId = null;
         this._importOp = this.useOp('flows/agent_skill_import');
         this._skills = this.useResource('flows/agent_skills');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('open') && this.open) {
             this._markdown = '';
             this._preview = null;
             this._step = 'paste';
             this._fileName = '';
             this.isDirty = false;
+            this._ignoredImportRequestId = this._importOp.lastRequestId;
         }
+    }
+
+    _importFailure(): string | null {
+        const requestId = this._importOp.lastRequestId;
+        if (requestId === null || requestId === this._ignoredImportRequestId) {
+            return null;
+        }
+        const message = this._importOp.error;
+        if (message === null) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('flows-agent-skill-import-modal: import failure message required');
+        }
+        return message;
+    }
+
+    _renderImportError() {
+        const message = this._importFailure();
+        if (message === null) {
+            return nothing;
+        }
+        return html`
+            <div class="import-error" role="alert">
+                <platform-icon name="alert-circle" size="16"></platform-icon>
+                <span>${message}</span>
+            </div>
+        `;
     }
 
     override renderHeader() {
@@ -136,13 +178,15 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
     }
 
     async _previewParse() {
-        if ((this._markdown.trim() as any).length === 0) return;
+        if (this._markdown.trim().length === 0) return;
         const result = await this._importOp.run({
             markdown: this._markdown,
             persist: false,
         });
-        if (!result) {
-            this.toast('toast.agent_skill_import_error', { type: 'error' });
+        if (result === null) {
+            if (this._importFailure() === null) {
+                throw new Error('flows-agent-skill-import-modal: import failure message required');
+            }
             return;
         }
         this._preview = mapAgentSkillItem(result);
@@ -155,8 +199,10 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
             markdown: this._markdown,
             persist: true,
         });
-        if (!result) {
-            this.toast('toast.agent_skill_import_error', { type: 'error' });
+        if (result === null) {
+            if (this._importFailure() === null) {
+                throw new Error('flows-agent-skill-import-modal: import failure message required');
+            }
             return;
         }
         const item = mapAgentSkillItem(result);
@@ -197,6 +243,7 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                             <span class="preview-value">${p.body_markdown.slice(0, 400)}${p.body_markdown.length > 400 ? '…' : ''}</span>
                         </div>
                     </div>
+                    ${this._renderImportError()}
                 </div>
             `;
         }
@@ -242,11 +289,16 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                     .label=${this.t('agent_skill_import_modal.field_markdown')}
                     .placeholder=${this.t('agent_skill_import_modal.field_markdown_placeholder')}
                     .value=${this._markdown}
-                    @change=${(e: CustomEvent) => {
-                        this._markdown = typeof e.detail?.value === 'string' ? e.detail.value : '';
+                    @change=${(e: CustomEvent<unknown>) => {
+                        const detail = e.detail;
+                        if (detail === null || typeof detail !== 'object' || !('value' in detail) || typeof detail.value !== 'string') {
+                            throw new Error('flows-agent-skill-import-modal: markdown value required');
+                        }
+                        this._markdown = detail.value;
                         this.isDirty = true;
                     }}
                 ></platform-field>
+                ${this._renderImportError()}
             </div>
         `;
     }
@@ -259,6 +311,7 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                 </platform-button>
                 <platform-button
                     variant="primary"
+                    .loading=${this._importOp.busy}
                     ?disabled=${this._importOp.busy}
                     @click=${() => this._persist()}
                 >
@@ -272,7 +325,8 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
             </platform-button>
             <platform-button
                 variant="primary"
-                ?disabled=${(this._markdown.trim() as any).length === 0 || this._importOp.busy}
+                .loading=${this._importOp.busy}
+                ?disabled=${this._markdown.trim().length === 0 || this._importOp.busy}
                 @click=${() => this._previewParse()}
             >
                 ${this.t('agent_skill_import_modal.preview')}

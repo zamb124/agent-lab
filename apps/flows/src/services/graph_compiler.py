@@ -87,19 +87,6 @@ class CompiledGraph(StrictBaseModel):
     # Граф только для чтения
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
-    def validate_state_flow(self) -> None:
-        """
-        Валидирует совместимость схем данных между нодами.
-
-        Проверяет что output схема ноды A совместима с input схемой ноды B.
-
-        Исключения:
-            SchemaMismatchError: Если схемы несовместимы
-        """
-        # TODO: реализовать JSON Schema валидацию
-        pass
-
-
 class GraphCompiler:
     """
     Компилятор графа агента.

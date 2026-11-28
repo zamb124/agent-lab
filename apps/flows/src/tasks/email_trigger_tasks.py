@@ -30,7 +30,6 @@ async def dispatch_email_triggers(
     inbound = [InboundMailMessage.model_validate(message) for message in messages]
     return await dispatch_email_triggers_for_messages(
         redis_client=di.redis_client,
-        shared_storage=di.shared_storage,
         binding=binding,
         messages=inbound,
         dedup_ttl_seconds=dedup_ttl_seconds,

@@ -22,14 +22,11 @@ import os
 import socket
 from collections.abc import AsyncIterator
 
-from apps.flows.di import FlowsDi
+from apps.flows.di import FlowsDi, bind_browser_preview_sessions
 from apps.flows.src.services.platform_event_consumer import PlatformEventConsumerService
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate
 from apps.worker_manifest import wire_worker
-from core.billing.cbr_rate_provider import refresh_loop_coro as _cbr_loop_coro
-from core.billing.cbr_rate_provider import refresh_rate_once as _cbr_refresh_once
 from core.clients.redis_client import RedisClient
-from core.config.models import BillingConfig
 from core.di import recipe
 from core.logging import get_logger
 from core.tasks.worker_bootstrap import build_worker, connect_redis_with_backoff
@@ -42,19 +39,6 @@ broker = wire_worker("flows_worker")
 
 async def connect_flows_worker_redis(redis_client: RedisClient) -> None:
     await connect_redis_with_backoff(redis_client, service_name="flows_worker")
-
-
-async def refresh_flows_worker_cbr_rate(billing: BillingConfig) -> AsyncIterator[None]:
-    fallback = billing.usd_to_rub_rate
-    await _cbr_refresh_once(fallback=fallback)
-    refresh_task = run_with_log_context(
-        _cbr_loop_coro(fallback=fallback),
-        name="billing.cbr_rate_refresh",
-        background_kind="startup",
-    )
-    logger.info("worker.cbr_rate_initialized", service="flows_worker")
-    yield
-    await finish_background_task(refresh_task)
 
 
 async def run_flows_platform_events(
@@ -81,9 +65,9 @@ worker_app = build_worker(
     di_class=FlowsDi,
     database="flows_url",
     lifecycle=(
+        bind_browser_preview_sessions,
         recipe(bound_tool_authz_gate),
         recipe(connect_flows_worker_redis),
-        recipe(refresh_flows_worker_cbr_rate),
         recipe(run_flows_platform_events),
     ),
 )

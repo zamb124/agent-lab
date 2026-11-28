@@ -35,9 +35,13 @@ _PUBLIC_WS_PREFIX = "/flows/api/v1/code/lsp/ws"
 class CodeLspService:
     """Оркестрация LSP: documentation → workspace stubs → runner session → WS proxy."""
 
-    def __init__(self, service_client: ServiceClient) -> None:
+    def __init__(
+        self,
+        service_client: ServiceClient,
+        capability_gateway_client: CapabilityGatewayClient,
+    ) -> None:
         self._http = service_client
-        self._gateway = CapabilityGatewayClient(service_client)
+        self._gateway = capability_gateway_client
 
     async def create(self, request: CodeLspSessionCreateRequest) -> CodeLspSession:
         documentation = await self._gateway.get_documentation(request.language)

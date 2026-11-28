@@ -26,7 +26,7 @@ export const buttonStyles = css`
     }
     
     .btn:disabled {
-        opacity: 0.5;
+        opacity: var(--opacity-disabled);
         cursor: not-allowed;
         pointer-events: none;
     }
@@ -253,7 +253,7 @@ export const iconButtonStyles = css`
     }
     
     .btn-icon:disabled {
-        opacity: 0.5;
+        opacity: var(--opacity-disabled);
         cursor: not-allowed;
     }
     

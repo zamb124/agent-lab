@@ -127,6 +127,8 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
         "/products/geo",
         "/products/wiki",
         "/products/shop",
+        "/products/worktracker",
+        "/products/stock",
         "/policy",
         "/terms",
     ):
@@ -135,6 +137,19 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
     assert 'hreflang="en"' in text
     assert 'hreflang="x-default"' in text
     assert "/en/products/agents" in text
+
+
+@pytest.mark.asyncio
+async def test_products_rag_redirects_to_documents_permanently(frontend_client: AsyncClient) -> None:
+    """RAG выведен из витрины: продуктовая страница навсегда переехала
+    на Документы — 301 и для ru, и для en-префикса."""
+    for path, expected in (
+        ("/products/rag", "/products/documents"),
+        ("/en/products/rag", "/en/products/documents"),
+    ):
+        response = await frontend_client.get(path, follow_redirects=False)
+        assert response.status_code == 301
+        assert response.headers["location"].endswith(expected)
 
 
 @pytest.mark.asyncio

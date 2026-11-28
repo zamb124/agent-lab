@@ -57,7 +57,7 @@ def model_size_billions(*texts: str) -> float:
 def _raw_catalog_text(record: AIModelRecord) -> str:
     parts: list[str] = [record.model_id]
     for key in ("name", "label", "display_name", "description"):
-        value = record.raw.get(key)
+        value = record.payload.get(key)
         if isinstance(value, str) and value.strip():
             parts.append(value.strip())
     return " ".join(parts)

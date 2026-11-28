@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +21,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
+from tests.fixtures.billing import make_test_billing_service
 
 pytestmark = pytest.mark.timeout(30, func_only=True)
 
@@ -49,7 +49,7 @@ def _make_task(
         company_id=company_id,
         namespace=namespace,
         user_id=user_id,
-        data=data or {},
+        payload=data or {},
         started_at=now if status == "running" else None,
         completed_at=now if status in ("completed", "failed", "cancelled") else None,
         created_at=now,
@@ -691,7 +691,7 @@ class TestNamespaceIntegrationCancelFinalize:
             company_id="system",
             namespace=ns,
             user_id=system_user_id,
-            data={"provider_id": "amocrm", "job": "entities", "stats": {}},
+            payload={"provider_id": "amocrm", "job": "entities", "stats": {}},
             cancel_requested=True,
             started_at=now,
             created_at=now,
@@ -775,7 +775,7 @@ class TestStaleTasksAndWorkerGuards:
             company_id="system",
             namespace=ns,
             user_id=system_user_id,
-            data={"note_id": f"n-{unique_id}", "note_name": "x", "mode": "analyze"},
+            payload={"note_id": f"n-{unique_id}", "note_name": "x", "mode": "analyze"},
             cancel_requested=True,
             started_at=now,
             created_at=now,
@@ -813,7 +813,7 @@ class TestStaleTasksAndWorkerGuards:
             company_id="system",
             namespace=ns,
             user_id=system_user_id,
-            data={"date_str": "2024-06-01", "reason": "test"},
+            payload={"date_str": "2024-06-01", "reason": "test"},
             cancel_requested=False,
             started_at=stale_at,
             created_at=stale_at,
@@ -850,7 +850,7 @@ class TestStaleTasksAndWorkerGuards:
             company_id="system",
             namespace=ns,
             user_id=system_user_id,
-            data={"note_id": f"n-{unique_id}"},
+            payload={"note_id": f"n-{unique_id}"},
             cancel_requested=True,
             started_at=fresh,
             created_at=fresh,
@@ -883,7 +883,7 @@ class TestStaleTasksAndWorkerGuards:
             company_id="system",
             namespace=ns,
             user_id=system_user_id,
-            data={},
+            payload={},
             cancel_requested=True,
             started_at=stale_at,
             created_at=stale_at,

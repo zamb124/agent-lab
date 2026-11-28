@@ -12,8 +12,6 @@
     "builder": "Agent Builder",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "AI agent builder",
-    "product_rag_title": "Knowledge Base",
-    "product_rag_desc": "Knowledge base with search",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Smart contact notebook",
     "product_sync_title": "Sync",
@@ -29,7 +27,11 @@
     "product_shop_title": "Shop",
     "product_shop_desc": "Storefront and online orders",
     "product_geo_title": "Geo",
-    "product_geo_desc": "Routing and delivery zones"
+    "product_geo_desc": "Routing and delivery zones",
+    "product_worktracker_title": "Tasks",
+    "product_worktracker_desc": "One work queue for people and AI agents",
+    "product_stock_title": "Stock",
+    "product_stock_desc": "WMS: cells, lots, moves and inventory counts"
   },
   "meta": {
     "home_title": "{platformName} — business automation platform",
@@ -218,7 +220,6 @@
   "advantages": {
     "title": "We deliver impressive results for your business",
     "badge_agents": "AI Studio — no-code agent builder",
-    "badge_rag": "Knowledge Base — smart document search",
     "badge_crm": "NetWorkle — your business relationship graph",
     "badge_sync": "Sync — team chat and video calls",
     "badge_documents": "Documents — collaborative editing in your company perimeter",
@@ -227,7 +228,8 @@
     "badge_pd152": "152-FZ alignment and Russia hosting",
     "badge_rub_pay": "Rubles invoicing with closing documents",
     "badge_no_vendor_lock": "Hundreds of LLMs plus your models",
-    "badge_security": "Strict tenant isolation"
+    "badge_security": "Strict tenant isolation",
+    "badge_worktracker": "Tasks — one work queue for people and agents"
   },
   "trust": {
     "title": "Why B2B teams trust us",
@@ -350,7 +352,6 @@
     "placeholder_headcount": "Company size",
     "products_label": "Products of interest",
     "product_agents": "AI Studio",
-    "product_rag": "Knowledge Base",
     "product_crm": "NetWorkle",
     "product_sync": "Sync",
     "product_documents": "Documents",
@@ -369,7 +370,9 @@
     "select_headcount_placeholder": "Company size *",
     "product_wiki": "Wiki",
     "product_shop": "Shop",
-    "product_geo": "Geo"
+    "product_geo": "Geo",
+    "product_worktracker": "Tasks & processes",
+    "product_stock": "Warehouse management"
   },
   "floating_cta": {
     "text": "Questions left? Message us on Telegram",

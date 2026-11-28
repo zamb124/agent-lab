@@ -90,7 +90,7 @@ describe('service platform assistant contexts', () => {
                 branchData: {
                     nodes: {
                         'node-1': {
-                            type: 'llm_node',
+                            node_type: 'llm_node',
                             name: 'Node',
                             prompt: 'Initial prompt',
                         },

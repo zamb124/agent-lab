@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from apps.flows.di import FlowsDi
+from core.config import get_settings
 from core.config.models import MailConfig
 from core.context import clear_context, set_context
 from core.mail.attachment_index import MailAttachmentFileIndex
@@ -23,7 +25,7 @@ def recording_mail_port() -> RecordingMailServerPort:
 @pytest.fixture()
 def mail_service(
     recording_mail_port: RecordingMailServerPort,
-    di,
+    di: FlowsDi,
 ) -> MailService:
     return MailService(
         authz=di.authz_service,
@@ -31,12 +33,13 @@ def mail_service(
         mail_config=MailConfig(),
         port_override=recording_mail_port,
         files_service=di.files_service,
-        attachment_file_index=MailAttachmentFileIndex(di.shared_storage),
+        attachment_file_index=MailAttachmentFileIndex(),
+        calendar_sync=get_settings().calendar_sync,
     )
 
 
 async def seed_mail_company_member(
-    di,
+    di: FlowsDi,
     *,
     company_id: str,
     user_id: str,
@@ -60,15 +63,15 @@ async def seed_mail_company_member(
         owner_user_id=user_id,
         members={user_id: ["owner", "admin"]},
     )
-    await User.set(user)
-    await Company.set(company)
+    _ = await User.set(user)
+    _ = await Company.set(company)
     await set_test_company_member_roles(
         di.authz_service,
         company_id=company_id,
         user_id=user_id,
         roles=["owner", "admin"],
     )
-    set_context(
+    _ = set_context(
         Context(
             user=user,
             active_company=company,
@@ -80,10 +83,15 @@ async def seed_mail_company_member(
 
 
 @pytest.fixture()
-def mail_member_context(di, unique_id: str):
+def mail_member_context(di: FlowsDi, unique_id: str):
     """Function-scoped helper: seed + context; clears context on teardown."""
 
-    async def _seed(*, company_id: str, user_id: str, display_name: str | None = None):
+    async def _seed(
+        *,
+        company_id: str,
+        user_id: str,
+        display_name: str | None = None,
+    ) -> tuple[Company, User]:
         return await seed_mail_company_member(
             di,
             company_id=company_id,

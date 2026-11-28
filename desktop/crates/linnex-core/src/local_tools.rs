@@ -141,6 +141,40 @@ pub fn decode_text(bytes: &[u8]) -> String {
 // ---------- local_write ----------
 
 /// Запись файла целиком: возвращает unified diff для карточки подтверждения.
+/// План записи файла — что будет на диске после execute_write.
+pub struct WritePlan {
+    pub resolved: PathBuf,
+    /// Старое содержимое; пустое для нового файла — existed различает случаи.
+    pub old_text: String,
+    pub existed: bool,
+    pub new_text: String,
+}
+
+/// Чистое вычисление записи без побочных эффектов — единая логика для исполнения
+/// и diff-превью в permission-карточке: превью показывает ровно то, что запишется.
+pub fn compute_write(
+    jail: &WorkspaceJail,
+    path: &str,
+    content: &str,
+    line_ending: LineEnding,
+    sensitive_confirmed: bool,
+) -> Result<WritePlan, ToolError> {
+    let resolved = jail.check_file_access(path, false, sensitive_confirmed)?;
+    let existed = resolved.exists();
+    let old_text = if existed {
+        decode_text(&fs::read(&resolved)?)
+    } else {
+        String::new()
+    };
+    let new_text = line_ending.apply(content);
+    Ok(WritePlan {
+        resolved,
+        old_text,
+        existed,
+        new_text,
+    })
+}
+
 pub fn execute_write(
     jail: &WorkspaceJail,
     path: &str,
@@ -148,20 +182,14 @@ pub fn execute_write(
     line_ending: LineEnding,
     sensitive_confirmed: bool,
 ) -> Result<LocalToolOutcome, ToolError> {
-    let resolved = jail.check_file_access(path, false, sensitive_confirmed)?;
-    let old = if resolved.exists() {
-        decode_text(&fs::read(&resolved)?)
-    } else {
-        String::new()
-    };
-    let normalized = line_ending.apply(content);
-    let diff = unified_diff(&old, &normalized, path);
-    if let Some(parent) = resolved.parent() {
+    let plan = compute_write(jail, path, content, line_ending, sensitive_confirmed)?;
+    let diff = unified_diff(&plan.old_text, &plan.new_text, path);
+    if let Some(parent) = plan.resolved.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&resolved, normalized.as_bytes())?;
+    fs::write(&plan.resolved, plan.new_text.as_bytes())?;
     Ok(LocalToolOutcome {
-        content: format!("written {} bytes to {}", normalized.len(), path),
+        content: format!("written {} bytes to {}", plan.new_text.len(), path),
         diff: Some(diff),
         files: vec![],
     })
@@ -199,14 +227,25 @@ impl LineEnding {
 
 /// Точная замена `old_string` на `new_string`; при неуникальном вхождении — ошибка
 /// с числом вхождений (контракт передовых coding-агентов).
-pub fn execute_edit(
+/// План точечной правки — итоговый текст и метаданные замены.
+pub struct EditPlan {
+    pub resolved: PathBuf,
+    pub old_text: String,
+    pub final_text: String,
+    pub occurrences: usize,
+    pub had_bom: bool,
+}
+
+/// Чистое вычисление замены без записи — единая логика семантики edit
+/// (нормализация окончаний строк, уникальность вхождения) для исполнения и превью.
+pub fn compute_edit(
     jail: &WorkspaceJail,
     path: &str,
     old_string: &str,
     new_string: &str,
     replace_all: bool,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
+) -> Result<EditPlan, ToolError> {
     if old_string.is_empty() {
         return Err(ToolError::Message("old_string must not be empty".into()));
     }
@@ -241,18 +280,38 @@ pub fn execute_edit(
     } else {
         replaced
     };
-    let diff = unified_diff(&old_text, &final_text, path);
+    Ok(EditPlan {
+        resolved,
+        old_text,
+        final_text,
+        occurrences,
+        had_bom,
+    })
+}
 
-    let mut bytes = final_text.into_bytes();
-    if had_bom {
+pub fn execute_edit(
+    jail: &WorkspaceJail,
+    path: &str,
+    old_string: &str,
+    new_string: &str,
+    replace_all: bool,
+    sensitive_confirmed: bool,
+) -> Result<LocalToolOutcome, ToolError> {
+    let plan = compute_edit(jail, path, old_string, new_string, replace_all, sensitive_confirmed)?;
+    let diff = unified_diff(&plan.old_text, &plan.final_text, path);
+
+    let mut bytes = plan.final_text.into_bytes();
+    if plan.had_bom {
         let mut with_bom = b"\xef\xbb\xbf".to_vec();
         with_bom.append(&mut bytes);
         bytes = with_bom;
     }
-    fs::write(&resolved, bytes)?;
+    fs::write(&plan.resolved, bytes)?;
     Ok(LocalToolOutcome {
         content: format!(
-            "edited {path}: {occurrences} occurrence(s){}",
+            "edited {}: {} occurrence(s){}",
+            path,
+            plan.occurrences,
             if replace_all { " replaced" } else { "" }
         ),
         diff: Some(diff),

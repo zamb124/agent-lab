@@ -57,6 +57,8 @@ function dragTransfer(event: Event): DataTransfer {
     return event.dataTransfer;
 }
 
+type PaletteKindKey = 'node_type' | 'resource_type';
+
 export class FlowsNodeTypesSidebar extends PlatformElement {
     static i18nNamespace = 'flows';
 
@@ -303,34 +305,37 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
         return asString(text).toLowerCase().includes(this._query.toLowerCase());
     }
 
-    _filterItems(items: readonly Record<string, unknown>[]): readonly Record<string, unknown>[] {
+    _cardKind(it: Record<string, unknown>, kindKey: PaletteKindKey): string {
+        const kind = it[kindKey];
+        if (typeof kind !== 'string' || kind.length === 0) {
+            throw new Error(`FlowsNodeTypesSidebar: palette item ${kindKey} required`);
+        }
+        return kind;
+    }
+
+    _filterItems(items: readonly Record<string, unknown>[], kindKey: PaletteKindKey): readonly Record<string, unknown>[] {
         if (this._query.length === 0) return items;
         return items.filter(
-            (it) => this._matchQuery(this._paletteName(it))
+            (it) => this._matchQuery(this._paletteName(it, kindKey))
                 || this._matchQuery(it.description)
-                || this._matchQuery(it.type)
+                || this._matchQuery(this._cardKind(it, kindKey))
                 || this._matchQuery(it.connector_id),
         );
     }
 
-    _paletteName(it: Record<string, unknown>) {
-        if (it.type === 'code_agent') {
+    _paletteName(it: Record<string, unknown>, kindKey: PaletteKindKey) {
+        const kind = this._cardKind(it, kindKey);
+        if (kind === 'code_agent') {
             return this.t('node_types.code_agent');
         }
         if (typeof it.name === 'string' && it.name.length > 0) {
             return it.name;
         }
-        if (typeof it.type !== 'string' || it.type.length === 0) {
-            throw new Error('FlowsNodeTypesSidebar: palette item type required');
-        }
-        return it.type;
+        return kind;
     }
 
     _onDragNodeType(e: Event, item: Record<string, unknown>) {
-        const type = asString(item.type);
-        if (type.length === 0) {
-            throw new Error('FlowsNodeTypesSidebar._onDragNodeType: item.type required');
-        }
+        const type = this._cardKind(item, 'node_type');
         const transfer = dragTransfer(e);
         transfer.setData('application/x-flow-node-type', type);
         if (type === 'datasource') {
@@ -344,10 +349,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
     }
 
     _onDragResourceType(e: Event, item: Record<string, unknown>) {
-        const type = asString(item.type);
-        if (type.length === 0) {
-            throw new Error('FlowsNodeTypesSidebar._onDragResourceType: item.type required');
-        }
+        const type = this._cardKind(item, 'resource_type');
         const transfer = dragTransfer(e);
         transfer.setData('application/x-flow-resource-type', type);
         transfer.effectAllowed = 'copy';
@@ -589,11 +591,10 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                         if (!isPlainObject(it)) {
                             throw new Error('FlowsNodeTypesSidebar: palette item must be an object');
                         }
-                        if (typeof it.type !== 'string' || it.type.length === 0) {
-                            throw new Error('FlowsNodeTypesSidebar: palette item type required');
-                        }
-                        const meta = getNodeTypeMeta(it.type);
-                        const isDatasource = it.type === 'datasource';
+                        const kindKey: PaletteKindKey = categoryKey === 'resources' ? 'resource_type' : 'node_type';
+                        const kind = this._cardKind(it, kindKey);
+                        const meta = getNodeTypeMeta(kind);
+                        const isDatasource = kind === 'datasource';
                         let iconName: string;
                         if (isDatasource) {
                             if (typeof it.icon !== 'string' || it.icon.length === 0) {
@@ -608,12 +609,12 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                             ? getCategoryToken(meta.category)
                             : categoryToken;
                         const style = `background: color-mix(in oklab, ${tokenColor} 14%, transparent); color: ${tokenColor};`;
-                        const paletteName = this._paletteName(it);
+                        const paletteName = this._paletteName(it, kindKey);
                         const description = typeof it.description === 'string' ? it.description : '';
                         return html`
                             <div
                                 class="node-item"
-                                data-node-type=${it.type}
+                                data-node-type=${kind}
                                 data-node-category=${categoryKey}
                                 draggable="true"
                                 title=${description.length > 0 ? description : paletteName}
@@ -656,9 +657,9 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
     override render(): TemplateResult {
         const nodeTypes = this._paletteCards(this._nodeTypesOp.lastResult, 'flows/node_types');
         const resourceTypes = this._paletteCards(this._resourceTypesOp.lastResult, 'flows/resource_types');
-        const paletteNodeTypes = nodeTypes.filter((it) => it.type !== 'resource');
-        const filteredNodes = this._filterItems(paletteNodeTypes);
-        const filteredResources = this._filterItems(resourceTypes);
+        const paletteNodeTypes = nodeTypes.filter((it) => this._cardKind(it, 'node_type') !== 'resource');
+        const filteredNodes = this._filterItems(paletteNodeTypes, 'node_type');
+        const filteredResources = this._filterItems(resourceTypes, 'resource_type');
 
         const grouped = new Map<string, Record<string, unknown>[]>();
         for (const item of filteredNodes) {

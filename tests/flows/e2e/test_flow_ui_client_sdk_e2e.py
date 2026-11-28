@@ -57,7 +57,7 @@ async def _create_flow(flows_client_http: AsyncClient, auth_headers: dict[str, s
             "flow_id": flow_id,
             "name": "Flow UI SDK e2e",
             "entry": "main",
-            "nodes": {"main": {"type": "code", "code": ECHO_CODE}},
+            "nodes": {"main": {"node_type": "code", "code": ECHO_CODE}},
             "edges": [{"from_node": "main", "to_node": None}],
             "interface": INTERFACE,
         },

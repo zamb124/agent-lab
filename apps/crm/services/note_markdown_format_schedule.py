@@ -66,7 +66,7 @@ async def begin_note_markdown_format(*, note_id: str) -> CRMTask:
         raise ValueError("Note text is empty")
     ns = resolve_namespace_or_raise(note.namespace)
     company_id = _company_id()
-    existing = await CRMTask.latest_active_by_data_keys_created_at_desc(
+    existing = await CRMTask.latest_active_by_payload_keys_created_at_desc(
         "note_markdown_format",
         {"note_id": note_id},
         ns,
@@ -88,7 +88,7 @@ async def begin_note_markdown_format(*, note_id: str) -> CRMTask:
         company_id=company_id,
         namespace=ns,
         user_id=_user_id(),
-        data={
+        payload={
             "note_id": note_id,
             "note_name": note.name or "",
         },

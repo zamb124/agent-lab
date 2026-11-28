@@ -180,9 +180,6 @@ import {
 import { acceptInviteOp, previewInviteOp } from '../events/resources/invites.resource.js';
 import { servicesStatusLoadOp } from '../events/resources/services-status.resource.js';
 import {
-    dashboardStatsOp,
-} from '../events/resources/dashboard-stats.resource.js';
-import {
     publicSiteBundleOp,
     publicBlogListOp,
     publicBlogPostOp,
@@ -199,8 +196,9 @@ import '@platform/lib/components/layout/platform-island.js';
 import '../components/frontend-sidebar.js';
 import '../pages/landing-page.js';
 import '../pages/search-page.js';
+import '../pages/products/product-worktracker-page.js';
+import '../pages/products/product-stock-page.js';
 import '../pages/products/product-agents-page.js';
-import '../pages/products/product-rag-page.js';
 import '../pages/products/product-crm-page.js';
 import '../pages/products/product-sync-page.js';
 import '../pages/products/product-documents-page.js';
@@ -216,6 +214,7 @@ import '../pages/blog-post-page.js';
 import '../pages/about-page.js';
 import '../pages/roadmap-page.js';
 import '../pages/login-page.js';
+import '../pages/desktop-auth-page.js';
 import '../pages/join-page.js';
 import '../pages/select-company-page.js';
 import '../pages/dashboard-page.js';
@@ -242,8 +241,9 @@ import '@platform/lib/components/platform-empty-state.js';
 const FRONTEND_ROUTES = [
     { key: 'landing',                 path: '',                                                titleKey: 'routes.landing' },
     { key: 'search',                  path: 'search',                   parent: 'landing',     titleKey: 'routes.search' },
+    { key: 'product-worktracker',     path: 'products/worktracker',     parent: 'landing',     titleKey: 'routes.product-worktracker', ownsDocumentMeta: true },
+    { key: 'product-stock',           path: 'products/stock',           parent: 'landing',     titleKey: 'routes.product-stock',     ownsDocumentMeta: true },
     { key: 'product-agents',          path: 'products/agents',          parent: 'landing',     titleKey: 'routes.product-agents',    ownsDocumentMeta: true },
-    { key: 'product-rag',             path: 'products/rag',             parent: 'landing',     titleKey: 'routes.product-rag',       ownsDocumentMeta: true },
     { key: 'product-crm',             path: 'products/crm',             parent: 'landing',     titleKey: 'routes.product-crm',       ownsDocumentMeta: true },
     { key: 'product-sync',            path: 'products/sync',            parent: 'landing',     titleKey: 'routes.product-sync',      ownsDocumentMeta: true },
     { key: 'product-documents',       path: 'products/documents',       parent: 'landing',     titleKey: 'routes.product-documents', ownsDocumentMeta: true },
@@ -261,6 +261,7 @@ const FRONTEND_ROUTES = [
     { key: 'about',                   path: 'about',                    parent: 'landing',     titleKey: 'routes.about',             ownsDocumentMeta: true },
     { key: 'roadmap',                 path: 'roadmap',                  parent: 'landing',     titleKey: 'routes.roadmap',           ownsDocumentMeta: true },
     { key: 'login',                   path: 'login',                                           titleKey: 'routes.login' },
+    { key: 'desktop-auth',            path: 'desktop-auth',                                    titleKey: 'routes.desktop-auth' },
     { key: 'join',                    path: 'join',                                            titleKey: 'routes.join' },
     { key: 'select-company',          path: 'select-company',                                  titleKey: 'routes.select-company' },
     { key: 'dashboard',               path: 'dashboard',                                       titleKey: 'routes.dashboard' },
@@ -290,7 +291,7 @@ function _seoBaseUrlPrefix(): string {
 const PUBLIC_ROUTE_KEYS = new Set([
     'landing',
     'search',
-    'product-agents', 'product-rag', 'product-crm', 'product-sync', 'product-documents',
+    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
@@ -301,7 +302,7 @@ const PUBLIC_ROUTE_KEYS = new Set([
 const LANDING_ROUTE_KEYS = new Set([
     'landing',
     'search',
-    'product-agents', 'product-rag', 'product-crm', 'product-sync', 'product-documents',
+    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
@@ -331,7 +332,7 @@ const FRONTEND_BOTTOM_NAV_ITEMS = [
 const FRONTEND_BOTTOM_NAV_HIDE_ON_ROUTES = [
     'landing',
     'search',
-    'product-agents', 'product-rag', 'product-crm', 'product-sync', 'product-documents',
+    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
@@ -457,7 +458,6 @@ export class FrontendApp extends PlatformApp {
         acceptInviteOp,
         previewInviteOp,
         servicesStatusLoadOp,
-        dashboardStatsOp,
         publicSiteBundleOp,
         publicBlogListOp,
         publicBlogPostOp,
@@ -837,8 +837,9 @@ export class FrontendApp extends PlatformApp {
         switch (routeKey) {
             case 'landing':            page = html`<landing-page></landing-page>`; break;
             case 'search':             page = html`<public-search-page></public-search-page>`; break;
+            case 'product-worktracker': page = html`<product-worktracker-page></product-worktracker-page>`; break;
+            case 'product-stock':      page = html`<product-stock-page></product-stock-page>`; break;
             case 'product-agents':     page = html`<product-agents-page></product-agents-page>`; break;
-            case 'product-rag':        page = html`<product-rag-page></product-rag-page>`; break;
             case 'product-crm':        page = html`<product-crm-page></product-crm-page>`; break;
             case 'product-sync':       page = html`<product-sync-page></product-sync-page>`; break;
             case 'product-documents':  page = html`<product-documents-page></product-documents-page>`; break;

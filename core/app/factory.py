@@ -48,8 +48,6 @@ from core.app.health_payload import build_health_payload
 from core.app.i18n_routes import register_platform_i18n_routes
 from core.app.pwa_routes import register_platform_pwa_routes
 from core.authz.errors import AuthzConfigError, AuthzDenied, AuthzUnavailable
-from core.billing.cbr_rate_provider import refresh_loop_coro as _cbr_loop_coro
-from core.billing.cbr_rate_provider import refresh_rate_once as _cbr_refresh_once
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.config import BaseSettings as PlatformBaseSettings
 from core.config import set_settings
@@ -57,6 +55,13 @@ from core.config.loader import get_project_root, load_merged_config
 from core.config.testing import is_testing
 from core.di.kit import ProcessIdentity, Recipe, ServiceDi
 from core.di.platform import PlatformDi
+from core.di.platform import redis_client as redis_client_recipe
+from core.di.platform_ai import bind_ai_platform
+from core.di.platform_brand import bind_brand_resolver
+from core.di.platform_push import bind_push_channels
+from core.di.platform_redis import bind_platform_redis_stores
+from core.di.platform_tokens import bind_token_services
+from core.di.platform_voice import bind_voice_resolver
 from core.di.process import open_di
 from core.di.state import reset_app_di, set_app_di
 from core.errors.boundary import (
@@ -87,17 +92,11 @@ from core.middleware.dev_inter_service_proxy import (
 from core.middleware.platform_error_envelope import PlatformHttpErrorEnvelopeMiddleware
 from core.middleware.proxy_headers import ProxyHeadersMiddleware
 from core.middleware.static_core_module_cors import StaticCoreModuleCorsMiddleware
-from core.push.apns_credentials import resolve_apns_credentials
-from core.push.apns_service import init_apns_push_service
-from core.push.fcm_credentials import resolve_fcm_credentials
-from core.push.fcm_service import init_fcm_push_service
 from core.push.router import router as push_router
-from core.push.service import init_web_push_service
 from core.realtime.command_http import router as realtime_command_router
 from core.tracing import setup_tracing
 from core.tracing.tracer import set_tracing_service_name
 from core.types import JsonObject, JsonValue, MigrationDatabaseUrlKey
-from core.utils.background import run_with_log_context
 from core.websocket import WsCommandError, command_failure_payload
 from core.websocket.operation import (
     WS_COMMAND_ERROR_HTTP_STATUS,
@@ -159,7 +158,7 @@ async def start_platform_process(
     tracing: bool,
     platform: bool,
 ) -> None:
-    """Tracing, каталог событий, курс ЦБ, file processors и push процесса."""
+    """Tracing, file processors и push процесса. Каталог событий пишется после открытия DI."""
     # Лёгкие sandbox-сервисы пишут spans, но не поднимают billing/push.
     if tracing and settings.tracing.enabled:
         setup_tracing(settings.tracing)
@@ -173,57 +172,8 @@ async def start_platform_process(
     if not platform:
         return
 
-    await store_registered_platform_events()
-
-    # Курс USD/RUB от ЦБ РФ: один запрос при старте, затем фоновое обновление каждые 5 минут.
-    # Резерв при недоступности ЦБ — billing.usd_to_rub_rate из конфига.
-    cbr_fallback = settings.billing.usd_to_rub_rate
-    if is_testing():
-        logger.info("billing.cbr_rate.skipped_testing", fallback=cbr_fallback)
-    else:
-        await _cbr_refresh_once(fallback=cbr_fallback)
-        _ = run_with_log_context(
-            _cbr_loop_coro(fallback=cbr_fallback),
-            name="billing.cbr_rate_refresh",
-            background_kind="startup",
-        )
-        logger.info("billing.cbr_rate.loop_scheduled")
-
     initialize_default_processors()
     logger.info("app.initialize_default_processors")
-
-    if settings.push.enabled:
-        if not settings.push.vapid_private_key or not settings.push.vapid_public_key:
-            raise ValueError(
-                "push.enabled=true requires push.vapid_private_key and push.vapid_public_key"
-            )
-        _ = init_web_push_service(
-            vapid_private_key=settings.push.vapid_private_key,
-            vapid_public_key=settings.push.vapid_public_key,
-            vapid_email=settings.push.vapid_email,
-        )
-        logger.info("app.webpushservice")
-
-    apns = resolve_apns_credentials(settings)
-    if apns:
-        _ = init_apns_push_service(
-            team_id=apns.team_id,
-            key_id=apns.key_id,
-            private_key_pem=apns.private_key_pem,
-            bundle_id=apns.bundle_id,
-            use_sandbox=apns.use_sandbox,
-        )
-        logger.info("app.apnspushservice")
-
-    fcm = resolve_fcm_credentials(settings.push)
-    if fcm:
-        _ = init_fcm_push_service(
-            project_id=fcm.project_id,
-            client_email=fcm.client_email,
-            private_key_pem=fcm.private_key_pem,
-            token_uri=fcm.token_uri,
-        )
-        logger.info("app.fcmpushservice.project_id", project_id=fcm.project_id)
 
 
 async def stop_platform_process(*, platform: bool) -> None:
@@ -232,6 +182,15 @@ async def stop_platform_process(*, platform: bool) -> None:
     # закрывается, иначе следующий TestClient ловит «Event loop is closed».
     if platform and is_testing():
         await close_publisher_client()
+
+
+def _di_provides_redis_client(di_class: type[ServiceDi]) -> bool:
+    """Process-stores ставятся только там, где рецепт RedisClient уже есть в графе."""
+    for klass in di_class.mro():
+        recipes = getattr(klass, "di_recipes", ())
+        if redis_client_recipe in recipes:
+            return True
+    return False
 
 
 def create_service_app(
@@ -317,9 +276,7 @@ def create_service_app(
         documentation_gateway_prefix=documentation_gateway_prefix,
     )
     if database is None and settings.tracing.postgres_enabled:
-        raise ValueError(
-            f"{service_name}: database=None requires tracing.postgres_enabled=false"
-        )
+        raise ValueError(f"{service_name}: database=None requires tracing.postgres_enabled=false")
     identity = ProcessIdentity(service_name=service_name, files_route_segment=files_segment)
     if operations is not None:
         register_operations(operations, di_class)
@@ -336,16 +293,29 @@ def create_service_app(
                     tracing=tracing_lifecycle_enabled,
                     platform=include_platform_lifecycle,
                 )
+                process_lifecycle = lifecycle
+                if _di_provides_redis_client(di_class):
+                    process_lifecycle = (
+                        bind_platform_redis_stores,
+                        bind_voice_resolver,
+                        bind_brand_resolver,
+                        bind_ai_platform,
+                        bind_token_services,
+                        bind_push_channels,
+                        *lifecycle,
+                    )
                 di = await stack.enter_async_context(
                     open_di(
                         di_class,
                         settings=settings,
                         identity=identity,
                         database=database,
-                        lifecycle=lifecycle,
+                        lifecycle=process_lifecycle,
                     )
                 )
                 outer_di = set_app_di(app, di)
+                if include_platform_lifecycle:
+                    await store_registered_platform_events()
                 logger.info("service.started", service=service_name)
             yield
             async with SystemLogScope(lifecycle_phase="shutdown"):

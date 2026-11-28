@@ -11,7 +11,7 @@ from core.models.platform_model import PlatformModel
 
 
 class WorkQueue(PlatformModel):
-    """Очередь. Колонка slug в таблице называется ``slug``."""
+    """Очередь. Уникальный адрес внутри компании — ``work_queue_slug``."""
 
     __database_alias__: ClassVar[str | None] = "worktracker"
     __global_model__: ClassVar[bool] = True
@@ -19,7 +19,7 @@ class WorkQueue(PlatformModel):
     work_queue_id: str = DbField(db_pk=True, max_length=64, min_length=1)
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)
     name: str = DbField(max_length=255, min_length=1)
-    work_queue_slug: str = DbField(max_length=120, min_length=1, db_column="slug")
+    work_queue_slug: str = DbField(max_length=120, min_length=1)
     owner_user_id: str = DbField(max_length=100, min_length=1)
     created_at: datetime = DbField()
     updated_at: datetime = DbField()

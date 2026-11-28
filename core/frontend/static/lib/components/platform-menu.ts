@@ -99,7 +99,7 @@ export class PlatformMenu extends PlatformElement {
             }
 
             :host([compact]) .item {
-                padding: 6px var(--space-2);
+                padding: var(--space-1) var(--space-2);
             }
 
             .item:hover:not([disabled]),
@@ -108,7 +108,7 @@ export class PlatformMenu extends PlatformElement {
             }
 
             .item[disabled] {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
 

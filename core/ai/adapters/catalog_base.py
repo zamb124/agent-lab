@@ -10,6 +10,7 @@ import httpx2
 
 from core.ai.adapters.base import AIProviderAdapter
 from core.ai.models import AIModelRecord, AIRuntimeEndpoint
+from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import (
     GITHUB_MODELS_API_VERSION,
     LLM_CAPABILITIES,
@@ -18,7 +19,6 @@ from core.ai.providers import (
     PROVIDER_LITSERVE,
     AICapability,
 )
-from core.config import BaseSettings, get_settings
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     first_provider_api_key,
@@ -113,8 +113,8 @@ class AIProviderAdapterError(RuntimeError):
 
 
 class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
-    def __init__(self, settings: BaseSettings | None = None) -> None:
-        self._settings: BaseSettings = settings or get_settings()
+    def __init__(self, settings: AiPlatformConfig) -> None:
+        self._settings: AiPlatformConfig = settings
 
     @override
     def runtime_endpoint(self, capability: AICapability) -> AIRuntimeEndpoint:
@@ -378,7 +378,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             is_free=is_free,
             free_reason="zero_price_catalog" if is_free else None,
             metadata_status="verified" if native_dimension is not None else "discovered",
-            raw=raw,
+            payload=raw,
         )
 
     @classmethod
@@ -458,19 +458,21 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         payload_object = require_json_object(payload, f"{provider}.models.response")
         return self._extract_openai_compatible_model_records(payload_object, provider)
 
-    def _with_image_model_seed_records(self, records: list[AIModelRecord]) -> list[AIModelRecord]:
-        """Сиды image-моделей из конфига провайдера (``llm.<provider>.image_models``).
+    def _with_image_model_seed_records(
+        self,
+        records: list[AIModelRecord],
+        image_models: list[str],
+    ) -> list[AIModelRecord]:
+        """Дописывает заранее собранные image-сиды к записям каталога.
 
-        Нужен там, где live-каталог не помечает image output (у google нет
-        output_modalities в /models): seed-запись получает image modalities,
-        merge добавляет IMAGE_GEN/IMAGE_EDIT к совпавшей записи каталога.
+        Адаптер передаёт список моделей, чей live `/models` не помечает image
+        output. Seed получает image modalities, merge добавляет IMAGE_GEN и
+        IMAGE_EDIT к совпавшей записи.
         """
-        cfg = self._configured_llm_provider()
-        image_models = cfg.image_models if isinstance(cfg, GoogleLLMProviderConfig) else ()
         if not image_models:
             return records
         seeds = self._records_from_array(
-            [{"id": model_id} for model_id in image_models if model_id.strip()],
+            [{"id": model_id} for model_id in image_models],
             provider=self.provider,
             primary_key="id",
             forced_input_modalities=("text", "image"),
@@ -493,11 +495,11 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                 is_free = None
             else:
                 is_free = False
-            raw: JsonObject
-            if existing.raw == record.raw:
-                raw = existing.raw
+            catalog_payload: JsonObject
+            if existing.payload == record.payload:
+                catalog_payload = existing.payload
             else:
-                raw = {"sources": [existing.raw, record.raw]}
+                catalog_payload = {"sources": [existing.payload, record.payload]}
             merged[record.model_id] = existing.model_copy(
                 update={
                     "capabilities": self._merge_capability_tuples(existing.capabilities, record.capabilities),
@@ -524,7 +526,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                         if existing.metadata_status == "verified" or record.metadata_status == "verified"
                         else "discovered"
                     ),
-                    "raw": raw,
+                    "payload": catalog_payload,
                 }
             )
         return list(merged.values())

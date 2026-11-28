@@ -29,6 +29,7 @@ from core.capabilities.tokens import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.config import get_settings
 from core.config.models import MailConfig, MailTlsConfig
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
@@ -67,6 +68,7 @@ def _mail_service(di) -> MailService:
             )
         ),
         files_service=di.files_service,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

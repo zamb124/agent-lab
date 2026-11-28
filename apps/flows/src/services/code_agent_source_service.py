@@ -12,7 +12,7 @@ from apps.flows.src.models.flow_config import FlowConfig
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
 from core.clients.guest_runtime_client import GuestRuntimeClient
-from core.config import get_settings
+from core.config.models import GuestRuntimeFarmConfig
 from core.context import require_active_company, require_context
 from core.documents.paths import source_catalog_path
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
@@ -51,11 +51,13 @@ class CodeAgentSourceService:
         files_client: FilesClient,
         documents_client: DocumentsClient,
         guest_runtime_client: GuestRuntimeClient,
+        guest_runtime: GuestRuntimeFarmConfig,
     ) -> None:
         self._files: FilesService = files_service
         self._file_bytes: FilesClient = files_client
         self._documents: DocumentsClient = documents_client
         self._farm: GuestRuntimeClient = guest_runtime_client
+        self._max_source_bytes: int = guest_runtime.max_source_bytes
 
     async def ensure_source(
         self, *, flow_id: str, node_id: str, branch_id: str
@@ -169,7 +171,7 @@ class CodeAgentSourceService:
         assert_source_bytes_within_cap(
             existing_bytes=sum(item.file_size for item in dest_files),
             incoming_bytes=sum(item.file_size for item in source_files),
-            max_bytes=get_settings().guest_runtime.max_source_bytes,
+            max_bytes=self._max_source_bytes,
         )
         for item in source_files:
             parent, filename = _split_relative_path(item.relative_path)
@@ -316,7 +318,7 @@ class CodeAgentSourceService:
         existing = await walk_code_agent_catalog(self._documents, ensured.catalog_id)
         for item in existing:
             _ = await self._documents.delete(item.file_id)
-        max_bytes = get_settings().guest_runtime.max_source_bytes
+        max_bytes = self._max_source_bytes
         total = 0
         for path in sorted(root.rglob("*")):
             if not path.is_file():
@@ -362,7 +364,12 @@ class CodeAgentSourceService:
             ),
             retention=default_retention_for_source(FileSourceKind.CODE_AGENT_SOURCE),
         )
-        await assert_code_agent_source_upload_fits(spec, incoming_bytes=len(data))
+        await assert_code_agent_source_upload_fits(
+            spec,
+            documents=self._documents,
+            incoming_bytes=len(data),
+            max_bytes=self._max_source_bytes,
+        )
         suffix = Path(filename).suffix.lower()
         _ = await self._files.create(
             spec,

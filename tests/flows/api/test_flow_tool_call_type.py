@@ -12,7 +12,7 @@ def _child_flow(flow_id: str) -> FlowConfig:
         flow_id=flow_id,
         name="Профильный консультант",
         entry="done",
-        nodes={"done": {"type": "channel", "channel": "email", "action": "send"}},
+        nodes={"done": {"node_type": "channel", "channel": "email", "action": "send"}},
         edges=[Edge(from_node="done", to_node=None)],
         branches={
             "vip": BranchConfig(name="VIP", entry="done", nodes={}, edges=[]),
@@ -40,12 +40,12 @@ async def test_create_flow_persists_typed_handoff_on_exact_tool_attachment(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Передавай профильные вопросы консультанту",
                     "tools": [
                         {
                             "tool_id": "coach",
-                            "type": "flow",
+                            "node_type": "flow",
                             "flow_id": child_flow_id,
                             "branch_id": "vip",
                             "call_type": "handoff",
@@ -86,11 +86,11 @@ async def test_create_flow_rejects_flow_tool_without_flow_id(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "tools": [
                         {
                             "tool_id": "coach",
-                            "type": "flow",
+                            "node_type": "flow",
                             "call_type": "handoff",
                         }
                     ],
@@ -122,11 +122,11 @@ async def test_create_flow_rejects_unknown_target_branch(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "tools": [
                         {
                             "tool_id": "coach",
-                            "type": "flow",
+                            "node_type": "flow",
                             "flow_id": child_flow_id,
                             "branch_id": "missing",
                             "call_type": "handoff",

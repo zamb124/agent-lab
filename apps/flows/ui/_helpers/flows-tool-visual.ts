@@ -71,7 +71,7 @@ export function getToolRefVisualMeta(ref: any) {
     if (!isPlainObject(ref)) {
         return DEFAULT_TOOL_META;
     }
-    const t = ref.type;
+    const t = ref.resource_type;
     if (typeof t === 'string' && t.length > 0) {
         if (t === 'tool') {
             return DEFAULT_TOOL_META;
@@ -154,7 +154,7 @@ export function inferToolRefLanguage(ref: any) {
  */
 export function normalizedLlmToolsForCanvas(node: any) {
     if (!isPlainObject(node)) return [];
-    if (node.type !== 'llm_node') return [];
+    if (node.node_type !== 'llm_node') return [];
     if (node.structured_output === true) return [];
     const raw = node.tools;
     if (!Array.isArray(raw)) return [];
@@ -164,4 +164,27 @@ export function normalizedLlmToolsForCanvas(node: any) {
         if (n) out.push(n);
     }
     return out;
+}
+
+/**
+ * Tool id локального инструмента десктоп-компаньона: исполняется на компьютере
+ * пользователя через Linnex Desktop, а не на сервере платформы.
+ *
+ * @param {unknown} toolId
+ * @returns {boolean}
+ */
+export function isLocalToolId(toolId: any) {
+    return typeof toolId === 'string' && toolId.startsWith('local_');
+}
+
+/**
+ * ToolReference локального инструмента — строка tool_id или объект с полем tool_id.
+ *
+ * @param {unknown} ref
+ * @returns {boolean}
+ */
+export function isLocalToolRef(ref: any) {
+    if (typeof ref === 'string') return isLocalToolId(ref);
+    if (!isPlainObject(ref)) return false;
+    return isLocalToolId(ref.tool_id);
 }

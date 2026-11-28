@@ -34,7 +34,7 @@ def make_state(unique_id: str, *, flow_id: str, **kwargs) -> ExecutionState:
 
 
 def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
-    return CodeNode(node_id=node_id, config={"type": "code", **config}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return CodeNode(node_id=node_id, config={"node_type": "code", **config}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
 
 
 async def run_single_node(di, node: CodeNode, state: ExecutionState) -> ExecutionState:
@@ -286,7 +286,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -319,7 +319,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -366,7 +366,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, initial=5)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -396,7 +396,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -436,7 +436,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={"bonus_amount": 50},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
@@ -457,12 +457,12 @@ class TestFromConfig:
             "entry": "step1",
             "nodes": {
                 "step1": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return {'result': 'step1_result'}",
                     "output_mapping": {"result": "first_result"},
                 },
                 "step2": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": '\nasync def run(args, state):\n    state["combined"] = f"Got: {state[\'first_result\']}"\n    return state\n',
                 },
             },
@@ -487,7 +487,7 @@ class TestFromConfig:
             "entry": "process",
             "nodes": {
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return {'status': 'ok', 'data': 123}",
                     "save_to_messages": True,
                 }
@@ -511,7 +511,7 @@ class TestFromConfig:
             "entry": "process",
             "nodes": {
                 "process": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return {'public': 'show this', 'private': 'hide this'}",
                     "save_to_messages": True,
                     "message_field": "public",
@@ -580,7 +580,7 @@ class TestComplexPipeline:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
@@ -672,7 +672,7 @@ class TestComplexPipeline:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
         )
         state1 = make_state(
             f"{unique_id}-urgent",

@@ -181,7 +181,7 @@ export const fieldPillStyles = css`
 
     fieldset.field-pill:disabled,
     fieldset.field-pill.field-pill--disabled {
-        opacity: 0.6;
+        opacity: var(--opacity-disabled);
     }
 
     .field-pill-message {
@@ -593,11 +593,14 @@ export const fieldPillStyles = css`
 
     .form-input:disabled,
     .form-select:disabled,
-    .form-textarea:disabled,
+    .form-textarea:disabled {
+        opacity: var(--opacity-disabled);
+        cursor: not-allowed;
+    }
+
     .field-pill-input:disabled,
     .field-pill-textarea:disabled,
     .field-pill-select:disabled {
-        opacity: 0.5;
         cursor: not-allowed;
     }
 
@@ -693,7 +696,6 @@ export const fieldPillStyles = css`
     }
 
     .field-pill-number-spin-btn:disabled {
-        opacity: 0.45;
         cursor: not-allowed;
         pointer-events: none;
     }
@@ -752,7 +754,6 @@ export const fieldPillStyles = css`
 
     .field-pill-enum-chevron:disabled {
         cursor: not-allowed;
-        opacity: 0.5;
     }
 
     .field-pill-enum-chevron:focus-visible {

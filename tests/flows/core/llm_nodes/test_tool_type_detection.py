@@ -7,7 +7,6 @@
 - Использует правильные имена в reminder сообщениях
 - Работает с кастомными tools (не только стандартные reason/finish)
 """
-
 from typing import Any
 
 import pytest
@@ -25,6 +24,7 @@ from apps.flows.tools.misc.finish_tool import finish
 from apps.flows.tools.misc.math_tools import calculator
 from core.a2a import get_part_text, part_has_text
 from core.clients.llm import LLMClient, MockLLM
+from core.config import get_settings
 
 
 def _llm_runner(
@@ -43,10 +43,10 @@ def _llm_runner(
         workflow_runtime=di.node_constructor.workflow_runtime,
         memory_store=di.node_constructor.llm_context_memory_store,
         text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime,
         redis_client=di.node_constructor.redis_client,
         tool_registry=di.tool_registry,
-    )
+    image_gen=get_settings().image_gen)
 
 
 async def _run_reminder_agent(runner: LlmNodeRunner, state: ExecutionState) -> None:
@@ -99,7 +99,7 @@ class TestGetReasonToolName:
     def base_config(self) -> NodeConfig:
         return NodeConfig(
             node_id="test_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Test Agent",
             prompt="Test prompt",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -167,7 +167,7 @@ class TestGetExitToolName:
     def base_config(self) -> NodeConfig:
         return NodeConfig(
             node_id="test_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Test Agent",
             prompt="Test prompt",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -248,7 +248,7 @@ class TestReactRoleCombinations:
     def base_config(self) -> NodeConfig:
         return NodeConfig(
             node_id="test_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Test Agent",
             prompt="Test prompt",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -334,7 +334,7 @@ class TestExitToolInjection:
     def explicit_config(self) -> NodeConfig:
         return NodeConfig(
             node_id="explicit_loop",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Explicit loop",
             prompt="Test prompt",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -392,7 +392,7 @@ class TestReminderWithToolNames:
     def explicit_strict_config(self) -> NodeConfig:
         return NodeConfig(
             node_id="strict_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Strict Agent",
             prompt="You are a helpful assistant.",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -499,7 +499,7 @@ class TestReminderWithToolNames:
         custom_exit = CustomExitTool()
         config = NodeConfig(
             node_id="custom_flow",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Custom Agent",
             prompt="You are a helpful assistant.",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
@@ -553,7 +553,7 @@ class TestReminderWithToolNames:
         custom_reason = CustomReasonTool()
         config = NodeConfig(
             node_id="custom_reason_agent",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Custom Reason Agent",
             prompt="You are a helpful assistant.",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),

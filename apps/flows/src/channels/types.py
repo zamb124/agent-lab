@@ -9,6 +9,7 @@ from a2a.types import Message
 from pydantic import Field
 
 from apps.flows.src.state import ExecutionTaskState, InterruptData
+from core.a2a.client_tools import ClientToolResultItem
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
 from core.models.context_models import Context
@@ -53,6 +54,7 @@ class PreparedTaskParams:
     message: Message | None
     metadata: JsonObject | None
     ui_action: FlowUIActionMessage | None
+    client_tool_results: list[ClientToolResultItem] | None
     share_grant: FlowUIShareGrant | None
     user_id: str
     initiator_user_id: str | None
@@ -75,6 +77,7 @@ class PreparedTaskParams:
         message: Message | None,
         metadata: JsonObject | None,
         ui_action: FlowUIActionMessage | None = None,
+        client_tool_results: list[ClientToolResultItem] | None = None,
         share_grant: FlowUIShareGrant | None = None,
         user_id: str | None = None,
         initiator_user_id: str | None = None,
@@ -95,6 +98,7 @@ class PreparedTaskParams:
         self.message = message
         self.metadata = metadata
         self.ui_action = ui_action
+        self.client_tool_results = client_tool_results
         self.share_grant = share_grant
         self.user_id = user_id or context_id
         self.initiator_user_id = initiator_user_id

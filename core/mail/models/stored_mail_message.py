@@ -279,22 +279,13 @@ class StoredMailMessage(PlatformModel):
         """Письма папки, ORDER BY date_at DESC NULLS LAST, uid DESC, LIMIT limit + 1."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
-        if (before_date is None) != (before_uid is None):
-            raise ValueError("before_date and before_uid must be provided together")
         params: list[str | datetime | int] = [
             mail_required(mailbox_binding_id, "mailbox_binding_id"),
             mail_required(folder, "folder"),
         ]
-        cursor_sql = ""
-        if before_date is not None and before_uid is not None:
-            cursor_sql = """
-              AND (
-                date_at < $3::timestamptz
-                OR (date_at = $3::timestamptz AND uid < $4)
-                OR (date_at IS NULL AND uid < $4)
-              )
-            """
-            params.extend([before_date, before_uid])
+        cursor_sql = _date_uid_cursor_sql(
+            params, before_date=before_date, before_uid=before_uid
+        )
         params.append(limit + 1)
         limit_param = f"${len(params)}"
         rows = await execute_raw(
@@ -327,8 +318,6 @@ class StoredMailMessage(PlatformModel):
             raise ValueError("q is required")
         if limit < 1:
             raise ValueError("limit must be >= 1")
-        if (before_date is None) != (before_uid is None):
-            raise ValueError("before_date and before_uid must be provided together")
         params: list[str | datetime | int] = [
             mail_required(mailbox_binding_id, "mailbox_binding_id"),
             f"%{q.strip()}%",
@@ -346,15 +335,9 @@ class StoredMailMessage(PlatformModel):
         if folder is not None:
             params.append(mail_required(folder, "folder"))
             filters += f" AND folder = ${len(params)}"
-        if before_date is not None and before_uid is not None:
-            params.append(before_date)
-            date_param = len(params)
-            params.append(before_uid)
-            uid_param = len(params)
-            filters += (
-                f" AND (date_at < ${date_param}::timestamptz"
-                f" OR (date_at = ${date_param}::timestamptz AND uid < ${uid_param}))"
-            )
+        filters += _date_uid_cursor_sql(
+            params, before_date=before_date, before_uid=before_uid
+        )
         params.append(limit + 1)
         rows = await execute_raw(
             f"""
@@ -368,6 +351,31 @@ class StoredMailMessage(PlatformModel):
             using="shared",
         )
         return _mail_messages(rows)
+
+def _date_uid_cursor_sql(
+    params: list[str | datetime | int],
+    *,
+    before_date: datetime | None,
+    before_uid: int | None,
+) -> str:
+    """Хвост ORDER BY date_at DESC NULLS LAST, uid DESC. Дата None — только письма без даты."""
+    if before_date is None and before_uid is None:
+        return ""
+    if before_uid is None:
+        raise ValueError("before_date and before_uid must be provided together")
+    if before_date is None:
+        params.append(before_uid)
+        return f" AND date_at IS NULL AND uid < ${len(params)}"
+    params.append(before_date)
+    date_param = len(params)
+    params.append(before_uid)
+    uid_param = len(params)
+    return (
+        f" AND (date_at < ${date_param}::timestamptz"
+        f" OR (date_at = ${date_param}::timestamptz AND uid < ${uid_param})"
+        f" OR date_at IS NULL)"
+    )
+
 
 def _mail_messages(rows: Sequence[JsonValue]) -> list[StoredMailMessage]:
     return [

@@ -78,12 +78,12 @@ async def validate_flow(
 @router.get("/", response_model=OffsetPage[FlowResponse])
 async def list_flows(
     di: Di,
-    type: FlowType | None = None,
+    flow_type: FlowType | None = None,
     limit: Annotated[int, Query(ge=1, le=2000, description="Максимум flows")] = 500,
     offset: Annotated[int, Query(ge=0, description="Смещение для пагинации")] = 0,
 ) -> OffsetPage[FlowResponse]:
     return await op_flows_list(
-        FlowsListPayload(type=type, limit=limit, offset=offset),
+        FlowsListPayload(flow_type=flow_type, limit=limit, offset=offset),
         user=require_context().user,
         di=di,
     )

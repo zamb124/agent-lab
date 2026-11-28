@@ -51,7 +51,7 @@ export class WorktrackerIconAction extends PlatformElement {
                 color: var(--text-primary);
             }
             button:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             button:focus-visible {

@@ -17,12 +17,7 @@ from core.ai.provider_error import AI_PROVIDER_IO_ERRORS
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import (
-    create_llm_client_from_ai_model,
-    create_vision_llm_client,
-    resolve_vision_ai_model,
-)
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime, resolve_vision_ai_model
 from core.clients.llm.client import LLMClient
 from core.clients.llm.messages import build_a2a_message
 from core.clients.llm.mock import MockLLM
@@ -111,8 +106,8 @@ class TextTransformService:
     LitServe не является LLM-провайдером для markdown.
     """
 
-    def __init__(self, billing_service: BillingService) -> None:
-        self.billing_service: BillingService = billing_service
+    def __init__(self, llm_runtime: LLMRuntime) -> None:
+        self.llm_runtime: LLMRuntime = llm_runtime
 
     async def summarize(
         self,
@@ -177,21 +172,14 @@ class TextTransformService:
                 vision_model = model
             else:
                 vision_model = None
-            llm = create_vision_llm_client(
-                resolve_vision_ai_model(vision_model),
-                billing_service=self.billing_service,
-            )
+            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(vision_model))
         else:
             resolved = self._resolve_company_llm_args(
                 AICapability.LLM_SUMMARIZE,
                 provider=provider,
                 model=model,
             )
-            llm = create_llm_client_from_ai_model(
-                resolved,
-                billing_service=self.billing_service,
-                max_tokens=max_output_tokens,
-            )
+            llm = self.llm_runtime.client_from_ai_model(resolved, max_tokens=max_output_tokens)
         _summarize_first_token_bound(llm)
 
         @_summarize_retry
@@ -296,20 +284,14 @@ class TextTransformService:
                 vision_model = model
             else:
                 vision_model = None
-            llm = create_vision_llm_client(
-                resolve_vision_ai_model(vision_model),
-                billing_service=self.billing_service,
-            )
+            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(vision_model))
         else:
             resolved = self._resolve_company_llm_args(
                 AICapability.LLM_SUMMARIZE,
                 provider=provider,
                 model=model,
             )
-            llm = create_llm_client_from_ai_model(
-                resolved,
-                billing_service=self.billing_service,
-            )
+            llm = self.llm_runtime.client_from_ai_model(resolved)
         _summarize_first_token_bound(llm)
 
         @_summarize_retry
@@ -351,9 +333,7 @@ class TextTransformService:
         text_transform_cfg = settings.text_transforms
         chunk_lim = int(text_transform_cfg.markdown_max_chunk_chars)
 
-        llm = create_llm_client_from_ai_model(
-            resolved, billing_service=self.billing_service
-        )
+        llm = self.llm_runtime.client_from_ai_model(resolved)
         chunks = split_text_into_markdown_chunks(stripped, int(chunk_lim))
         if not chunks:
             raise ValueError('format_markdown: no chunks after split')

@@ -78,18 +78,18 @@ async def op_flows_sessions_state_update(
     current = await di.workflow_runtime.get_state(session_id)
     if current is None:
         raise_not_found(LookupError("Workflow session not found"))
-    history, total = await di.workflow_runtime.get_state_history(
+    history = await di.workflow_runtime.get_state_history(
         session_id,
         limit=1,
         offset=0,
     )
-    if total > 1:
-        history, _ = await di.workflow_runtime.get_state_history(
+    if history.total > 1:
+        history = await di.workflow_runtime.get_state_history(
             session_id,
             limit=1,
-            offset=total - 1,
+            offset=history.total - 1,
         )
-    head_sequence = history[-1].sequence if history else 0
+    head_sequence = history.items[-1].sequence if history.items else 0
     try:
         _ = await di.workflow_runtime.patch_state_at_sequence(
             session_id,
@@ -112,15 +112,15 @@ async def op_flows_durable_history(
 ) -> WorkflowHistoryResponse:
     _ = user
     _ = await require_company_member(di)
-    events, total = await di.workflow_runtime.get_state_history(
+    events = await di.workflow_runtime.get_state_history(
         payload.session_id,
         execution_branch_id=payload.execution_branch_id,
         limit=payload.limit,
         offset=payload.offset,
     )
     return WorkflowHistoryResponse(
-        events=events,
-        total=total,
+        events=events.items,
+        total=events.total,
         limit=payload.limit,
         offset=payload.offset,
     )

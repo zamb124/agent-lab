@@ -57,11 +57,20 @@ class PlatformEventLog(PlatformModel):
         )
 
     @classmethod
-    def terminal_query(cls, causation_id: str) -> Query[Self]:
-        """Запрос строк causation_id с типом на _succeeded или _failed. Порядок задаёт вызывающий."""
+    def _terminal_rows(cls, causation_id: str) -> Query[Self]:
         return cls.objects.filter(causation_id=causation_id).filter(
             Q(type__endswith="_succeeded") | Q(type__endswith="_failed")
         )
+
+    @classmethod
+    async def has_terminal(cls, causation_id: str) -> bool:
+        """У causation_id есть исход _succeeded или _failed."""
+        return await cls._terminal_rows(causation_id).first() is not None
+
+    @classmethod
+    async def latest_terminal_by_created_at_desc(cls, causation_id: str) -> Self | None:
+        """Последний исход causation_id, ORDER BY created_at DESC."""
+        return await cls._terminal_rows(causation_id).order_by("-created_at").first()
 
     class Meta:
         is_table: bool = True

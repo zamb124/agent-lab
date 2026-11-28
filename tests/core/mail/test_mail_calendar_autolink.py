@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 
 import pytest
 
+from apps.flows.di import FlowsDi
 from core.config import get_settings
-from core.config.models import MailConfig
+from core.config.models import CalendarSyncConfig, MailConfig
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.mail.models import (
     MailboxBinding,
@@ -23,7 +24,7 @@ from tests.core.mail.fakes import RecordingMailServerPort
 @pytest.fixture()
 def mail_service_with_calendar(
     recording_mail_port: RecordingMailServerPort,
-    di,
+    di: FlowsDi,
 ) -> MailService:
     """MailService с настоящим CalendarService как мостом mail -> calendar."""
     return MailService(
@@ -32,6 +33,7 @@ def mail_service_with_calendar(
         mail_config=MailConfig(),
         port_override=recording_mail_port,
         calendar_bridge=di.calendar_service,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 
@@ -43,7 +45,7 @@ async def _calendar_credentials(company_id: str, user_id: str) -> list[Integrati
 @pytest.mark.asyncio
 async def test_autolink_marks_unsupported_domain_without_creating_integration(
     mail_service_with_calendar: MailService,
-    di,
+    di: FlowsDi,
     unique_id: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -86,7 +88,7 @@ async def test_autolink_marks_unsupported_domain_without_creating_integration(
 @pytest.mark.asyncio
 async def test_autolink_marks_gmail_as_oauth_only(
     mail_service_with_calendar: MailService,
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     """Gmail: парольного CalDAV нет, статус needs_oauth без сетевых проб."""
@@ -119,7 +121,7 @@ async def test_autolink_marks_gmail_as_oauth_only(
 @pytest.mark.asyncio
 async def test_unbind_removes_mailbox_calendar_integration(
     mail_service_with_calendar: MailService,
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     """Отвязка ящика снимает его календарную интеграцию, не оставляя висячих credentials."""
@@ -175,7 +177,7 @@ async def test_unbind_removes_mailbox_calendar_integration(
 @pytest.mark.asyncio
 async def test_unlink_mailbox_calendar_keeps_mailbox_and_resets_status(
     mail_service_with_calendar: MailService,
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     """Отключение календаря из настроек: ящик остаётся, статус становится disabled."""
@@ -234,3 +236,80 @@ async def test_unlink_mailbox_calendar_keeps_mailbox_and_resets_status(
     stored = await MailboxBinding.by_mailbox_binding_id(company_id, binding.mailbox_binding_id)
     assert stored is not None
     assert stored.calendar_autolink_status == CalendarAutolinkStatus.DISABLED
+
+
+def _gmail_payload(unique_id: str) -> PersonalMailboxConnectPayload:
+    return PersonalMailboxConnectPayload(
+        email_address=f"me.{unique_id}@gmail.com",
+        password="app-password-1",
+        imap_host="imap.gmail.com",
+        imap_port=993,
+        smtp_host="smtp.gmail.com",
+        smtp_port=465,
+        use_ssl=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_autolink_disabled_skips_calendar_bridge(
+    recording_mail_port: RecordingMailServerPort,
+    di: FlowsDi,
+    unique_id: str,
+) -> None:
+    """Флаг выключен: ящик почты есть, календарь disabled, Gmail не становится needs_oauth."""
+    company_id = f"mailcaloff_{unique_id}"
+    user_id = f"user_{unique_id}"
+    _ = await seed_mail_company_member(
+        di,
+        company_id=company_id,
+        user_id=user_id,
+        unique_id=unique_id,
+    )
+    service = MailService(
+        authz=di.authz_service,
+        namespace_service=di.namespace_service,
+        mail_config=MailConfig(),
+        port_override=recording_mail_port,
+        calendar_bridge=di.calendar_service,
+        calendar_sync=CalendarSyncConfig(autolink_enabled=False),
+    )
+    binding = await service.connect_personal_mailbox(
+        _gmail_payload(unique_id),
+        company_id=company_id,
+    )
+    assert binding.calendar_autolink_status == CalendarAutolinkStatus.DISABLED
+    assert binding.calendar_autolink_detail == "calendar_sync.autolink_enabled is false"
+    assert await _calendar_credentials(company_id, user_id) == []
+
+
+@pytest.mark.asyncio
+async def test_autolink_without_bridge_stays_disabled(
+    recording_mail_port: RecordingMailServerPort,
+    di: FlowsDi,
+    unique_id: str,
+) -> None:
+    company_id = f"mailcalnobridge_{unique_id}"
+    user_id = f"user_{unique_id}"
+    _ = await seed_mail_company_member(
+        di,
+        company_id=company_id,
+        user_id=user_id,
+        unique_id=unique_id,
+    )
+    service = MailService(
+        authz=di.authz_service,
+        namespace_service=di.namespace_service,
+        mail_config=MailConfig(),
+        port_override=recording_mail_port,
+        calendar_bridge=None,
+        calendar_sync=CalendarSyncConfig(autolink_enabled=True),
+    )
+    binding = await service.connect_personal_mailbox(
+        _gmail_payload(unique_id),
+        company_id=company_id,
+    )
+    assert binding.calendar_autolink_status == CalendarAutolinkStatus.DISABLED
+    assert binding.calendar_autolink_detail == (
+        "calendar autolink needs a user-owned mailbox and calendar bridge"
+    )
+    assert await _calendar_credentials(company_id, user_id) == []

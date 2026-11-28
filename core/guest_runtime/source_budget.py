@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from core.clients.documents_client import DocumentsClient
-from core.config import get_settings
 from core.documents.paths import source_catalog_path
 from core.files.create_spec import FileCreateSpec, FileSourceKind
 from core.guest_runtime.source_tree import walk_code_agent_catalog
@@ -29,18 +28,18 @@ def assert_source_bytes_within_cap(
 async def assert_code_agent_source_upload_fits(
     spec: FileCreateSpec,
     *,
+    documents: DocumentsClient,
     incoming_bytes: int,
+    max_bytes: int,
 ) -> None:
     if FileSourceKind(spec.source_kind) != FileSourceKind.CODE_AGENT_SOURCE:
         return
-    max_bytes = get_settings().guest_runtime.max_source_bytes
     flow_id = spec.source_ref.flow_id
     node_id = spec.source_ref.node_id
     if flow_id is None or flow_id.strip() == "":
         raise ValueError("CODE_AGENT_SOURCE flow_id is required")
     if node_id is None or node_id.strip() == "":
         raise ValueError("CODE_AGENT_SOURCE node_id is required")
-    documents = DocumentsClient()
     segments = source_catalog_path(
         FileSourceKind.CODE_AGENT_SOURCE,
         spec.source_ref,

@@ -455,7 +455,7 @@ class TestSmsChannelNode:
         node = await create_node(
             "send_sms",
             {
-                "type": "channel",
+                "node_type": "channel",
                 "channel": "sms",
                 "action": "send_message",
                 "channel_config": {

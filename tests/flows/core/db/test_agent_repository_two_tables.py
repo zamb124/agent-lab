@@ -41,7 +41,7 @@ class TestFlowRepositoryTwoTables:
             name="Test Agent",
             description="For testing two tables",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         await FlowConfig.create_version(agent)
@@ -79,7 +79,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         await FlowConfig.create_version(agent)
@@ -108,7 +108,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         await FlowConfig.create_version(agent)
@@ -147,7 +147,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         # Создаём 50 версий (симулируем большое количество)
@@ -198,7 +198,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=many_versions_agent_id,
             name="Many Versions Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         # Создаём 200 версий (больше чем лимит в старом коде)
@@ -212,7 +212,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=later_agent_id,
             name="Later Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
         await FlowConfig.create_version(later_agent)
 
@@ -243,7 +243,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Test Agent",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         # Создаём несколько версий
@@ -277,7 +277,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Test Agent v1",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Prompt v1"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Prompt v1"}},
         )
 
         # Создаём версию 1
@@ -328,7 +328,7 @@ class TestFlowRepositoryTwoTables:
                 flow_id=flow_id,
                 name=f"Test Agent {i}",
                 entry="main",
-                nodes={"main": {"type": "llm_node", "prompt": f"Prompt {i}"}},
+                nodes={"main": {"node_type": "llm_node", "prompt": f"Prompt {i}"}},
             )
             await FlowConfig.create_version(agent)
 
@@ -363,7 +363,7 @@ class TestFlowRepositoryTwoTables:
                 flow_id=flow_id,
                 name=f"Test Agent {i}",
                 entry="main",
-                nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+                nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
             )
             await FlowConfig.create_version(agent)
 
@@ -391,7 +391,7 @@ class TestFlowRepositoryTwoTables:
             flow_id=flow_id,
             name="Isolation Test",
             entry="main",
-            nodes={"main": {"type": "llm_node", "prompt": "Test"}},
+            nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
         )
 
         await FlowConfig.create_version(agent)

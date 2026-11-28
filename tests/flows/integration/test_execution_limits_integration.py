@@ -144,7 +144,7 @@ async def test_code_node_node_timeout_stops_overlong_await(
     code = "\nimport asyncio\nasync def run(args, state):\n    await asyncio.sleep(30)\n    return state\n"
     node = CodeNode(
         f"sleep_node_{unique_id}",
-        config={"type": "code", "code": code, "node_timeout_seconds": 1},
+        config={"node_type": "code", "code": code, "node_timeout_seconds": 1},
         execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
     )
     state = make_test_state(
@@ -166,7 +166,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
     code = '\nasync def run(args, state):\n    state.proof = "must_not_run"\n    return state\n'
     n_id = f"step1_{unique_id}"
     flow_id = f"linear_{unique_id}"
-    node = CodeNode(n_id, config={"type": "code", "code": code}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    node = CodeNode(n_id, config={"node_type": "code", "code": code}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
     flow = Flow(
         flow_id=flow_id,
         name="linear",
@@ -174,7 +174,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
         nodes={n_id: node},
         edges=[{"from_node": n_id, "to_node": None}],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
     )
     state = make_test_state(
         task_id=f"task-{unique_id}",
@@ -213,9 +213,9 @@ def test_flow_config_rejects_timeout_above_service_cap(app, unique_id: str) -> N
         FlowConfig(
             flow_id=f"fx_{unique_id}",
             name="n",
-            type=FlowType.LOCAL,
+            flow_type=FlowType.LOCAL,
             entry="a",
-            nodes={"a": {"type": "code", "code": "async def run(s):\n    return s", "name": "a"}},
+            nodes={"a": {"node_type": "code", "code": "async def run(s):\n    return s", "name": "a"}},
             edges=[Edge(from_node="a", to_node=None)],
             timeout=cap + 1,
         )
@@ -227,7 +227,7 @@ def test_node_config_rejects_node_timeout_above_service_cap(app, unique_id: str)
     cap = get_node_execution_wall_time_cap_seconds()
     with pytest.raises(ValueError, match="node_timeout_seconds: максимум"):
         NodeConfig(
-            node_id=f"n_{unique_id}", type=NodeType.CODE, name="x", node_timeout_seconds=cap + 1
+            node_id=f"n_{unique_id}", node_type=NodeType.CODE, name="x", node_timeout_seconds=cap + 1
         )
 
 
@@ -238,7 +238,7 @@ def test_node_config_rejects_max_visits_above_graph_cap(app, unique_id: str) -> 
     with pytest.raises(ValueError, match="max_visits_per_run"):
         NodeConfig(
             node_id=f"n_mv_{unique_id}",
-            type=NodeType.CODE,
+            node_type=NodeType.CODE,
             name="x",
             code="async def run(s):\n    return s",
             max_visits_per_run=cap + 1,
@@ -264,7 +264,7 @@ async def test_http_execute_node_timeout_surfaces_error(client, app, unique_id: 
         "/flows/api/v1/code/execute",
         json={
             "node_type": "code",
-            "node_config": {"type": "code", "code": code, "node_timeout_seconds": 1},
+            "node_config": {"node_type": "code", "code": code, "node_timeout_seconds": 1},
             "state": {
                 "task_id": f"t_{unique_id}",
                 "context_id": f"c_{unique_id}",

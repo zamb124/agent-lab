@@ -88,15 +88,14 @@ alwaysApply: false
 ## Запреты
 
 1. `*Repository`-класс для доступа к строке, поле DI для доступа к строке, `db/repositories/`, `*_queries.py`, свободная функция над `objects`, подмена `objects` своим менеджером.
-2. Второй построитель запросов к Postgres и `Storage` вне модели.
+2. Второй построитель запросов к Postgres вне модели.
 3. Вторая модель с тем же набором колонок; копия модели между `core/` и `apps/<svc>/`.
 4. Файл миграции вне цепочки `NNNN_<name>.py` от `0001_initial.py`; разрыв номеров; создание или удаление таблиц в `apps/` и lifespan вне цепочки.
 5. Прямой `redis.from_url` / `Redis.from_url` в `apps/` и `core/`.
 
 ## Исключения
 
-- Исключение: `redis.from_url` — только `redis_client_from_url` в `core/clients/redis_from_url.py` (allowlist `scripts/gates/backend/redis_ttl.py`). Вызовы: session lock, invites, брокер TaskIQ, шина событий, sync presence и lock транскрипции.
-- Исключение: `StorageEntry` (таблица `storage`, алиасы `shared` и `tracing`) — KV-конверт платежей, биллинга и OAuth; новые виды данных в него не добавляются. Ключи `flows:`, `mail:notify:`, `mail_attachment:`, `calendar:notify:`, `billing:`, `payment:`, `payment_external:`, `payment_notification:`, `integration_oauth_state:` и `integration_ext_author:` не префиксуются `company_id` (`Storage._company_key`): идентификатор уже внутри ключа. Ключ `company:` тоже не префиксуется повторно. `StorageEntry.list_unordered_by_keys(keys, *, alias) -> list[StorageEntry]` — строки по ключам. Порядка и предела нет. Пустой список ключей в теле не отсекается. Отсутствующие ключи не входят. `StorageEntry.list_unordered_by_key_prefix(prefix, *, alias, limit) -> list[StorageEntry]` — строки по префиксу ключа. Порядка нет. `limit` обязателен и в теле не проверяется. `StorageEntry.list_by_key_prefix_updated_at_desc(prefix, *, alias, limit, offset) -> list[StorageEntry]` — строки по префиксу ключа, `ORDER BY updated_at DESC`. `limit` и `offset` обязательны и в теле не проверяются. `StorageEntry.json_text_values_by_prefix_equals_created_at_asc_or_desc(prefix, *, field, equals, limit, newest_first, alias, created_after=None, created_before=None) -> list[str]` — тексты `value` по префиксу ключа и равенству поля JSON. `newest_first` — `ORDER BY created_at DESC`, иначе `ASC`. `limit` обязателен и в теле не проверяется. `created_after` и `created_before` равные `None` не фильтруют. Нестроковый `value` — `TypeError`. `[без гейта]`
+- Исключение: `redis.from_url` — только `redis_client_from_url` в `core/clients/redis_from_url.py` (allowlist `scripts/gates/backend/redis_ttl.py`). Вызовы: брокер TaskIQ (`core/tasks/broker.py`) и шина событий (`core/events/redis_client.py`).
 
 ## Гейты
 

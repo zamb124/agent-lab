@@ -34,16 +34,14 @@ class FormatTextMarkdownArgs(BaseModel):
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def format_text_markdown(
-    text: str,
-    *,
-    state: ExecutionState,
+    text: str, *, state: ExecutionState, capability_gateway_client: CapabilityGatewayClient
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["text.format_markdown"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="text.format_markdown",

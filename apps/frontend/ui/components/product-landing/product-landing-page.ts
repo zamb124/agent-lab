@@ -28,7 +28,7 @@ export interface ProductLandingGalleryImage {
     altKey: string;
 }
 
-export type ProductLandingServiceEntry = 'flows' | 'crm' | 'rag' | 'sync' | 'documents' | 'frontend' | 'geo' | 'wiki' | 'shop';
+export type ProductLandingServiceEntry = 'flows' | 'crm' | 'sync' | 'documents' | 'frontend' | 'geo' | 'wiki' | 'shop' | 'worktracker' | 'stock';
 export type ProductLandingAccent = 'accent' | 'success' | 'accent-secondary';
 
 export class ProductLandingPage extends PlatformPage {

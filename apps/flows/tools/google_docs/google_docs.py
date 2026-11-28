@@ -184,11 +184,12 @@ async def gdocs_create_document(
     state: ExecutionState | None = None,
     *,
     google_workspace_client: GoogleWorkspaceClient,
+    files_client: FilesClient,
 ) -> JsonObject:
     client = await _get_docs_client(state, google_workspace_client)
 
     if file_id:
-        docx_bytes = await FilesClient().get_bytes(file_id)
+        docx_bytes = await files_client.get_bytes(file_id)
         result = require_json_object(
             await client.upload_docx(title, docx_bytes),
             "gdocs_create_document.upload_docx",

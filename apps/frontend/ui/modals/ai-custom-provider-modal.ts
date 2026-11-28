@@ -29,6 +29,7 @@ const ALL_CAPABILITIES = Object.freeze([
     'embedding',
     'rerank',
     'image_gen',
+    'image_edit',
     'voice_stt',
     'voice_tts',
 ]);

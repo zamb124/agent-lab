@@ -409,9 +409,9 @@ class TestTemplatePromptReachesLLM:
         )
 
         company_id = require_active_company().company_id
-        all_types = await RelationshipType.query_by_system_in_company(
+        all_types = await RelationshipType.list_unordered(
             company_id, include_system=True
-        ).all()
+        )
         mentions_row = next((row for row in all_types if row.type_id == "mentions"), None)
         assert mentions_row is not None, "у компании system должен быть тип mentions"
         original_prompt = mentions_row.prompt

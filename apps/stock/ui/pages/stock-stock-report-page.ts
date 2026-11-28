@@ -209,7 +209,7 @@ export class StockStockReportPage extends PlatformPage {
         const totals = allGroups.reduce((s, g) => ({ qty: s.qty + g.qty, res: s.res + g.reserved, av: s.av + g.available }), { qty: 0, res: 0, av: 0 });
         return html`
             <div class="wrap">
-                <page-header title=${this.t('report.title')} dense></page-header>
+                <page-header title=${this.t('report.title')}></page-header>
                 ${this._renderToolbar()}
                 ${allGroups.length === 0
                     ? html`<platform-empty-state .message=${this.t('report.empty')}></platform-empty-state>`

@@ -92,7 +92,7 @@ MINIMAL_BLOCKS: dict[str, JsonObject] = {
     },
     "action_preview": {"type": "action_preview", "block_id": "b", "title": "Create"},
     "action_result": {"type": "action_result", "block_id": "b", "title": "Created"},
-    "reflection": {"type": "reflection", "block_id": "b", "text": "Hmm"},
+    "reflection": {"node_type": "reflection", "block_id": "b", "text": "Hmm"},
     "activity": {"type": "activity", "block_id": "b", "title": "Working"},
     "suggested_prompts": {"type": "suggested_prompts", "block_id": "b", "items": ["Hi"]},
     "agent_plan": {

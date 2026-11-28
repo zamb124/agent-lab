@@ -109,13 +109,13 @@ class ToolReference(CompanyScopedModel):
     @model_validator(mode="before")
     @classmethod
     def strip_graph_node_type(cls, data: JsonValue) -> JsonValue:
-        """UI editor пишет type=code|mcp в tool ref; у ToolReference поля type нет."""
+        """UI editor пишет node_type=code|mcp в tool ref; у ToolReference поля node_type нет."""
         if not isinstance(data, dict):
             return data
-        raw_type = data.get("type")
+        raw_type = data.get("node_type")
         if raw_type not in {"code", "mcp"}:
             return data
-        return {key: value for key, value in data.items() if key != "type"}
+        return {key: value for key, value in data.items() if key != "node_type"}
 
     @model_validator(mode="after")
     def default_display_name(self) -> Self:

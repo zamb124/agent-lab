@@ -6,8 +6,13 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import create_file
+from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.service_client import ServiceClient
 from core.files.writer import FileWriteError
 from core.types import require_json_object
+
+_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+
 
 
 def test_create_file_tool_metadata() -> None:
@@ -27,7 +32,7 @@ async def test_create_file_rejects_name_without_extension_before_upload() -> Non
         session_id="flow:c1",
     )
     with pytest.raises(FileWriteError, match="file extension"):
-        _ = await create_file.run(
+        _ = await create_file.with_dependencies(_PEER_CLIENTS).run(
             {"content": "report", "original_name": "report", "content_mode": "raw"},
             state,
         )

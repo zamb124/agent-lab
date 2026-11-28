@@ -257,8 +257,8 @@ async def run(args, state):
     results["files.replace"] = replaced["file_id"]
     edited = await call("files.edit", {
         "file_id": created["file_id"],
-        "old_string": "replaced",
-        "new_string": "edited",
+        "search_text": "replaced",
+        "replacement_text": "edited",
     })
     results["files.edit"] = edited["replacements"]
     deleted = await call("files.delete", {"file_id": created["file_id"]})
@@ -365,8 +365,8 @@ async function run(args, state) {
   results["files.replace"] = replaced.file_id;
   const edited = await call("files.edit", {
     file_id: created.file_id,
-    old_string: "replaced",
-    new_string: "edited",
+    search_text: "replaced",
+    replacement_text: "edited",
   });
   results["files.edit"] = edited.replacements;
   const deleted = await call("files.delete", {file_id: created.file_id});
@@ -499,8 +499,8 @@ func Run(args map[string]any, state map[string]any) (any, error) {
 
     edited, err := callObj("files.edit", map[string]any{
         "file_id": created["file_id"],
-        "old_string": "replaced",
-        "new_string": "edited",
+        "search_text": "replaced",
+        "replacement_text": "edited",
     })
     if err != nil {
         return nil, err
@@ -702,8 +702,8 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     results["files.replace"] = replaced["file_id"];
     var edited = await CallObj("files.edit", new Dictionary<string, object?> {
         ["file_id"] = created["file_id"],
-        ["old_string"] = "replaced",
-        ["new_string"] = "edited",
+        ["search_text"] = "replaced",
+        ["replacement_text"] = "edited",
     });
     results["files.edit"] = edited["replacements"];
     var deleted = await CallObj("files.delete", new Dictionary<string, object?> {

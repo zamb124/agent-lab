@@ -253,7 +253,7 @@ async def test_enable_creates_namespace_and_sets_flag(
 
     status_payload = await _rag_index_status(office_client, catalog_id, auth_headers_system)
     expected_platform_defaults = resolve_platform_search_options(
-        settings=get_settings(),
+        document_indexing=get_settings().rag.document_indexing,
     ).model_dump(mode="json")
     assert status_payload == {
         "enabled": True,

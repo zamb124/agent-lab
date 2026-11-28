@@ -26,6 +26,7 @@ from apps.frontend.api.companies import router as companies_router
 from apps.frontend.api.company_storages import router as company_storages_router
 from apps.frontend.api.dashboard import router as dashboard_router
 from apps.frontend.api.design_system import router as design_system_router
+from apps.frontend.api.desktop_auth import router as desktop_auth_router
 from apps.frontend.api.embed_configs import router as embed_configs_router
 from apps.frontend.api.invites import router as invites_router
 from apps.frontend.api.leads import lead_requests_router, leads_router
@@ -70,6 +71,7 @@ from core.app_state import get_request_correlation_ids
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.clients.payment import PaymentProviderFactory
+from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClientError
 from core.clients.tts_pronunciation.models import (
@@ -79,7 +81,6 @@ from core.clients.tts_pronunciation.models import (
 )
 from core.config import get_settings
 from core.config.testing import is_testing
-from core.db.storage import SharedStorage
 from core.di import recipe
 from core.geoip import get_geoip_resolver
 from core.identity.demo_bootstrap import ensure_demo_company_and_user
@@ -204,11 +205,11 @@ async def _bootstrap_demo_company(authz_service: AuthzService) -> None:
 
 async def frontend_startup(
     redis_client: RedisClient,
-    shared_storage: SharedStorage,
     authz_service: AuthzService,
     mail_service: MailService,
     billing_service: BillingService,
     seo_snapshot_service: SeoSnapshotService,
+    rag_client: RagClient,
 ) -> None:
     await redis_client.connect()
     logger.info("frontend.redis.connected")
@@ -247,7 +248,7 @@ async def frontend_startup(
     PaymentProviderFactory.initialize()
     logger.info("frontend.event")
     schedule_docs_assistant_bootstrap(
-        shared_storage,
+        rag_client=rag_client,
         project_root=Path(__file__).resolve().parents[2],
     )
     _warmup_task = run_with_log_context(
@@ -293,6 +294,7 @@ app = create_service_app(
         dashboard_router,
         namespaces_router,
         api_keys_router,
+        desktop_auth_router,
         billing_router,
         settings_router,
         company_storages_router,

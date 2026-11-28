@@ -1,13 +1,13 @@
 """Состояние импорта OSM-данных.
 
-Таблица ``geo_import_state`` — синглтон ``id=1`` (``__global_model__``).
+Таблица ``geo_import_state`` — синглтон ``geo_import_state_id=1`` (``__global_model__``).
 ``current_generation`` — единственное поколение, обслуживающее запросы;
 своп атомарен в транзакции импортера.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
@@ -35,7 +35,7 @@ class GeoImportState(PlatformModel):
         is_table: bool = True
         table_name: str = "geo_import_state"
 
-    id: int = DbField(db_pk=True)
+    geo_import_state_id: int = DbField(db_pk=True)
     current_generation: int = DbField(default=0)
     status: GeoImportStatus = DbField(default=GeoImportStatus.IDLE, max_length=32)
     source_name: str = DbField(default="", db_type="TEXT")
@@ -52,9 +52,14 @@ class GeoImportState(PlatformModel):
     updated_at: datetime = DbField()
 
     @classmethod
+    async def create_singleton(cls) -> Self:
+        state = cls(geo_import_state_id=1, updated_at=datetime.now(UTC))
+        return await cls.objects.create(instance=state)
+
+    @classmethod
     async def get_state(cls) -> Self | None:
         """Синглтон состояния; ``None`` до первого импорта."""
-        return await cls.objects.filter(id=1).first()
+        return await cls.objects.filter(geo_import_state_id=1).first()
 
     @classmethod
     async def active_generation(cls) -> int:

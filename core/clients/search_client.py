@@ -8,8 +8,8 @@ from core.search.public import PUBLIC_SEARCH_WALL_TIME_SECONDS
 
 
 class SearchClient:
-    def __init__(self, service_client: ServiceClient | None = None) -> None:
-        self._client: ServiceClient = service_client if service_client is not None else ServiceClient()
+    def __init__(self, service_client: ServiceClient) -> None:
+        self._client: ServiceClient = service_client
 
     async def search(self, request: MetaSearchRequest) -> MetaSearchResponse:
         response = await self._client.post(

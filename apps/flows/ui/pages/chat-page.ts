@@ -48,14 +48,14 @@ export class ChatPage extends PlatformPage {
             justify-content: space-between;
             gap: var(--space-3);
             min-height: 48px;
-            padding: var(--space-2) var(--space-4);
+            padding: var(--space-2) var(--island-page-inset);
             border-bottom: 1px solid var(--border-subtle);
         }
         .chat-topbar platform-breadcrumbs { min-width: 0; }
         .actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
         platform-flow-ui { flex: 1 1 0; min-height: 0; }
         @media (max-width: 767px) {
-            .chat-topbar { padding: var(--space-1) var(--space-2); min-height: 40px; }
+            .chat-topbar { padding: var(--space-1) var(--island-page-inset-compact); min-height: 40px; }
             .chat-topbar .actions {
                 flex-shrink: 1;
                 min-width: 0;

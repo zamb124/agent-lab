@@ -245,7 +245,6 @@ export class StockValuationPage extends PlatformPage {
                 <page-header
                     title=${this.t('valuation.report_title')}
                     subtitle=${this.t('valuation.report_subtitle')}
-                    dense
                 >
                     <platform-button
                         slot="actions"

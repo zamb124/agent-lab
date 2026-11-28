@@ -27,7 +27,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
             "variables": {"base_var": "base_value", "shared_var": "from_base"},
@@ -63,7 +63,7 @@ class TestBranchValidationAndPersistence:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                     "input_mapping": {"bot_token": "@var:telegram_mirror_bot_token"},
                 }
@@ -101,7 +101,7 @@ class TestBranchValidationAndPersistence:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Base prompt",
                     "tools": [],
                     "llm": {"model": "gpt-4o", "temperature": 0.7},
@@ -117,7 +117,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Branch",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Branch prompt",
                     "llm": {"temperature": 0.1, "max_tokens": 1000},
                 }
@@ -145,7 +145,7 @@ class TestBranchValidationAndPersistence:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['path'] = 'base'\n    return state",
                 }
             },
@@ -160,11 +160,11 @@ class TestBranchValidationAndPersistence:
             "entry": "branch_main",
             "nodes": {
                 "branch_main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['path'] = 'branch'\n    return state",
                 },
                 "branch_helper": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['helper'] = True\n    return state",
                 },
             },
@@ -197,15 +197,15 @@ class TestBranchValidationAndPersistence:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['value'] = 10\n    return state",
                 },
                 "branch_a": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['branch'] = 'a'\n    return state",
                 },
                 "branch_b": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['branch'] = 'b'\n    return state",
                 },
             },
@@ -283,7 +283,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
             "variables": {"base_var": "base"},
@@ -320,7 +320,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
             "variables": {
@@ -386,7 +386,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
             "variables": {"base_var": {"value": "base", "public": False, "title": "Base Variable"}},
@@ -451,7 +451,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }
@@ -464,7 +464,7 @@ class TestBranchValidationAndPersistence:
             "entry": "nonexistent_node",
             "nodes": {
                 "some_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                 },
             },
@@ -481,7 +481,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }
@@ -493,7 +493,7 @@ class TestBranchValidationAndPersistence:
             "name": "Invalid Branch",
             "nodes": {
                 "node_a": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                 }
             },
@@ -511,7 +511,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }
@@ -523,7 +523,7 @@ class TestBranchValidationAndPersistence:
             "name": "Valid Branch",
             "nodes": {
                 "branch_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                 }
             },
@@ -537,7 +537,7 @@ class TestBranchValidationAndPersistence:
             "entry": "nonexistent_entry",
             "nodes": {
                 "branch_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    return state",
                 }
             },
@@ -560,7 +560,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }
@@ -573,7 +573,7 @@ class TestBranchValidationAndPersistence:
             "entry": "code_node",
             "nodes": {
                 "code_node": {
-                    "type": "code",
+                    "node_type": "code",
                     "code": "async def run(args, state):\n    state['result'] = state.get('a', 0) + state.get('b', 0)\n    state['variables']['output'] = state['result']\n    return state",
                 }
             },
@@ -595,7 +595,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }
@@ -608,7 +608,7 @@ class TestBranchValidationAndPersistence:
             "entry": "react_main",
             "nodes": {
                 "react_main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You are a helpful assistant with calculator",
                     "tools": [
                         {
@@ -636,7 +636,7 @@ class TestBranchValidationAndPersistence:
         branch = agent.branches[branch_id]
         assert "react_main" in branch.nodes
         llm_node = branch.nodes["react_main"]
-        assert llm_node["type"] == "llm_node"
+        assert llm_node["node_type"] == "llm_node"
         assert llm_node["prompt"] == "You are a helpful assistant with calculator"
         assert len(llm_node["tools"]) == 1
         assert llm_node["tools"][0]["tool_id"] == "calc_tool"
@@ -656,7 +656,7 @@ class TestBranchValidationAndPersistence:
             "name": "Test Agent",
             "entry": "main",
             "nodes": {
-                "main": {"type": "code", "code": "async def run(args, state):\n    return state"}
+                "main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}
             },
             "edges": [{"from_node": "main", "to_node": None}],
         }

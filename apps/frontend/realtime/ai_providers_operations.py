@@ -30,7 +30,6 @@ from core.ai.company_settings import (
     platform_default_model,
     platform_default_provider_for_capability,
 )
-from core.ai.free_pool import read_linnex_llms_model_options
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
@@ -671,7 +670,7 @@ async def op_ai_providers_snapshot(
     company = await _require_admin_company(di)
     aip = _load_aip(company)
     brand = resolve_brand_or_primary(payload.public_host)
-    linnex_llms_models = await read_linnex_llms_model_options(di.redis_client)
+    linnex_llms_models = await di.platform_free_models_cache.read_linnex_llms_model_options()
     return {
         "capabilities": _public_capabilities(aip),
         "custom_providers": [_custom_provider_to_public(p) for p in aip.custom_providers],

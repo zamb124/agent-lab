@@ -58,10 +58,10 @@ async def load_modifier_tree_by_sort_asc(
     depth = 0
     while queue and depth < MAX_NESTED_DEPTH:
         depth += 1
-        rows = await ShopModifierGroup.objects.filter(shop_modifier_group_id__in=queue).all()
+        rows = await ShopModifierGroup.list_by_ids(queue)
         for g in rows:
             groups_by_id[g.shop_modifier_group_id] = g
-        opts = await ShopModifierOption.objects.filter(group_id__in=queue).all()
+        opts = await ShopModifierOption.list_for_groups(queue)
         next_queue: list[str] = []
         for o in opts:
             options_by_group.setdefault(o.group_id, []).append(o)

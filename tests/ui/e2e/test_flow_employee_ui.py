@@ -70,7 +70,7 @@ async def test_flows_enable_flow_employee(
             "flow_id": flow_id,
             "name": GREEN_GARDEN_AGENT_NAME,
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "Помогай команде магазина."}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "Помогай команде магазина."}},
             "edges": [],
             "employee": {
                 "enabled": True,

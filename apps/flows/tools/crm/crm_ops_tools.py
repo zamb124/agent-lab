@@ -31,9 +31,10 @@ async def crm_list_suggests(
     offset: int = 0,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().list_suggests(
+    return await crm_client.list_suggests(
         namespace=namespace,
         status=status,
         limit=limit,
@@ -55,9 +56,10 @@ async def crm_resolve_suggest(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().resolve_suggest(suggest_id=suggest_id, namespace=namespace)
+    return await crm_client.resolve_suggest(suggest_id=suggest_id, namespace=namespace)
 
 
 @tool(
@@ -74,9 +76,10 @@ async def crm_dismiss_suggest(
     namespace: str | None = None,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().dismiss_suggest(suggest_id=suggest_id, namespace=namespace)
+    return await crm_client.dismiss_suggest(suggest_id=suggest_id, namespace=namespace)
 
 
 @tool(
@@ -95,9 +98,10 @@ async def crm_knowledge_import_status(
     offset: int = 0,
     *,
     state: ExecutionState,
+    crm_client: CrmClient,
 ) -> JsonObject:
     _ = state
-    return await CrmClient().knowledge_import_status(
+    return await crm_client.knowledge_import_status(
         namespace=namespace,
         limit=limit,
         offset=offset,

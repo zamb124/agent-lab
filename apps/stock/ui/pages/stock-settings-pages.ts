@@ -219,7 +219,6 @@ abstract class StockSettingsPageBase extends PlatformPage {
                 <page-header
                     title=${this.t(this.config.titleKey)}
                     subtitle=${this.config.subtitleKey !== undefined ? this.t(this.config.subtitleKey) : ''}
-                    dense
                 >
                     ${this._createOp !== null ? html`
                         <platform-button slot="actions" variant="primary" data-create @click=${() => this._openCreate()}>

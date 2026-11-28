@@ -292,7 +292,14 @@
     --space-8: 2rem;
     --space-10: 2.5rem;
     --space-12: 3rem;
+
+    /* Внутренний край документа на острове: и padding="md", и собственные .wrap страниц. */
+    --island-page-inset: var(--space-6);
+    --island-page-inset-compact: var(--space-2);
     --space-16: 4rem;
+
+    /* Выключенная строка остаётся на месте, но читается слабее активной. */
+    --opacity-disabled: 0.45;
     
     /* ========== MARKETING / PRODUCT PAGES ========== */
     

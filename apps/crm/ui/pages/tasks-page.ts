@@ -52,9 +52,14 @@ export class CRMTasksPage extends CRMNamespacePage {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
-                padding: var(--space-4) var(--space-6);
+                padding: 0;
                 min-height: 0;
                 flex: 1;
+            }
+            @media (max-width: 767px) {
+                .page {
+                    padding: var(--island-page-inset-compact);
+                }
             }
             .workspace {
                 display: grid;

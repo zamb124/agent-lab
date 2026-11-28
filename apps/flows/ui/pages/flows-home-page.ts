@@ -192,7 +192,7 @@ function flowDescription(flow: unknown) {
 function resourceTypeCount(items: readonly unknown[], type: string) {
     let total = 0;
     for (const item of items) {
-        if (isPlainObject(item) && item.type === type) {
+        if (isPlainObject(item) && item.resource_type === type) {
             total += 1;
         }
     }

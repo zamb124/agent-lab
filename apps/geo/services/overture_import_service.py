@@ -33,10 +33,10 @@ from typing import BinaryIO, Protocol
 import fsspec  # pyright: ignore[reportMissingTypeStubs] — пакет без stub-ов
 import pyarrow.parquet as pq  # pyright: ignore[reportMissingTypeStubs] — пакет без stub-ов
 from defusedxml import ElementTree as SafeET
-from oxyde import execute_raw
 from pydantic import BaseModel
 
 from apps.geo.config import GeoSettings
+from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_building import GeoBuilding
 from apps.geo.models.geo_import_state import GeoImportState
 from apps.geo.models.geo_region import GeoRegion
@@ -471,12 +471,13 @@ class OvertureImportService:
                 if not isinstance(coords, list) or len(coords) < 2:
                     continue
                 lng, lat = float(str(coords[0])), float(str(coords[1]))
-                if await self._address_exists(
+                if await GeoAddress.housenumber_within(
                     region=region.name,
                     generation=generation,
                     housenumber=number,
                     lng=lng,
                     lat=lat,
+                    radius_m=self._settings.overture_gap_radius_m,
                 ):
                     continue
                 street = (row.street or "").strip()
@@ -495,10 +496,10 @@ class OvertureImportService:
                 )
                 inserted += 1
                 if len(batch) >= _BATCH_INSERT * 9:
-                    await self._flush_addresses(batch)
+                    await GeoAddress.insert_overture_rows(batch)
                     batch = []
             if batch:
-                await self._flush_addresses(batch)
+                await GeoAddress.insert_overture_rows(batch)
         else:
             for raw in rows:
                 row = _BuildingParquetRow.model_validate(raw)
@@ -542,85 +543,22 @@ class OvertureImportService:
             or bbox.ymax < south
         )
 
-    async def _address_exists(
-        self,
-        *,
-        region: str,
-        generation: int,
-        housenumber: str,
-        lng: float,
-        lat: float,
-    ) -> bool:
-        """Gap-fill дедуп: тот же housenumber в ``overture_gap_radius_m``."""
-        rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-            """
-            SELECT 1 FROM geo_addresses
-            WHERE region = $1 AND generation IN (0, $2)
-              AND lower(replace(housenumber, ' ', '')) = $3
-              AND ST_DWithin(
-                  geom::geography,
-                  ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography,
-                  $6)
-            LIMIT 1
-            """,
-            [
-                region,
-                generation,
-                housenumber.lower().replace(" ", ""),
-                lng,
-                lat,
-                self._settings.overture_gap_radius_m,
-            ],
-            using="geo",
-        )
-        return bool(rows)
-
-    async def _flush_addresses(self, batch: list[SqlParameterValue]) -> None:
-        """Multirow INSERT gen-0 адресов ``osm_type='overture'``."""
-        cols = 9
-        placeholders = ", ".join(
-            "('overture', -nextval('geo_manual_id_seq'), "
-            + ", ".join(f"${i * cols + j}" for j in range(1, cols))
-            + f", 0, 'overture', ${i * cols + cols})"
-            for i in range(len(batch) // cols)
-        )
-        _ = await execute_raw(
-            f"""
-            INSERT INTO geo_addresses
-                (osm_type, osm_id, display_name, city, street, housenumber,
-                 postcode, lat, lng, region, generation, source, created_at)
-            VALUES {placeholders}
-            """,
-            batch,
-            using="geo",
-        )
-
     async def _flush_stats(self, *, region: str) -> None:
-        """Счётчики источника — честные COUNT(*) по вставленным строкам."""
-        for entity, table, where in (
-            (
-                "addresses",
-                "geo_addresses",
-                "source = 'overture' AND region = $1",
-            ),
-            (
-                "buildings",
-                "geo_buildings",
-                "source = 'overture' AND region = $1",
-            ),
-        ):
-            rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-                f"SELECT count(*)::int AS c FROM {table} WHERE {where}",
-                [region],
-                using="geo",
-            )
-            await GeoStats.set_rows(
-                generation=0,
-                source=_SOURCE,
-                region=region,
-                entity=entity,
-                rows=int(str(rows[0]["c"])) if rows else 0,
-            )
+        """Счётчики источника — COUNT(*) по вставленным строкам."""
+        await GeoStats.set_rows(
+            generation=0,
+            source=_SOURCE,
+            region=region,
+            entity="addresses",
+            rows=await GeoAddress.count_source_in_region(source=_SOURCE, region=region),
+        )
+        await GeoStats.set_rows(
+            generation=0,
+            source=_SOURCE,
+            region=region,
+            entity="buildings",
+            rows=await GeoBuilding.count_source_in_region(source=_SOURCE, region=region),
+        )
 
 
 __all__ = [

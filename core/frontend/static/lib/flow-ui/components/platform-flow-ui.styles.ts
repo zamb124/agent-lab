@@ -249,6 +249,7 @@ export const platformFlowUIStyles = css`
             line-height: 1.45;
         }
         .input-required-banner span { min-width: 0; }
+        .input-required-banner .client-tools-waiting-icon { flex-shrink: 0; opacity: 0.85; }
         .hitl-host-composer {
             flex: 0 0 auto;
             width: min(100% - 24px, var(--flow-ui-feed-width));

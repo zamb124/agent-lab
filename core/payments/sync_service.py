@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 
 from core.clients.payment.factory import PaymentProvider, PaymentProviderFactory
 from core.config import get_settings
-from core.db.storage import Storage
 from core.logging import get_logger
 from core.models.payment_models import (
     PaymentProviderSyncStats,
@@ -14,8 +13,8 @@ from core.models.payment_models import (
     PaymentSyncAllCompaniesStats,
     PaymentSyncCandidate,
     PaymentSyncStats,
-    Transaction,
 )
+from core.models.payment_transaction import PaymentTransaction
 
 from .service import PaymentService
 
@@ -52,20 +51,19 @@ def _combine_stats(first: PaymentSyncStats, second: PaymentSyncStats) -> Payment
 class PaymentSyncService:
     """Сверка pending с банком: запасной канал к webhook."""
 
-    def __init__(self, *, payment_service: PaymentService, storage: Storage) -> None:
+    def __init__(self, *, payment_service: PaymentService) -> None:
         self._payment_service: PaymentService = payment_service
-        self._storage: Storage = storage
 
     async def sync_pending_transactions(self, company_id: str) -> PaymentSyncStats:
         clean_company_id = company_id.strip()
         if clean_company_id == "":
             raise ValueError("company_id is required")
-        stats, _company_ids = await self._sync_prefix(f"payment:{clean_company_id}:")
+        stats, _company_ids = await self._sync_company(clean_company_id)
         return stats
 
     async def sync_all_companies(self) -> PaymentSyncAllCompaniesStats:
         logger.info("payments.event")
-        stats, company_ids = await self._sync_prefix("payment:")
+        stats, company_ids = await self._sync_company(None)
         total_stats = PaymentSyncAllCompaniesStats(
             companies_checked=len(company_ids),
             total_pending=stats.total_pending,
@@ -83,22 +81,22 @@ class PaymentSyncService:
             logger.debug("payments.pending")
         return total_stats
 
-    async def _sync_prefix(self, prefix: str) -> tuple[PaymentSyncStats, set[str]]:
+    async def _sync_company(self, company_id: str | None) -> tuple[PaymentSyncStats, set[str]]:
         cfg = get_settings().payment_providers
         window_start = datetime.now(timezone.utc) - timedelta(hours=cfg.sync_pending_max_age_hours)
         check_limit = cfg.sync_check_order_limit
 
         expired = await self._payment_service.list_pending_transactions(
-            prefix=prefix,
+            company_id=company_id,
             limit=check_limit,
             newest_first=False,
             created_before=window_start,
         )
         remaining = check_limit - len(expired)
-        in_window: list[Transaction] = []
+        in_window: list[PaymentTransaction] = []
         if remaining > 0:
             in_window = await self._payment_service.list_pending_transactions(
-                prefix=prefix,
+                company_id=company_id,
                 limit=remaining,
                 newest_first=True,
                 created_after=window_start,
@@ -119,7 +117,7 @@ class PaymentSyncService:
 
     async def _sync_transaction_batch(
         self,
-        pending_transactions: list[Transaction],
+        pending_transactions: list[PaymentTransaction],
         *,
         expire_if_unresolved: bool,
     ) -> PaymentSyncStats:
@@ -131,7 +129,7 @@ class PaymentSyncService:
         updated = 0
         by_provider_stats: dict[PaymentProviderType, PaymentProviderSyncStats] = {}
 
-        by_provider: dict[PaymentProviderType, list[Transaction]] = {}
+        by_provider: dict[PaymentProviderType, list[PaymentTransaction]] = {}
         for txn in pending_transactions:
             provider_type = txn.payment_provider
             bucket = by_provider.get(provider_type)
@@ -158,10 +156,7 @@ class PaymentSyncService:
                 )
                 for t in transactions
             ]
-            found_operations = await provider.sync_pending_transactions(
-                sync_candidates,
-                storage=self._storage,
-            )
+            found_operations = await provider.sync_pending_transactions(sync_candidates)
             checked += len(transactions)
             found += len(found_operations)
             by_provider_stats[provider_type] = PaymentProviderSyncStats(

@@ -5,19 +5,16 @@ API platform-billing: доступ system, цены, отчёт usage.
 
 from __future__ import annotations
 
-import json
-
 import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 
-from core.billing.service import (
-    company_resource_prices_storage_key,
-    company_settlement_rules_storage_key,
-)
 from core.models.billing_models import TariffPlan
+from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID, BillingResourcePrice
+from core.models.billing_settlement_rules import BillingSettlementRules
 from core.models.identity_models import Company
 from core.models.payment_models import PaymentProviderType
+from core.models.payment_transaction import PaymentTransaction
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
@@ -50,11 +47,8 @@ async def test_platform_billing_prices_system(frontend_client_system):
 
 @pytest.mark.asyncio
 async def test_platform_billing_put_prices_roundtrip(frontend_client_system, frontend_di):
-    """Единственный тест на платформе, который пишет глобальный
-    billing:resource_base_prices_json (single-owner => parallel-safe).
-    Merge-семантика прайса покрыта unit-тестами _merge_resource_base_price_override."""
-    key = "billing:resource_base_prices_json"
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    """Пишет каталог цен платформы (пустой company_id)."""
+    await BillingResourcePrice.replace_catalog(PLATFORM_PRICE_COMPANY_ID, {})
 
     payload = {"llm": {"*": 0.042}}
     response = await frontend_client_system.put(
@@ -63,9 +57,8 @@ async def test_platform_billing_put_prices_roundtrip(frontend_client_system, fro
     )
     assert response.status_code == 200
 
-    raw = await frontend_di.shared_storage.get(key, force_global=True)
-    assert raw is not None
-    assert json.loads(raw) == payload
+    raw = await BillingResourcePrice.catalog_for_company(PLATFORM_PRICE_COMPANY_ID)
+    assert raw == payload
 
     get_response = await frontend_client_system.get("/frontend/api/platform-billing/prices")
     assert get_response.status_code == 200
@@ -73,7 +66,7 @@ async def test_platform_billing_put_prices_roundtrip(frontend_client_system, fro
     assert body["storage_override"] == payload
     assert body["effective"]["llm"]["*"] == 0.042
 
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(PLATFORM_PRICE_COMPANY_ID, {})
 
 
 @pytest.mark.asyncio
@@ -129,8 +122,7 @@ async def test_platform_billing_company_resolve_accepts_display_label(frontend_c
 @pytest.mark.asyncio
 async def test_platform_billing_settlement_rules_roundtrip(frontend_client_system, frontend_di, unique_id):
     cid = "system"
-    key = company_settlement_rules_storage_key(cid)
-    prev = await frontend_di.shared_storage.get(key, force_global=True)
+    prev = await BillingSettlementRules.for_scope(cid)
     try:
         body = {
             "version": 1,
@@ -157,10 +149,10 @@ async def test_platform_billing_settlement_rules_roundtrip(frontend_client_syste
         doc = get_r.json()["document"]
         assert doc["rules"][0]["rule_id"] == f"api_rule_{unique_id}"
     finally:
-        if prev is not None:
-            await frontend_di.shared_storage.set(key, prev, force_global=True)
+        if prev is None:
+            _ = await BillingSettlementRules.delete_by_id(cid)
         else:
-            await frontend_di.shared_storage.delete(key, force_global=True)
+            await BillingSettlementRules.save_document(cid, prev.company_id, prev.document)
 
 
 @pytest.mark.asyncio
@@ -194,8 +186,7 @@ async def test_platform_billing_settlement_rules_unknown_company_404(frontend_cl
 @pytest.mark.asyncio
 async def test_platform_billing_company_prices_roundtrip(frontend_client_system, frontend_di, unique_id):
     cid = f"co_price_{unique_id}"
-    key = company_resource_prices_storage_key(cid)
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {})
     payload = {"llm": {"*": 77.1}}
     put_r = await frontend_client_system.put(
         f"/frontend/api/platform-billing/prices/company/{cid}",
@@ -207,7 +198,7 @@ async def test_platform_billing_company_prices_roundtrip(frontend_client_system,
     data = get_r.json()
     assert data["company_id"] == cid
     assert data["storage_override"] == payload
-    await frontend_di.shared_storage.delete(key, force_global=True)
+    await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio
@@ -220,7 +211,6 @@ async def test_platform_billing_company_prices_include_tariff_unit_price(
     """Ассерты только по company-level override (уникальный cid): parallel-safe,
     глобальный ключ billing:resource_base_prices_json не трогаем."""
     cid = f"co_price_tariff_{unique_id}"
-    company_key = company_resource_prices_storage_key(cid)
     company = Company(
         company_id=cid,
         name="Price tariff",
@@ -231,11 +221,7 @@ async def test_platform_billing_company_prices_include_tariff_unit_price(
     )
     await Company.set(company)
     try:
-        await frontend_di.shared_storage.set(
-            company_key,
-            json.dumps({"llm": {"gpt-test": 0.03}}),
-            force_global=True,
-        )
+        await BillingResourcePrice.replace_catalog(cid, {"llm": {"gpt-test": 0.03}})
 
         response = await frontend_client_system.get(
             f"/frontend/api/platform-billing/prices/company/{cid}"
@@ -248,7 +234,7 @@ async def test_platform_billing_company_prices_include_tariff_unit_price(
         assert data["tariff_multipliers"]["llm"]["*"] == pytest.approx(1.25)
         assert data["unit_effective"]["llm"]["gpt-test"] == pytest.approx(0.03 * 1.25)
     finally:
-        await frontend_di.shared_storage.delete(company_key, force_global=True)
+        await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio
@@ -488,7 +474,9 @@ async def test_platform_billing_balance_grant_creates_grant_transaction(
         co2 = await Company.get(cid)
         assert co2 is not None
         assert co2.balance == 12.5
-        txs = await frontend_di.payment_service.get_company_transactions_by_created_at_desc(cid, limit=20)
+        txs = (
+            await PaymentTransaction.page_for_company_by_created_at_desc(cid, limit=20)
+        ).items
         by_id = [t for t in txs if t.transaction_id == data["transaction_id"]]
         assert len(by_id) == 1
         assert by_id[0].payment_provider == PaymentProviderType.GRANT

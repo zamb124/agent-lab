@@ -32,7 +32,7 @@ export interface GeoAddressCreateRequest {
  * Адрес из справочника.
  */
 export interface GeoAddressHit {
-    "id": number;
+    "geo_address_id": number;
     "osm_type": string;
     "osm_id": number;
     "display_name": string;
@@ -179,7 +179,7 @@ export interface GeoEdgeTargetRequest {
  * GeoEnrichItemResponse
  */
 export interface GeoEnrichItemResponse {
-    "id": number;
+    "geo_enrich_item_id": number;
     "kind": string;
     "payload": Record<string, JsonValue>;
     "priority": number;
@@ -228,7 +228,7 @@ export type GeoEnrichStatus = "pending" | "running" | "done" | "failed";
  */
 export interface GeoFeature {
     "layer": string;
-    "id": string;
+    "geo_feature_id": string;
     "geometry": Record<string, JsonValue>;
     "properties": Record<string, JsonValue>;
     [key: string]: unknown;
@@ -389,7 +389,7 @@ export interface GeoPoint {
  * Регион покрытия со счётчиками активного поколения.
  */
 export interface GeoRegionItem {
-    "id": number;
+    "geo_region_id": number;
     "name": string;
     "title": string;
     "kind": string;
@@ -518,7 +518,7 @@ export interface GeoRouteResponse {
  * Источник из allowlist-реестра с лицензией.
  */
 export interface GeoSourceItem {
-    "id": number;
+    "geo_source_id": number;
     "name": string;
     "title": string;
     "kind": string;

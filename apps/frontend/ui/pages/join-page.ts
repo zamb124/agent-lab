@@ -7,6 +7,7 @@
  */
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -27,6 +28,7 @@ export class JoinPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        pageTitleStyles,
         css`
             :host {
                 display: flex; align-items: center; justify-content: center;
@@ -39,7 +41,7 @@ export class JoinPage extends PlatformPage {
                 border-radius: var(--radius-2xl);
                 text-align: center;
             }
-            .card h1 { color: var(--text-primary); margin-bottom: var(--space-4); }
+            .card h1 { margin: 0 0 var(--space-6); }
             .card p { color: var(--text-secondary); }
             .btn {
                 margin-top: var(--space-4); padding: var(--space-3) var(--space-6);
@@ -229,7 +231,7 @@ export class JoinPage extends PlatformPage {
             return html`
                 <div class="card">
                     ${this._renderInvitePreview()}
-                    <h1>${this.t('join_page.needs_auth_title')}</h1>
+                    <h1 class="title">${this.t('join_page.needs_auth_title')}</h1>
                     <p>${this.t('join_page.needs_auth_subtitle')}</p>
                     ${this._oauthError ? html`<p class="err">${this._oauthError}</p>` : ''}
                     <div class="providers">
@@ -261,7 +263,7 @@ export class JoinPage extends PlatformPage {
         if (done) {
             return html`
                 <div class="card">
-                    <h1>${this.t('join_page.title')}</h1>
+                    <h1 class="title">${this.t('join_page.title')}</h1>
                     <p>${this.t('join_page.done')}</p>
                 </div>
             `;
@@ -273,7 +275,7 @@ export class JoinPage extends PlatformPage {
 
         return html`
             <div class="card">
-                <h1>${this.t('join_page.title')}</h1>
+                <h1 class="title">${this.t('join_page.title')}</h1>
                 ${this._renderInvitePreview()}
                 ${this._renderLoggedInUser()}
                 <p>${this.t('join_page.text')}</p>

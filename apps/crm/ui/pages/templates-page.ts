@@ -214,18 +214,23 @@ export class CRMTemplatesPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
+            @media (max-width: 767px) {
+                :host {
+                    padding: var(--island-page-inset-compact);
+                }
+            }
 
             .scroll {
                 flex: 1;
                 min-height: 0;
                 overflow-y: auto;
                 overflow-x: hidden;
-                padding: var(--space-2);
+                padding: 0;
             }
 
             .breadcrumbs-wrap {
                 flex-shrink: 0;
-                padding: var(--space-2) var(--space-2) 0;
+                padding: 0;
             }
 
             .layout {

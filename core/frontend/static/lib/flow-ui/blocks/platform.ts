@@ -28,10 +28,22 @@ function initials(name: string): string {
     }).join('');
 }
 
-export function activityChips(items: readonly FlowUiActivityItem[]) {
-    return html`<div class="fu-chips">${items.map((item) => html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${item.detail}>
-        ${item.label}${item.detail !== '' ? html`<span class="detail">${item.detail}</span>` : ''}
-    </span>`)}</div>`;
+/** Иконка ноутбука для чипов local-инструментов: действие происходит на машине пользователя. */
+const LOCAL_DEVICE_ICON = html`<svg class="devicon" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+    <rect x="2" y="3" width="12" height="8" rx="1.2" stroke="currentColor" stroke-width="1.3"/>
+    <path d="M1 13.5h14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+</svg>`;
+
+export function activityChips(items: readonly FlowUiActivityItem[], locale: string = 'ru') {
+    return html`<div class="fu-chips">${items.map((item) => {
+        const isLocal = item.kind === 'local_tool';
+        const title = isLocal
+            ? `${flowUIText(locale, 'local_tool_hint')}${item.detail !== '' ? `\n${item.detail}` : ''}`
+            : item.detail;
+        return html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${title}>
+        ${isLocal ? LOCAL_DEVICE_ICON : ''}${item.label}${item.detail !== '' && !isLocal ? html`<span class="detail">${item.detail}</span>` : ''}
+    </span>`;
+    })}</div>`;
 }
 
 function statusTone(status: unknown): 'danger' | 'success' | 'info' {
@@ -86,7 +98,7 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
         const task = ctx.store.task(ctx.store.activeTaskId);
         if (!task) return ctx.editing ? html`<div class="fu-slot-empty">${flowUIText(ctx.locale, 'tool_activity_empty')}</div>` : nothing;
         const items = taskActivity(task, { show_activity: true, tool_calls: typeof block.display === 'string' ? block.display : undefined, show_skill_loads: true, errors: 'detailed' }, ctx.locale);
-        return items.length === 0 ? nothing : activityChips(items);
+        return items.length === 0 ? nothing : activityChips(items, ctx.locale);
     },
 
     browser_preview(block, ctx) {

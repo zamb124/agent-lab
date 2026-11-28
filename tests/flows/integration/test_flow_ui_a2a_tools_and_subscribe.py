@@ -80,7 +80,7 @@ async def _create_ui_tools_flow(client: AsyncClient, flow_id: str) -> None:
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Render the summary with ui_render, then answer.",
                     "tools": ["ui_render", "ui_navigate", "state_set"],
                 },

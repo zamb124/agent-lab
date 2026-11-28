@@ -461,10 +461,10 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
 
         with _system_company_context():
-            all_types = await RelationshipType.query_by_system_in_company(
+            all_types = await RelationshipType.list_unordered(
                 require_active_company().company_id,
                 include_system=True,
-            ).all()
+            )
             mentions_row = next(
                 (relationship_type for relationship_type in all_types if relationship_type.type_id == "mentions"),
                 None,

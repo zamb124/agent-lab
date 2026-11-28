@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 def _llm_node(node_id: str, *, name: str, prompt: str) -> dict[str, object]:
     return {
         "node_id": node_id,
-        "type": "llm_node",
+        "node_type": "llm_node",
         "name": name,
         "description": "catalog command",
         "prompt": prompt,

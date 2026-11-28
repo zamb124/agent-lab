@@ -144,7 +144,7 @@ export class ShopBuilderPage extends PlatformPage {
                 height: 100%;
             }
             .panel {
-                padding: var(--space-5) var(--space-6);
+                padding: var(--island-page-inset);
                 overflow-y: auto;
                 border-right: 1px solid var(--glass-border-subtle);
             }

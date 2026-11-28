@@ -11,6 +11,7 @@ from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
+from core.config import get_settings
 from core.types import JsonObject, require_json_object
 
 
@@ -50,7 +51,7 @@ def flow_config():
     """Базовый конфиг агента."""
     return NodeConfig(
         node_id="test_agent",
-        type="llm_node",
+        node_type="llm_node",
         name="Test Agent",
         description="Agent for testing hooks",
         prompt="Ты помощник. Переменная: {test_var}",
@@ -70,7 +71,7 @@ def _llm_node_deps(di):
         "workflow_runtime": di.node_constructor.workflow_runtime,
         "text_transform_service": di.node_constructor.text_transform_service,
         "emitter_factory": di.node_constructor.emitter_factory,
-        "billing_service": di.node_constructor.billing_service,
+        "llm_runtime": di.node_constructor.llm_runtime,
     }
 
 
@@ -85,6 +86,7 @@ def runner_with_hooks(flow_config, di):
         config=node_config_json,
         node_config=flow_config,
         **_llm_node_deps(di),
+        image_gen=get_settings().image_gen,
     )
     return LlmNodeRunner(
         node_config=flow_config,
@@ -92,7 +94,14 @@ def runner_with_hooks(flow_config, di):
         llm=None,
         prompt=flow_config.prompt,
         llm_node=agent,
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        memory_store=di.node_constructor.llm_context_memory_store,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        redis_client=di.node_constructor.redis_client,
+        tool_registry=di.tool_registry,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
 
 
@@ -107,6 +116,7 @@ def runner_without_hooks(flow_config, di):
         config=node_config_json,
         node_config=flow_config,
         **_llm_node_deps(di),
+        image_gen=get_settings().image_gen,
     )
     return LlmNodeRunner(
         node_config=flow_config,
@@ -114,7 +124,14 @@ def runner_without_hooks(flow_config, di):
         llm=None,
         prompt=flow_config.prompt,
         llm_node=agent,
-        workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        memory_store=di.node_constructor.llm_context_memory_store,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        redis_client=di.node_constructor.redis_client,
+        tool_registry=di.tool_registry,
+        llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
 
 
@@ -129,7 +146,7 @@ class TestBeforePromptRenderHook:
             context_id=f"test-context-{unique_id}",
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
-            variables={"test_var": "test_value"}
+            variables={"test_var": "test_value"},
         )
 
         rendered = await runner_with_hooks._render_prompt(state)
@@ -145,7 +162,7 @@ class TestBeforePromptRenderHook:
             context_id=f"test-context-{unique_id}",
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
-            variables={"test_var": "test_value"}
+            variables={"test_var": "test_value"},
         )
 
         rendered = await runner_with_hooks._render_prompt(state)
@@ -165,7 +182,7 @@ class TestBeforePromptRenderHook:
             session_id=f"test-agent:test-context-{unique_id}",
             variables={"test_var": "test_value"},
             user_role="admin",
-            context="support"
+            context="support",
         )
 
         rendered = await runner_with_hooks._render_prompt(state)
@@ -185,7 +202,7 @@ class TestAfterPromptRenderHook:
             context_id=f"test-context-{unique_id}",
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
-            variables={"test_var": "test_value"}
+            variables={"test_var": "test_value"},
         )
 
         rendered = await runner_with_hooks._render_prompt(state)
@@ -201,7 +218,7 @@ class TestAfterPromptRenderHook:
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
             variables={"test_var": "test_value"},
-            additional_context="Дополнительная информация"
+            additional_context="Дополнительная информация",
         )
 
         rendered = await runner_with_hooks._render_prompt(state)
@@ -221,7 +238,7 @@ class TestHooksWithoutAgent:
             context_id=f"test-context-{unique_id}",
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
-            variables={"test_var": "test_value"}
+            variables={"test_var": "test_value"},
         )
 
         rendered = await runner_without_hooks._render_prompt(state)
@@ -268,7 +285,7 @@ class TestHooksIntegration:
             context_id=f"test-context-{unique_id}",
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
-            variables={"test_var": "test_value"}
+            variables={"test_var": "test_value"},
         )
 
         rendered = await runner_with_hooks._render_prompt(state)

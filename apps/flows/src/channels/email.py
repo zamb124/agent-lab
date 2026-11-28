@@ -12,6 +12,7 @@ import aiosmtplib
 
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.state import ExecutionState
+from core.context import require_active_company
 from core.logging import get_logger
 from core.mail.models import MailSendPayload
 from core.mail.service import MailService
@@ -58,9 +59,7 @@ def _resolve_delivery(config: JsonObject) -> EmailDelivery:
         return "smtp"
     if raw is None:
         raise ValueError("Email channel_config.delivery is required ('mailbox' or 'smtp')")
-    raise ValueError(
-        f"Email channel_config.delivery must be 'mailbox' or 'smtp', got {raw!r}"
-    )
+    raise ValueError(f"Email channel_config.delivery must be 'mailbox' or 'smtp', got {raw!r}")
 
 
 def _optional_kwarg_str(kwargs: dict[str, JsonValue], name: str) -> str | None:
@@ -284,8 +283,7 @@ class EmailChannelHandler(BaseChannelHandler):
         for smtp_key in _SMTP_CONFIG_KEYS:
             if smtp_key in config:
                 raise ValueError(
-                    "Email delivery=mailbox forbids SMTP key "
-                    + f"{smtp_key!r}; use delivery=smtp"
+                    "Email delivery=mailbox forbids SMTP key " + f"{smtp_key!r}; use delivery=smtp"
                 )
         mailbox_binding_id = _require_str_config(config, "mailbox_binding_id")
         payload = MailSendPayload(
@@ -297,7 +295,10 @@ class EmailChannelHandler(BaseChannelHandler):
             in_reply_to=in_reply_to,
             references=references,
         )
-        result = await self._mail_service.send_message(payload)
+        result = await self._mail_service.send_message(
+            payload,
+            company_id=require_active_company().company_id,
+        )
         logger.info(
             "flows.email.channel.send_message.delivery.mailbox",
             mailbox_binding_id=mailbox_binding_id,
@@ -321,9 +322,7 @@ class EmailChannelHandler(BaseChannelHandler):
         references: str | None,
     ) -> JsonObject:
         if "mailbox_binding_id" in config:
-            raise ValueError(
-                "Email delivery=smtp forbids mailbox_binding_id; use delivery=mailbox"
-            )
+            raise ValueError("Email delivery=smtp forbids mailbox_binding_id; use delivery=mailbox")
         smtp_host = _require_str_config(config, "smtp_host")
         from_email = _require_str_config(config, "from_email")
         password = _require_str_config(config, "password")
@@ -355,7 +354,7 @@ class EmailChannelHandler(BaseChannelHandler):
             host=smtp_host,
             from_value=from_email,
             to=to_addresses,
-            message_id=result['message_id'],
+            message_id=result["message_id"],
         )
         return result
 

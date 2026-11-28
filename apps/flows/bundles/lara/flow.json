@@ -18,7 +18,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "name": "Lara",
       "prompt": "prompts/base.md",
       "llm": {
@@ -30,7 +29,19 @@
         "profile": "standard"
       },
       "tools": [
-        "ask_user"
+        "ask_user",
+        "local_list_dir",
+        "local_glob",
+        "local_grep",
+        "local_read",
+        "local_write",
+        "local_edit",
+        "local_mkdir",
+        "local_move",
+        "local_delete",
+        "local_shell",
+        "local_upload_file",
+        "local_download_file"
       ],
       "exception_as_response": true,
       "agent_skills": [
@@ -44,9 +55,11 @@
         "worktracker-platform",
         "litserve-platform",
         "docs-knowledge",
-        "platform-workspace"
+        "platform-workspace",
+        "desktop-workspace"
       ],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [
@@ -676,11 +689,11 @@
       "nodes_mode": "merge",
       "nodes": {
         "docs_lookup": {
-          "type": "code",
           "name": "Documentation lookup",
           "description": "Optional latency pre-search; docs-knowledge skill remains available for cross-domain.",
           "language": "python",
-          "code": "async def run(args, state):\n    content = str(state.get('content') or '').strip()\n    variables = state.get('variables') if isinstance(state.get('variables'), dict) else {}\n    query_parts = [content]\n    for key in ('page_title', 'docs_path', 'page_url'):\n        value = str(variables.get(key) or '').strip()\n        if value:\n            query_parts.append(value)\n    query = '\\n'.join(part for part in query_parts if part).strip() or 'Linnex documentation'\n    language = variables.get('docs_language') or variables.get('interface_language_code') or variables.get('user_language') or 'ru'\n    result = await capability('tools.docs_prepare_context', query=query, limit=5, language=str(language))\n    if not isinstance(result, dict):\n        result = {'success': False, 'error': 'docs_prepare_context returned non-object'}\n    variables['docs_search_context'] = str(result.get('prompt_context') or '')\n    variables['docs_search_links'] = str(result.get('prompt_links') or '')\n    variables['docs_search_status'] = 'found' if result.get('results') else 'not_found'\n    if not result.get('success', False):\n        variables['docs_search_status'] = 'error'\n        variables['docs_search_error'] = str(result.get('error') or 'Documentation search failed')\n    state['variables'] = variables\n    state['docs_search_result'] = result\n    return {'variables': variables, 'docs_search_result': result}\n"
+          "code": "async def run(args, state):\n    content = str(state.get('content') or '').strip()\n    variables = state.get('variables') if isinstance(state.get('variables'), dict) else {}\n    query_parts = [content]\n    for key in ('page_title', 'docs_path', 'page_url'):\n        value = str(variables.get(key) or '').strip()\n        if value:\n            query_parts.append(value)\n    query = '\\n'.join(part for part in query_parts if part).strip() or 'Linnex documentation'\n    language = variables.get('docs_language') or variables.get('interface_language_code') or variables.get('user_language') or 'ru'\n    result = await capability('tools.docs_prepare_context', query=query, limit=5, language=str(language))\n    if not isinstance(result, dict):\n        result = {'success': False, 'error': 'docs_prepare_context returned non-object'}\n    variables['docs_search_context'] = str(result.get('prompt_context') or '')\n    variables['docs_search_links'] = str(result.get('prompt_links') or '')\n    variables['docs_search_status'] = 'found' if result.get('results') else 'not_found'\n    if not result.get('success', False):\n        variables['docs_search_status'] = 'error'\n        variables['docs_search_error'] = str(result.get('error') or 'Documentation search failed')\n    state['variables'] = variables\n    state['docs_search_result'] = result\n    return {'variables': variables, 'docs_search_result': result}\n",
+          "node_type": "code"
         },
         "main": {
           "name": "Lara Documentation",

@@ -44,7 +44,7 @@ async def resolve_rag_context_source_registry_for_runtime(
     node_resources_raw: Mapping[str, ResourceReferenceInput],
     namespace_service: NamespaceService | None = None,
     state: ExecutionState | None = None,
-    rag_client: RagClient | None = None,
+    rag_client: RagClient,
     authz: AuthzService,
 ) -> LLMContextSourceRegistry | None:
     """Собирает context sources из каждого merged ``type: rag`` resource, доступного ноде."""
@@ -112,7 +112,7 @@ async def _resolve_rag_config_for_reference(
     ref: ResourceReference,
 ) -> _ResolvedRagConfig | None:
     if ref.is_inline:
-        if ref.type != ResourceType.RAG:
+        if ref.resource_type != ResourceType.RAG:
             return None
         if ref.config is None:
             raise ValueError(f"Resource '{key}': inline RAG without config")
@@ -126,7 +126,7 @@ async def _resolve_rag_config_for_reference(
     )
     if definition is None:
         raise ValueError(f"Shared resource '{resource_id}' not found in the database")
-    if definition.type != ResourceType.RAG:
+    if definition.resource_type != ResourceType.RAG:
         return None
     if ref.config:
         config = merge_shared_definition_config_with_patch(

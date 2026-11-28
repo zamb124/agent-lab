@@ -86,13 +86,13 @@ def nodes_index_entries(nodes: dict[str, JsonObject]) -> list[JsonObject]:
                     if isinstance(tool_id, str) and tool_id:
                         tools_list.append(tool_id)
         name = node.get("name")
-        node_type = node.get("type")
+        node_type = node.get("node_type")
         description = node.get("description")
         entries.append(
             {
                 "node_id": node_id,
                 "name": name if isinstance(name, str) else None,
-                "type": node_type if isinstance(node_type, str) else None,
+                "node_type": node_type if isinstance(node_type, str) else None,
                 "description": description if isinstance(description, str) else None,
                 "tools": tools_list,
             }
@@ -122,13 +122,11 @@ class FlowsClient:
         *,
         lara_facade: LaraFacade,
         tool_approval_store: ToolApprovalStore,
-        service_client: ServiceClient | None = None,
+        service_client: ServiceClient,
     ) -> None:
         self._lara_facade = lara_facade
         self._tool_approval_store = tool_approval_store
-        self._http: ServiceClient = (
-            service_client if service_client is not None else ServiceClient()
-        )
+        self._http: ServiceClient = service_client
 
     async def load_flow_config(self, flow_id: str) -> FlowConfig:
         return flow_config_from_flow_api_response(

@@ -96,20 +96,22 @@ def _patch_auth_config(monkeypatch) -> None:
 
 
 class FakeStorage:
-    """Мок Storage для OAuth state (get/set/delete с force_global)."""
+    """Память с контрактом Redis set/get/getdel для OAuth state."""
 
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
 
-    async def get(self, key: str, force_global: bool = False) -> str | None:
+    async def get(self, key: str) -> str | None:
         return self._data.get(key)
 
-    async def set(self, key: str, value: str, ttl: int | None = None, force_global: bool = False) -> bool:
+    async def set(self, key: str, value: str, *, ttl: int) -> bool:
+        if ttl <= 0:
+            raise ValueError("ttl must be positive")
         self._data[key] = value
         return True
 
-    async def delete(self, key: str, force_global: bool = False) -> bool:
-        return self._data.pop(key, None) is not None
+    async def getdel(self, key: str) -> str | None:
+        return self._data.pop(key, None)
 
 
 @pytest.fixture(autouse=True)
@@ -130,7 +132,7 @@ def fake_storage() -> FakeStorage:
 @pytest.fixture()
 def oauth_service(app: object, fake_storage) -> OAuthService:
     _ = app
-    return OAuthService(storage=fake_storage)
+    return OAuthService(redis=fake_storage)
 
 
 class TestIntegrationCredential:
@@ -483,6 +485,7 @@ class TestOAuthService:
         await fake_storage.set(
             key=f"integration_oauth_state:{state_token}",
             value=json.dumps(state_payload),
+            ttl=600,
         )
 
         token_resp = _make_token_response(access_token="acc-123", refresh_token="ref-456")
@@ -539,6 +542,7 @@ class TestOAuthService:
         await fake_storage.set(
             key=f"integration_oauth_state:{state_token}",
             value=json.dumps(state_payload),
+            ttl=600,
         )
 
         token_resp = _make_token_response()
@@ -581,6 +585,7 @@ class TestOAuthService:
         await fake_storage.set(
             key=f"integration_oauth_state:{state_token}",
             value=json.dumps(state_payload),
+            ttl=600,
         )
 
         token_resp = _make_token_response()
@@ -630,6 +635,7 @@ class TestOAuthService:
         await fake_storage.set(
             key=f"integration_oauth_state:{state_token}",
             value=json.dumps(state_payload),
+            ttl=600,
         )
 
         no_refresh_resp = httpx2.Response(200, json={

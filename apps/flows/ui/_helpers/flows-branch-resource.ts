@@ -50,13 +50,13 @@ export function resolveResourceForPanel(selectedId: any, editorState: any, catal
         return null;
     }
     const rid = typeof ref.resource_id === 'string' ? ref.resource_id.trim() : '';
-    const inlineType = typeof ref.type === 'string' ? ref.type.trim() : '';
+    const inlineType = typeof ref.resource_type === 'string' ? ref.resource_type.trim() : '';
     if (inlineType.length > 0) {
         return {
             storage: 'branch',
             resource: {
                 resource_id: selectedId,
-                type: inlineType,
+                resource_type: inlineType,
                 name: typeof ref.name === 'string' && ref.name.length > 0 ? ref.name : selectedId,
                 description: typeof ref.description === 'string' ? ref.description : '',
                 tags: Array.isArray(ref.tags) ? ref.tags : [],
@@ -126,7 +126,7 @@ export function uniquePinnedResourceType(nodeConfig: any, editorState: any, cata
         if (resolved === null) {
             return null;
         }
-        const resourceType = resolved.resource.type;
+        const resourceType = resolved.resource.resource_type;
         if (typeof resourceType !== 'string' || resourceType.length === 0) {
             return null;
         }

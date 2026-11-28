@@ -7,9 +7,7 @@ EmailTriggerHandler — platform mail (MailboxBinding) → TriggerExecutor.
 
 from __future__ import annotations
 
-import json
 import uuid
-from datetime import datetime, timezone
 from typing import override
 
 from apps.flows.src.models import (
@@ -34,7 +32,6 @@ from apps.flows.src.triggers.handlers.base import (
 )
 from core.clients.redis_client import RedisClient
 from core.context import clear_context, get_context, set_context
-from core.db.storage import Storage
 from core.logging import get_logger
 from core.mail.exceptions import MailConnectionNotFoundError
 from core.mail.models import InboundMailMessage, MailboxBinding, MailConnectionStatus
@@ -235,7 +232,6 @@ class EmailTriggerHandler(BaseTriggerHandler):
 async def dispatch_email_triggers_for_messages(
     *,
     redis_client: RedisClient,
-    shared_storage: Storage,
     binding: MailboxBinding,
     messages: list[InboundMailMessage],
     dedup_ttl_seconds: int,
@@ -319,8 +315,8 @@ async def dispatch_email_triggers_for_messages(
                     f"flows:email_trigger_fired:{binding.company_id}:"
                     f"{binding.mailbox_binding_id}:{flow_id}:{trigger_id}:{message.uid}"
                 )
-                existing = await shared_storage.get(key=dedup_key)
-                if existing is not None:
+                claimed = await redis_client.set_nx(dedup_key, "1", dedup_ttl_seconds)
+                if not claimed:
                     continue
 
                 payload = inbound_mail_to_trigger_payload(
@@ -334,25 +330,22 @@ async def dispatch_email_triggers_for_messages(
                     mail_uid=message.uid,
                 )
                 executor = TriggerExecutor()
-                _ = await executor.execute(
-                    flow_id=flow_id,
-                    trigger=trigger,
-                    payload=payload,
-                    user_id=binding.user_id,
-                    metadata={
-                        "mailbox_binding_id": binding.mailbox_binding_id,
-                        "mail_uid": message.uid,
-                    },
-                    task_id=run_id,
-                    context_id=run_id,
-                )
-                _ = await shared_storage.set(
-                    key=dedup_key,
-                    value=json.dumps(
-                        {"fired_at": datetime.now(timezone.utc).isoformat()}
-                    ),
-                    ttl=dedup_ttl_seconds,
-                )
+                try:
+                    _ = await executor.execute(
+                        flow_id=flow_id,
+                        trigger=trigger,
+                        payload=payload,
+                        user_id=binding.user_id,
+                        metadata={
+                            "mailbox_binding_id": binding.mailbox_binding_id,
+                            "mail_uid": message.uid,
+                        },
+                        task_id=run_id,
+                        context_id=run_id,
+                    )
+                except Exception:
+                    _ = await redis_client.delete(dedup_key)
+                    raise
                 fired += 1
     finally:
         if previous_context is not None:

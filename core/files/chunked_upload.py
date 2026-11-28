@@ -7,8 +7,8 @@ import uuid
 
 from pydantic import Field
 
+from core.clients.documents_client import DocumentsClient
 from core.clients.redis_client import RedisClient, RedisOperationError
-from core.config import get_settings
 from core.context import require_active_company, require_context
 from core.documents.tree_service import DocumentTreeService
 from core.files.create_spec import FileCreateSpec, FileSourceKind
@@ -68,10 +68,6 @@ def _session_redis_key(upload_id: str) -> str:
     return f"{_UPLOAD_SESSION_KEY_PREFIX}{upload_id}"
 
 
-def _redis() -> RedisClient:
-    return RedisClient(get_settings().database.redis_url)
-
-
 def _source_kind_wire(source_kind: FileSourceKind | str) -> str:
     return FileSourceKind(source_kind).value
 
@@ -84,10 +80,26 @@ class ChunkedUploadService:
         *,
         files_route_segment: str,
         tree: DocumentTreeService,
+        redis_client: RedisClient,
+        upload_session_ttl_seconds: int,
+        max_upload_bytes: int,
+        chunk_size_bytes: int,
+        s3_enabled: bool,
+        s3_bucket_name: str | None,
         rag_index_hook: RagIndexHook | None = None,
+        documents_client: DocumentsClient,
+        max_source_bytes: int,
     ) -> None:
         self._files_route_segment: str = normalize_files_route_segment(files_route_segment)
         self._tree: DocumentTreeService = tree
+        self._redis: RedisClient = redis_client
+        self._upload_session_ttl_seconds: int = upload_session_ttl_seconds
+        self._max_upload_bytes: int = max_upload_bytes
+        self._chunk_size_bytes: int = chunk_size_bytes
+        self._s3_enabled: bool = s3_enabled
+        self._s3_bucket_name: str | None = s3_bucket_name
+        self._documents: DocumentsClient = documents_client
+        self._max_source_bytes: int = max_source_bytes
         self._files: FilesService = FilesService(
             files_route_segment=self._files_route_segment,
             tree=tree,
@@ -107,19 +119,22 @@ class ChunkedUploadService:
         content_sha256_hex: str | None = None,
         route_segment: str | None = None,
     ) -> ChunkedUploadInitResult:
-        settings = get_settings()
-        if not settings.s3.enabled or not settings.s3.bucket_name:
+        if not self._s3_enabled or not self._s3_bucket_name:
             raise RuntimeError("S3 is not configured")
-        files_cfg = settings.files
         if file_size <= 0:
             raise ValueError("file_size must be > 0")
-        if file_size > files_cfg.max_upload_bytes:
+        if file_size > self._max_upload_bytes:
             raise ValueError(
-                f"file_size {file_size} exceeds max_upload_bytes {files_cfg.max_upload_bytes}"
+                f"file_size {file_size} exceeds max_upload_bytes {self._max_upload_bytes}"
             )
         if content_type.strip() == "":
             raise ValueError("content_type is required")
-        await assert_code_agent_source_upload_fits(spec, incoming_bytes=file_size)
+        await assert_code_agent_source_upload_fits(
+            spec,
+            documents=self._documents,
+            incoming_bytes=file_size,
+            max_bytes=self._max_source_bytes,
+        )
 
         context = require_context()
         company_id = require_active_company().company_id
@@ -160,7 +175,7 @@ class ChunkedUploadService:
             original_name=effective_name,
             content_type=content_type,
             file_size=file_size,
-            chunk_size_bytes=files_cfg.chunk_size_bytes,
+            chunk_size_bytes=self._chunk_size_bytes,
             bytes_received=0,
             parts=[],
             spec_json=spec.model_dump_json(),
@@ -172,7 +187,7 @@ class ChunkedUploadService:
         return ChunkedUploadInitResult(
             upload_id=upload_id,
             file_id=file_id,
-            chunk_size_bytes=files_cfg.chunk_size_bytes,
+            chunk_size_bytes=self._chunk_size_bytes,
             file_size=file_size,
         )
 
@@ -294,8 +309,8 @@ class ChunkedUploadService:
             raise ValueError("upload session user mismatch")
 
     async def _save_session(self, session: ChunkedUploadSession) -> None:
-        ttl = get_settings().files.upload_session_ttl_seconds
-        redis = _redis()
+        ttl = self._upload_session_ttl_seconds
+        redis = self._redis
         key = _session_redis_key(session.upload_id)
         ok = await redis.set(key, session.model_dump_json(), ttl=ttl)
         if not ok:
@@ -304,14 +319,14 @@ class ChunkedUploadService:
     async def _load_session(self, upload_id: str) -> ChunkedUploadSession:
         if upload_id.strip() == "":
             raise ValueError("upload_id is required")
-        redis = _redis()
+        redis = self._redis
         raw = await redis.get(_session_redis_key(upload_id))
         if raw is None:
             raise ValueError(f"upload session not found: {upload_id}")
         return ChunkedUploadSession.model_validate_json(raw)
 
     async def _delete_session(self, upload_id: str) -> None:
-        redis = _redis()
+        redis = self._redis
         _ = await redis.delete(_session_redis_key(upload_id))
 
 

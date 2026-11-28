@@ -9,6 +9,7 @@ import { TEAM_EVENTS } from '@platform/lib/events/index.js';
 import {
     WORK_ITEM_EVENTS,
     WORK_ITEM_MUTATION_SUCCEEDED,
+    requireWorkItemMoveRecords,
 } from '@platform/lib/events/resources/work-items.resource.js';
 import {
     TERMINAL_STATES,
@@ -178,6 +179,11 @@ export class WorkItemDetailEditor extends PlatformElement {
                 width: 100%;
                 box-sizing: border-box;
                 padding: var(--worktracker-surface-padding);
+            }
+            .move-error {
+                margin: var(--space-2) 0 0;
+                color: var(--error);
+                font-size: var(--text-xs);
             }
             .wt-hitl {
                 display: flex;
@@ -479,6 +485,14 @@ export class WorkItemDetailEditor extends PlatformElement {
         this._workItems.update(item.work_item_id, { due_date: normalized });
     }
 
+    private _moveFailureMessage(workItemId: string): string | null {
+        const failure = requireWorkItemMoveRecords(this._moveOp.state).moveErrors[workItemId];
+        if (failure !== undefined) {
+            return failure.message;
+        }
+        return this._moveOp.error;
+    }
+
     private _saveStatus(value: unknown) {
         const item = this._item();
         if (!item || typeof value !== 'string' || value.length === 0) {
@@ -672,6 +686,7 @@ export class WorkItemDetailEditor extends PlatformElement {
     private _renderInspector(item: WorkItemRecord, showTitle: boolean) {
         const isTerminal = typeof item.state === 'string' && TERMINAL_STATES.has(item.state);
         const showClaim = queueUnclaimed(item);
+        const moveFailure = this._moveFailureMessage(item.work_item_id);
         return html`
             <div class="wt-inspector-sticky">
                 <div class="wt-card wt-inspector-card">
@@ -725,6 +740,9 @@ export class WorkItemDetailEditor extends PlatformElement {
                     }}
                     @wt-board-open=${() => this._openBoard(item)}
                     ></worktracker-detail-inspector>
+                    ${moveFailure === null
+                        ? nothing
+                        : html`<p class="move-error" role="alert">${moveFailure}</p>`}
                 </div>
             </div>
         `;

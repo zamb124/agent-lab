@@ -56,7 +56,7 @@ async def test_branch_rest_and_op_share_payload(
             "flow_id": flow_id,
             "name": "Branch Command",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "ok", "tools": []}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "ok", "tools": []}},
             "edges": [{"from_node": "main", "to_node": None}],
         },
     )

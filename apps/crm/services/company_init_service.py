@@ -383,10 +383,10 @@ class CompanyInitService:
         )
 
     async def _check_existing_relationship_types(self, company_id: str) -> list[RelationshipType]:
-        return await RelationshipType.query_by_system_in_company(
+        return await RelationshipType.list_by_type_id_asc(
             company_id,
             include_system=True,
-        ).order_by("type_id").all()
+        )
 
     async def _ensure_company_entity(self, company_id: str, *, reseed: bool) -> str:
         """Идемпотентно создает CRM-сущность для компании-тенанта."""

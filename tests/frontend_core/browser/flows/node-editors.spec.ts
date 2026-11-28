@@ -309,7 +309,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor рендерит секции', async () => {
-        const node = { node_id: 'a', type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
@@ -326,7 +326,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor structured_output скрывает react секцию', async () => {
-        const node = { node_id: 'a', type: 'llm_node', name: 'A', structured_output: true };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', structured_output: true };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
@@ -343,7 +343,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-llm-node-editor structured_output скрывает Skills секцию', async () => {
         const node = {
             node_id: 'a',
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'A',
             structured_output: true,
             agent_skills: ['networkle'],
@@ -363,7 +363,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-base-node-editor очищает llm_context_resource_key при удалении context resource', async () => {
         const node = {
             node_id: 'a',
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'A',
             resources: { ctx: { resource_id: 'ctx' } },
             llm_context_resource_key: 'ctx',
@@ -385,7 +385,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-code-node-editor — вкладки Код / Схема', async () => {
-        const node = { node_id: 'a', type: 'code', name: 'A', code: 'print(1)' };
+        const node = { node_id: 'a', node_type: 'code', name: 'A', code: 'print(1)' };
         const el = await fixture<TestEl>(html`
             <flows-code-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'code'}>
@@ -407,7 +407,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-code-node-editor — round-trip Код → Схема → Код сохраняет code', async () => {
-        const node = { node_id: 'a', type: 'code', name: 'A', code: 'print(1)' };
+        const node = { node_id: 'a', node_type: 'code', name: 'A', code: 'print(1)' };
         const el = await fixture<TestEl>(html`
             <flows-code-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'code'}>
@@ -444,7 +444,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-code-node-editor — переключение языка кода эмитит language patch', async () => {
-        const node = { node_id: 'a', type: 'code', name: 'A', code: '' };
+        const node = { node_id: 'a', node_type: 'code', name: 'A', code: '' };
         const el = await fixture<TestEl>(html`
             <flows-code-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'code'}>
@@ -472,7 +472,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor — выбранный code tool сохраняет language для иконки на ноде', async () => {
-        const node = { node_id: 'a', type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
@@ -500,7 +500,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor — flow из picker сохраняется как полный typed reference', async () => {
-        const node = { node_id: 'a', type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
@@ -533,7 +533,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(last!.patch).to.not.have.property('call_type');
         expect(last!.patch.tools).to.deep.equal([{
             tool_id: 'fitness_coach',
-            type: 'flow',
+            node_type: 'flow',
             flow_id: 'fitness_coach',
             branch_id: 'default',
             call_type: 'call',
@@ -551,7 +551,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-llm-node-editor — Call/Handoff меняется только на выбранном flow chip', async () => {
         const flowTool = {
             tool_id: 'fitness_coach',
-            type: 'flow',
+            node_type: 'flow',
             flow_id: 'fitness_coach',
             branch_id: 'default',
             call_type: 'call',
@@ -562,7 +562,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         const codeTool = { tool_id: 'calculator' };
         const node = {
             node_id: 'a',
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'A',
             prompt: 'hi',
             tools: [flowTool, codeTool],
@@ -597,7 +597,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-llm-node-editor — клик по skill chip открывает flows.agent_skill_edit', async () => {
         const node = {
             node_id: 'a',
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'A',
             prompt: 'hi',
             tools: [],
@@ -631,7 +631,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor — выбранный MCP tool сохраняет server/tool metadata', async () => {
-        const node = { node_id: 'a', type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
@@ -659,7 +659,7 @@ describe('node editors — top-level NodeConfig contract', () => {
 
         expect(last!.patch.tools).to.deep.equal([{
             tool_id: 'mcp:browser:browser_create_session',
-            type: 'mcp',
+            node_type: 'mcp',
             code_mode: 'mcp_tool',
             mcp_server_id: 'browser',
             mcp_tool_name: 'browser_create_session',
@@ -741,7 +741,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-channel-node-editor — поля channel/action', async () => {
-        const node = { node_id: 'a', type: 'channel', name: 'A', channel: 'telegram', action: 'send_message', channel_config: {} };
+        const node = { node_id: 'a', node_type: 'channel', name: 'A', channel: 'telegram', action: 'send_message', channel_config: {} };
         const el = await fixture<TestEl>(html`
             <flows-channel-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'channel'}>
@@ -779,7 +779,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-channel-node-editor — email facade пишет input_mapping.recipient', async () => {
         const node = {
             node_id: 'a',
-            type: 'channel',
+            node_type: 'channel',
             name: 'A',
             channel: 'email',
             action: 'send_message',
@@ -859,7 +859,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-channel-node-editor — telegram message body через markdown-editor', async () => {
         const node = {
             node_id: 'a',
-            type: 'channel',
+            node_type: 'channel',
             name: 'A',
             channel: 'telegram',
             action: 'send_message',
@@ -907,7 +907,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-channel-node-editor — email delivery smtp пишет channel_config', async () => {
         const node = {
             node_id: 'a',
-            type: 'channel',
+            node_type: 'channel',
             name: 'A',
             channel: 'email',
             action: 'send_message',
@@ -981,7 +981,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-hitl-node-editor — work_queue_slug устанавливается', async () => {
-        const node = { node_id: 'a', type: 'hitl_node', name: 'A' };
+        const node = { node_id: 'a', node_type: 'hitl_node', name: 'A' };
         const el = await fixture<TestEl>(html`
             <flows-hitl-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'hitl_node'} .flowVariables=${{}}>
@@ -1017,7 +1017,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-hitl-node-editor — create из combobox открывает форму при пустом query', async () => {
-        const node = { node_id: 'a', type: 'hitl_node', name: 'A' };
+        const node = { node_id: 'a', node_type: 'hitl_node', name: 'A' };
         const el = await fixture<TestEl>(html`
             <flows-hitl-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'hitl_node'} .flowVariables=${{}}>
@@ -1032,7 +1032,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — datasource_id и createLabel', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_operation: 'query',
@@ -1070,7 +1070,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — create из combobox открывает форму', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_operation: 'query',
@@ -1091,7 +1091,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — Test и Schema заполняют панель', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_id: 'ds_orders',
@@ -1147,7 +1147,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — submit create патчит datasource_id', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_operation: 'query',
@@ -1198,7 +1198,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — empty datasource_id показывает warning', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_operation: 'query',
@@ -1218,7 +1218,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — edit PATCH полей', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_id: 'ds_orders',
@@ -1257,7 +1257,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         datasourceWs.testError = 'connection refused';
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_id: 'ds_orders',
@@ -1283,7 +1283,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — клик таблицы подставляет sql', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_id: 'ds_orders',
@@ -1318,7 +1318,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-datasource-node-editor — execute спрашивает confirm', async () => {
         const node = {
             node_id: 'a',
-            type: 'datasource',
+            node_type: 'datasource',
             name: 'Orders',
             connector_id: 'postgres',
             datasource_id: 'ds_orders',
@@ -1368,7 +1368,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-external-api-editor — смена HTTP-метода эмитит patch', async () => {
-        const node = { node_id: 'a', type: 'external_api', name: 'API', url: 'https://x', method: 'POST' };
+        const node = { node_id: 'a', node_type: 'external_api', name: 'API', url: 'https://x', method: 'POST' };
         const el = await fixture<TestEl>(html`
             <flows-external-api-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'external_api'}>
@@ -1398,7 +1398,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-external-api-editor — GET скрывает секцию тела запроса', async () => {
         const node = {
             node_id: 'a',
-            type: 'external_api',
+            node_type: 'external_api',
             name: 'API',
             url: 'https://x',
             method: 'GET',
@@ -1428,7 +1428,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-external-api-editor — headers editor эмитит patch', async () => {
         const node = {
             node_id: 'a',
-            type: 'external_api',
+            node_type: 'external_api',
             name: 'API',
             url: 'https://x',
             method: 'GET',
@@ -1475,7 +1475,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-mcp-node-editor — pick tool button opens tool_picker', async () => {
-        const node = { node_id: 'a', type: 'mcp', name: 'M' };
+        const node = { node_id: 'a', node_type: 'mcp', name: 'M' };
         const el = await fixture<TestEl>(html`
             <flows-mcp-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'mcp'}>
@@ -1499,7 +1499,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-mcp-node-editor — читает mcp_server_id/mcp_tool_name из ToolReference', async () => {
         const node = {
             node_id: 'mcp:browser:browser_create_session',
-            type: 'mcp',
+            node_type: 'mcp',
             name: 'MCP tool',
             mcp_server_id: 'browser',
             mcp_tool_name: 'browser_create_session',
@@ -1517,7 +1517,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-flow-node-editor — toggle ручного ID', async () => {
-        const node = { node_id: 'a', type: 'flow', name: 'F', flow_id: 'subflow_x', branch_id: 'default' };
+        const node = { node_id: 'a', node_type: 'flow', name: 'F', flow_id: 'subflow_x', branch_id: 'default' };
         const el = await fixture<TestEl>(html`
             <flows-flow-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'flow'}>
@@ -1533,7 +1533,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('flows-flow-node-editor — режим Call/Handoff расположен рядом с веткой и эмитит enum', async () => {
         const node = {
             node_id: 'a',
-            type: 'flow',
+            node_type: 'flow',
             name: 'F',
             flow_id: 'subflow_x',
             branch_id: 'default',
@@ -1563,7 +1563,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-remote-flow-editor — protocol panel + url clears flow_id', async () => {
-        const node = { node_id: 'a', type: 'remote_flow', name: 'R', url: 'https://api/x' };
+        const node = { node_id: 'a', node_type: 'remote_flow', name: 'R', url: 'https://api/x' };
         const el = await fixture<TestEl>(html`
             <flows-remote-flow-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'remote_flow'}>
@@ -1592,7 +1592,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-remote-flow-editor — metadata_template json editor', async () => {
-        const node = { node_id: 'a', type: 'remote_flow', name: 'R', url: 'https://api/x' };
+        const node = { node_id: 'a', node_type: 'remote_flow', name: 'R', url: 'https://api/x' };
         const el = await fixture<TestEl>(html`
             <flows-remote-flow-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'remote_flow'}>
@@ -1619,7 +1619,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-base-node-editor — id ноды только для чтения (rename отключён)', async () => {
-        const node = { node_id: 'a', type: 'code', name: 'A' };
+        const node = { node_id: 'a', node_type: 'code', name: 'A' };
         const el = await fixture<TestEl>(html`
             <flows-base-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'code'}>
@@ -1631,7 +1631,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-base-node-editor — master-detail layout', async () => {
-        const node = { node_id: 'a', type: 'code', name: 'A' };
+        const node = { node_id: 'a', node_type: 'code', name: 'A' };
         const el = await fixture<TestEl>(html`
             <flows-base-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'code'}>

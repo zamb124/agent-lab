@@ -6,13 +6,15 @@
  * пространствами затрагивает ещё и права с индексом поиска.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-icon.js';
 
 function missingAsEmpty(value: unknown): string {
     if (value === undefined || value === null) return '';
@@ -47,6 +49,18 @@ export class WikiMovePageModal extends PlatformModal {
             .form-grid {
                 display: grid;
                 gap: var(--space-4);
+            }
+
+            .move-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
             }
         `,
     ];
@@ -112,21 +126,41 @@ export class WikiMovePageModal extends PlatformModal {
         return blocked;
     }
 
+    private _moveFailure(op: OpController): string | null {
+        if (op.busy) return null;
+        const message = op === this._move ? this._move.error : this._moveNamespace.error;
+        if (message === null) return null;
+        const request = op.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.wiki_page_id !== this.pageId) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('wiki-move-page-modal: move failure message required');
+        }
+        return message;
+    }
+
     private async _submit(): Promise<void> {
         const page = this._pages.byId[this.pageId];
         const parentPageId = this._parentPageId === '' ? null : this._parentPageId;
-        if (page && this._namespace !== page.namespace) {
-            await this._moveNamespace.run({
+        const changingNamespace = page !== undefined && this._namespace !== missingAsEmpty(page.namespace);
+        const moved = changingNamespace
+            ? await this._moveNamespace.run({
                 wiki_page_id: this.pageId,
                 target_namespace: this._namespace,
                 parent_page_id: parentPageId,
-            });
-        } else {
-            await this._move.run({
+            })
+            : await this._move.run({
                 wiki_page_id: this.pageId,
                 parent_page_id: parentPageId,
                 position: 0,
             });
+        if (moved === null) {
+            const failure = this._moveFailure(changingNamespace ? this._moveNamespace : this._move);
+            if (failure === null) {
+                throw new Error('wiki-move-page-modal: move failure message required');
+            }
+            return;
         }
         await this._pages.load();
         void this.close();
@@ -137,8 +171,12 @@ export class WikiMovePageModal extends PlatformModal {
     }
 
     override renderBody() {
+        const failure = this._moveFailure(this._move) ?? this._moveFailure(this._moveNamespace);
         return html`
             <div class="form-grid">
+                ${failure !== null
+                    ? html`<div class="move-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                    : nothing}
                 <platform-field
                     type="enum"
                     mode="edit"
@@ -160,9 +198,16 @@ export class WikiMovePageModal extends PlatformModal {
     }
 
     override renderFooter() {
+        const moving = this._move.busy || this._moveNamespace.busy;
         return html`
-            <platform-button variant="primary" data-wiki-move-submit @click=${() => this._submit()}>
-                ${this.t('move.submit')}
+            <platform-button
+                variant="primary"
+                data-wiki-move-submit
+                .loading=${moving}
+                ?disabled=${moving}
+                @click=${() => this._submit()}
+            >
+                ${moving ? this.t('move.submitting') : this.t('move.submit')}
             </platform-button>
         `;
     }

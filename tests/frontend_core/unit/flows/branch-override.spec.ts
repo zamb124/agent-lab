@@ -4,12 +4,12 @@ import { buildBranchNodeOverride } from '../../../../apps/flows/ui/_helpers/flow
 describe('buildBranchNodeOverride', () => {
     it('возвращает только отличия от base (llm.model)', () => {
         const base = {
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'n1',
             config: { llm: { model: 'old', temperature: 0.2 } },
         };
         const eff = {
-            type: 'llm_node',
+            node_type: 'llm_node',
             name: 'n1',
             config: { llm: { model: 'new', temperature: 0.2 } },
         };

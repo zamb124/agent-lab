@@ -41,7 +41,7 @@ async def test_resolve_parent_applies_inline_resource(client, unique_id):
             "llm_context_resource_key": "ctx",
             "flow_resources": {
                 "ctx": {
-                    "type": "llm_context",
+                    "resource_type": "llm_context",
                     "config": {
                         "memory": "session",
                         "retrieval": {"mode": "hybrid", "top_k": 17},
@@ -63,7 +63,7 @@ async def test_resolve_parent_applies_shared_resource(client, unique_id, di):
     resource_id = f"llm_ctx_{unique_id}"
     definition = ResourceDefinition(
         resource_id=resource_id,
-        type=ResourceType.LLM_CONTEXT,
+        resource_type=ResourceType.LLM_CONTEXT,
         name="Ctx",
         config={"memory": "off", "retrieval": {"mode": "off", "top_k": 3}},
     )
@@ -112,7 +112,7 @@ async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
             "llm_context_resource_key": "ctx",
             "flow_resources": {
                 "ctx": {
-                    "type": "llm_context",
+                    "resource_type": "llm_context",
                     "config": {"memory": "session", "retrieval": {"mode": "hybrid", "top_k": 99}},
                 },
             },
@@ -125,7 +125,7 @@ async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
             "llm_context_resource_key": None,
             "flow_resources": {
                 "ctx": {
-                    "type": "llm_context",
+                    "resource_type": "llm_context",
                     "config": {"memory": "session", "retrieval": {"mode": "hybrid", "top_k": 99}},
                 },
             },

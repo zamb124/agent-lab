@@ -51,7 +51,7 @@ def _flow_config(flow_id: str) -> FlowConfig:
         name=f"Flow {flow_id}",
         description=f"Picker flow {flow_id}",
         entry="main",
-        nodes={"main": {"type": "code", "code": "async def run(args, state):\n    return state"}},
+        nodes={"main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}},
         edges=[Edge(from_node="main", to_node=None)],
     )
 

@@ -31,7 +31,7 @@ alwaysApply: false
 
 ### Бренды
 
-1. Один код обслуживает несколько apex-доменов: `platform_brands.<apex>` в `conf.json`, резолв — `resolve_brand(host)` / `resolve_brand_domain` (`core/platform_brand/resolver.py`). Бренд определяется по `Host`; хардкод домена или имени бренда в сервисах запрещён.
+1. Один код обслуживает несколько apex-доменов: `platform_brands.<apex>` в `conf.json`, резолв — `resolve_brand(host)` / `resolve_brand_domain` (`core/platform_brand/resolver.py`). Каталог читает `BrandResolver`, который ставит DI процесса. Бренд определяется по `Host`; хардкод домена или имени бренда в сервисах запрещён.
 2. `primary_platform_domain` — primary apex `linnex.io` для дефолтных публичных URL и OAuth callback; второй apex — `humanitec.ru`.
 3. Имена в тексте: продукт — «Платформа»; подписи UI по бренду — поля `platform_brands.*`.
 4. Технические идентификаторы не переименовываются: `linnex_llm`, pronunciation seed «Linnex → линнэкс».

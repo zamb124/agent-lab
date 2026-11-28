@@ -122,7 +122,7 @@ logger = get_logger(__name__)
 
 
 class FlowsListPayload(StrictBaseModel):
-    type: FlowType | None = None
+    flow_type: FlowType | None = None
     limit: int = Field(default=500, ge=1, le=2000)
     offset: int = Field(default=0, ge=0)
 
@@ -542,7 +542,7 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
     tool_obj = require_json_object(tool, "tool")
     tool_id = tool_obj.get("tool_id")
 
-    if tool_obj.get("type") == "flow":
+    if tool_obj.get("node_type") == "flow":
         try:
             flow_ref = FlowToolReference.model_validate(tool_obj)
         except ValueError as exc:
@@ -562,7 +562,7 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
             f"flow_tool.{flow_ref.tool_id}",
         )
 
-    if tool_obj.get("type") == "llm_node" or tool_obj.get("prompt"):
+    if tool_obj.get("node_type") == "llm_node" or tool_obj.get("prompt"):
         nested_tools = tool_obj.get("tools")
         if isinstance(nested_tools, list):
             tool_obj["tools"] = await inline_tools_list(nested_tools, di)
@@ -580,7 +580,7 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
 async def _node_to_inline_tool(node: NodeConfig, di: Di) -> JsonObject:
     result: JsonObject = {
         "tool_id": node.node_id,
-        "type": node.type.value,
+        "node_type": node.node_type.value,
         "name": node.name,
         "description": node.description,
         "prompt": node.prompt,
@@ -621,7 +621,7 @@ async def inline_tools_in_nodes(
         if isinstance(tools, list) and tools:
             node_config["tools"] = await inline_tools_list(tools, di)
         if (
-            node_config.get("type") == "code"
+            node_config.get("node_type") == "code"
             and node_config.get("tool_id")
             and "code" not in node_config
         ):
@@ -651,7 +651,7 @@ async def _build_validation_flow(
 
 async def validate_tool_nodes(nodes: dict[str, JsonObject]) -> None:
     for node_config in nodes.values():
-        if node_config.get("type") != "code":
+        if node_config.get("node_type") != "code":
             continue
         tool_id = node_config.get("tool_id")
         has_code = "code" in node_config and node_config.get("code")
@@ -677,7 +677,7 @@ def _flow_item_response(
         version=flow_cfg.version,
         name=flow_cfg.name,
         description=flow_cfg.description,
-        type=flow_cfg.type,
+        flow_type=flow_cfg.flow_type,
         entry=flow_cfg.entry,
         nodes=flow_cfg.nodes,
         edges=flow_cfg.edges,
@@ -685,7 +685,7 @@ def _flow_item_response(
         tags=flow_cfg.tags,
         branches=flow_cfg.branches,
         hidden=flow_cfg.hidden,
-        url=generate_flow_url(flow_cfg.flow_id, flow_cfg.type, flow_cfg.url),
+        url=generate_flow_url(flow_cfg.flow_id, flow_cfg.flow_type, flow_cfg.url),
         triggers=flow_cfg.triggers,
         resources=flow_cfg.resources,
         metadata=flow_cfg.metadata,
@@ -713,8 +713,8 @@ async def op_flows_list(
     _ = user
     scope = company_scope()
     index = await FlowConfig.list_current_flow_index_by_created_at_desc()
-    if payload.type is not None:
-        index = [row for row in index if row.type == payload.type]
+    if payload.flow_type is not None:
+        index = [row for row in index if row.flow_type == payload.flow_type]
     catalog_ids = [row.flow_id for row in index]
     page_ids = await di.flow_access_service.page_viewable_flow_ids(
         catalog_ids,
@@ -1295,7 +1295,7 @@ async def op_flows_preview_share(
     if flow_cfg is None:
         raise_not_found(PlatformNotFoundError(f"Flow '{flow_id}' not found"))
     branch_id = _require_path_id(payload.branch_id, "branch_id")
-    if flow_cfg.type == FlowType.EXTERNAL:
+    if flow_cfg.flow_type == FlowType.EXTERNAL:
         branch_id = "default"
     elif flow_cfg.branches and branch_id not in flow_cfg.branches:
         raise_invalid(ValueError(f"Branch '{branch_id}' not found"))
@@ -1461,7 +1461,7 @@ async def _attach_nested_dataflow_for_editor(
 ) -> dict[str, JsonObject]:
     out = copy.deepcopy(nodes)
     for node_id, node in out.items():
-        if node.get("type") != "flow":
+        if node.get("node_type") != "flow":
             continue
         nested_flow_id = node.get("flow_id")
         if not isinstance(nested_flow_id, str) or nested_flow_id == "":
@@ -1556,7 +1556,7 @@ async def op_flows_dataflow_inspect(
 def _datasource_palette_card(spec: DatasourceConnectorSpec) -> FlowNodeTypeCard:
     return FlowNodeTypeCard(
         category="sources",
-        type=NodeType.DATASOURCE.value,
+        node_type=NodeType.DATASOURCE.value,
         name=spec.name,
         icon=spec.icon,
         description=spec.description,

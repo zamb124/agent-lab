@@ -6,22 +6,16 @@ import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import ValidationError
-
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClientError
 from core.context import clear_context, set_context
-from core.db.storage import SharedStorage
 from core.docs.assistant import (
     DOCS_ASSISTANT_BRANCH_ID,
     DOCS_ASSISTANT_EMBED_ID,
     DOCS_ASSISTANT_FLOW_ID,
-    DOCS_MANIFEST_STORAGE_KEY,
     DOCS_RAG_NAMESPACE_DESCRIPTION,
     DOCS_RAG_NAMESPACE_ID,
     DocsPage,
-    DocsRagManifest,
-    DocsRagManifestPage,
     docs_build_hash,
     load_llms_full_pages,
 )
@@ -31,6 +25,7 @@ from core.models.context_models import Context
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.i18n_models import Language
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.types import JsonObject
 from core.utils.background import run_with_log_context
 
 logger = get_logger(__name__)
@@ -126,21 +121,11 @@ async def ensure_docs_assistant_embed_config() -> EmbedConfig:
         clear_context()
 
 
-async def _load_manifest(storage: SharedStorage) -> DocsRagManifest:
-    raw = await storage.get(DOCS_MANIFEST_STORAGE_KEY)
-    if raw is None:
-        return DocsRagManifest()
-    try:
-        return DocsRagManifest.model_validate_json(raw)
-    except ValidationError as exc:
-        raise ValueError("docs assistant manifest has invalid schema") from exc
-
-
-async def _save_manifest(storage: SharedStorage, manifest: DocsRagManifest) -> None:
-    _ = await storage.set(
-        DOCS_MANIFEST_STORAGE_KEY,
-        manifest.model_dump_json(),
-    )
+def _indexed_content_hash(metadata: JsonObject) -> str | None:
+    content_hash = metadata.get("content_hash")
+    if isinstance(content_hash, str) and content_hash.strip() != "":
+        return content_hash
+    return None
 
 
 async def _delete_document_if_present(
@@ -161,68 +146,52 @@ async def _delete_document_if_present(
         )
 
 
-async def _sync_docs_rag_index(storage: SharedStorage, pages: list[DocsPage]) -> None:
+async def _sync_docs_rag_index(rag_client: RagClient, pages: list[DocsPage]) -> None:
     _ = await _set_system_context(session_id="docs_assistant_rag_bootstrap")
     try:
-        client = RagClient()
+        client = rag_client
         _ = await client.create_namespace(
             DOCS_RAG_NAMESPACE_ID,
             description=DOCS_RAG_NAMESPACE_DESCRIPTION,
         )
         build_hash = docs_build_hash(pages)
-        manifest = await _load_manifest(storage)
-        manifest_pages = dict(manifest.pages)
-
+        documents = await client.list_documents(DOCS_RAG_NAMESPACE_ID)
+        indexed_hashes = {
+            document.document_id: content_hash
+            for document in documents
+            if (content_hash := _indexed_content_hash(document.metadata)) is not None
+        }
         current_ids = {page.document_id for page in pages}
-        removed_ids = sorted(set(manifest_pages) - current_ids)
-        for canonical_id in removed_ids:
-            previous = manifest_pages[canonical_id]
+        removed_ids = sorted(set(indexed_hashes) - current_ids)
+        for document_id in removed_ids:
             await _delete_document_if_present(
                 client,
                 namespace_id=DOCS_RAG_NAMESPACE_ID,
-                document_id=previous.provider_document_id,
+                document_id=document_id,
             )
-            del manifest_pages[canonical_id]
 
         indexed_count = 0
         skipped_count = 0
         for page in pages:
-            previous = manifest_pages.get(page.document_id)
-            if (
-                previous is not None
-                and previous.content_hash == page.content_hash
-                and previous.provider_document_id
-            ):
+            previous_hash = indexed_hashes.get(page.document_id)
+            if previous_hash == page.content_hash:
                 skipped_count += 1
                 continue
-
-            await _delete_document_if_present(
-                client,
-                namespace_id=DOCS_RAG_NAMESPACE_ID,
-                document_id=previous.provider_document_id if previous is not None else None,
-            )
-            ingested = await client.ingest_text(
+            if previous_hash is not None:
+                await _delete_document_if_present(
+                    client,
+                    namespace_id=DOCS_RAG_NAMESPACE_ID,
+                    document_id=page.document_id,
+                )
+            _ = await client.ingest_text(
                 DOCS_RAG_NAMESPACE_ID,
                 page.text_for_rag,
                 document_name=page.title,
                 metadata=page.metadata(build_hash=build_hash),
                 document_id=page.document_id,
             )
-            manifest_pages[page.document_id] = DocsRagManifestPage(
-                content_hash=page.content_hash,
-                provider_document_id=ingested.document_id,
-                language=page.language,
-                source_url=page.source_url,
-                page_title=page.title,
-                updated_at=datetime.now(timezone.utc),
-            )
             indexed_count += 1
 
-        manifest.build_hash = build_hash
-        manifest.updated_at = datetime.now(timezone.utc)
-        manifest.namespace_id = DOCS_RAG_NAMESPACE_ID
-        manifest.pages = manifest_pages
-        await _save_manifest(storage, manifest)
         logger.info(
             "docs_assistant_rag_synced",
             namespace_id=DOCS_RAG_NAMESPACE_ID,
@@ -236,8 +205,8 @@ async def _sync_docs_rag_index(storage: SharedStorage, pages: list[DocsPage]) ->
 
 
 async def ensure_docs_assistant_ready(
-    storage: SharedStorage,
     *,
+    rag_client: RagClient,
     project_root: Path,
 ) -> None:
     _ = await ensure_docs_assistant_embed_config()
@@ -249,19 +218,19 @@ async def ensure_docs_assistant_ready(
         )
         return
     try:
-        await _sync_docs_rag_index(storage, pages)
+        await _sync_docs_rag_index(rag_client, pages)
     except Exception:
         logger.exception("docs_assistant_rag_sync_failed")
 
 
 def schedule_docs_assistant_bootstrap(
-    storage: SharedStorage,
     *,
+    rag_client: RagClient,
     project_root: Path,
 ) -> None:
     global _bootstrap_task
     _bootstrap_task = run_with_log_context(
-        ensure_docs_assistant_ready(storage, project_root=project_root),
+        ensure_docs_assistant_ready(rag_client=rag_client, project_root=project_root),
         name="frontend.docs_assistant_bootstrap",
         background_kind="startup",
     )

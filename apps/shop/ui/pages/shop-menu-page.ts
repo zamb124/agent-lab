@@ -10,6 +10,7 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buildShopProductFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import type { ProductDraft } from '../modals/shop-product-modal.js';
@@ -27,6 +28,12 @@ import { shopHeadRow } from '../components/shop-page-head.js';
 import type { ShopHeadRow } from '../components/shop-page-head.js';
 
 const PRODUCT_MIME = 'application/x-shop-product-id';
+
+function uploadedFileId(value: unknown): string | null {
+    if (!isPlainRecord(value)) return null;
+    const fileId = value.file_id;
+    return typeof fileId === 'string' && fileId.length > 0 ? fileId : null;
+}
 
 interface CategoryRow {
     shop_category_id: string;
@@ -103,6 +110,20 @@ function _eventString(event: CustomEvent<{ value?: unknown }>): string {
 function _stringList(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
     return value.filter((item): item is string => typeof item === 'string');
+}
+
+function _requireStringList(value: unknown, label: string): string[] {
+    if (!Array.isArray(value)) {
+        throw new Error(`ShopMenuPage: ${label} must be a list`);
+    }
+    const items: string[] = [];
+    for (const entry of value) {
+        if (typeof entry !== 'string') {
+            throw new Error(`ShopMenuPage: ${label} must be strings`);
+        }
+        items.push(entry);
+    }
+    return items;
 }
 
 function _nutrition(value: unknown): MenuImportNutrition {
@@ -212,7 +233,7 @@ export class ShopMenuPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; height: 100%; overflow-y: auto; }
-            .wrap { padding: var(--space-5) var(--space-6) var(--space-10); }
+            .wrap { padding: var(--island-page-inset); }
 
             .head-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 
@@ -362,6 +383,30 @@ export class ShopMenuPage extends PlatformPage {
             .import-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--space-2); }
             .import-nutri { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
             .import-note { color: var(--warning); font-size: var(--text-xs); line-height: 1.4; }
+            .import-saving { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; }
+            .import-upload-line {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                margin-top: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--accent) 14%, transparent);
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                line-height: 1.4;
+            }
+            .import-error {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
             .import-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             button.bchip { cursor: pointer; font: inherit; }
             button.bchip.on {
@@ -741,7 +786,10 @@ export class ShopMenuPage extends PlatformPage {
     }
 
     private async _startImport(event: Event) {
-        const input = event.target as HTMLInputElement;
+        const input = event.target;
+        if (!(input instanceof HTMLInputElement)) {
+            throw new Error('ShopMenuPage: menu file input required');
+        }
         const selected = input.files;
         if (selected === null || selected.length === 0) return;
         const fileIds: string[] = [];
@@ -750,13 +798,12 @@ export class ShopMenuPage extends PlatformPage {
                 file,
                 spec: buildShopProductFileCreateSpecJson({ shopId: this.shopId }),
             });
-            if (uploaded === null || typeof uploaded !== 'object' || !('file_id' in uploaded)) {
+            const fileId = uploadedFileId(uploaded);
+            if (fileId === null) {
                 input.value = '';
-                return;
-            }
-            const fileId = (uploaded as { file_id?: unknown }).file_id;
-            if (typeof fileId !== 'string' || fileId === '') {
-                input.value = '';
+                if (this._menuUploadFailure() === null) {
+                    throw new Error('ShopMenuPage: menu upload failure message required');
+                }
                 return;
             }
             fileIds.push(fileId);
@@ -764,6 +811,107 @@ export class ShopMenuPage extends PlatformPage {
         input.value = '';
         const started = await this._importStartOp.run({ shop_id: this.shopId, file_ids: fileIds });
         if (started !== null) await this._refreshImport();
+    }
+
+    private _uploadSpec(): Record<string, unknown> | null {
+        const request = this._uploadOp.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        const specText = request.payload.spec;
+        if (typeof specText !== 'string' || specText.length === 0) return null;
+        const parsed: unknown = JSON.parse(specText);
+        if (!isPlainRecord(parsed)) {
+            throw new Error('ShopMenuPage: upload spec must be an object');
+        }
+        return parsed;
+    }
+
+    private _isMenuUpload(spec: Record<string, unknown>): boolean {
+        if (spec.source_kind !== 'product') return false;
+        const sourceRef = spec.source_ref;
+        if (!isPlainRecord(sourceRef) || sourceRef.shop_id !== this.shopId) return false;
+        return !('product_id' in sourceRef);
+    }
+
+    private _menuUploadBusy(): boolean {
+        if (this._uploadOp.busy !== true) return false;
+        const spec = this._uploadSpec();
+        return spec !== null && this._isMenuUpload(spec);
+    }
+
+    private _menuUploadFailure(): string | null {
+        if (this._uploadOp.busy) return null;
+        const message = this._uploadOp.error;
+        if (message === null) return null;
+        const spec = this._uploadSpec();
+        if (spec === null || !this._isMenuUpload(spec)) return null;
+        if (message.length === 0) {
+            throw new Error('ShopMenuPage: menu upload failure message required');
+        }
+        return message;
+    }
+
+    private _importRequestPayload(): Record<string, unknown> | null {
+        const request = this._importUpdateOp.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        return request.payload;
+    }
+
+    private _pendingImportItem(item: MenuImportItemRow): MenuImportItemRow | null {
+        if (this._importUpdateOp.busy !== true) return null;
+        const payload = this._importRequestPayload();
+        if (payload === null || payload.item_id !== item.item_id) return null;
+        if (typeof payload.name !== 'string' || payload.name.length === 0) {
+            throw new Error('ShopMenuPage: import item name required');
+        }
+        if (typeof payload.section_name !== 'string' || typeof payload.description !== 'string' || typeof payload.portion !== 'string') {
+            throw new Error('ShopMenuPage: import item text required');
+        }
+        if (typeof payload.price_minor !== 'number' || typeof payload.nutrition_is_per_100g !== 'boolean') {
+            throw new Error('ShopMenuPage: import item price required');
+        }
+        const photo = payload.photo_file_id;
+        if (photo !== null && typeof photo !== 'string') {
+            throw new Error('ShopMenuPage: import item photo required');
+        }
+        return {
+            ...item,
+            section_name: payload.section_name,
+            name: payload.name,
+            description: payload.description,
+            price_minor: payload.price_minor,
+            portion: payload.portion,
+            nutrition: _nutrition(payload.nutrition),
+            nutrition_is_per_100g: payload.nutrition_is_per_100g,
+            ingredients: _requireStringList(payload.ingredients, 'ingredients'),
+            allergens: _requireStringList(payload.allergens, 'allergens'),
+            photo_file_id: photo,
+        };
+    }
+
+    private _importUpdateError(itemId: string): string | null {
+        if (this._importUpdateOp.busy) return null;
+        const message = this._importUpdateOp.error;
+        if (message === null) return null;
+        const payload = this._importRequestPayload();
+        if (payload === null || payload.item_id !== itemId) return null;
+        if (message.length === 0) {
+            throw new Error('ShopMenuPage: import item failure message required');
+        }
+        return message;
+    }
+
+    private _importStartError(): string | null {
+        if (this._importStartOp.busy) return null;
+        const message = this._importStartOp.error;
+        if (message === null) return null;
+        const request = this._importStartOp.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload) || request.payload.shop_id !== this.shopId) {
+            return null;
+        }
+        if (message.length === 0) {
+            throw new Error('ShopMenuPage: import start failure message required');
+        }
+        return message;
     }
 
     private async _saveImportItem(item: MenuImportItemRow, patch: Partial<MenuImportItemRow>) {
@@ -846,20 +994,27 @@ export class ShopMenuPage extends PlatformPage {
     }
 
     private _renderImportItem(item: MenuImportItemRow) {
-        const price = (item.price_minor / 100).toString();
-        const nutrition = item.nutrition;
+        const shown = this._pendingImportItem(item) ?? item;
+        const saving = shown !== item;
+        const failure = this._importUpdateError(item.item_id);
+        const price = (shown.price_minor / 100).toString();
+        const nutrition = shown.nutrition;
         return html`
             <article class="import-card">
                 <div class="import-photo">
-                    ${item.photo_file_id !== null
-                        ? html`<img src="/shop/api/v1/files/download/${item.photo_file_id}?v=lg" alt="">`
+                    ${shown.photo_file_id !== null
+                        ? html`<img src="/shop/api/v1/files/download/${shown.photo_file_id}?v=lg" alt="">`
                         : html`<span class="import-photo-empty"><platform-icon name="image" size="28"></platform-icon></span>`}
-                    ${item.matched_product_id !== null
+                    ${shown.matched_product_id !== null
                         ? html`<span class="import-flag">${this.t('menu.import_already')}</span>`
                         : nothing}
                 </div>
                 <div class="import-body">
-                    <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.field_name')} .value=${item.name}
+                    ${saving ? html`<div class="import-saving">${this.t('menu.import_saving')}</div>` : nothing}
+                    ${failure !== null
+                        ? html`<div class="import-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                        : nothing}
+                    <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.field_name')} .value=${shown.name}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => {
                             const name = _eventString(event);
                             if (name !== '') void this._saveImportItem(item, { name });
@@ -871,21 +1026,21 @@ export class ShopMenuPage extends PlatformPage {
                                 if (!Number.isFinite(major) || major < 0) return;
                                 void this._saveImportItem(item, { price_minor: Math.round(major * 100) });
                             }}></platform-field>
-                        <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.field_portion')} .value=${item.portion}
+                        <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.field_portion')} .value=${shown.portion}
                             @change=${(event: CustomEvent<{ value?: unknown }>) => {
                                 void this._saveImportItem(item, { portion: _eventString(event) });
                             }}></platform-field>
                     </div>
-                    <platform-field type="text" mode="edit" pill-density="compact" label=${this.t('menu.field_description')} .value=${item.description}
+                    <platform-field type="text" mode="edit" pill-density="compact" label=${this.t('menu.field_description')} .value=${shown.description}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => {
                             void this._saveImportItem(item, { description: _eventString(event) });
                         }}></platform-field>
-                    <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.import_section')} .value=${item.section_name}
+                    <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.import_section')} .value=${shown.section_name}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => {
                             void this._saveImportItem(item, { section_name: _eventString(event) });
                         }}></platform-field>
                     <platform-field type="array" mode="edit" pill-density="compact" label=${this.t('menu.field_ingredients')}
-                        .value=${item.ingredients}
+                        .value=${shown.ingredients}
                         .config=${{ preserve_case: true }}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => {
                             const value = event.detail.value;
@@ -897,7 +1052,7 @@ export class ShopMenuPage extends PlatformPage {
                     <div class="sec-title">${this.t('menu.field_allergens')}</div>
                     <div class="badges">
                         ${IMPORT_ALLERGENS.map((code) => html`
-                            <button type="button" class="bchip ${item.allergens.includes(code) ? 'on' : ''}"
+                            <button type="button" class="bchip ${shown.allergens.includes(code) ? 'on' : ''}"
                                 @click=${() => {
                                     const allergens = item.allergens.includes(code)
                                         ? item.allergens.filter((entry) => entry !== code)
@@ -906,7 +1061,7 @@ export class ShopMenuPage extends PlatformPage {
                                 }}>${this._allergenLabel(code)}</button>`)}
                     </div>
                     <div class="sec-title">${this.t('menu.nutrition_title')}</div>
-                    ${item.nutrition_is_per_100g
+                        ${shown.nutrition_is_per_100g
                         ? html`<div class="import-note">${this.t('menu.import_nutrition_per_100')}</div>`
                         : nothing}
                     <div class="import-nutri">
@@ -952,13 +1107,22 @@ export class ShopMenuPage extends PlatformPage {
         const draft = this._importDraft();
         const parsing = draft !== null && draft.status === 'parsing';
         const failed = draft !== null && draft.status === 'failed';
+        const startError = this._importStartError();
+        const uploadError = this._menuUploadFailure();
+        const uploading = this._menuUploadBusy();
         return html`
             <div class="panel">
                 <div class="panel-title">${this.t('menu.import_button')}</div>
                 <div class="panel-hint">${this.t('menu.import_capabilities')}</div>
                 <div class="panel-actions">
-                    <platform-button density="compact" variant="accent" ?loading=${this._uploadOp.busy || this._importStartOp.busy || parsing}
-                        @click=${() => this.renderRoot.querySelector<HTMLInputElement>('#menu-import-files')?.click()}>
+                    <platform-button density="compact" variant="accent" ?loading=${uploading || this._importStartOp.busy || parsing}
+                        @click=${() => {
+                            const input = this.renderRoot.querySelector('#menu-import-files');
+                            if (!(input instanceof HTMLInputElement)) {
+                                throw new Error('ShopMenuPage: menu file input required');
+                            }
+                            input.click();
+                        }}>
                         ${this.t('menu.import_start')}
                     </platform-button>
                     <input id="menu-import-files" type="file" multiple
@@ -971,8 +1135,16 @@ export class ShopMenuPage extends PlatformPage {
                             @click=${() => this._discardImport(null)}>${this.t('menu.import_discard_all')}</platform-button>
                     ` : nothing}
                     <platform-button density="compact" variant="secondary" @click=${() => { this._importOpen = false; }}>${this.t('menu.import_close')}</platform-button>
-                </div>
-                ${parsing ? html`<div class="panel-hint">${this.t('menu.import_parsing')}</div>` : nothing}
+                    </div>
+                    ${uploading ? html`<div class="import-upload-line">${this.t('menu.import_uploading')}</div>` : nothing}
+                    ${uploadError !== null
+                        ? html`<div class="import-error" role="alert" data-menu-upload-error><platform-icon name="alert-circle" size="16"></platform-icon><span>${uploadError}</span></div>`
+                        : nothing}
+                    ${this._importStartOp.busy ? html`<div class="import-upload-line">${this.t('menu.import_starting')}</div>` : nothing}
+                    ${startError !== null
+                        ? html`<div class="import-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${startError}</span></div>`
+                        : nothing}
+                    ${parsing ? html`<div class="panel-hint">${this.t('menu.import_parsing')}</div>` : nothing}
                 ${failed ? html`<div class="panel-hint">${draft.failure_reason === 'menu_unreadable' ? this.t('menu.import_failed') : draft.failure_reason}</div>` : nothing}
                 ${draft !== null && draft.status === 'ready' && draft.items.length === 0
                     ? html`<div class="panel-hint">${this.t('menu.import_empty_draft')}</div>`

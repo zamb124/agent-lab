@@ -45,7 +45,7 @@ async def infer_unique_llm_context_resource_key_from_merged_maps(
     for key, ref_raw in merged.items():
         ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
         if ref.is_inline:
-            if ref.type == ResourceType.LLM_CONTEXT:
+            if ref.resource_type == ResourceType.LLM_CONTEXT:
                 context_keys.append(key)
             continue
         resource_id = ref.resource_id
@@ -54,7 +54,7 @@ async def infer_unique_llm_context_resource_key_from_merged_maps(
         definition = await ResourceDefinition.get(
             ResourceDefinition.resource_row_id_for_active_company(resource_id)
         )
-        if definition is not None and definition.type == ResourceType.LLM_CONTEXT:
+        if definition is not None and definition.resource_type == ResourceType.LLM_CONTEXT:
             context_keys.append(key)
     if len(context_keys) != 1:
         return None
@@ -90,8 +90,10 @@ async def resolve_llm_context_resource_patch(
     ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
 
     if ref.is_inline:
-        if ref.type != ResourceType.LLM_CONTEXT:
-            raise ValueError(f"Resource '{key}': expected type llm_context, got {ref.type!r}")
+        if ref.resource_type != ResourceType.LLM_CONTEXT:
+            raise ValueError(
+                f"Resource '{key}': expected resource_type llm_context, got {ref.resource_type!r}"
+            )
         if ref.config is None:
             raise ValueError(f"Resource '{key}': inline LLM context without config")
         return LLMContextPatch.model_validate(ref.config)
@@ -104,9 +106,9 @@ async def resolve_llm_context_resource_patch(
     )
     if definition is None:
         raise ValueError(f"Shared resource '{resource_id}' not found in the database")
-    if definition.type != ResourceType.LLM_CONTEXT:
+    if definition.resource_type != ResourceType.LLM_CONTEXT:
         raise ValueError(
-            f"Resource '{key}': shared '{resource_id}' is not LLM context, got {definition.type!r}"
+            f"Resource '{key}': shared '{resource_id}' is not LLM context, got {definition.resource_type!r}"
         )
     merged_config = definition.config
     if ref.config:

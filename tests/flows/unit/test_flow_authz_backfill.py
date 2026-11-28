@@ -31,7 +31,7 @@ async def test_flow_kv_is_in_flows_table_not_storage_prefix_scan(
         permission=[],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): return state",
             }
         },

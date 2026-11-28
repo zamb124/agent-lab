@@ -14,6 +14,8 @@ from apps.flows.src.runtime.llm_context_rag import (
 from apps.flows.src.state import ExecutionState
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -57,7 +59,7 @@ async def _shared_resource(
     _ = await ResourceDefinition.set(
         ResourceDefinition(
             resource_id=resource_id,
-            type=resource_type,
+            resource_type=resource_type,
             config=config,
             permission=permission if permission is not None else [],
         )
@@ -85,7 +87,7 @@ async def test_resolves_inline_rag_resource_with_state_templates(
     binds = await resolve_rag_resource_binds_for_runtime(
         flow_resources={
             "kb": {
-                "type": "rag",
+                "resource_type": "rag",
                 "config": {
                     "namespace": "@state:rag_namespace_id",
                     "default_top_k": 8,
@@ -108,7 +110,7 @@ async def test_resolves_inline_rag_resource_with_state_templates(
 async def test_non_rag_resources_are_ignored_and_empty_registry_is_none(di) -> None:
     binds = await resolve_rag_resource_binds_for_runtime(
         flow_resources={
-            "ctx": {"type": "llm_context", "config": {"profile": "agent"}},
+            "ctx": {"resource_type": "llm_context", "config": {"profile": "agent"}},
         },
         skill_resources=None,
         node_resources_raw={},
@@ -118,6 +120,7 @@ async def test_non_rag_resources_are_ignored_and_empty_registry_is_none(di) -> N
         flow_resources={},
         skill_resources=None,
         node_resources_raw={},
+        rag_client=RagClient(ServiceClient()),
         authz=di.authz_service,
     )
 
@@ -218,7 +221,7 @@ async def test_shared_non_rag_resource_is_ignored(di, unique_id) -> None:
 @pytest.mark.asyncio
 async def test_inline_rag_resource_without_config_is_rejected() -> None:
     bad_ref = ResourceReference.model_construct(
-        type=ResourceType.RAG,
+        resource_type=ResourceType.RAG,
         resource_id=None,
         config=None,
         name=None,
@@ -270,16 +273,19 @@ async def test_rag_context_registry_uses_all_merged_rag_resources(
 ) -> None:
     state = await _company_visible_rag_state(di, unique_id)
     merged = {
-        "flow_resources": {"kb": {"type": "rag", "config": {"namespace": "flow-kb"}}},
-        "skill_resources": {"skill_kb": {"type": "rag", "config": {"namespace": "skill-kb"}}},
-        "node_resources_raw": {"node_kb": {"type": "rag", "config": {"namespace": "node-kb"}}},
+        "flow_resources": {"kb": {"resource_type": "rag", "config": {"namespace": "flow-kb"}}},
+        "skill_resources": {"skill_kb": {"resource_type": "rag", "config": {"namespace": "skill-kb"}}},
+        "node_resources_raw": {"node_kb": {"resource_type": "rag", "config": {"namespace": "node-kb"}}},
     }
 
     binds = await resolve_rag_resource_binds_for_runtime(
         **merged, state=state, authz=di.authz_service
     )
     registry = await resolve_rag_context_source_registry_for_runtime(
-        **merged, state=state, authz=di.authz_service
+        **merged,
+        state=state,
+        rag_client=RagClient(ServiceClient()),
+        authz=di.authz_service,
     )
 
     assert [(key, bind.namespace) for key, bind in binds.items()] == [
@@ -301,7 +307,7 @@ async def test_resolve_ensures_namespace_via_namespace_service(
     binds = await resolve_rag_resource_binds_for_runtime(
         flow_resources={
             "kb": {
-                "type": "rag",
+                "resource_type": "rag",
                 "config": {
                     "namespace": namespace,
                     "namespace_description": "Support docs",
@@ -354,7 +360,7 @@ async def test_inline_rag_permission_denied_when_groups_missing(
             await resolve_rag_resource_binds_for_runtime(
                 flow_resources={
                     "kb": {
-                        "type": "rag",
+                        "resource_type": "rag",
                         "permission": ["managers"],
                         "config": {"namespace": "kb-private"},
                     }
@@ -444,7 +450,7 @@ async def test_empty_permission_requires_company_member(
     binds = await resolve_rag_resource_binds_for_runtime(
         flow_resources={
             "kb": {
-                "type": "rag",
+                "resource_type": "rag",
                 "permission": [],
                 "config": {"namespace": "kb-open"},
             }

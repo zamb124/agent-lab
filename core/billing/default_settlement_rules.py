@@ -20,7 +20,7 @@
 
 Категория биллинга tool не используется: вызовы инструментов не тарифицируются.
 
-OpenRouter: при platform.llm.provider_reported_cost и billing.usd_to_rub_rate на span пишется
+OpenRouter: при platform.llm.provider_reported_cost на span пишется
 platform.billing.settlement_quantity_rub; правило llm_openrouter_usd_to_rub (first_win, приоритет 5)
 считает quantity в рублях по resource billing:rub (1 ₽ за единицу quantity).
 """

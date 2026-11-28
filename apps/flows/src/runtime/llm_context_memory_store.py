@@ -31,16 +31,16 @@ class RAGLLMContextMemoryStore:
         self,
         *,
         rag_provider: BaseRAGProvider,
+        rag_client: RagClient,
         namespace_service: NamespaceService | None = None,
         namespace_id: str | None = None,
         provider: str = "pgvector",
-        rag_client: RagClient | None = None,
     ) -> None:
         self.rag_provider: BaseRAGProvider = rag_provider
         self.namespace_service: NamespaceService | None = namespace_service
         self.namespace_id: str | None = namespace_id
         self.provider: str = provider
-        self.rag_client: RagClient = rag_client if rag_client is not None else RagClient()
+        self.rag_client: RagClient = rag_client
 
     async def write_episode(self, episode: LLMContextMemoryEpisode) -> str:
         company_id = _active_company_id()

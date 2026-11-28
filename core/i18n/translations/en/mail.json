@@ -14,6 +14,7 @@
   "account_label": "Mailbox",
   "folders_section": "Folders",
   "folder_reorder_hint": "Drag to reorder folders",
+  "folders_reorder_pending": "Saving folder order...",
   "compose_new": "Compose",
   "back_to_list": "Back to list",
   "folder_inbox": "Inbox",

@@ -94,7 +94,7 @@ def test_unhinted_large_free_model_scores_above_router_fallback() -> None:
         supported_parameters=("tools",),
         is_free=True,
         free_reason="zero_price_catalog",
-        raw={"name": "Vendor 120B"},
+        payload={"name": "Vendor 120B"},
     )
     router_record = AIModelRecord(
         provider="openrouter",

@@ -62,7 +62,7 @@ export class OfficeExplorerNavRail extends PlatformElement {
                 font-weight: 600;
             }
             .item:disabled {
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
             .label {

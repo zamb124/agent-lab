@@ -49,6 +49,7 @@ def _make_service(
             ),
         ),
         port_override=recording_mail_port,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 

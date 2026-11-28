@@ -197,7 +197,6 @@ async def websocket_a2a(flow_id: str, websocket: WebSocket, di: Di) -> None:
         flow_factory=di.flow_factory,
         tool_registry=di.tool_registry,
         projection_service=di.a2a_task_projection_service,
-        shared_storage=di.shared_storage,
         channel_registry=di.channel_registry,
         mail_service=di.mail_service,
         flow_ui_share_service=di.flow_ui_share_service,

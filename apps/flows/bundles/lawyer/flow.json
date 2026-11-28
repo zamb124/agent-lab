@@ -14,7 +14,6 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "name": "ИИ-правовой аналитик РФ",
       "prompt": "prompts/main.md",
       "llm": {
@@ -33,7 +32,8 @@
         "pravo_catalog_search",
         "pravo_document_rag_search"
       ],
-      "output_key": "response"
+      "output_key": "response",
+      "node_type": "llm_node"
     }
   },
   "edges": [

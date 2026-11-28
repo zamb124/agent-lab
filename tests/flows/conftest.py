@@ -76,7 +76,7 @@ async def flow_with_permission(di, unique_id) -> AsyncIterator[str]:
         permission="managers",
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): state['response'] = 'Agent executed'; return state",
             }
         },
@@ -113,11 +113,11 @@ async def flow_with_skill_permission(di, unique_id) -> AsyncIterator[str]:
         permission=["users", "vip"],
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): state['response'] = 'Default skill'; return state",
             },
             "vip_main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state): state['response'] = 'VIP skill'; return state",
             },
         },

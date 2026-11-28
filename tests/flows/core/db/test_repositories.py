@@ -27,7 +27,7 @@ class TestNodeRepository:
 
         node = NodeConfig(
             node_id="test_node_repo",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Test Node",
             description="For testing",
             prompt="Test prompt",
@@ -56,7 +56,7 @@ class TestNodeRepository:
 
         node = NodeConfig(
             node_id="node_to_delete",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Delete Me",
         )
         await NodeConfig.set(node)
@@ -80,7 +80,7 @@ class TestFlowRepository:
             entry="main",
             nodes={
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "Test",
                     "next": None
                 }
@@ -106,7 +106,7 @@ class TestFlowRepository:
             "flow_id": flow_id,
             "name": "Dedup",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "Test", "next": None}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "next": None}},
         }
         await FlowConfig.create_version(FlowConfig.model_validate(base))
         try:

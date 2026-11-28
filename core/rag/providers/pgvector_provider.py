@@ -18,7 +18,6 @@ from core.config.llm_openai_compat import (
 )
 from core.config.models import RAGProviderConfig, YandexLLMProviderConfig
 from core.config.testing import is_testing
-from core.db.models.rag import VectorDocument
 from core.files.file_ref import FileRef
 from core.files.reader import FileReader, ReadFileArgs
 from core.files.reader.models import (
@@ -43,6 +42,7 @@ from core.rag.models import (
     RAGNamespace,
     RAGSearchOptions,
     RAGSearchResult,
+    VectorDocument,
 )
 from core.rag.rrf import reciprocal_rank_fusion
 from core.rag.ttl import ensure_ttl_seconds_in_metadata
@@ -304,7 +304,7 @@ def _rag_search_result_from_document(
         split=_split_from_metadata(metadata.get("split")),
         attributes=_search_attributes(metadata),
         score=score,
-        chunk_id=doc.id,
+        chunk_id=doc.vector_document_id,
         provenance=provenance,
     )
 
@@ -701,25 +701,18 @@ class PgVectorProvider(BaseRAGProvider):
             )
         )
 
-        try:
-            raw_embeddings = await self._embedding_client.generate_embeddings(chunks)
-            embeddings: list[list[float] | None] = list(raw_embeddings)
-            embedding_tokens = self._embedding_client.count_tokens(chunks)
-            embedding_model: str | None = self.embedding_model_name()
-            indexing_runtime["embedding"] = require_json_object(
-                self._embedding_client.runtime_snapshot(embedding_tokens=embedding_tokens),
-                "embedding runtime",
+        raw_embeddings = await self._embedding_client.generate_embeddings(chunks)
+        embeddings: list[list[float]] = list(raw_embeddings)
+        if len(embeddings) != len(chunks) or any(len(vector) == 0 for vector in embeddings):
+            raise RuntimeError(
+                f"embedding client returned {len(embeddings)} vectors for {len(chunks)} chunks"
             )
-        except Exception as exc:
-            logger.warning(
-                "rag.pgvector.embedding_unavailable",
-                document_name=document_name,
-                namespace_id=namespace_id,
-                error=str(exc),
-            )
-            embeddings = [None] * len(chunks)
-            embedding_model = None
-            indexing_runtime["embedding"] = {"pending": True, "error": str(exc)[:200]}
+        embedding_tokens = self._embedding_client.count_tokens(chunks)
+        embedding_model = self.embedding_model_name()
+        indexing_runtime["embedding"] = require_json_object(
+            self._embedding_client.runtime_snapshot(embedding_tokens=embedding_tokens),
+            "embedding runtime",
+        )
 
         company_id_value = metadata.get("company_id")
         if company_id_value is not None and not isinstance(company_id_value, str):
@@ -734,7 +727,7 @@ class PgVectorProvider(BaseRAGProvider):
             ).hex
             rows.append(
                 VectorDocument(
-                    id=chunk_row_id,
+                    vector_document_id=chunk_row_id,
                     namespace_id=namespace_id,
                     company_id=company_id_value,
                     document_id=document_id,
@@ -1044,7 +1037,7 @@ class PgVectorProvider(BaseRAGProvider):
             return results
 
         now = datetime.now(timezone.utc)
-        docs_by_chunk_id = {doc.id: doc for doc, _similarity_score in rows}
+        docs_by_chunk_id = {doc.vector_document_id: doc for doc, _similarity_score in rows}
         rescored: list[RAGSearchResult] = []
         for item in results:
             doc = docs_by_chunk_id[item.chunk_id]

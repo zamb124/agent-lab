@@ -40,6 +40,7 @@ from core.a2a import (
 )
 from core.a2a.task_projection import TaskProjectionEvent
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
@@ -518,8 +519,12 @@ class A2ATaskProjection(PlatformModel):
         task_state: int | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[Task], int]:
-        """Окно задач владельца и total того же фильтра, ORDER BY updated_at DESC. context_id is None и task_state is None не фильтруют."""
+    ) -> OffsetPage[A2ATaskProjection]:
+        """Окно задач владельца, ORDER BY updated_at DESC. total — число задач фильтра. context_id is None и task_state is None не фильтруют. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         query = A2ATaskProjection.objects.filter(
             company_id=company_id,
             owner_user_id=owner_user_id,
@@ -531,7 +536,12 @@ class A2ATaskProjection(PlatformModel):
             query = query.filter(task_state=TaskState.Name(task_state))
         total = await query.count()
         rows = await query.order_by("-updated_at").limit(limit).offset(offset).all()
-        return [task_from_row(row) for row in rows], total
+        return OffsetPage[A2ATaskProjection](
+            items=[A2ATaskProjection.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def tasks_for_context_and_total_by_updated_at_desc(
@@ -543,8 +553,12 @@ class A2ATaskProjection(PlatformModel):
         task_state: int | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[Task], int]:
-        """Окно одного уже разрешённого контекста и total, ORDER BY updated_at DESC. task_state is None не фильтрует."""
+    ) -> OffsetPage[A2ATaskProjection]:
+        """Окно одного уже разрешённого контекста, ORDER BY updated_at DESC. total — число задач фильтра. task_state is None не фильтрует. limit < 1 и offset < 0 — ValueError."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         query = A2ATaskProjection.objects.filter(
             company_id=company_id,
             flow_id=flow_id,
@@ -554,7 +568,12 @@ class A2ATaskProjection(PlatformModel):
             query = query.filter(task_state=TaskState.Name(task_state))
         total = await query.count()
         rows = await query.order_by("-updated_at").limit(limit).offset(offset).all()
-        return [task_from_row(row) for row in rows], total
+        return OffsetPage[A2ATaskProjection](
+            items=[A2ATaskProjection.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
 
     @classmethod
     async def rebuild_task(cls, *, company_id: str, task_id: str) -> Task:

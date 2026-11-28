@@ -27,6 +27,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.src.tools.code_tool import CodeTool
+from core.config import get_settings
 from core.errors import FrozenStateFieldError, ToolExecutionError
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
@@ -75,7 +76,8 @@ def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
         tool_registry=di.tool_registry,
         workflow_runtime=di.node_constructor.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen,
     )
 
 
@@ -130,7 +132,7 @@ async def _run_single_node_flow(
         nodes={node.node_id: node},
         edges=[],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory, billing_service=di.node_constructor.billing_service,
+        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
     )
     _ = await run_flow(di=di, flow=flow, state=state)
 
@@ -169,7 +171,7 @@ class TestCodeNodeFrozenFields:
 async def run(args, state):
     return {"task_id": "forged", "safe_marker": 1}
 """
-        node = _code_node(app, f"code_{unique_id}", {"type": "code", "code": code})
+        node = _code_node(app, f"code_{unique_id}", {"node_type": "code", "code": code})
         snap.current_nodes = [node.node_id]
         frozen_before = frozen_snapshot(snap)
 
@@ -194,7 +196,7 @@ async def run(args, state):
         node = _code_node(
             app,
             f"code_{unique_id}",
-            {"type": "code", "code": code, "output_mapping": {"x": "session_id"}},
+            {"node_type": "code", "code": code, "output_mapping": {"x": "session_id"}},
         )
         snap.current_nodes = [node.node_id]
         frozen_before = frozen_snapshot(snap)
@@ -231,7 +233,7 @@ class TestLlmNodeStructuredOutputFrozenFields:
             app,
             f"llm_{unique_id}",
             {
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Extract",
                 "structured_output": True,
                 "output_schema": {
@@ -268,7 +270,7 @@ class TestLlmNodeStructuredOutputFrozenFields:
             app,
             f"llm_{unique_id}",
             {
-                "type": NodeType.LLM_NODE.value,
+                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Out",
                 "structured_output": True,
                 "output_schema": {
@@ -334,7 +336,7 @@ async def run(args, state):
 
         node_config = NodeConfig(
             node_id=f"agent_{unique_id}",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Parallel frozen test",
             description="",
             prompt="Call tools.",
@@ -348,8 +350,8 @@ async def run(args, state):
             tools=[t_a, t_b],
             llm=None,
             prompt="Call tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)
 
@@ -403,7 +405,7 @@ async def run(args, state):
 
         node_config = NodeConfig(
             node_id=f"agent_{unique_id}",
-            type=NodeType.LLM_NODE,
+            node_type=NodeType.LLM_NODE,
             name="Parallel evil test",
             description="",
             prompt="Tools.",
@@ -417,8 +419,8 @@ async def run(args, state):
             tools=[t_ok, t_evil],
             llm=None,
             prompt="Tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, billing_service=di.node_constructor.billing_service,
-        )
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+        image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)
 

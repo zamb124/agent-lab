@@ -4,7 +4,8 @@ import { importMapsPlugin } from '@web/dev-server-import-maps';
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { nodeResolvePlugin } from '@web/dev-server';
 import type { Middleware } from '@web/dev-server-core';
-import { playwrightLauncher } from '@web/test-runner-playwright';
+import type { TestRunnerPlugin } from '@web/test-runner-core';
+import { playwrightLauncher, PlaywrightLauncher } from '@web/test-runner-playwright';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { browserTestDevMiddleware } from './web-test-runner.middleware.ts';
@@ -105,6 +106,37 @@ export default {
             },
         }),
         tsNodeResolvePlugin,
+        {
+            name: 'review-screenshot',
+            executeCommand: async ({ command, payload, session }) => {
+                if (command !== 'review-screenshot') return undefined;
+                if (typeof payload !== 'object' || payload === null) {
+                    throw new Error('review-screenshot: path required');
+                }
+                if (!('path' in payload) || typeof payload.path !== 'string' || payload.path.length === 0) {
+                    throw new Error('review-screenshot: path required');
+                }
+                if (!(session.browser instanceof PlaywrightLauncher)) {
+                    throw new Error('review-screenshot: playwright page required');
+                }
+                const page = session.browser.getPage(session.id);
+                if (
+                    'x' in payload && 'y' in payload && 'width' in payload && 'height' in payload
+                    && typeof payload.x === 'number'
+                    && typeof payload.y === 'number'
+                    && typeof payload.width === 'number'
+                    && typeof payload.height === 'number'
+                ) {
+                    await page.screenshot({
+                        path: payload.path,
+                        clip: { x: payload.x, y: payload.y, width: payload.width, height: payload.height },
+                    });
+                } else {
+                    await page.screenshot({ path: payload.path });
+                }
+                return payload.path;
+            },
+        } satisfies TestRunnerPlugin,
     ],
     browsers: [
         playwrightLauncher({

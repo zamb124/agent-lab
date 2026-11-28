@@ -95,11 +95,11 @@ class NamespaceTemplateService:
         item: NamespaceTemplateType,
         is_system: bool,
     ) -> EntityType:
-        row = await EntityType.query_by_company_namespace_and_type_id(
+        row = await EntityType.by_company_namespace_and_type_id(
             company_id=company_id,
             namespace=target_namespace,
             type_id=item.type_id,
-        ).get_or_none()
+        )
         if row is None:
             entity_type = EntityType(
                 type_id=item.type_id,
@@ -123,11 +123,11 @@ class NamespaceTemplateService:
             try:
                 return await EntityType.create(entity_type)
             except UniqueViolationError:
-                raced = await EntityType.query_by_company_namespace_and_type_id(
+                raced = await EntityType.by_company_namespace_and_type_id(
                     company_id=company_id,
                     namespace=target_namespace,
                     type_id=item.type_id,
-                ).get_or_none()
+                )
                 if raced is None:
                     raise
                 row = raced
@@ -152,11 +152,11 @@ class NamespaceTemplateService:
                 "is_voice_target": item.is_voice_target,
             },
         )
-        refreshed = await EntityType.query_by_company_namespace_and_type_id(
+        refreshed = await EntityType.by_company_namespace_and_type_id(
             company_id=company_id,
             namespace=target_namespace,
             type_id=item.type_id,
-        ).get_or_none()
+        )
         if refreshed is None:
             raise ValueError(
                 f"EntityType {item.type_id!r} not found after update_metadata in namespace {target_namespace!r}"
@@ -172,11 +172,11 @@ class NamespaceTemplateService:
             raise ValueError("namespace_name is required")
         company_id = self._get_company_id()
         for tid in (NOTE_ROOT_ENTITY_TYPE_ID, TASK_ROOT_ENTITY_TYPE_ID):
-            row = await EntityType.query_by_company_namespace_and_type_id(
+            row = await EntityType.by_company_namespace_and_type_id(
                 company_id=company_id,
                 namespace=name,
                 type_id=tid,
-            ).get_or_none()
+            )
             if row is not None:
                 continue
             _ = await EntityType.ensure_in_namespace(
@@ -192,11 +192,11 @@ class NamespaceTemplateService:
         target_namespace: str,
         company_id: str,
     ) -> None:
-        row = await EntityType.query_by_company_namespace_and_type_id(
+        row = await EntityType.by_company_namespace_and_type_id(
             company_id=company_id,
             namespace=target_namespace,
             type_id=type_id,
-        ).get_or_none()
+        )
         if row is not None:
             return
         source_ns: str | None = None
@@ -228,11 +228,11 @@ class NamespaceTemplateService:
         if target_namespace == "default":
             return
         for tid in sorted(ENTITY_TYPES_CLONED_INTO_NEW_NAMESPACE):
-            existing = await EntityType.query_by_company_namespace_and_type_id(
+            existing = await EntityType.by_company_namespace_and_type_id(
                 company_id=company_id,
                 namespace=target_namespace,
                 type_id=tid,
-            ).get_or_none()
+            )
             if existing is not None:
                 continue
             _ = await EntityType.ensure_in_namespace(

@@ -15,8 +15,8 @@ from core.types import JsonObject, parse_json_object, require_json_object
 class SyncMessageContent(PlatformModel):
     """Строка ``sync_message_contents``, алиас ``sync``, ``__global_model__``.
 
-    Первичный ключ в базе — ``id`` (BIGSERIAL). Поле модели — ``content_id``.
-    Колонка порядка — ``order``, поле модели — ``order_index``.
+    Первичный ключ — ``content_id``. Порядок строки — ``order_index``.
+    Тип блока — ``content_type``, тело — ``payload``.
     Ответ API — ``MessageContentModel``, не эта строка.
     """
 
@@ -31,10 +31,10 @@ class SyncMessageContent(PlatformModel):
         ]
 
     message_id: str = DbField(max_length=64)
-    type: str = DbField(max_length=64)
-    order_index: int = DbField(db_column="order", db_type="INTEGER")
-    data: JsonObject = DbField(db_type="JSONB")
-    content_id: int | None = DbField(default=None, db_pk=True, db_column="id")
+    content_type: str = DbField(max_length=64)
+    order_index: int = DbField(db_type="INTEGER")
+    payload: JsonObject = DbField(db_type="JSONB")
+    content_id: int | None = DbField(default=None, db_pk=True)
 
     @classmethod
     async def content_models_by_order_index_and_content_id_asc(cls, message_id: str) -> list[MessageContentModel]:
@@ -45,11 +45,11 @@ class SyncMessageContent(PlatformModel):
         return [_content_model(row) for row in rows]
 
 def _content_model(row: SyncMessageContent) -> MessageContentModel:
-    raw_data = row.data
-    if isinstance(raw_data, str):
-        data = parse_json_object(raw_data, "message content")
+    raw_body = row.payload
+    if isinstance(raw_body, str):
+        body = parse_json_object(raw_body, "message content")
     else:
-        data = require_json_object(raw_data, "message content")
+        body = require_json_object(raw_body, "message content")
     return MessageContentModel.model_validate(
-        {"type": row.type, "data": data, "order": row.order_index}
+        {"type": row.content_type, "data": body, "order": row.order_index}
     )

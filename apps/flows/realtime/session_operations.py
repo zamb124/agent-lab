@@ -27,18 +27,12 @@ async def op_flows_sessions_list(
 ) -> OffsetPage[SessionConfig]:
     _ = user
     _ = await require_company_member(di)
-    sessions, total = await di.workflow_runtime.search_sessions(
+    return await di.workflow_runtime.search_sessions(
         user_id=payload.user_id,
         flow_id=payload.flow_id,
         branch_id=payload.branch_id,
         date_from=payload.date_from,
         date_to=payload.date_to,
-        limit=payload.limit,
-        offset=payload.offset,
-    )
-    return OffsetPage[SessionConfig](
-        items=sessions,
-        total=total,
         limit=payload.limit,
         offset=payload.offset,
     )

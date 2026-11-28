@@ -17,9 +17,9 @@ from apps.office.models.api import (
     OfficeCatalogSemanticSearchResponse,
 )
 from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClientError
-from core.config import get_settings
 from core.context import get_context
 from core.documents.catalog import DocumentCatalog
 from core.files.models import FileRecord
@@ -453,7 +453,9 @@ class OfficeCatalogRagIndexService:
             rag_namespace_id=rag_namespace_id,
             include_subcatalogs=catalog.rag_index_include_subcatalogs,
             search_options=self.catalog_search_options_model(catalog),
-            platform_defaults=resolve_platform_search_options(settings=get_settings()),
+            platform_defaults=resolve_platform_search_options(
+                document_indexing=require_ai_platform().rag.document_indexing
+            ),
             totals=totals,
             rag_index_updated_at=catalog.rag_index_updated_at,
         )
@@ -558,12 +560,11 @@ class OfficeCatalogRagIndexService:
             raise ValueError("No indexed catalogs to search")
 
         namespace_ids = [self.rag_namespace_id(searchable_id) for searchable_id in searchable_catalog_ids]
-        settings = get_settings()
         catalog_overrides = self.catalog_search_options_model(catalog)
         request_overrides = filter_search_request_options(request)
         merged_overrides = merge_search_request_options(catalog_overrides, request_overrides)
         resolved_search_options = resolve_platform_search_options(
-            settings=settings,
+            document_indexing=require_ai_platform().rag.document_indexing,
             per_channel_top_k=max(limit * 3, limit),
             overrides=merged_overrides,
         )

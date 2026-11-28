@@ -15,7 +15,6 @@ from apps.flows.di import Di
 from apps.flows.src.services.browser_preview import (
     BrowserPreviewActiveSessionResponse,
     build_browser_preview_urls,
-    get_active_browser_session_for_task,
     verify_browser_preview_token,
     verify_browser_preview_token_for_task,
 )
@@ -145,12 +144,12 @@ async def op_flows_browser_preview_active_session(
     di: Di,
 ) -> BrowserPreviewActiveSessionResponse:
     """Текущая browser-сессия задачи; `session_id=None` — сейчас открытой сессии нет."""
-    _ = user, di
+    _ = user
     try:
         _ = verify_browser_preview_token_for_task(token=payload.token, task_id=payload.task_id)
     except ValueError as exc:
         raise_forbidden(exc)
-    active_session_id = await get_active_browser_session_for_task(payload.task_id)
+    active_session_id = await di.browser_preview_sessions.active_session(payload.task_id)
     if active_session_id is None:
         return BrowserPreviewActiveSessionResponse(session_id=None)
     urls = build_browser_preview_urls(session_id=active_session_id, task_id=payload.task_id)

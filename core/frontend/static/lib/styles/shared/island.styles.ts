@@ -76,7 +76,7 @@ export const islandStyles = css`
     .island-content {
         position: relative;
         z-index: 1;
-        padding: var(--island-padding, var(--space-6));
+        padding: var(--island-padding, var(--island-page-inset));
         flex: 1;
         min-height: 0;
         box-sizing: border-box;
@@ -96,7 +96,7 @@ export const islandStyles = css`
     }
 
     :host([padding="md"]) .island-content {
-        padding: var(--space-4);
+        padding: var(--island-page-inset);
     }
 
     :host([padding="lg"]) .island-content {
@@ -134,10 +134,10 @@ export const islandStyles = css`
         }
 
         .island-content {
-            padding: var(--space-2);
-            padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
+            padding: var(--island-page-inset-compact);
+            padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+            padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
+            padding-bottom: max(var(--island-page-inset-compact), var(--platform-safe-bottom));
             display: flex;
             flex-direction: column;
         }
@@ -158,10 +158,10 @@ export const islandStyles = css`
         }
 
         :host([padding="md"]) .island-content {
-            padding: var(--space-2);
-            padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
+            padding: var(--island-page-inset-compact);
+            padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+            padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
+            padding-bottom: max(var(--island-page-inset-compact), var(--platform-safe-bottom));
         }
 
         :host([padding="lg"]) .island-content {

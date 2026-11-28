@@ -185,7 +185,6 @@ export class StockUomsPage extends PlatformPage {
                 <page-header
                     title=${this.t('uoms.title')}
                     subtitle=${this.t('uoms.subtitle')}
-                    dense
                 ></page-header>
 
                 ${this._renderSection('uoms.base_title', () => this._openUomCreate(), this.t('uoms.create_uom'))}

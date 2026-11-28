@@ -14,40 +14,40 @@
   "entry": "main",
   "nodes": {
     "main": {
-      "type": "llm_node",
       "node_id": "example_main_agent",
       "llm": {
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     },
     "direct_subflow": {
-      "type": "llm_node",
       "node_id": "example_subflow",
       "llm": {
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     },
     "explicit_loop": {
-      "type": "llm_node",
       "node_id": "explicit_finish_agent",
       "llm": {
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     },
     "explicit_relaxed": {
-      "type": "llm_node",
       "node_id": "explicit_relaxed_agent",
       "llm": {
         "provider": "linnex_llm",
         "model": "auto",
         "temperature": 0.2
-      }
+      },
+      "node_type": "llm_node"
     }
   },
   "edges": [
@@ -148,7 +148,6 @@
       "description": "Режим без делегирования во вложенный flow",
       "nodes": {
         "main": {
-          "type": "llm_node",
           "prompt": "prompts/main.md",
           "tools": [
             "calculator",
@@ -158,7 +157,8 @@
             "model": "auto",
             "temperature": 0.3,
             "provider": "linnex_llm"
-          }
+          },
+          "node_type": "llm_node"
         }
       },
       "edges": [
@@ -190,13 +190,13 @@
       "entry": "hitl_tool_main",
       "nodes": {
         "hitl_tool_main": {
-          "type": "llm_node",
           "node_id": "example_hitl_tool_agent",
           "llm": {
             "provider": "linnex_llm",
             "model": "auto",
             "temperature": 0.2
-          }
+          },
+          "node_type": "llm_node"
         }
       },
       "nodes_mode": "merge",
@@ -214,14 +214,14 @@
       "entry": "hitl_prepare",
       "nodes": {
         "hitl_prepare": {
-          "type": "code",
-          "code": "async def run(args, state):\n    c = str(state.get('content', '')).strip()\n    state['hitl_handoff_note'] = c[:500] if c else '(empty)'\n    return state"
+          "code": "async def run(args, state):\n    c = str(state.get('content', '')).strip()\n    state['hitl_handoff_note'] = c[:500] if c else '(empty)'\n    return state",
+          "node_type": "code"
         },
         "hitl_pause": {
-          "type": "hitl_node",
           "work_queue_slug": "example_hitl",
           "handoff_task_title": "example_react: skill hitl_operator_node",
-          "handoff_user_message": "Запрос передан в демо-очередь операторов. Ожидайте ответа специалиста."
+          "handoff_user_message": "Запрос передан в демо-очередь операторов. Ожидайте ответа специалиста.",
+          "node_type": "hitl_node"
         }
       },
       "nodes_mode": "merge",
@@ -243,13 +243,13 @@
       "entry": "gdocs_main",
       "nodes": {
         "gdocs_main": {
-          "type": "llm_node",
           "node_id": "example_gdocs_agent",
           "llm": {
             "provider": "linnex_llm",
             "model": "auto",
             "temperature": 0.2
-          }
+          },
+          "node_type": "llm_node"
         }
       },
       "nodes_mode": "merge",

@@ -4,8 +4,8 @@ from typing import override
 
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
 from core.ai.models import AIModelRecord
+from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import AICapability
-from core.config import BaseSettings
 from core.types import JsonValue
 
 _HUGGINGFACE_FEATURE_EXTRACTION_MODELS_URL = (
@@ -15,7 +15,7 @@ _HUGGINGFACE_FEATURE_EXTRACTION_MODELS_URL = (
 
 
 class HuggingFaceModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
-    def __init__(self, settings: BaseSettings | None = None) -> None:
+    def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("huggingface", settings)
 
     def _extract_feature_extraction_model_records(

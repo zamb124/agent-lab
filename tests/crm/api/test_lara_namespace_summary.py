@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 import uuid
 from datetime import datetime, timezone
 from typing import cast
@@ -18,6 +17,7 @@ from core.models.identity_models import Company, User
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from tests.crm.e2e._json_helpers import json_object
+from tests.fixtures.billing import make_test_billing_service
 
 pytestmark = pytest.mark.timeout(20, func_only=True)
 
@@ -66,7 +66,7 @@ async def test_lara_namespace_summary_import_awaiting_review(
         company_id="system",
         namespace=ns,
         user_id=system_user_id,
-        data={
+        payload={
             "mode": "notes_only",
             "notes_created_count": 1,
             "entities_created_count": 0,

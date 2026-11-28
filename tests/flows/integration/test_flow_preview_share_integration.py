@@ -25,7 +25,7 @@ async def test_flow_preview_share_one_shot_redis_and_short_link(
             "entry": "main",
             "nodes": {
                 "main": {
-                    "type": "llm_node",
+                    "node_type": "llm_node",
                     "prompt": "You are a test agent",
                     "tools": [],
                     "llm": {"model": "gpt-4o", "temperature": 0.5},

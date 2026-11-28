@@ -31,7 +31,7 @@ class _TestFlowsAPIDuplicate:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "You are a test agent",
                         "tools": ["calculator"],
                         "llm": {"model": "gpt-4o", "temperature": 0.5},
@@ -58,7 +58,7 @@ class _TestFlowsAPIDuplicate:
                 "flow_id": flow_id,
                 "name": "Test Get Agent",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )
@@ -88,7 +88,7 @@ class _TestFlowsAPIDuplicate:
                 "flow_id": flow_id,
                 "name": "Original Name",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Original prompt", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Original prompt", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )
@@ -99,7 +99,7 @@ class _TestFlowsAPIDuplicate:
                 "flow_id": flow_id,
                 "name": "Updated Name",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Updated prompt", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Updated prompt", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "base_version": created.json()["version"],
             },
@@ -120,7 +120,7 @@ class _TestFlowsAPIDuplicate:
                 "flow_id": flow_id,
                 "name": "To Delete",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )
@@ -152,7 +152,7 @@ class _TestFlowsAPIDuplicate:
                 "name": "Test Agent",
                 "entry": "main",
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Test prompt", "tools": ["calculator"]}
+                    "main": {"node_type": "llm_node", "prompt": "Test prompt", "tools": ["calculator"]}
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
             },
@@ -180,7 +180,7 @@ class _TestFlowsAPIDuplicate:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test prompt",
                         "tools": ["nonexistent_tool_xyz"],
                     }
@@ -206,7 +206,7 @@ class _TestFlowsAPIDuplicate:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test prompt",
                         "tools": [test_agent_for_tool],
                     }
@@ -230,7 +230,7 @@ class _TestFlowsAPIDuplicate:
                 "flow_id": flow_id,
                 "name": "Original",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )
@@ -243,7 +243,7 @@ class _TestFlowsAPIDuplicate:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "tools": ["nonexistent_tool_abc"],
                     }
@@ -301,7 +301,7 @@ class TestFlowsAPI:
                 "name": "Test Agent",
                 "entry": "main",
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Ты тестовый агент.", "tools": []}
+                    "main": {"node_type": "llm_node", "prompt": "Ты тестовый агент.", "tools": []}
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
             },
@@ -324,7 +324,7 @@ class TestFlowsAPI:
                 "flow_id": flow_id,
                 "name": "Test Agent",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "node_id": "nonexistent_node_xyz"}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": "nonexistent_node_xyz"}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )
@@ -343,7 +343,7 @@ class TestFlowsAPI:
                 "name": "Test Agent",
                 "entry": "main",
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "You are a test agent", "tools": []}
+                    "main": {"node_type": "llm_node", "prompt": "You are a test agent", "tools": []}
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
             },
@@ -366,7 +366,7 @@ class TestFlowsAPI:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "You are a test agent",
                         "tools": ["calculator"],
                     }
@@ -392,7 +392,7 @@ class TestFlowsAPI:
                 "entry": "main",
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "tools": ["nonexistent_tool_xyz"],
                     }
@@ -414,7 +414,7 @@ class TestFlowsAPI:
                 "flow_id": flow_id,
                 "name": "Test Agent",
                 "entry": "main",
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": ["calculator"]}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": ["calculator"]}},
                 "edges": [{"from_node": "main", "to_node": None}],
             },
         )

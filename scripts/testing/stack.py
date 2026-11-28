@@ -276,11 +276,43 @@ def scale_stack_workers(baseline: int, pytest_workers: int | None = None) -> int
     return max(baseline, math.ceil(baseline * workers / BASELINE_PYTEST_WORKERS))
 
 
+def stress_profile_enabled() -> bool:
+    return os.environ.get("TEST_STACK_PROFILE", "").strip().lower() == "stress"
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = int(raw)
+    if value < 1:
+        raise ValueError(f"{name} must be >= 1, got {value}")
+    return value
+
+
+def service_worker_count(
+    service_name: str,
+    baseline: int,
+    pytest_workers: int | None = None,
+    *,
+    stress_default: int | None = None,
+) -> int:
+    """Worker count with explicit stress-profile override; default profile is unchanged."""
+    if not stress_profile_enabled():
+        return scale_stack_workers(baseline, pytest_workers)
+    return _positive_int_env(
+        f"STRESS_{service_name.upper()}_WORKERS",
+        stress_default if stress_default is not None else baseline,
+    )
+
+
 def _scaled_code_runner_python_workers(pytest_workers: int | None = None) -> int:
     # Каждый granian worker — отдельный процесс со своими пулами и event loop.
     # Параллельных code-exec вызовов не больше pytest-воркеров; baseline 12×4=48
     # процессов на 14 ядрах — чистая перепровизия: CPU starvation и swap.
-    return scale_stack_workers(6, pytest_workers)
+    return service_worker_count(
+        "code_runner_python", 6, pytest_workers, stress_default=4
+    )
 
 
 def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
@@ -292,6 +324,8 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
     CRM-задача остаётся running без error до poll 90 с. Hash mismatch —
     per session_id; разные context_id не делят head. Baseline 8.
     """
+    if stress_profile_enabled():
+        return _positive_int_env("STRESS_FLOWS_WORKER_CONSUMERS", 32)
     return scale_stack_workers(8, pytest_workers)
 
 
@@ -310,7 +344,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         app_path="apps.flows.main:app",
         port=9001,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=scale_stack_workers(10, pytest_workers),
+        workers=service_worker_count("flows", 10, pytest_workers, stress_default=16),
         env={"LLM_PROXY_USE_MOCK_AUTO": "1"},
     ),
     GranianService(name="rag", app_path="apps.rag.main:app", port=9002, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
@@ -319,7 +353,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         app_path="apps.crm.main:app",
         port=9003,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=scale_stack_workers(6, pytest_workers),
+        workers=service_worker_count("crm", 6, pytest_workers, stress_default=8),
     ),
     GranianService(
         name="frontend",
@@ -369,7 +403,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         app_path="apps.capability_gateway.main:app",
         port=9016,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=scale_stack_workers(4, pytest_workers),
+        workers=service_worker_count("capability_gateway", 4, pytest_workers, stress_default=8),
     ),
     GranianService(
         name="code_runner_python",
@@ -379,6 +413,15 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         workers=code_runner_workers,
         env={
             "CODE_RUNNER__PYTHON_WORKERS": str(code_runner_workers),
+            **(
+                {
+                    "CODE_RUNNER__PYTHON_MAX_CONCURRENT": os.environ.get(
+                        "STRESS_CODE_RUNNER_PYTHON_MAX_CONCURRENT", "16"
+                    )
+                }
+                if stress_profile_enabled()
+                else {}
+            ),
         },
     ),
     GranianService(
@@ -389,6 +432,15 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         workers=code_runner_workers,
         env={
             "CODE_RUNNER__NODE_WORKERS": str(code_runner_workers),
+            **(
+                {
+                    "CODE_RUNNER__NODE_MAX_CONCURRENT": os.environ.get(
+                        "STRESS_CODE_RUNNER_NODE_MAX_CONCURRENT", "16"
+                    )
+                }
+                if stress_profile_enabled()
+                else {}
+            ),
         },
     ),
     GranianService(
@@ -399,6 +451,15 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         workers=code_runner_workers,
         env={
             "CODE_RUNNER__GO_WORKERS": str(code_runner_workers),
+            **(
+                {
+                    "CODE_RUNNER__GO_MAX_CONCURRENT": os.environ.get(
+                        "STRESS_CODE_RUNNER_GO_MAX_CONCURRENT", "8"
+                    )
+                }
+                if stress_profile_enabled()
+                else {}
+            ),
         },
     ),
     GranianService(
@@ -409,6 +470,15 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         workers=code_runner_workers,
         env={
             "CODE_RUNNER__CSHARP_WORKERS": str(code_runner_workers),
+            **(
+                {
+                    "CODE_RUNNER__CSHARP_MAX_CONCURRENT": os.environ.get(
+                        "STRESS_CODE_RUNNER_CSHARP_MAX_CONCURRENT", "8"
+                    )
+                }
+                if stress_profile_enabled()
+                else {}
+            ),
         },
     ),
     GranianService(
@@ -853,10 +923,13 @@ def _warm_sandbox_caches() -> list[str]:
 
 
 def _run_sandbox_execute_probes() -> list[str]:
+    # Backoff до ~60s суммарно: под memory pressure сервисы биндят порт десятки
+    # секунд после readiness-сигнала, односекундный ретрай не покрывает реальный boot.
     errors: list[str] = []
-    for attempt in range(3):
+    delays = (1.0, 2.0, 4.0, 8.0, 12.0, 16.0)
+    for attempt, delay in enumerate(delays):
         if attempt > 0:
-            time.sleep(1.0)
+            time.sleep(delay)
         errors = []
         for probe in (_probe_capability_gateway_manifest, _probe_code_runner_python_execute):
             failure = probe()

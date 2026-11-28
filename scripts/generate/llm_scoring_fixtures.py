@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError  # noqa: E402
 from core.ai.free_pool import (  # noqa: E402
+    PlatformFreeModelsCache,
     fetch_artificial_analysis_indices,
     platform_free_records_from_model_records,
 )
@@ -65,7 +66,7 @@ async def _model_service() -> LLMModelsService:
     await init_oxyde_databases(default_url=db_url, shared_url=db_url)
     scheduler_client = SchedulerClient(ServiceClient())
     redis_client = RedisClient(settings.database.redis_url)
-    return LLMModelsService(scheduler_client, redis_client)
+    return LLMModelsService(scheduler_client, PlatformFreeModelsCache(redis_client, settings), settings)
 
 
 def _free_pool_catalog_records(records: list[AIModelRecord], provider: str) -> list[AIModelRecord]:

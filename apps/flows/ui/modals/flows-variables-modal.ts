@@ -79,7 +79,7 @@ export class FlowsVariablesModal extends PlatformModal {
                 font-size: var(--text-sm);
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.05em;
+                letter-spacing: var(--tracking-wide);
                 margin: 0 0 var(--space-2) 0;
             }
             .flows-vars-hint {
@@ -104,7 +104,7 @@ export class FlowsVariablesModal extends PlatformModal {
             }
             .flows-vars-table th,
             .flows-vars-table td {
-                padding: var(--space-2);
+                padding: var(--space-3);
                 text-align: left;
                 border-bottom: 1px solid var(--border-subtle);
                 vertical-align: middle;
@@ -113,6 +113,7 @@ export class FlowsVariablesModal extends PlatformModal {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 text-transform: uppercase;
+                letter-spacing: var(--tracking-wide);
             }
             .flows-vars-table td.actions {
                 white-space: nowrap;

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tests.fixtures.billing import make_test_billing_service
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -21,6 +20,7 @@ from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
 from core.ai.requirements import AIRequestRequirements, AISelection
 from core.clients.llm.client import LLMClient
 from core.search.index_models import SearchIndexCrawlTaxonomy
+from tests.fixtures.llm_runtime import make_test_llm_runtime
 from tests.search.unit.crawl_enrichment_fixtures import sample_enriched_chunk
 
 
@@ -74,7 +74,7 @@ def _taxonomy() -> SearchIndexCrawlTaxonomy:
 def test_resolve_enrichment_llm_structured_output_requirements() -> None:
     service = CrawlPageEnrichmentService(
         SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
-        make_test_billing_service(),
+        make_test_llm_runtime(),
     )
     resolved_mock = ResolvedAIModel(
         capability=AICapability.LLM_CHAT,
@@ -105,9 +105,10 @@ def test_resolve_enrichment_llm_structured_output_requirements() -> None:
 
 @pytest.mark.asyncio
 async def test_invoke_enrichment_llm_allows_paid_fallback() -> None:
+    llm_runtime = make_test_llm_runtime()
     service = CrawlPageEnrichmentService(
         SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
-        make_test_billing_service(),
+        llm_runtime,
     )
     resolved_mock = ResolvedAIModel(
         capability=AICapability.LLM_CHAT,
@@ -127,10 +128,7 @@ async def test_invoke_enrichment_llm_allows_paid_fallback() -> None:
 
     with (
         patch.object(service, "_resolve_enrichment_llm", return_value=resolved_mock),
-        patch(
-            "apps.search.services.crawl.page_enrichment_service.create_llm_client_from_ai_model",
-            return_value=llm_client,
-        ) as create_client_mock,
+        patch.object(llm_runtime, "client_from_ai_model", return_value=llm_client) as create_client_mock,
         patch(
             "apps.search.services.crawl.page_enrichment_service.resolve_crawl_taxonomy",
             return_value=_taxonomy(),

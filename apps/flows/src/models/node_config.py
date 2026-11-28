@@ -260,7 +260,7 @@ class NodeConfig(CompanyScopedModel):
         validation_alias=AliasChoices("node_id", "tool_id"),
         description="Уникальный идентификатор ноды",
     )
-    type: NodeType = DbField(description="Тип ноды - NodeType Enum")
+    node_type: NodeType = DbField(description="Тип ноды - NodeType Enum")
     company_id: str = DbField(default="", db_index=True)
     node_row_id: str = DbField(default="", db_pk=True, db_type="TEXT")
 
@@ -704,14 +704,14 @@ class NodeConfig(CompanyScopedModel):
 
     @model_validator(mode="after")
     def validate_resource_node_excludes_agent_surface(self) -> "NodeConfig":
-        if self.type != NodeType.CODE_AGENT:
+        if self.node_type != NodeType.CODE_AGENT:
             _assert_code_agent_fields_absent(
                 idle_ttl_seconds=self.idle_ttl_seconds,
                 guest_env=self.guest_env,
             )
-        if self.call_type == NodeToolCallType.HANDOFF and self.type != NodeType.FLOW:
+        if self.call_type == NodeToolCallType.HANDOFF and self.node_type != NodeType.FLOW:
             raise ValueError("call_type=handoff is only allowed for flow node-as-tool")
-        if self.type == NodeType.REFLECTION:
+        if self.node_type == NodeType.REFLECTION:
             if self.critic_policy is None:
                 raise ValueError("reflection node: critic_policy is required")
             if self.llm is None:
@@ -732,7 +732,7 @@ class NodeConfig(CompanyScopedModel):
                 raise ValueError("reflection node: structured_output must be False")
             return self
 
-        if self.type == NodeType.DATASOURCE:
+        if self.node_type == NodeType.DATASOURCE:
             _assert_datasource_node_surface(
                 connector_id=self.connector_id,
                 prompt=self.prompt,
@@ -746,7 +746,7 @@ class NodeConfig(CompanyScopedModel):
             )
             return self
 
-        if self.type == NodeType.CODE_AGENT:
+        if self.node_type == NodeType.CODE_AGENT:
             _assert_code_agent_node_surface(
                 url=self.url,
                 git_url=self.git_url,
@@ -760,8 +760,8 @@ class NodeConfig(CompanyScopedModel):
             )
             return self
 
-        if self.type != NodeType.RESOURCE:
-            if self.agent_skills and self.type != NodeType.LLM_NODE:
+        if self.node_type != NodeType.RESOURCE:
+            if self.agent_skills and self.node_type != NodeType.LLM_NODE:
                 raise ValueError("agent_skills are only allowed on llm_node")
             return self
         if self.prompt is not None and str(self.prompt).strip():
@@ -831,7 +831,7 @@ class GraphNodeConfig(StrictBaseModel):
         use_enum_values=False,
     )
 
-    type: NodeType = Field(..., description="Тип runtime-ноды")
+    node_type: NodeType = Field(..., description="Тип runtime-ноды")
     node_id: str | None = Field(default=None, description="ID библиотечной ноды-шаблона")
     name: str = Field(default="", description="Название ноды на графе")
     description: str = Field(default="", description="Описание ноды")
@@ -955,7 +955,7 @@ class GraphNodeConfig(StrictBaseModel):
         for index, item in enumerate(value):
             if isinstance(item, dict):
                 item_object = item
-                if item_object.get("type") == NodeType.FLOW.value:
+                if item_object.get("node_type") == NodeType.FLOW.value:
                     try:
                         normalized.append(FlowToolReference.model_validate(item_object))
                     except ValueError as exc:
@@ -975,16 +975,16 @@ class GraphNodeConfig(StrictBaseModel):
 
     @model_validator(mode="after")
     def validate_graph_node_type_constraints(self) -> "GraphNodeConfig":
-        if self.type != NodeType.CODE_AGENT:
+        if self.node_type != NodeType.CODE_AGENT:
             _assert_code_agent_fields_absent(
                 idle_ttl_seconds=self.idle_ttl_seconds,
                 guest_env=self.guest_env,
             )
-        if self.call_type is not None and self.type != NodeType.FLOW:
+        if self.call_type is not None and self.node_type != NodeType.FLOW:
             raise ValueError("call_type is only allowed on flow nodes")
-        if self.handoff_mode is not None and self.type != NodeType.HITL_NODE:
+        if self.handoff_mode is not None and self.node_type != NodeType.HITL_NODE:
             raise ValueError("handoff_mode is only allowed on hitl_node")
-        if self.type == NodeType.REFLECTION:
+        if self.node_type == NodeType.REFLECTION:
             if self.critic_policy is None:
                 raise ValueError("reflection node: critic_policy is required")
             if self.llm is None:
@@ -1005,7 +1005,7 @@ class GraphNodeConfig(StrictBaseModel):
                 raise ValueError("reflection node: structured_output must be False")
             return self
 
-        if self.type == NodeType.DATASOURCE:
+        if self.node_type == NodeType.DATASOURCE:
             _assert_datasource_node_surface(
                 connector_id=self.connector_id,
                 prompt=self.prompt,
@@ -1019,7 +1019,7 @@ class GraphNodeConfig(StrictBaseModel):
             )
             return self
 
-        if self.type == NodeType.CODE_AGENT:
+        if self.node_type == NodeType.CODE_AGENT:
             _assert_code_agent_node_surface(
                 url=self.url,
                 git_url=self.git_url,
@@ -1033,8 +1033,8 @@ class GraphNodeConfig(StrictBaseModel):
             )
             return self
 
-        if self.type != NodeType.RESOURCE:
-            if self.agent_skills and self.type != NodeType.LLM_NODE:
+        if self.node_type != NodeType.RESOURCE:
+            if self.agent_skills and self.node_type != NodeType.LLM_NODE:
                 raise ValueError("agent_skills are only allowed on llm_node")
             return self
         if self.prompt is not None and str(self.prompt).strip():

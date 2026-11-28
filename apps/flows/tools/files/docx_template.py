@@ -104,6 +104,7 @@ async def fill_docx_template(
     strict: bool = False,
     *,
     state: ExecutionState,
+    capability_gateway_client: CapabilityGatewayClient,
 ) -> JsonDict:
     def _normalize_file_name(value: str | None) -> str | None:
         normalized = normalize_file_lookup_name(value)
@@ -128,9 +129,7 @@ async def fill_docx_template(
         )
 
     docx_entries = [
-        file_ref
-        for file_ref in files
-        if file_ref.original_name.lower().endswith(".docx")
+        file_ref for file_ref in files if file_ref.original_name.lower().endswith(".docx")
     ]
     normalized_file_name = _normalize_file_name(file_name)
     if normalized_file_name:
@@ -158,7 +157,7 @@ async def fill_docx_template(
         state,
         allowed_capabilities=["files.fill_docx_template"],
     )
-    response = await CapabilityGatewayClient().call(
+    response = await capability_gateway_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.fill_docx_template",

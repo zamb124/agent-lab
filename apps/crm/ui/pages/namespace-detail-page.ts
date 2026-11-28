@@ -221,16 +221,25 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             }
             .breadcrumbs-wrap {
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0;
                 margin-top: var(--space-2);
                 margin-bottom: var(--space-2);
             }
-            .header-wrap { flex-shrink: 0; padding: 0 var(--space-4); }
+            .header-wrap { flex-shrink: 0; padding: 0; }
             .scroll {
                 flex: 1;
                 min-height: 0;
                 overflow-y: auto;
-                padding: var(--space-2) var(--space-4) var(--space-4);
+                padding: 0;
+            }
+            @media (max-width: 767px) {
+                :host {
+                    box-sizing: border-box;
+                    padding-top: var(--island-page-inset-compact);
+                    padding-bottom: var(--island-page-inset-compact);
+                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
+                }
             }
             .namespace-detail-stack {
                 display: flex;

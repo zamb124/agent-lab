@@ -1,7 +1,7 @@
 """
 TaskIQ: фоновая синхронизация интеграций namespace (сущности и справочники полей).
 
-Диспетчеризация по task.data: provider_id, job (entities | custom_fields).
+Диспетчеризация по task.payload: provider_id, job (entities | custom_fields).
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ async def run_namespace_integration_job(
             f"Expected type namespace_integration_job, got {row.task_type}"
         )
 
-    data = row.data
+    data = row.payload
     provider_raw = data.get("provider_id")
     job_raw = data.get("job")
     if not isinstance(provider_raw, str) or not provider_raw.strip():
@@ -168,7 +168,7 @@ async def run_namespace_integration_job(
             stage="completed",
             progress_pct=100,
             completed_at=datetime.now(timezone.utc),
-            data_patch={"stats": stats},
+            payload_patch={"stats": stats},
         )
         title = _notification_title(label, job=job, ok=True)
         msg = _stats_message(stats)

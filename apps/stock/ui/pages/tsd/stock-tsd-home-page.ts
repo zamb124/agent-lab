@@ -23,6 +23,7 @@ import type {
     TsdOutboxItem,
 } from '../../events/resources/stock-tsd.resource.js';
 import { PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { TsdScanInput } from './scan/scan-input.js';
 import { tsdOpRetry, tsdScanIdle, tsdScanTransition } from './scan/tsd-scan-lock.js';
 import { tsdFormatQty, tsdLocationName } from './tsd-format.js';
@@ -44,6 +45,17 @@ const OUTBOX_OP_LABEL: Record<string, string> = {
     'stock/move_lines_exception': 'exception',
     'stock/container_move': 'container_move',
 };
+
+function _releaseLineIds(payload: Record<string, unknown>): string[] | null {
+    const ids = payload.move_line_ids;
+    if (!Array.isArray(ids)) return null;
+    const lines: string[] = [];
+    for (const id of ids) {
+        if (typeof id !== 'string' || id.length === 0) return null;
+        lines.push(id);
+    }
+    return lines;
+}
 
 export class StockTsdHomePage extends PlatformPage {
     static i18nNamespace = 'stock_tsd';
@@ -474,12 +486,29 @@ export class StockTsdHomePage extends PlatformPage {
             .task-card {
                 display: flex;
                 align-items: center;
+                flex-wrap: wrap;
                 gap: var(--space-4);
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-4);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
                 background: var(--bg-surface);
+            }
+            .task-release-error {
+                flex-basis: 100%;
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
+                border-radius: var(--radius-lg);
+                background: color-mix(in srgb, var(--error) 14%, transparent);
+                color: var(--error);
+                font-size: var(--text-sm);
+                line-height: 1.35;
+            }
+            .task-releasing {
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
             }
             .task-icon {
                 display: flex;
@@ -551,6 +580,7 @@ export class StockTsdHomePage extends PlatformPage {
                 cursor: pointer;
             }
             .task-release:active { background: var(--tsd-error-subtle); color: var(--tsd-error); }
+            .task-release[disabled] { opacity: 0.7; cursor: default; }
             .count-due {
                 display: flex;
                 flex-direction: column;
@@ -956,20 +986,48 @@ export class StockTsdHomePage extends PlatformPage {
         }
     }
 
+    private _releasePayload(): Record<string, unknown> | null {
+        const request = this._release.state.lastRequest;
+        if (request === null || !isPlainRecord(request.payload)) return null;
+        return request.payload;
+    }
+
+    private _releasingLine(lineId: string): boolean {
+        if (this._release.busy !== true) return false;
+        const payload = this._releasePayload();
+        if (payload === null) return false;
+        const ids = _releaseLineIds(payload);
+        return ids !== null && ids.includes(lineId);
+    }
+
+    private _releaseError(lineId: string): string | null {
+        if (this._release.busy) return null;
+        const message = this._release.error;
+        if (message === null) return null;
+        const payload = this._releasePayload();
+        if (payload === null) return null;
+        const ids = _releaseLineIds(payload);
+        if (ids === null || !ids.includes(lineId)) return null;
+        if (message.length === 0) {
+            throw new Error('stock-tsd-home: release failure message required');
+        }
+        return message;
+    }
+
     private async _releaseLine(line: StockMoveLine): Promise<void> {
         const context = this._contextSel.value;
-        try {
-            // Отпускание захвата — идемпотентная мутация (повторный
-            // release уже отпущенной строки — серверный no-op).
-            await tsdOpRetry(() => this._release.run({
-                warehouse_id: context.warehouse_id,
-                move_line_ids: [line.move_line_id],
-                idempotency_key: null,
-            }));
-            this._refreshQueue();
-        } catch {
-            this.toast('home.release_failed', { type: 'error' });
+        const released = await tsdOpRetry(() => this._release.run({
+            warehouse_id: context.warehouse_id,
+            move_line_ids: [line.move_line_id],
+            idempotency_key: null,
+        }));
+        if (released === null) {
+            if (this._releaseError(line.move_line_id) === null) {
+                throw new Error('stock-tsd-home: release failure message required');
+            }
+            return;
         }
+        this._refreshQueue();
     }
 
     private _lineName(line: StockMoveLine): string {
@@ -1471,11 +1529,14 @@ export class StockTsdHomePage extends PlatformPage {
             : line.done_quantity !== undefined && line.done_quantity !== null
               ? `${tsdFormatQty(line.done_quantity)}/${tsdFormatQty(line.quantity ?? '')}`
               : `${tsdFormatQty(line.quantity ?? '')}`;
+        const releasing = this._releasingLine(line.move_line_id);
+        const failure = this._releaseError(line.move_line_id);
         return html`
             <div class="task-card" @click=${() => void this._openLine(line)}>
                 <div class="task-icon"><platform-icon name=${line.kind === 'container' ? 'box' : line.kind === 'count' ? 'checklist' : 'package'} size="22"></platform-icon></div>
                 <div class="task-body">
                     <div class="task-name">${this._lineName(line)}</div>
+                    ${releasing ? html`<div class="task-releasing">${this.t('home.release_pending')}</div>` : ''}
                     <div class="task-route">
                         <platform-icon name="pin" size="14"></platform-icon>
                         ${this._locationName(line.location_id)}
@@ -1493,12 +1554,18 @@ export class StockTsdHomePage extends PlatformPage {
                 <div class="task-side">
                     <div class="task-qty">${qty}</div>
                     ${mine
-                        ? html`<button class="task-release" ?disabled=${this._release.busy}
+                        ? html`<button class="task-release" ?disabled=${releasing}
                             @click=${(e: Event) => { e.stopPropagation(); void this._releaseLine(line); }}
                             aria-label=${this.t('home.release')}
-                        ><platform-icon name="x" size="18"></platform-icon></button>`
+                            aria-busy=${releasing ? 'true' : 'false'}
+                        >${releasing
+                            ? html`<platform-spinner size="s"></platform-spinner>`
+                            : html`<platform-icon name="x" size="18"></platform-icon>`}</button>`
                         : ''}
                 </div>
+                ${failure !== null
+                    ? html`<div class="task-release-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
+                    : ''}
             </div>
         `;
     }

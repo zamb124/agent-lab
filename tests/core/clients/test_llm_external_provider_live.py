@@ -23,7 +23,6 @@ from core.ai.providers import (
     AICapability,
 )
 from core.clients.llm.client import LLMClient
-from core.clients.llm.runtime import create_llm_transport_client as create_transport_llm_client
 from core.config import get_settings
 from core.config.llm_openai_compat import resolve_provider_openai_v1_base_url
 from core.config.openai_v1_base_url import (
@@ -59,7 +58,7 @@ from tests.core.clients.live_llm_provider_helpers import (
     skip_provider_transient_unavailable,
     smoke_message,
 )
-from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.llm_runtime import make_test_llm_client_factory
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
 
@@ -112,7 +111,7 @@ async def test_live_provider_catalog_records_normalize_algorithm(provider: str) 
     assert AICapability.LLM_CHAT in smoke_records[0].capabilities
 
     for record in records:
-        pricing = record.raw.get("pricing")
+        pricing = record.payload.get("pricing")
         if isinstance(pricing, dict):
             values = [
                 pricing.get(key)
@@ -144,12 +143,11 @@ async def test_live_provider_chat_completion_smoke(provider: str) -> None:
 
     for model in candidate_models:
         with disable_testing_mode():
-            llm = create_transport_llm_client(
+            llm = make_test_llm_client_factory().create(
                 model_name=model,
                 provider=provider,
                 temperature=0.0,
-                max_tokens=SMOKE_MAX_TOKENS,
-        billing_service=make_test_billing_service(),
+                max_tokens=SMOKE_MAX_TOKENS
     )
 
         assert isinstance(llm, LLMClient)

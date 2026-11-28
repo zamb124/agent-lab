@@ -11,7 +11,6 @@ from apps.rag.tasks.task_names import (
 )
 from core.config import get_settings
 from core.context import clear_context, set_context
-from core.db.models.rag import DocumentProcessingStatus
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -21,7 +20,7 @@ from core.rag.indexable import (
     is_rag_indexable_file_category,
     rag_file_category_for_document_name,
 )
-from core.rag.models import RAGMetadata
+from core.rag.models import DocumentProcessingStatus, RAGMetadata
 from core.rag.ttl import ensure_ttl_seconds_in_metadata
 from core.rag.upload_profile_binding import UploadProfileBinding
 from core.tasks import platform_task

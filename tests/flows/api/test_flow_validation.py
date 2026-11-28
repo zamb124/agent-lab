@@ -32,7 +32,7 @@ class TestFlowValidationStructure:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test agent", "tools": []}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test agent", "tools": []}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -49,7 +49,7 @@ class TestFlowValidationStructure:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test"}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test"}},
                 "edges": [],
                 "entry": "",
                 "variables": {},
@@ -67,7 +67,7 @@ class TestFlowValidationStructure:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test"}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test"}},
                 "edges": [],
                 "entry": "nonexistent_node",
                 "variables": {},
@@ -85,7 +85,7 @@ class TestFlowValidationStructure:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test"}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test"}},
                 "edges": [{"from_node": "nonexistent", "to_node": "main"}],
                 "entry": "main",
                 "variables": {},
@@ -103,7 +103,7 @@ class TestFlowValidationStructure:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test"}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test"}},
                 "edges": [{"from_node": "main", "to_node": "nonexistent"}],
                 "entry": "main",
                 "variables": {},
@@ -122,8 +122,8 @@ class TestFlowValidationStructure:
             "/flows/api/v1/flows/validate",
             json={
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Test"},
-                    "orphan": {"type": "llm_node", "prompt": "Orphan node"},
+                    "main": {"node_type": "llm_node", "prompt": "Test"},
+                    "orphan": {"node_type": "llm_node", "prompt": "Orphan node"},
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
@@ -145,7 +145,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "mail": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "email",
                         "action": "send_message",
                         "channel_config": {},
@@ -174,7 +174,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "mail": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "email",
                         "action": "send_message",
                         "channel_config": {"delivery": "mailbox"},
@@ -203,7 +203,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "mail": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "email",
                         "action": "send_message",
                         "channel_config": {
@@ -236,7 +236,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "mail": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "email",
                         "action": "send_message",
                         "channel_config": {
@@ -271,7 +271,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "mail": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "email",
                         "action": "send_message",
                         "channel_config": {
@@ -306,7 +306,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {},
@@ -334,7 +334,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {
@@ -368,7 +368,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {
@@ -396,7 +396,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {
@@ -424,7 +424,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {
@@ -453,7 +453,7 @@ class TestFlowValidationStructure:
             json={
                 "nodes": {
                     "sms": {
-                        "type": "channel",
+                        "node_type": "channel",
                         "channel": "sms",
                         "action": "send_message",
                         "channel_config": {
@@ -486,14 +486,14 @@ class TestFlowValidationStructure:
             "/flows/api/v1/flows/validate",
             json={
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Test"},
+                    "main": {"node_type": "llm_node", "prompt": "Test"},
                     "eval_tester": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Ask next",
                         "store": {"evaluation_role": "tester"},
                     },
                     "eval_judge": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Score",
                         "store": {"evaluation_role": "judge"},
                     },
@@ -516,9 +516,9 @@ class TestFlowValidationStructure:
             "/flows/api/v1/flows/validate",
             json={
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Test"},
+                    "main": {"node_type": "llm_node", "prompt": "Test"},
                     "eval_judge": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Score",
                         "store": {"evaluation_role": "judge"},
                     },
@@ -547,7 +547,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "node_id": test_node_in_db}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": test_node_in_db}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -564,7 +564,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "node_id": "nonexistent_node_xyz_12345"}},
+                "nodes": {"main": {"node_type": "llm_node", "node_id": "nonexistent_node_xyz_12345"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -582,7 +582,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "llm_node", "prompt": "Test", "tools": ["calculator"]}},
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": ["calculator"]}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -601,7 +601,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "tools": ["nonexistent_tool_xyz_12345"],
                     }
@@ -625,7 +625,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "tools": [
                             {
@@ -651,7 +651,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "code", "tool_id": "calculator"}},
+                "nodes": {"main": {"node_type": "code", "tool_id": "calculator"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -668,7 +668,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "code", "tool_id": "nonexistent_tool_xyz_12345"}},
+                "nodes": {"main": {"node_type": "code", "tool_id": "nonexistent_tool_xyz_12345"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -687,7 +687,7 @@ class TestFlowValidationReferences:
             "/flows/api/v1/flows/validate",
             json={
                 "nodes": {
-                    "main": {"type": "code", "code": "async def run(args, state): return 'ok'"}
+                    "main": {"node_type": "code", "code": "async def run(args, state): return 'ok'"}
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
@@ -705,7 +705,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "flow", "flow_id": "nonexistent_agent_xyz_12345"}},
+                "nodes": {"main": {"node_type": "flow", "flow_id": "nonexistent_agent_xyz_12345"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -723,7 +723,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "remote_flow"}},
+                "nodes": {"main": {"node_type": "remote_flow"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -741,7 +741,7 @@ class TestFlowValidationReferences:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "remote_flow", "flow_id": "external_agent"}},
+                "nodes": {"main": {"node_type": "remote_flow", "flow_id": "external_agent"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -762,7 +762,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "remote_flow",
+                        "node_type": "remote_flow",
                         "url": "https://example.test/a2a",
                         "branch_id": "default",
                     }
@@ -786,7 +786,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "remote_flow",
+                        "node_type": "remote_flow",
                         "url": "https://example.test/a2a",
                         "metadata_template": '["not", "object"]',
                     }
@@ -810,7 +810,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "remote_flow",
+                        "node_type": "remote_flow",
                         "url": "https://example.test/a2a",
                         "metadata_template": '{"variables": {"x": "@var:my_key"}}',
                     }
@@ -834,7 +834,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "input_mapping": {"api_key": "@var:my_api_key"},
                     }
@@ -858,7 +858,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "input_mapping": {"api_key": "@var:undefined_var_xyz"},
                     }
@@ -882,7 +882,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "input_mapping": {"bot_token": "@var:telegram_mirror_bot_token"},
                     }
@@ -912,7 +912,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "remote_flow",
+                        "node_type": "remote_flow",
                         "url": "https://api.example.com/@var:api_version/endpoint",
                     }
                 },
@@ -934,7 +934,7 @@ class TestFlowValidationReferences:
             json={
                 "nodes": {
                     "main": {
-                        "type": "external_api",
+                        "node_type": "external_api",
                         "url": "https://api.example.com",
                         "headers": {"Authorization": "Bearer @var:api_token"},
                     }
@@ -962,7 +962,7 @@ class TestFlowValidationInlineCode:
             json={
                 "nodes": {
                     "main": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    content = state.get('content', '')\n    state['result'] = content.upper()\n    return state",
                     }
                 },
@@ -984,7 +984,7 @@ class TestFlowValidationInlineCode:
             json={
                 "nodes": {
                     "classifier": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    content = state['content'].lower()\n    if 'order' in content:\n        state['route'] = 'order'\n    return state",
                     }
                 },
@@ -1085,12 +1085,12 @@ class TestFlowValidationComplexCases:
             json={
                 "nodes": {
                     "router": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state):\n    state['route'] = 'a' if state.get('flag') else 'b'\n    return state",
                     },
-                    "handler_a": {"type": "llm_node", "prompt": "Handler A"},
-                    "handler_b": {"type": "llm_node", "prompt": "Handler B"},
-                    "final": {"type": "llm_node", "prompt": "Final"},
+                    "handler_a": {"node_type": "llm_node", "prompt": "Handler A"},
+                    "handler_b": {"node_type": "llm_node", "prompt": "Handler B"},
+                    "final": {"node_type": "llm_node", "prompt": "Final"},
                 },
                 "edges": [
                     {
@@ -1124,11 +1124,11 @@ class TestFlowValidationComplexCases:
             json={
                 "nodes": {
                     "router": {
-                        "type": "code",
+                        "node_type": "code",
                         "code": "async def run(args, state): state['route'] = 'a'; return state",
                     },
-                    "exit_a": {"type": "llm_node", "prompt": "Exit A"},
-                    "exit_b": {"type": "llm_node", "prompt": "Exit B"},
+                    "exit_a": {"node_type": "llm_node", "prompt": "Exit A"},
+                    "exit_b": {"node_type": "llm_node", "prompt": "Exit B"},
                 },
                 "edges": [
                     {
@@ -1174,7 +1174,7 @@ class TestFlowValidationComplexCases:
             json={
                 "nodes": {
                     "main": {
-                        "type": "llm_node",
+                        "node_type": "llm_node",
                         "prompt": "Test",
                         "input_mapping": {
                             "config": {"api_key": "@var:api_key", "settings": {"mode": "@var:mode"}}
@@ -1200,7 +1200,7 @@ class TestFlowValidationComplexCases:
         response = await client.post(
             "/flows/api/v1/flows/validate",
             json={
-                "nodes": {"main": {"type": "unknown_type_xyz", "prompt": "Test"}},
+                "nodes": {"main": {"node_type": "unknown_type_xyz", "prompt": "Test"}},
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",
                 "variables": {},
@@ -1215,7 +1215,7 @@ class TestFlowValidationComplexCases:
             "/flows/api/v1/flows/validate",
             json={
                 "nodes": {
-                    "main": {"type": "llm_node", "prompt": "Test", "tools": [test_agent_for_tool]}
+                    "main": {"node_type": "llm_node", "prompt": "Test", "tools": [test_agent_for_tool]}
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
                 "entry": "main",

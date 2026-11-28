@@ -74,7 +74,7 @@ async def test_validate_rest_and_op_share_payload(
 ) -> None:
     body = {
         "entry": "main",
-        "nodes": {"main": {"type": "llm_node", "prompt": "ok", "tools": []}},
+        "nodes": {"main": {"node_type": "llm_node", "prompt": "ok", "tools": []}},
         "edges": [{"from_node": "main", "to_node": None}],
         "variables": {},
     }
@@ -111,7 +111,7 @@ async def test_versions_rest_and_op_share_payload(
             "flow_id": flow_id,
             "name": "Versions Command",
             "entry": "main",
-            "nodes": {"main": {"type": "llm_node", "prompt": "v1", "tools": []}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "v1", "tools": []}},
             "edges": [{"from_node": "main", "to_node": None}],
         },
     )

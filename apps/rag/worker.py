@@ -23,7 +23,6 @@ set_files_route_segment(resolve_files_route_segment("rag_worker"))
 from apps.rag.di import RagDi
 from apps.worker_manifest import wire_worker
 from core.di import recipe
-from core.billing.service import BillingService
 from core.files.reader.service import FileReader
 from core.files.service import FilesService
 from core.logging import get_logger
@@ -37,11 +36,11 @@ logger = get_logger(__name__)
 
 async def configure_rag_file_reader(
     files_service: FilesService,
-    billing_service: BillingService,
+    text_transform_service: TextTransformService,
 ) -> None:
     """Persist ассетов FileReader и text transform тем же процессом, что HTTP."""
     FileReader.configure_asset_persist(files_service)
-    FileReader.configure_text_transform(TextTransformService(billing_service))
+    FileReader.configure_text_transform(text_transform_service)
     logger.info("worker.rag_provider_initialized", service="rag_worker")
 
 

@@ -123,7 +123,7 @@ export class ShopPromosPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; height: 100%; overflow: hidden; }
-            .wrap { height: 100%; overflow-y: auto; padding: var(--space-5) var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); }
+            .wrap { height: 100%; overflow-y: auto; padding: var(--island-page-inset); display: flex; flex-direction: column; gap: var(--space-4); }
             .card {
                 background: var(--bg-surface);
                 border: 1px solid var(--glass-border-subtle);

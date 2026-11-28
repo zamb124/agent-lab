@@ -15,7 +15,7 @@ from core.models.identity_models import User
 
 async def seed_test_namespace(
     op_user: User,
-    sync_di: SyncDi,
+    di: SyncDi,
     unique_id: str,
     *,
     suffix: str = "",
@@ -30,7 +30,7 @@ async def seed_test_namespace(
             f"seed_test_namespace company mismatch: context={active_company_id} user={company_id}"
         )
     name = f"ns_{unique_id}_{suffix}" if suffix else f"ns_{unique_id}"
-    _ = await sync_di.namespace_service.get_or_create(
+    _ = await di.namespace_service.get_or_create(
         name,
         description=f"sync test namespace {unique_id}",
     )
@@ -39,13 +39,13 @@ async def seed_test_namespace(
 
 async def create_test_topic_channel(
     op_user: User,
-    sync_di: SyncDi,
+    di: SyncDi,
     unique_id: str,
     *,
     name_suffix: str = "",
 ) -> str:
     """Создаёт topic-канал в новом namespace и возвращает channel_id."""
-    namespace = await seed_test_namespace(op_user, sync_di, unique_id, suffix=name_suffix or "ch")
+    namespace = await seed_test_namespace(op_user, di, unique_id, suffix=name_suffix or "ch")
     ch = await op_channels_create(
         ChannelCreate(
             type=ChannelType.TOPIC,
@@ -54,6 +54,6 @@ async def create_test_topic_channel(
             is_private=False,
         ),
         user=op_user,
-        di=sync_di,
+        di=di,
     )
     return ch.channel_id

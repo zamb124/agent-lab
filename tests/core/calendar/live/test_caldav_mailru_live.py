@@ -51,6 +51,7 @@ def mail_personal_service_with_calendar(
         mail_config=mail_personal_live_settings,
         port_override=None,
         calendar_bridge=di.calendar_service,
+        calendar_sync=get_settings().calendar_sync,
     )
 
 
@@ -74,6 +75,7 @@ async def test_mailru_caldav_endpoint_resolves_from_mail_domain(
     resolution = await resolve_caldav_target(
         mail_domain=secret_a.email_address.split("@", 1)[1],
         imap_host=mail_personal_cfg.imap_host,
+        calendar_sync=get_settings().calendar_sync,
     )
     assert resolution.kind == CaldavAutolinkKind.CALDAV
     provider, base_url = resolution.require_target()

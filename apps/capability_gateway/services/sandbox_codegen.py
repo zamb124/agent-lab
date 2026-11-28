@@ -17,8 +17,7 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
-from core.ai.runtime import create_llm_client_from_ai_model
-from core.billing.service import BillingService
+from core.ai.runtime import LLMRuntime
 from core.capabilities import (
     CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
@@ -40,7 +39,7 @@ from core.capabilities import (
 )
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
+from core.config.models import LLMConfig
 from core.types import JsonObject, JsonValue, require_json_object
 
 
@@ -117,7 +116,17 @@ def _system_prompt(
     )
 
 
-def _resolve_codegen_llm_selection(model: str) -> ResolvedAIModel:
+def codegen_provider(explicit_provider: str | None, llm: LLMConfig) -> str:
+    if explicit_provider is None or explicit_provider.strip() == "":
+        provider = llm.provider.strip()
+    else:
+        provider = explicit_provider.strip()
+    if provider == "":
+        raise ValueError("sandbox.codegen: llm.provider is required for an explicit model")
+    return provider
+
+
+def _resolve_codegen_llm_selection(model: str, llm: LLMConfig) -> ResolvedAIModel:
     resolved = resolve_ai_model(
         AICapability.LLM_CODEGEN,
         include_platform_default=True,
@@ -133,9 +142,7 @@ def _resolve_codegen_llm_selection(model: str) -> ResolvedAIModel:
     resolved_model = str(explicit_model or selected_model).strip()
     if not resolved_model:
         raise ValueError("sandbox.codegen: model could not be parsed into a non-empty model")
-    provider = explicit_provider or str(get_settings().llm.provider).strip()
-    if not provider:
-        raise ValueError("sandbox.codegen: settings.llm.provider is required for an explicit model")
+    provider = codegen_provider(explicit_provider, llm)
     resolved = resolve_ai_model(
         AICapability.LLM_CODEGEN,
         selection=AISelection(provider=provider, model=resolved_model),
@@ -149,7 +156,8 @@ def _resolve_codegen_llm_selection(model: str) -> ResolvedAIModel:
 async def invoke_sandbox_codegen(
     request: CapabilityCallRequest,
     *,
-    billing_service: BillingService,
+    llm_runtime: LLMRuntime,
+    llm: LLMConfig,
     service_client: ServiceClient,
     manifest: CapabilityManifest,
     documentation_provider: Callable[[CapabilityLanguage], Awaitable[CapabilityDocumentation]],
@@ -170,12 +178,11 @@ async def invoke_sandbox_codegen(
     if len(docs) > args.max_doc_chars:
         docs = docs[: args.max_doc_chars] + "\n\n# ... [documentation truncated by max_doc_chars]\n"
 
-    resolved_llm = _resolve_codegen_llm_selection(args.model)
+    resolved_llm = _resolve_codegen_llm_selection(args.model, llm)
     state_view: JsonObject = dict(args.state)
     variables = state_view.get("variables")
-    llm = create_llm_client_from_ai_model(
+    llm_client = llm_runtime.client_from_ai_model(
         resolved_llm,
-        billing_service=billing_service,
         variables=variables if isinstance(variables, dict) else None,
     )
 
@@ -192,7 +199,7 @@ async def invoke_sandbox_codegen(
         if feedback:
             user_parts.append(f"Execution feedback:\n{feedback}")
 
-        generated = await llm.chat(
+        generated = await llm_client.chat(
             [
                 {
                     "role": "system",

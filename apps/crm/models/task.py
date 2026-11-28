@@ -46,7 +46,7 @@ class CRMTask(PlatformModel):
     stage: str = DbField(default="pending", max_length=64)
     progress_pct: int = DbField(default=0)
     error_message: str | None = DbField(default=None, db_type="TEXT")
-    data: JsonObject = DbField(default_factory=dict, db_type="JSONB")
+    payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     taskiq_task_id: str | None = DbField(default=None, max_length=220)
     cancel_requested: bool = DbField(default=False)
     started_at: datetime | None = DbField(default=None)
@@ -57,19 +57,61 @@ class CRMTask(PlatformModel):
         return await cls.objects.create(instance=task)
 
     @classmethod
-    def query_namespace_tasks(
+    def _namespace_tasks(
         cls,
         company_id: str,
         namespace: str | None,
         task_type: str | None,
     ) -> Query[Self]:
-        """Задачи компании. namespace is None и task_type is None не фильтруют. Порядка нет."""
         rows = cls.objects.filter(company_id=company_id)
         if namespace is not None:
             rows = rows.filter(namespace=namespace)
         if task_type is not None:
             rows = rows.filter(task_type=task_type)
         return rows
+
+    @classmethod
+    async def list_namespace_unordered(
+        cls,
+        company_id: str,
+        namespace: str | None,
+        task_type: str | None,
+    ) -> list[Self]:
+        """Задачи компании без порядка. namespace и task_type None не фильтруют."""
+        return await cls._namespace_tasks(company_id, namespace, task_type).all()
+
+    @classmethod
+    async def list_namespace_by_created_at_desc(
+        cls,
+        company_id: str,
+        namespace: str | None,
+        task_type: str | None,
+        *,
+        limit: int,
+        offset: int,
+    ) -> list[Self]:
+        """Задачи компании, ORDER BY created_at DESC."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        return await (
+            cls._namespace_tasks(company_id, namespace, task_type)
+            .order_by("-created_at")
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+
+    @classmethod
+    async def count_namespace(
+        cls,
+        company_id: str,
+        namespace: str | None,
+        task_type: str | None,
+    ) -> int:
+        """Число задач компании. namespace и task_type None не фильтруют."""
+        return await cls._namespace_tasks(company_id, namespace, task_type).count()
 
     @classmethod
     async def by_company_and_task_id(
@@ -92,7 +134,7 @@ class CRMTask(PlatformModel):
         stage: str | None = None,
         progress_pct: int | None = None,
         error_message: str | None = None,
-        data_patch: JsonObject | None = None,
+        payload_patch: JsonObject | None = None,
         cancel_requested: bool | None = None,
         taskiq_task_id: str | None = None,
         started_at: datetime | None = None,
@@ -123,9 +165,9 @@ class CRMTask(PlatformModel):
             bind("started_at", started_at)
         if completed_at is not None:
             bind("completed_at", completed_at)
-        if data_patch is not None:
-            params.append(json.dumps(data_patch))
-            assignments.append(f"data = data || ${len(params)}::jsonb")
+        if payload_patch is not None:
+            params.append(json.dumps(payload_patch))
+            assignments.append(f"payload = payload || ${len(params)}::jsonb")
         where = ["task_id = $1", "company_id = $2"]
         if status == "running":
             where.append(_RUNNING_GUARD)
@@ -233,14 +275,14 @@ class CRMTask(PlatformModel):
         return _count_cell(rows)
 
     @classmethod
-    async def latest_active_by_data_keys_created_at_desc(
+    async def latest_active_by_payload_keys_created_at_desc(
         cls,
         task_type: str,
         data_key_values: dict[str, str],
         namespace: str,
         company_id: str,
     ) -> CRMTask | None:
-        """Последняя активная задача этих ключей data, ORDER BY created_at DESC. Нет строки — None."""
+        """Последняя активная задача этих ключей payload, ORDER BY created_at DESC. Нет строки — None."""
         table = cls.get_table_name()
         clauses = [
             "company_id = $1",
@@ -254,7 +296,7 @@ class CRMTask(PlatformModel):
             key_placeholder = f"${len(params)}"
             params.append(value)
             value_placeholder = f"${len(params)}"
-            clauses.append(f"data->>{key_placeholder} = {value_placeholder}")
+            clauses.append(f"payload->>{key_placeholder} = {value_placeholder}")
         rows = await execute_raw(
             "SELECT row_to_json("
             + table
@@ -297,7 +339,7 @@ class CRMTask(PlatformModel):
             + table
             + " WHERE company_id = $1 AND namespace = $2 AND task_type = 'knowledge_import' "
             + "AND status IN ('completed', 'failed', 'cancelled') "
-            + "AND data->>'review_completed_at' IS NULL",
+            + "AND payload->>'review_completed_at' IS NULL",
             [company_id, namespace],
             using="crm",
         )
@@ -319,7 +361,7 @@ def _note_filter(
         params.append(task_type)
         clauses.append(f"task_type = ${len(params)}")
     params.append(note_id)
-    clauses.append(f"data->>'note_id' = ${len(params)}")
+    clauses.append(f"payload->>'note_id' = ${len(params)}")
     return " AND ".join(clauses), params
 
 
@@ -339,7 +381,7 @@ def _task_from_row(row: JsonValue) -> CRMTask:
         payload = parse_json_object(raw_item, "crm_task")
     else:
         payload = require_json_object(raw_item, "crm_task")
-    raw_data = payload.get("data")
-    if isinstance(raw_data, str):
-        payload["data"] = parse_json_object(raw_data, "crm_task.data")
+    raw_body = payload.get("payload")
+    if isinstance(raw_body, str):
+        payload["payload"] = parse_json_object(raw_body, "crm_task.payload")
     return CRMTask.model_validate(payload)

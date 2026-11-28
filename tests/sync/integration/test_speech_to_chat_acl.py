@@ -17,7 +17,6 @@ from apps.sync.models.messages import (
 )
 from apps.sync.models.speech_egress import SyncCallSpeechEgressTrack
 from apps.sync.realtime.operations import op_calls_invite
-from apps.sync.realtime.speech_to_chat_workflow import process_new_files_for_egress_row
 from apps.sync.services.message_service import ensure_actor_may_send_to_channel
 from core.files.models import AudioAttachmentContent, AudioTranscriptionStatus, FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID
@@ -25,6 +24,11 @@ from core.files.object_store.pool import client_for
 from core.files.object_store.resolver import resolve_storage_id
 from core.models.identity_models import User
 from tests.sync.integration._helpers import create_test_topic_channel
+
+
+@pytest.fixture
+def di(sync_di):
+    return sync_di
 
 
 def _speech_audio_body(*, call_id: str | None) -> MessageCreate:
@@ -57,16 +61,16 @@ def _speech_audio_body(*, call_id: str | None) -> MessageCreate:
 @pytest.mark.asyncio
 async def test_speech_to_chat_guest_without_joined_allowed(
     op_user: User,
-    sync_di: SyncDi,
+    di: SyncDi,
     op_context: None,
     unique_id: str,
 ) -> None:
     _ = op_context
-    channel_id = await create_test_topic_channel(op_user, sync_di, unique_id, name_suffix="s2cacl")
+    channel_id = await create_test_topic_channel(op_user, di, unique_id, name_suffix="s2cacl")
     call = await op_calls_invite(
         CallsInvitePayload(channel_id=channel_id),
         user=op_user,
-        di=sync_di,
+        di=di,
     )
     company_id = op_user.active_company_id
     if company_id == "":
@@ -76,26 +80,26 @@ async def test_speech_to_chat_guest_without_joined_allowed(
         company_id=company_id,
         actor_user_id="guest:deadbeef:Гость",
         body=_speech_audio_body(call_id=call.call_id),
-        authz=sync_di.authz_service,
+        authz=di.authz_service,
     )
 
 
 @pytest.mark.asyncio
 async def test_speech_to_chat_guest_segment_posts_message(
     op_user: User,
-    sync_di: SyncDi,
+    di: SyncDi,
     op_context: None,
     unique_id: str,
 ) -> None:
     """Гость не является OpenFGA user: файл сегмента принадлежит админу встречи, сообщение — гостю."""
     _ = op_context
     channel_id = await create_test_topic_channel(
-        op_user, sync_di, unique_id, name_suffix="s2cguest"
+        op_user, di, unique_id, name_suffix="s2cguest"
     )
     call = await op_calls_invite(
         CallsInvitePayload(channel_id=channel_id),
         user=op_user,
-        di=sync_di,
+        di=di,
     )
     company_id = op_user.active_company_id
     if company_id == "":
@@ -125,12 +129,10 @@ async def test_speech_to_chat_guest_segment_posts_message(
     s3 = await client_for(storage)
     _ = await s3.upload_bytes(audio_bytes, object_key, content_type="audio/ogg")
 
-    await process_new_files_for_egress_row(
+    await di.speech_to_chat_poll.process_new_files_for_egress_row(
         row=row,
         egress_info=None,
         call_id=call.call_id,
-        files_service=sync_di.files_service,
-        message_service=sync_di.message_service,
     )
 
     fresh_row = await SyncCallSpeechEgressTrack.by_call_and_track(call.call_id, track_sid)
@@ -160,13 +162,13 @@ async def test_speech_to_chat_guest_segment_posts_message(
 @pytest.mark.asyncio
 async def test_speech_to_chat_without_call_id_raises(
     op_user: User,
-    sync_di: SyncDi,
+    di: SyncDi,
     op_context: None,
     unique_id: str,
 ) -> None:
     _ = op_context
     channel_id = await create_test_topic_channel(
-        op_user, sync_di, unique_id, name_suffix="s2cnocall"
+        op_user, di, unique_id, name_suffix="s2cnocall"
     )
     company_id = op_user.active_company_id
     if company_id == "":
@@ -177,5 +179,5 @@ async def test_speech_to_chat_without_call_id_raises(
             company_id=company_id,
             actor_user_id="guest:deadbeef:Гость",
             body=_speech_audio_body(call_id=None),
-            authz=sync_di.authz_service,
+            authz=di.authz_service,
         )

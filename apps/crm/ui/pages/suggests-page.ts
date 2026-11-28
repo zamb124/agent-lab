@@ -96,7 +96,7 @@ export class CRMSuggestsPage extends CRMNamespacePage {
 
             .breadcrumbs-wrap {
                 flex-shrink: 0;
-                padding: var(--space-2) var(--space-2) 0;
+                padding: 0;
             }
 
             .page-subtitle-mobile {
@@ -108,7 +108,7 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 min-height: 0;
                 overflow-y: auto;
                 overflow-x: hidden;
-                padding: var(--space-2);
+                padding: 0;
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
@@ -407,20 +407,17 @@ export class CRMSuggestsPage extends CRMNamespacePage {
 
             @media (max-width: 767px) {
                 :host {
-                    padding: 0;
                     box-sizing: border-box;
-                }
-
-                .breadcrumbs-wrap,
-                .content {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding-top: var(--island-page-inset-compact);
+                    padding-bottom: var(--island-page-inset-compact);
+                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
+                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
                 }
 
                 .page-subtitle-mobile {
                     display: block;
                     flex-shrink: 0;
-                    margin: 0 max(var(--space-2), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px));
+                    margin: 0 0 var(--space-2);
                     font-size: var(--text-sm);
                     color: var(--text-secondary);
                     line-height: 1.4;

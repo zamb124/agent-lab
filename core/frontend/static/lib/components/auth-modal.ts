@@ -92,11 +92,11 @@ export class AuthModal extends PlatformModal {
                 background: var(--glass-bg-medium);
                 transform: translateY(-1px);
             }
-            .provider-button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+            .provider-button:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; transform: none; }
             .provider-button--skeleton {
                 cursor: default;
                 pointer-events: none;
-                opacity: 0.45;
+                opacity: var(--opacity-disabled);
             }
             .provider-button--skeleton:hover { transform: none; }
             .provider-skeleton-bar {

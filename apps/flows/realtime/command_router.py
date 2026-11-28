@@ -12,6 +12,11 @@ from apps.flows.realtime.agent_skill_operations import (
     op_flows_agent_skills_remove,
     op_flows_agent_skills_update,
 )
+from apps.flows.realtime.client_tool_operations import (
+    op_flows_client_tools_claim,
+    op_flows_client_tools_pending,
+    op_flows_client_tools_release,
+)
 from apps.flows.realtime.browser_preview_operations import (
     BrowserPreviewClickPayload,
     BrowserPreviewKeyPayload,
@@ -389,6 +394,10 @@ from apps.flows.src.models.resource import (
     ResourceListPayload,
     ResourceUpdatePayload,
 )
+from apps.flows.src.models.client_tool_dispatch import (
+    ClientToolClaimPayload,
+    ClientToolReleasePayload,
+)
 from apps.flows.src.models.session_config import SessionIdPayload, SessionListPayload
 from apps.flows.src.models.tool_reference import (
     ToolCreateRequest,
@@ -661,6 +670,15 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/resources/remove_requested": Operation(
         payload_model=ResourceIdPayload, fn=op_flows_resources_remove
+    ),
+    "flows/client_tools/pending_requested": Operation(
+        payload_model=EmptyPayload, fn=op_flows_client_tools_pending
+    ),
+    "flows/client_tools/claim_requested": Operation(
+        payload_model=ClientToolClaimPayload, fn=op_flows_client_tools_claim
+    ),
+    "flows/client_tools/release_requested": Operation(
+        payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_release
     ),
     "flows/sessions/list_requested": Operation(
         payload_model=SessionListPayload, fn=op_flows_sessions_list

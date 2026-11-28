@@ -26,12 +26,16 @@ from typing import Any
 
 import httpx2
 
-from core.config import get_settings
+from core.clients.redis_client import RedisClient
+from core.config import BaseSettings, get_settings
 from core.http.client import ProxyStrategy, get_httpx_client
 from core.http.egress_route_preference import (
+    EgressRoutePreference,
     egress_prefer_proxy_get,
+    install_egress_route_preference,
     normalized_http_origin,
     redis_key_for_origin,
+    reset_egress_route_preference,
 )
 
 
@@ -249,6 +253,16 @@ async def _run_raw_httpx(
 
 async def run(args: argparse.Namespace) -> None:
     settings = get_settings()
+    install_egress_route_preference(
+        EgressRoutePreference(RedisClient(settings.database.redis_url), settings.proxy)
+    )
+    try:
+        await _run(args, settings)
+    finally:
+        reset_egress_route_preference()
+
+
+async def _run(args: argparse.Namespace, settings: BaseSettings) -> None:
     cfg = settings.llm.openrouter
     if not cfg or not cfg.api_key:
         raise SystemExit("В конфиге отсутствует llm.openrouter (api_key)")

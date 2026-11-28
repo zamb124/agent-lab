@@ -2,7 +2,7 @@
  * dashboard-services-grid — витрина из сервисных карточек.
  *
  * Список сервисов и бренд — единый каталог platform-services-catalog;
- * метрики и health — фабрики frontend.
+ * health мобильного launcher — реальные статусы `frontend/services_status_load`.
  */
 
 import { html, css } from 'lit';
@@ -56,7 +56,7 @@ export class DashboardServicesGrid extends PlatformElement {
             }
             .cards-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
                 gap: var(--space-5);
                 min-width: 0;
                 width: 100%;
@@ -83,16 +83,12 @@ export class DashboardServicesGrid extends PlatformElement {
     constructor() {
         super();
         this._status = this.useOp('frontend/services_status_load');
-        this._stats = this.useOp('frontend/dashboard_stats');
         this._activeCompanyId = this.select((s) => s.auth.activeCompanyId);
-        this._countsBootstrapped = false;
-        this._prevCompanyId = null;
+        this._bootstrapped = false;
     }
     private _status: OpController;
-    private _stats: OpController;
     private _activeCompanyId: SelectController<any>;
-    private _countsBootstrapped: boolean;
-    private _prevCompanyId: any;
+    private _bootstrapped: boolean;
 
 
     _visibleServices(activeCompanyId: string | null) {
@@ -100,47 +96,33 @@ export class DashboardServicesGrid extends PlatformElement {
     }
 
     override updated() {
-        const cid = this._activeCompanyId.value as string | null;
-        if (!this._countsBootstrapped) {
-            this._countsBootstrapped = true;
-            this._status.run(null);
-            this._stats.run(null);
-            this._prevCompanyId = cid;
-            return;
-        }
-        if (cid !== this._prevCompanyId) {
-            this._prevCompanyId = cid;
-            this._stats.run(null);
-        }
+        if (this._bootstrapped) return;
+        this._bootstrapped = true;
+        this._status.run(null);
     }
 
-    _healthForService(_statusResult: Record<string, unknown>, healthName: string, activeCompanyId: string | null) {
-        if (healthName === 'provider_litserve' && activeCompanyId !== 'system') {
-            return { state: 'unhealthy', latencyMs: 0 };
+    _healthForService(statusResult: unknown, healthName: string) {
+        if (!isPlainRecord(statusResult) || !Array.isArray(statusResult.items)) {
+            return 'unknown';
         }
-        return { state: 'healthy', latencyMs: 0 };
+        for (const item of statusResult.items) {
+            if (!isPlainRecord(item)) continue;
+            if (item.name !== healthName) continue;
+            return item.status === 'healthy' ? 'healthy' : 'unhealthy';
+        }
+        return 'unknown';
     }
 
-    _metricValue(metricField: string | null, metricKey: string | null, svcId: string, activeCompanyId: string | null) {
-        if (!metricKey || !metricField) {
-            return '—';
-        }
-        if (svcId === 'litserve' && activeCompanyId !== 'system') {
-            return '—';
-        }
-        const stats = this._stats.lastResult;
-        if (!isPlainRecord(stats)) return '—';
-        const count = stats[metricField];
-        if (typeof count !== 'number') return '—';
-        return this.t(metricKey, { count });
+    _openProduct(productKey: string) {
+        this.navigate(`product-${productKey}`);
     }
 
-    _serviceTiles(statusResult: any, activeCompanyId: string | null) {
+    _serviceTiles(activeCompanyId: string | null) {
         const visible = this._visibleServices(activeCompanyId);
-        return visible.map((svc) => {
-            const health = this._healthForService(statusResult, svc.healthName, activeCompanyId);
+        return visible.map((svc, index) => {
             const litserveLocked = svc.id === 'litserve' && activeCompanyId !== 'system';
             const descriptionKey = descriptionKeyFromNameKey(svc.nameKey);
+            const productKey = typeof svc.productKey === 'string' ? svc.productKey : '';
             return html`
                 <dashboard-service-card
                     svc-id=${svc.id}
@@ -150,27 +132,26 @@ export class DashboardServicesGrid extends PlatformElement {
                     href=${buildServiceEntryUrl(svc.id)}
                     brand-from=${svc.brandFrom}
                     brand-to=${svc.brandTo}
-                    metric-value=${this._metricValue(svc.metricField, svc.metricKey, svc.id, activeCompanyId)}
-                    health-state=${health.state}
-                    latency-ms=${health.latencyMs}
+                    product-key=${productKey}
+                    enter-index=${index}
                     ?disabled=${litserveLocked}
+                    @info=${() => this._openProduct(productKey)}
                 ></dashboard-service-card>
             `;
         });
     }
 
-    _serviceLaunchersHealthMap(statusResult: any, activeCompanyId: string) {
-        const healthMap = Object.create(null);
+    _serviceLaunchersHealthMap(statusResult: unknown, activeCompanyId: string | null) {
+        const healthMap: Record<string, string> = Object.create(null);
         for (const svc of this._visibleServices(activeCompanyId)) {
-            const h = this._healthForService(statusResult, svc.healthName, activeCompanyId);
-            healthMap[svc.id] = h.state;
+            healthMap[svc.id] = this._healthForService(statusResult, svc.healthName);
         }
         return healthMap;
     }
 
     override render(): TemplateResult {
         const statusResult = this._status.lastResult;
-        const activeCompanyId = this._activeCompanyId.value;
+        const activeCompanyId = this._activeCompanyId.value as string | null;
         const ids = this._visibleServices(activeCompanyId).map((s) => s.id);
         const healthByServiceId = this._serviceLaunchersHealthMap(statusResult, activeCompanyId);
         return html`
@@ -179,7 +160,7 @@ export class DashboardServicesGrid extends PlatformElement {
                 <div class="subtitle">${this.t('console_home.services_subtitle')}</div>
             </div>
             <div class="cards-grid">
-                ${this._serviceTiles(statusResult, activeCompanyId)}
+                ${this._serviceTiles(activeCompanyId)}
             </div>
             <div class="launchers">
                 <platform-services-launcher

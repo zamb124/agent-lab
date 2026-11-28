@@ -281,7 +281,7 @@ class RedisClient:
 
         Клиент и ``asyncio.Lock``, созданные на прошлом loop, дают
         ``Future attached to a different loop`` на PING/DELETE. Как
-        ``events_redis_client``: дропаем соединение без await на чужом loop.
+        ``PlatformEventsRedis``: дропаем соединение без await на чужом loop.
         """
         running = asyncio.get_running_loop()
         if (
@@ -377,29 +377,8 @@ class RedisClient:
         return self._client
 
     async def get(self, key: str) -> str | None:
-        """
-        Путь чтения: возвращает ``None``, если ключ отсутствует или Redis недоступен.
-
-        Это сознательный fallback для cache-read сценариев. Caller, который
-        не может пережить недоступность Redis (lock NX, ledger), использует
-        отдельные атомарные методы (`set_nx`, `eval`, `delete`), которые
-        поднимают `RedisOperationError`.
-        """
-        if not await self._ensure_connected():
-            return None
-        client = self._require_client()
-
-        try:
-            return await client.get(key)
-        except (RedisError, OSError, asyncio.TimeoutError) as e:
-            logger.error("redis.get_failed", key=key, error=str(e))
-            if await self._ensure_connected():
-                try:
-                    client = self._require_client()
-                    return await client.get(key)
-                except (RedisError, OSError, asyncio.TimeoutError) as retry_error:
-                    logger.error("redis.get_retry_failed", key=key, error=str(retry_error))
-            return None
+        """Значение ключа. Нет ключа — None. Redis недоступен — RedisOperationError."""
+        return await self._read_command(f"get({key})", lambda client: client.get(key))
 
     async def getdel(self, key: str) -> str | None:
         """
@@ -448,24 +427,6 @@ class RedisClient:
                 return False
         return False
 
-    async def set_persist(self, key: str, value: str) -> None:
-        """SET без expiry. Redis недоступен — RedisOperationError."""
-        if not await self._ensure_connected():
-            raise RedisOperationError(f"set_persist({key}): Redis is unavailable after retry")
-        try:
-            client = self._require_client()
-            _ = await client.set(key, value)
-        except (RedisError, OSError, asyncio.TimeoutError) as primary_error:
-            if not await self._ensure_connected():
-                raise RedisOperationError(
-                    f"set_persist({key}): Redis is unavailable after retry"
-                ) from primary_error
-            try:
-                client = self._require_client()
-                _ = await client.set(key, value)
-            except (RedisError, OSError, asyncio.TimeoutError) as retry_error:
-                raise RedisOperationError(f"set_persist({key}): {retry_error}") from retry_error
-
     async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
         """
         `SET key value NX EX ttl`. True только если ключ раньше отсутствовал.
@@ -497,16 +458,14 @@ class RedisClient:
                 ) from retry_error
 
     async def setex(self, key: str, seconds: int, value: str) -> bool:
-        """Устанавливает значение с TTL."""
-        if not await self._ensure_connected():
-            return False
-        try:
-            client = self._require_client()
-            _ = await client.setex(key, seconds, value)
-            return True
-        except (RedisError, OSError, asyncio.TimeoutError) as e:
-            logger.error("redis.setex_failed", key=key, error=str(e))
-            return False
+        """Устанавливает значение с TTL. Redis недоступен — RedisOperationError."""
+        if seconds <= 0:
+            raise ValueError("seconds must be positive")
+        _ = await self._read_command(
+            f"setex({key})",
+            lambda client: client.setex(key, seconds, value),
+        )
+        return True
 
     async def sadd(self, key: str, *members: str) -> int:
         """Добавляет members в Redis SET. При недоступности Redis — RedisOperationError."""
@@ -571,17 +530,13 @@ class RedisClient:
             raise RedisOperationError(f"delete({keys}): {e}") from e
 
     async def exists(self, *keys: str) -> int:
-        """Проверяет существование ключей (EXISTS)."""
+        """EXISTS. Пустой список ключей — 0. Redis недоступен — RedisOperationError."""
         if not keys:
             return 0
-        if not await self._ensure_connected():
-            return 0
-        try:
-            client = self._require_client()
-            return await client.exists(*keys)
-        except (RedisError, OSError, asyncio.TimeoutError) as e:
-            logger.error("redis.exists_failed", keys=keys, error=str(e))
-            return 0
+        return await self._read_command(
+            f"exists({keys})",
+            lambda client: client.exists(*keys),
+        )
 
     async def scan_keys(self, match: str, *, count: int = 500) -> list[str]:
         """SCAN по шаблону; возвращает все совпавшие ключи."""
@@ -752,15 +707,11 @@ class RedisClient:
         return pushed
 
     async def lrange(self, key: str, start: int, end: int) -> list[str]:
-        """Возвращает срез списка (LRANGE), включая обе границы."""
-        if not await self._ensure_connected():
-            return []
-        try:
-            client = self._require_client()
-            return await client.lrange(key, start, end)
-        except (RedisError, OSError, asyncio.TimeoutError) as e:
-            logger.error("redis.lrange_failed", key=key, error=str(e))
-            return []
+        """Срез списка (LRANGE). Пустой список — ключа нет. Redis недоступен — RedisOperationError."""
+        return await self._read_command(
+            f"lrange({key})",
+            lambda client: client.lrange(key, start, end),
+        )
 
     async def ping(self) -> bool:
         """Проверяет соединение с Redis."""
@@ -876,3 +827,7 @@ class RedisClient:
                         break
         finally:
             await pubsub.close_subscription(channel)
+
+
+class BrokerRedisClient(RedisClient):
+    """Redis брокера TaskIQ (tasks.broker_url). Не клиент database.redis_url."""

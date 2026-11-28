@@ -53,12 +53,16 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
     ),
     PublicPage("search", "search", "0.60", "weekly", False, ("website",), route_key="search"),
     PublicPage(
-        "products/agents", "product", "0.90", "weekly", True,
-        ("software_app", "breadcrumb"), route_key="product-agents",
+        "products/worktracker", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-worktracker",
     ),
     PublicPage(
-        "products/rag", "product", "0.90", "weekly", True,
-        ("software_app", "breadcrumb"), route_key="product-rag",
+        "products/stock", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-stock",
+    ),
+    PublicPage(
+        "products/agents", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-agents",
     ),
     PublicPage(
         "products/crm", "product", "0.90", "weekly", True,
@@ -123,13 +127,14 @@ class ProductKey(StrEnum):
     """Ключи публичных продуктов платформы — pydantic-контракт и OpenAPI-enum."""
 
     AGENTS = "agents"
-    RAG = "rag"
     CRM = "crm"
     SYNC = "sync"
     DOCUMENTS = "documents"
     GEO = "geo"
     WIKI = "wiki"
     SHOP = "shop"
+    WORKTRACKER = "worktracker"
+    STOCK = "stock"
 
 
 # Реестр страниц — источник истины; enum должен покрывать ровно его ключи.

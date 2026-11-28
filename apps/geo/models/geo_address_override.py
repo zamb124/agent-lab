@@ -35,7 +35,7 @@ class GeoAddressOverride(PlatformModel):
         table_name: str = "geo_address_overrides"
         unique_together: list[tuple[str, str]] = [("osm_type", "osm_id")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_address_override_id: int | None = DbField(default=None, db_pk=True)
     osm_type: str = DbField(max_length=16)
     osm_id: int = DbField(db_type="BIGINT")
     display_name: str | None = DbField(default=None, db_type="TEXT")

@@ -16,15 +16,38 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import ClassVar, NamedTuple
+from typing import ClassVar, NamedTuple, TypedDict
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
+from apps.geo.models.sql_row import sql_int, sql_str
 from core.models.platform_model import PlatformModel
-from core.types import SqlParameterValue
+from core.types import JsonObject, SqlParameterValue, require_json_object
 
 _BATCH = 5000
+
+
+class GarHouseSqlRow(TypedDict):
+    """Строка keyset-страницы ``geo_gar_houses``."""
+
+    object_id: int
+    guid: str
+    housenum: str
+    addnum1: str
+    addnum2: str
+    path: str
+
+
+def _gar_house_sql_row(raw: JsonObject) -> GarHouseSqlRow:
+    return {
+        "object_id": sql_int(raw, "object_id"),
+        "guid": sql_str(raw, "guid"),
+        "housenum": sql_str(raw, "housenum"),
+        "addnum1": sql_str(raw, "addnum1"),
+        "addnum2": sql_str(raw, "addnum2"),
+        "path": sql_str(raw, "path"),
+    }
 
 
 class GarHouseRow(NamedTuple):
@@ -49,7 +72,7 @@ class GeoGarHouse(PlatformModel):
         table_name: str = "geo_gar_houses"
         unique_together: list[tuple[str, str]] = [("region", "object_id")]
 
-    id: int | None = DbField(default=None, db_pk=True)
+    geo_gar_house_id: int | None = DbField(default=None, db_pk=True)
     region: str = DbField(max_length=64)
     object_id: int = DbField(db_type="BIGINT")
     guid: str = DbField(default="", max_length=36)
@@ -143,7 +166,7 @@ class GeoGarHouse(PlatformModel):
                 SET active = false, version = $2
                 WHERE region = $1 AND active
                   AND object_id = ANY(string_to_array($3, ',')::bigint[])
-                RETURNING id
+                RETURNING geo_gar_house_id
                 """,
                 [region, version, ",".join(str(object_id) for object_id in chunk)],
                 using="geo",
@@ -195,11 +218,11 @@ class GeoGarHouse(PlatformModel):
         return applied
 
     @classmethod
-    async def match_page(
+    async def list_after_object_id_by_object_id_asc(
         cls, *, region: str, version: int, last_object_id: int, limit: int
     ) -> list[GarHouseRow]:
         """Keyset-страница домов архива для матча; пустой список — конец."""
-        rows: list[dict[str, object]] = await execute_raw(
+        rows = await execute_raw(
             """
             SELECT object_id, guid, housenum, addnum1, addnum2, path
             FROM geo_gar_houses
@@ -213,14 +236,17 @@ class GeoGarHouse(PlatformModel):
         )
         return [
             GarHouseRow(
-                object_id=int(str(row["object_id"])),
-                guid=str(row["guid"]),
-                housenum=str(row["housenum"]),
-                addnum1=str(row["addnum1"]),
-                addnum2=str(row["addnum2"]),
-                path=str(row["path"]),
+                object_id=parsed["object_id"],
+                guid=parsed["guid"],
+                housenum=parsed["housenum"],
+                addnum1=parsed["addnum1"],
+                addnum2=parsed["addnum2"],
+                path=parsed["path"],
             )
-            for row in rows
+            for parsed in (
+                _gar_house_sql_row(require_json_object(row, "geo_gar_houses"))
+                for row in rows
+            )
         ]
 
     @classmethod
@@ -246,7 +272,7 @@ class GeoGarHouse(PlatformModel):
                     WHERE region = $1
                     LIMIT $2
                 )
-                RETURNING id
+                RETURNING geo_gar_house_id
                 """,
                 [region, chunk_size],
                 using="geo",

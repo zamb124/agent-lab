@@ -104,7 +104,7 @@ class ToolRegistry:
 
     @staticmethod
     def _is_node_as_tool_payload(config: JsonObject) -> bool:
-        raw_type = config.get("type")
+        raw_type = config.get("node_type")
         node_type: NodeType | None = None
         if isinstance(raw_type, str) and raw_type:
             try:
@@ -160,7 +160,7 @@ class ToolRegistry:
         1. ``code_mode=mcp_tool`` → MCPTool
         2. ``tool_id`` из builtin ids без inline source или со сгенерированным platform-шаблоном → зарегистрированный platform tool
         3. ``tool_id`` без ``code``/``prompt`` (не ``mcp:``), тип не нода-as-tool → template из ``tool_repository``
-        4. Поле ``type`` (flow / llm_node / …) или ``prompt`` → NodeAsToolWrapper
+        4. Поле ``node_type`` (flow / llm_node / …) или ``prompt`` → NodeAsToolWrapper
         5. Непустой ``code`` → CodeTool.
         6. иначе ValueError
         """
@@ -175,7 +175,7 @@ class ToolRegistry:
             raw_code_mode = tool_ref.get("code_mode")
             if raw_code_mode == CodeMode.MCP_TOOL.value:
                 return await self._create_mcp_tool(ToolReference.model_validate(tool_ref))
-            if tool_ref.get("type") == NodeType.FLOW.value:
+            if tool_ref.get("node_type") == NodeType.FLOW.value:
                 flow_ref = FlowToolReference.model_validate(tool_ref)
                 return await self._create_node_as_tool(
                     NodeConfig.model_validate(flow_ref.model_dump(mode="python"))

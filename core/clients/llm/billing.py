@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from a2a.types import TaskArtifactUpdateEvent
 from opentelemetry.trace import Span
@@ -16,7 +17,7 @@ from core.ai.free_pool import PLATFORM_PAID_FALLBACK_SOURCE
 from core.ai.llm_config import LLMCallConfig
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
-from core.billing import get_cbr_usd_to_rub_rate
+from core.billing.cbr_rate_provider import require_usd_to_rub_rate
 from core.billing.service import (
     BALANCE_BLOCK_OPERATION_IMAGE,
     BALANCE_BLOCK_OPERATION_LLM,
@@ -233,19 +234,21 @@ async def prepare_llm_client_billing(
     return paid_fallback
 
 
-def settlement_quantity_rub_for_meter(meter: LLMCallMeter) -> int | None:
+async def settlement_quantity_rub_for_meter(meter: LLMCallMeter) -> int | None:
     if meter.resolved_provider != "openrouter":
         return None
     if meter.provider_reported_cost is None or meter.provider_reported_cost <= 0:
         return None
-    rate = get_cbr_usd_to_rub_rate(fallback=get_settings().billing.usd_to_rub_rate)
+    rate = await require_usd_to_rub_rate(
+        max_age=timedelta(hours=get_settings().billing.cbr_rate_max_age_hours)
+    )
     rub = int(round(meter.provider_reported_cost * rate))
     if rub < 1:
         return None
     return rub
 
 
-def record_llm_client_response(
+async def record_llm_client_response(
     *,
     tracer: PlatformTracer,
     span: Span,
@@ -274,7 +277,7 @@ def record_llm_client_response(
         candidate_source=meter.resolved_source,
         provider_reported_cost=meter.provider_reported_cost,
         provider_upstream_inference_cost=meter.provider_upstream_inference_cost,
-        settlement_quantity_rub=settlement_quantity_rub_for_meter(meter),
+        settlement_quantity_rub=await settlement_quantity_rub_for_meter(meter),
         billing_resource_name=billing.billing_resource_name,
         cost_origin=billing.cost_origin,
         llm_context=meter.llm_context,

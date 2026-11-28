@@ -14,7 +14,7 @@ Core - общая инфраструктура Linnex.
 - di/           - Service Kit (ServiceDi, PlatformDi)
 - variables/    - Переменные компаний (резолюция @var:key)
 - files/        - Файлы и S3 (FilesService, S3Client)
-- clients/      - Клиенты (LLM, NanoBanana, STT, Payment)
+- clients/      - Клиенты (LLM, image gen, STT, Payment)
 - utils/        - Утилиты (tokens, slug)
 - middleware/   - Middleware
 - identity/     - Идентификация

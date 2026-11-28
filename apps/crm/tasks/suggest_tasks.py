@@ -42,7 +42,7 @@ async def crm_generate_namespace_suggests_tick(
             company_id=company_id,
             namespace=namespace,
             user_id="system",
-            data={"schedule_task_id": schedule_task_id},
+            payload={"schedule_task_id": schedule_task_id},
             started_at=now,
         )
     )
@@ -63,7 +63,7 @@ async def crm_generate_namespace_suggests_tick(
             stage="completed",
             progress_pct=100,
             completed_at=done,
-            data_patch=summary_patch,
+            payload_patch=summary_patch,
         )
         logger.info(
             "crm.suggests.generate.finished",

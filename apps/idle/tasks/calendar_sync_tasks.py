@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -104,40 +103,39 @@ async def _send_new_event_notifications(
     sent = 0
     for event_id in created_event_ids:
         dedup_key = f"calendar:notify:{company_id}:{user_id}:{provider.value}:{event_id}"
-        existing = await di.shared_storage.get(key=dedup_key)
-        if existing is not None:
+        claimed = await di.redis_client.set_nx(dedup_key, "1", dedup_ttl_seconds)
+        if not claimed:
             continue
-        await publish_event_to_user(
-            user_id,
-            CALENDAR_EVENT_CREATED,
-            {
-                "event_id": event_id,
-                "provider": provider.value,
-                "company_id": company_id,
-                "start_at": "",
-            },
-            company_id=company_id,
-        )
-        await notify_user(
-            user_id=user_id,
-            notification=Notification(
-                type=NotificationType.CALENDAR_NEW_EVENT,
-                title="Новое событие в календаре",
-                message=f"Появилось новое событие из {provider.value}",
-                service="calendar",
-                data={
+        try:
+            await publish_event_to_user(
+                user_id,
+                CALENDAR_EVENT_CREATED,
+                {
                     "event_id": event_id,
                     "provider": provider.value,
                     "company_id": company_id,
+                    "start_at": "",
                 },
-                action_url="/",
-            ),
-        )
-        _ = await di.shared_storage.set(
-            key=dedup_key,
-            value=json.dumps({"sent_at": datetime.now(timezone.utc).isoformat()}),
-            ttl=dedup_ttl_seconds,
-        )
+                company_id=company_id,
+            )
+            await notify_user(
+                user_id=user_id,
+                notification=Notification(
+                    type=NotificationType.CALENDAR_NEW_EVENT,
+                    title="Новое событие в календаре",
+                    message=f"Появилось новое событие из {provider.value}",
+                    service="calendar",
+                    data={
+                        "event_id": event_id,
+                        "provider": provider.value,
+                        "company_id": company_id,
+                    },
+                    action_url="/",
+                ),
+            )
+        except Exception:
+            _ = await di.redis_client.delete(dedup_key)
+            raise
         sent += 1
     return sent
 

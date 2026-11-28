@@ -15,6 +15,7 @@ from apps.flows.src.models.mcp import MCPCallResult, MCPServerConfig
 from apps.flows.src.runtime.tool_call_context import get_active_tool_call_context
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_browser_preview
 from core.clients.redis_client import RedisClient
+from core.clients.process_store import ProcessStore
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, parse_json_object
@@ -26,50 +27,59 @@ _BROWSER_SERVER_ID = "browser"
 _TOKEN_TTL_SECONDS = 6 * 60 * 60
 _ACTIVE_SESSION_KEY_PREFIX = "browser_preview:task:"
 
-_redis: RedisClient | None = None
-
-
-def _redis_client() -> RedisClient:
-    global _redis
-    if _redis is None:
-        _redis = RedisClient(get_settings().database.redis_url)
-    return _redis
-
-
 def browser_preview_active_session_key(task_id: str) -> str:
     if not task_id.strip():
         raise ValueError("task_id is required")
     return f"{_ACTIVE_SESSION_KEY_PREFIX}{task_id.strip()}:active_session"
 
 
-async def get_active_browser_session_for_task(task_id: str) -> str | None:
-    """Активная browser-сессия задачи из Redis; None — сейчас нет открытой сессии."""
-    raw = await _redis_client().get(browser_preview_active_session_key(task_id))
-    if raw is None or raw.strip() == "":
-        return None
-    return raw.strip()
+class BrowserPreviewSessions:
+    """Активная browser-сессия задачи в Redis процесса flows."""
 
+    def __init__(self, redis_client: RedisClient) -> None:
+        self._redis: RedisClient = redis_client
 
-async def _store_active_browser_session(task_id: str, session_id: str) -> None:
-    ok = await _redis_client().set(
-        browser_preview_active_session_key(task_id),
-        session_id,
-        ttl=_TOKEN_TTL_SECONDS,
-    )
-    if not ok:
-        logger.warning(
-            "browser_preview.active_session_store_failed",
-            task_id=task_id,
-            browser_session_id=session_id,
+    async def active_session(self, task_id: str) -> str | None:
+        """Активная browser-сессия задачи; None — сейчас нет открытой сессии."""
+        raw = await self._redis.get(browser_preview_active_session_key(task_id))
+        if raw is None or raw.strip() == "":
+            return None
+        return raw.strip()
+
+    async def store_active(self, task_id: str, session_id: str) -> None:
+        ok = await self._redis.set(
+            browser_preview_active_session_key(task_id),
+            session_id,
+            ttl=_TOKEN_TTL_SECONDS,
         )
+        if not ok:
+            logger.warning(
+                "browser_preview.active_session_store_failed",
+                task_id=task_id,
+                browser_session_id=session_id,
+            )
+
+    async def clear_active(self, task_id: str, session_id: str) -> None:
+        key = browser_preview_active_session_key(task_id)
+        current = await self._redis.get(key)
+        if current is None or current.strip() != session_id:
+            return
+        _ = await self._redis.delete(key)
 
 
-async def _clear_active_browser_session(task_id: str, session_id: str) -> None:
-    key = browser_preview_active_session_key(task_id)
-    current = await _redis_client().get(key)
-    if current is None or current.strip() != session_id:
-        return
-    _ = await _redis_client().delete(key)
+_installed: ProcessStore[BrowserPreviewSessions] = ProcessStore("BrowserPreviewSessions")
+
+
+def install_browser_preview_sessions(sessions: BrowserPreviewSessions) -> None:
+    _installed.install(sessions)
+
+
+def reset_browser_preview_sessions() -> None:
+    _installed.reset()
+
+
+def require_browser_preview_sessions() -> BrowserPreviewSessions:
+    return _installed.require()
 
 
 class BrowserPreviewTokenClaims(StrictBaseModel):
@@ -260,7 +270,8 @@ async def _emit_browser_preview_mcp_event(
     # маппинг task_id -> активная browser-сессия, чтобы после закрытия сессии
     # iframe мог переключиться на следующую.
     if session_id:
+        sessions = require_browser_preview_sessions()
         if tool_name == "browser_close_session" and phase == "finished":
-            await _clear_active_browser_session(task_id, session_id)
+            await sessions.clear_active(task_id, session_id)
         elif phase in {"started", "finished"}:
-            await _store_active_browser_session(task_id, session_id)
+            await sessions.store_active(task_id, session_id)

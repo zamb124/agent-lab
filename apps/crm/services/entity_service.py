@@ -53,7 +53,6 @@ from apps.crm.models.api import (
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import (
     CRMEntity,
-    encode_entity_cursor,
     entity_namespace,
     index_crm_entity,
     resolve_crm_company_id,
@@ -104,6 +103,7 @@ from core.logging import get_logger
 from core.models.i18n_models import Language
 from core.models.identity_models import NamespaceCRMSettings
 from core.namespace import NamespaceService
+from core.pagination import CursorPage, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.models import RAGMetadataFilter, RAGSearchOptions
@@ -479,21 +479,21 @@ class EntityService:
             if sub_clean == "":
                 return
 
-        entity_type_model = await EntityType.query_by_company_namespace_and_type_id(
+        entity_type_model = await EntityType.by_company_namespace_and_type_id(
             company_id=self._get_company_id(),
             namespace=namespace,
             type_id=entity_type,
-        ).get_or_none()
+        )
         if entity_type_model is None:
             raise ValueError(f"Entity type not found: {entity_type}")
 
         sub_clean = entity_subtype.strip() if isinstance(entity_subtype, str) else ""
         if sub_clean:
-            subtype_model = await EntityType.query_by_company_namespace_and_type_id(
+            subtype_model = await EntityType.by_company_namespace_and_type_id(
                 company_id=self._get_company_id(),
                 namespace=namespace,
                 type_id=sub_clean,
-            ).get_or_none()
+            )
             if subtype_model is None:
                 raise ValueError(f"Entity subtype not found: {sub_clean}")
 
@@ -515,11 +515,11 @@ class EntityService:
                 return
 
         type_id = entity_subtype or entity_type
-        entity_type_model = await EntityType.query_by_company_namespace_and_type_id(
+        entity_type_model = await EntityType.by_company_namespace_and_type_id(
             company_id=self._get_company_id(),
             namespace=namespace,
             type_id=type_id,
-        ).get_or_none()
+        )
         if entity_type_model is None:
             raise ValueError(f"Entity type not found: {type_id}")
 
@@ -766,11 +766,11 @@ class EntityService:
         field_specs: dict[str, JsonObject] = {}
         type_id = entity_subtype or entity_type
         if type_id is not None:
-            entity_type_model = await EntityType.query_by_company_namespace_and_type_id(
+            entity_type_model = await EntityType.by_company_namespace_and_type_id(
                 company_id=self._get_company_id(),
                 namespace=namespace,
                 type_id=type_id,
-            ).get_or_none()
+            )
             if entity_type_model is None:
                 raise ValueError(f"Entity type not found: {type_id}")
             field_specs = self._collect_entity_type_field_specs(entity_type_model)
@@ -846,11 +846,11 @@ class EntityService:
         ent = await CRMEntity.get(entity_id)
         if ent is None or ent.company_id != company_id:
             raise ValueError(f"Voice entity not found: {entity_id}")
-        et = await EntityType.query_by_company_namespace_and_type_id(
+        et = await EntityType.by_company_namespace_and_type_id(
             company_id=company_id,
             namespace=ent.namespace,
             type_id=ent.entity_type,
-        ).get_or_none()
+        )
         if et is None or not et.is_voice_target:
             raise ValueError(
                 f"Type {ent.entity_type!r} cannot be a note voice (is_voice_target=False)"
@@ -860,11 +860,11 @@ class EntityService:
         ent = await CRMEntity.get(entity_id)
         if ent is None or ent.company_id != company_id:
             raise ValueError(f"Context entity not found: {entity_id}")
-        et = await EntityType.query_by_company_namespace_and_type_id(
+        et = await EntityType.by_company_namespace_and_type_id(
             company_id=company_id,
             namespace=ent.namespace,
             type_id=ent.entity_type,
-        ).get_or_none()
+        )
         if et is None or not et.is_context_anchor:
             raise ValueError("Note context must be a type with the context-anchor flag")
 
@@ -1015,10 +1015,10 @@ class EntityService:
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
         from_text = self.extract_linked_entity_ids_from_description(note.description or "")
-        rels = await Relationship.query_touching_in_company(
+        rels = await Relationship.list_touching_in_company_unordered(
             note_id,
             self._get_company_id(),
-        ).all()
+        )
         from_edges: list[str] = []
         for rel in rels:
             if rel.source_entity_id != note_id:
@@ -1821,7 +1821,7 @@ class EntityService:
         filter_field_types: dict[str, str] | None = None,
         limit: int = 100,
         cursor: str | None = None,
-    ) -> tuple[list[CRMEntity], str | None, bool]:
+    ) -> CursorPage[CRMEntity]:
         """
         Получает список entities с cursor-пагинацией и фильтрацией по грантам.
 
@@ -1877,9 +1877,11 @@ class EntityService:
         next_cursor = None
         if result and has_more:
             last = result[-1]
-            next_cursor = encode_entity_cursor(last.created_at, last.entity_id)
+            next_cursor = encode_cursor(last.created_at, last.entity_id)
 
-        return result, next_cursor, has_more
+        return CursorPage[CRMEntity](
+            items=result, next_cursor=next_cursor, has_more=has_more
+        )
 
     async def get_timeline_bounds(
         self,
@@ -1927,10 +1929,10 @@ class EntityService:
                 continue
             visited.add(entity_id)
 
-            relationships = await Relationship.query_touching_in_company(
+            relationships = await Relationship.list_touching_in_company_unordered(
                 entity_id,
                 self._get_company_id(),
-            ).all()
+            )
             relationships_by_entity[entity_id] = relationships
 
             for relationship in relationships:
@@ -2062,15 +2064,15 @@ class EntityService:
 
         async def delete_relationships() -> None:
             nonlocal deleted_relationships
-            relationships = await Relationship.query_touching_in_company(
+            relationships = await Relationship.list_touching_in_company_unordered(
                 entity_id,
                 self._get_company_id(),
-            ).all()
+            )
             deleted_relationships = relationships.copy()
-            deleted = await Relationship.query_touching_in_company(
+            deleted = await Relationship.list_touching_in_company_unordered(
                 entity_id,
                 self._get_company_id(),
-            ).delete()
+            )
             logger.info(
                 "crm.relationship.deleted_for_entity",
                 entity_id=entity_id,
@@ -2246,7 +2248,7 @@ class EntityService:
             settings = get_settings()
             retrieve_limit = max(limit * 4, limit)
             resolved_search_options = resolve_platform_search_options(
-                settings=settings,
+                document_indexing=settings.rag.document_indexing,
                 per_channel_top_k=retrieve_limit * 3,
                 overrides=RAGSearchOptions(
                     channels=SearchChannelsDefaults(semantic=True, lexical=False),
@@ -3454,11 +3456,11 @@ class EntityService:
         cur: str | None = leaf_type_id
         while cur and cur not in seen:
             seen.add(cur)
-            row = await EntityType.query_by_company_namespace_and_type_id(
+            row = await EntityType.by_company_namespace_and_type_id(
                 company_id=self._get_company_id(),
                 namespace=namespace,
                 type_id=cur,
-            ).get_or_none()
+            )
             if row is None:
                 raise ValueError(f"Entity type not found: {leaf_type_id}")
             if row.type_id == NOTE_ROOT_ENTITY_TYPE_ID:
@@ -4838,10 +4840,10 @@ class EntityService:
             raise ValueError(f"Note not found: {note_id}")
         if not note.description:
             return
-        relationships = await Relationship.query_touching_in_company(
+        relationships = await Relationship.list_touching_in_company_unordered(
             note_id,
             note.company_id,
-        ).all()
+        )
         linked_target_ids = [
             r.target_entity_id
             for r in relationships
@@ -5385,7 +5387,7 @@ class EntityService:
             namespace=task_namespace,
             user_id=user_id,
             started_at=datetime.now(UTC),
-            data={"date_str": date_str, "reason": "event"},
+            payload={"date_str": date_str, "reason": "event"},
         )
         created_task = await CRMTask.create(task_row)
         task_id = created_task.task_id
@@ -5790,7 +5792,7 @@ class EntityService:
             namespace=task_namespace,
             user_id=user_id,
             started_at=datetime.now(UTC),
-            data={
+            payload={
                 "date_from": date_from,
                 "date_to": date_to,
                 "reason": "event",
@@ -5979,10 +5981,10 @@ class EntityService:
         if not entity:
             raise ValueError(f"Entity not found: {entity_id}")
 
-        relationships = await Relationship.query_touching_in_company(
+        relationships = await Relationship.list_touching_in_company_unordered(
                 entity_id,
                 self._get_company_id(),
-            ).all()
+            )
 
         related_entity_ids: set[str] = set()
         for rel in relationships:

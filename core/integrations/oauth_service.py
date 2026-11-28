@@ -14,8 +14,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from core.clients.redis_client import RedisClient, RedisOperationError
 from core.config import get_settings
-from core.db.storage import SharedStorage
 from core.http.client import get_httpx_client
 from core.integrations.guided_integration_error import OAuthErrorLocale
 from core.integrations.models import (
@@ -68,8 +68,8 @@ class OAuthService:
     - refresh_token() — принудительный refresh
     """
 
-    def __init__(self, storage: SharedStorage) -> None:
-        self._storage: SharedStorage = storage
+    def __init__(self, redis: RedisClient) -> None:
+        self._redis: RedisClient = redis
 
     def get_provider_config(
         self,
@@ -196,11 +196,13 @@ class OAuthService:
             state_payload["oauth_ui_locale"] = oauth_ui_locale
         if flow_context is not None:
             state_payload["flow_context"] = flow_context
-        _ = await self._storage.set(
-            key=state_key,
-            value=json.dumps(state_payload),
+        stored = await self._redis.set(
+            state_key,
+            json.dumps(state_payload),
             ttl=OAUTH_STATE_TTL,
         )
+        if not stored:
+            raise RedisOperationError(f"oauth state was not stored: {state_key}")
         if oauth_config.provider == IntegrationProvider.AMOCRM:
             query = build_amocrm_auth_query(
                 client_id=oauth_config.client_id,
@@ -238,7 +240,7 @@ class OAuthService:
         if not state_token.strip():
             return None
         state_key = f"{OAUTH_STATE_PREFIX}:{state_token.strip()}"
-        raw_state = await self._storage.get(key=state_key)
+        raw_state = await self._redis.get(state_key)
         if raw_state is None:
             return None
         payload = parse_json_object(raw_state, "oauth.state.peek")
@@ -265,10 +267,9 @@ class OAuthService:
             post_auth_redirect_origin — origin для финального редиректа или None.
         """
         state_key = f"{OAUTH_STATE_PREFIX}:{state_token}"
-        raw_state = await self._storage.get(key=state_key)
+        raw_state = await self._redis.getdel(state_key)
         if raw_state is None:
             raise ValueError("OAuth state is invalid or expired")
-        _ = await self._storage.delete(key=state_key)
 
         state_payload = parse_json_object(raw_state, "oauth.state")
 

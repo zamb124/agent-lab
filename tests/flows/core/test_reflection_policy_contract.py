@@ -94,7 +94,7 @@ def test_node_config_reflection_requires_critic_policy() -> None:
     with pytest.raises(ValidationError, match="critic_policy"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
@@ -104,7 +104,7 @@ def test_node_config_reflection_requires_llm_model() -> None:
     with pytest.raises(ValidationError, match="llm.model"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(model=None),
             critic_policy=reflection_policy(),
@@ -115,7 +115,7 @@ def test_node_config_reflection_forbids_fallback_models() -> None:
     with pytest.raises(ValidationError, match="fallback_models"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(
                 model="mock-gpt-4",
@@ -129,7 +129,7 @@ def test_node_config_reflection_forbids_tools() -> None:
     with pytest.raises(ValidationError, match="tools"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             critic_policy=reflection_policy(),
@@ -141,7 +141,7 @@ def test_node_config_reflection_forbids_agent_skills() -> None:
     with pytest.raises(ValidationError, match="agent_skills"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             critic_policy=reflection_policy(),
@@ -153,7 +153,7 @@ def test_node_config_reflection_forbids_prompt() -> None:
     with pytest.raises(ValidationError, match="prompt"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             critic_policy=reflection_policy(),
@@ -165,7 +165,7 @@ def test_node_config_reflection_forbids_react() -> None:
     with pytest.raises(ValidationError, match="react"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             critic_policy=reflection_policy(),
@@ -177,7 +177,7 @@ def test_node_config_reflection_forbids_structured_output() -> None:
     with pytest.raises(ValidationError, match="structured_output"):
         NodeConfig(
             node_id="critic",
-            type=NodeType.REFLECTION,
+            node_type=NodeType.REFLECTION,
             name="Critic",
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             critic_policy=reflection_policy(),
@@ -188,7 +188,7 @@ def test_node_config_reflection_forbids_structured_output() -> None:
 def test_node_config_reflection_accepts_valid_policy() -> None:
     cfg = NodeConfig(
         node_id="critic",
-        type=NodeType.REFLECTION,
+        node_type=NodeType.REFLECTION,
         name="Critic",
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         critic_policy=reflection_policy(),
