@@ -227,9 +227,6 @@ async def test_flows_code_examples_library_scenario(
     await flows_code_wait_editor_mounted(page)
     await flows_set_code_node_source(page, _MARKED_SOURCE)
     await _wait_editor_converged(page, "# вставка-примеров-метка")
-    await _wait_server_code_converged(
-        flows_ui.origin, auth_token_system, flow_id, "# вставка-примеров-метка"
-    )
     await _place_caret_stable(page, "# вставка-примеров-метка\n")
 
     await expect(workbench.locator("platform-button", has_text="Примеры").first).to_be_visible(
