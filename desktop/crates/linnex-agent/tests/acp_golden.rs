@@ -317,6 +317,16 @@ fn golden_live_platform_roundtrip_streams_to_ide() {
 /// Mock-платформа с припаркованной client-tools волной: первый prompt отвечает
 /// input-required, pending отдаёт волну с local_write, после результатов — completed.
 fn spawn_wave_mock_platform(wave_path: &std::path::Path) -> u16 {
+    spawn_wave_mock_with_calls(
+        wave_path,
+        serde_json::json!([{ "tool_call_id": "tc-1", "name": "local_write", "arguments": {
+            "path": "wave-created.txt", "content": "wave-executed"
+        } }]),
+    )
+}
+
+/// Тот же мок с произвольным составом вызовов волны — сценарии shell/terminal.
+fn spawn_wave_mock_with_calls(wave_path: &std::path::Path, calls: serde_json::Value) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
@@ -330,6 +340,7 @@ fn spawn_wave_mock_platform(wave_path: &std::path::Path) -> u16 {
                 let Ok((mut socket, _)) = listener.accept().await else { break };
                 let target = target.clone();
                 let claimed = claimed.clone();
+                let calls = calls.clone();
                 tokio::spawn(async move {
                     use tokio::io::{AsyncReadExt, AsyncWriteExt};
                     let mut buf = vec![0u8; 32768];
@@ -337,10 +348,7 @@ fn spawn_wave_mock_platform(wave_path: &std::path::Path) -> u16 {
                     if n == 0 { return; }
                     let head = String::from_utf8_lossy(&buf[..n]).to_string();
                     let first_line = head.lines().next().unwrap_or("").to_string();
-                    let write_args = serde_json::json!({
-                        "path": target.file_name().unwrap().to_string_lossy(),
-                        "content": "wave-executed"
-                    });
+                    let _ = &target;
                     let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(std::sync::atomic::Ordering::SeqCst) {
                         ("200 OK", serde_json::json!({"items": []}).to_string())
                     } else if first_line.contains("/client-tools/pending") {
@@ -349,7 +357,7 @@ fn spawn_wave_mock_platform(wave_path: &std::path::Path) -> u16 {
                                 "record": {
                                     "task_id": "task-1", "context_id": "ctx-1",
                                     "session_id": "s-1", "flow_id": "lara-flow",
-                                    "calls": [{ "tool_call_id": "tc-1", "name": "local_write", "arguments": write_args }],
+                                    "calls": calls,
                                     "created_at": "2026-01-01T00:00:00Z"
                                 },
                                 "claimed_by": null
@@ -586,5 +594,240 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
         !workspace.path().join("wave-created.txt").exists(),
         "jail must NOT write when IDE executes — single executor semantics"
     );
+}
+
+/// Terminal-делегирование: local_shell при caps.terminal исполняется живым терминалом
+/// IDE — create/wait/output/release цикл. Harness исполняет роль терминала редактора.
+#[test]
+fn golden_hybrid_shell_delegates_to_ide_terminal() {
+    let workspace = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([{ "tool_call_id": "tc-sh", "name": "local_shell", "arguments": {
+        "command": "echo hello-from-ide", "timeout_seconds": 10
+    } }]);
+    let port = spawn_wave_mock_with_calls(workspace.path(), calls);
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let isolated_creds = std::env::temp_dir()
+        .join(format!("linnex-golden-no-creds-{}", std::process::id()))
+        .join("credentials.json");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("LINNEX_CREDENTIALS_FILE", isolated_creds.to_string_lossy().to_string())
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let cwd = workspace.path().to_string_lossy().to_string();
+    let mut terminal_created = false;
+    let mut output_requested = false;
+    let mut released = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    let mut session_id = String::new();
+    let mut frames_read = 0;
+
+    send(initialize_frame(1)); // fs+terminal caps on
+    while frames_read < 160 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let method = frame["method"].as_str().unwrap_or("");
+        let id = frame["id"].clone();
+
+        match method {
+            "session/request_permission" => {
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+                }));
+            }
+            "terminal/create" => {
+                terminal_created = true;
+                let cmd = frame["params"]["command"].as_str().unwrap_or("");
+                assert!(cmd.contains("sh") || cmd.contains("bash") || cmd.contains("powershell"),
+                    "shell resolve must produce platform shell, got: {cmd}");
+                let args_str = serde_json::to_string(&frame["params"]["args"]).unwrap_or_default();
+                assert!(args_str.contains("echo hello-from-ide"), "user command in args: {args_str}");
+                assert!(frame["params"]["cwd"].as_str().unwrap_or("").len() > 1, "cwd must be set");
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "terminalId": "term-1" }
+                }));
+            }
+            "terminal/wait_for_exit" => {
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "exitStatus": { "exitCode": 0, "signal": null } }
+                }));
+            }
+            "terminal/output" => {
+                output_requested = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "output": "hello-from-ide\n", "truncated": false,
+                                "exitStatus": { "exitCode": 0, "signal": null } }
+                }));
+            }
+            "terminal/release" => {
+                released = true;
+                send(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+            }
+            _ => {}
+        }
+        if method.is_empty() {
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+                sent_session = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                    "params": { "cwd": cwd, "mcpServers": [] }
+                }));
+                continue;
+            }
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+                session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+                sent_prompt = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                    "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "выполни команду" }] }
+                }));
+                continue;
+            }
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+                prompt_done = true;
+            }
+        }
+    }
+    let _ = child.kill();
+
+    assert!(prompt_done, "prompt must complete, frames={frames_read}");
+    assert!(terminal_created, "shell must create IDE terminal when caps.terminal");
+    assert!(output_requested, "output must be read back from IDE terminal");
+    assert!(released, "terminal must be released — no resource leak in IDE");
+}
+
+/// Интерактивная команда, вечно ждущая stdin (корнер-кейс #9): waitForExit не отвечает,
+/// timeout срабатывает, агент шлёт kill — волна не висит. Честный timeout вместо
+/// вечного ожидания — там, где конкуренты молча зависают.
+#[test]
+fn golden_hybrid_shell_timeout_kills_terminal() {
+    let workspace = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([{ "tool_call_id": "tc-hang", "name": "local_shell", "arguments": {
+        "command": "read x", "timeout_seconds": 1
+    } }]);
+    let port = spawn_wave_mock_with_calls(workspace.path(), calls);
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let isolated_creds = std::env::temp_dir()
+        .join(format!("linnex-golden-no-creds-{}", std::process::id()))
+        .join("credentials.json");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("LINNEX_CREDENTIALS_FILE", isolated_creds.to_string_lossy().to_string())
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let cwd = workspace.path().to_string_lossy().to_string();
+    let mut kill_sent = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    let mut session_id = String::new();
+    let mut frames_read = 0;
+
+    send(initialize_frame(1));
+    while frames_read < 160 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let method = frame["method"].as_str().unwrap_or("");
+        let id = frame["id"].clone();
+
+        match method {
+            "session/request_permission" => {
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+                }));
+            }
+            "terminal/create" => {
+                send(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": { "terminalId": "term-hang" } }));
+            }
+            "terminal/wait_for_exit" => {
+                // Намеренно НЕ отвечаем — процесс «висит», как интерактивная команда.
+            }
+            "terminal/kill" => {
+                kill_sent = true;
+                send(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+            }
+            "terminal/output" => {
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": { "output": "", "truncated": false, "exitStatus": null }
+                }));
+            }
+            "terminal/release" => {
+                send(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+            }
+            _ => {}
+        }
+        if method.is_empty() {
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+                sent_session = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                    "params": { "cwd": cwd, "mcpServers": [] }
+                }));
+                continue;
+            }
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+                session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+                sent_prompt = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                    "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "выполни" }] }
+                }));
+                continue;
+            }
+            if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+                prompt_done = true;
+            }
+        }
+    }
+    let _ = child.kill();
+
+    assert!(prompt_done, "wave must NOT hang on interactive command — timeout path, frames={frames_read}");
+    assert!(kill_sent, "hung terminal must be killed after timeout");
 }
 
