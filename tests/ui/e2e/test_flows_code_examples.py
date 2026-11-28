@@ -33,40 +33,6 @@ _STARTER_CARD_TITLE = "HTTP GET и разбор JSON"
 _STARTER_CODE_TOKEN = "https://api.github.com/users/octocat"
 
 
-async def _wait_server_code_converged(
-    origin: str,
-    auth_token: str,
-    flow_id: str,
-    needle: str,
-    timeout_ms: int = 20_000,
-) -> None:
-    """Ждёт, пока patch редактора сконвергирует в сохранённый node_config на сервере.
-
-    Вставка примера до конвергенции — нечестный сценарий: реальный пользователь
-    не набирает код и не жмёт «вставить» в одну миллисекунду. Без ожидания
-    roundtrip со старым конфигом приходит в середине вставки и затирает документ
-    (echo-guard — долг WS4 мегаплана).
-    """
-    import time as _time
-
-    deadline = _time.monotonic() + timeout_ms / 1000
-    while True:
-        flow = await flows_api_get_flow(origin, auth_token, flow_id)
-        nodes = flow.get("nodes") or {}
-        codes = []
-        node_list = nodes.values() if isinstance(nodes, dict) else nodes
-        for node in node_list:
-            if isinstance(node, dict) and isinstance(node.get("code"), str):
-                codes.append(node["code"])
-        if any(needle in code for code in codes):
-            return
-        if _time.monotonic() > deadline:
-            raise AssertionError(
-                f"server node_config не сконвергировал с маркером за {timeout_ms}ms: "
-                f"{[code[:80] for code in codes]}"
-            )
-        await asyncio.sleep(0.5)
-
 
 async def _read_doc_stable(page: Page, timeout_ms: int = 15_000) -> str:
     """Читает документ редактора с retry: после вставки roundtrip node_config
@@ -235,11 +201,17 @@ async def test_flows_code_examples_library_scenario(
     await scenario.step(
         "Откройте библиотеку примеров",
         page,
+        label_en="Open the examples library",
         screenshot_name="examples-button-in-toolbar",
         details=(
             "В редакторе кода ноды найдите в шапке справа кнопку «Примеры» с иконкой "
             "блёстки — рядом с кнопкой документации. Она открывает библиотеку готовых "
             "проверенных сценариев для текущего языка ноды."
+        ),
+        details_en=(
+            "In the node code editor, find the «Examples» button with a sparkles icon "
+            "in the right side of the toolbar — next to the docs button. It opens the "
+            "library of ready-made verified scenarios for the node's current language."
         ),
     )
 
@@ -249,11 +221,19 @@ async def test_flows_code_examples_library_scenario(
     await scenario.step(
         "Выберите категорию или найдите пример поиском",
         page,
+        label_en="Pick a category or search examples",
         screenshot_name="examples-modal-three-columns",
         details=(
-            "Слева — категории примеров с количеством, по центру — карточки примеров "
-            "выбранной категории, сверху — поиск по названию, описанию и даже коду. "
-            "Популярные примеры отмечены звёздочкой и идут первыми."
+            "Модалка открывается на витрине «Все примеры»: лучшие проверенные сценарии "
+            "идут первыми — популярные отмечены звёздочкой. Слева — категории с количеством "
+            "примеров для точечной навигации, сверху — поиск по названию, описанию, тегам "
+            "и даже коду примеров."
+        ),
+        details_en=(
+            "The modal opens on the «All examples» showcase: the best verified scenarios "
+            "come first — popular ones are starred. On the left — categories with example "
+            "counts for focused navigation, on top — search across names, descriptions, "
+            "tags and even the example code itself."
         ),
     )
 
@@ -269,12 +249,21 @@ async def test_flows_code_examples_library_scenario(
     await scenario.step(
         "Изучите пример в подробном предпросмотре",
         page,
+        label_en="Review the example in the detailed preview",
         screenshot_name="example-detail-with-code-preview",
         details=(
-            "Нажмите на карточку примера: справа появятся его описание, теги и полный код "
-            "с подсветкой синтаксиса — можно спокойно прочитать, что именно делает пример, "
-            "прежде чем вставлять. Например, «HTTP GET и разбор JSON» запрашивает внешний "
-            "API через платформенный http-неймспейс с защитой от SSRF."
+            "Нажмите на карточку примера: справа появятся описание, теги, секция «Входы» "
+            "с параметрами, которые примет нода, и полный код с подсветкой синтаксиса — "
+            "можно спокойно прочитать, что именно делает пример, прежде чем вставлять. "
+            "Например, «HTTP GET и разбор JSON» запрашивает внешний API через платформенный "
+            "http-неймспейс с защитой от SSRF."
+        ),
+        details_en=(
+            "Click an example card: the right panel shows its description, tags, "
+            "the «Inputs» section with the parameters the node will accept, and the full "
+            "syntax-highlighted code — so you can calmly read what the example does before "
+            "inserting it. For instance, «HTTP GET and JSON parsing» queries an external "
+            "API through the platform http namespace with SSRF protection."
         ),
     )
 
@@ -296,11 +285,21 @@ async def test_flows_code_examples_library_scenario(
     await scenario.step(
         "Код вставлен в позицию курсора",
         page,
+        label_en="Code inserted at the cursor position",
         screenshot_name="example-inserted-at-cursor",
         details=(
             "Пример вставлен ровно туда, где стоял курсор, — окружение вашего кода "
-            "сохранено. Дальше пример можно редактировать как обычный код: подстановка "
+            "сохранено, а входы примера автоматически добавлены в схему ноды (вкладка "
+            "«Схема»). Дальше пример можно редактировать как обычный код: подстановка "
             "методов платформы и типизация args/state работают сразу, без перезапуска. "
             "Кнопка «Проверка» в шапке валидирует результат на живом runner."
+        ),
+        details_en=(
+            "The example is inserted exactly where the cursor was — your surrounding "
+            "code is preserved, and the example inputs are automatically added to the "
+            "node schema (the «Schema» tab). From here the example can be edited like "
+            "any regular code: platform method completion and args/state typing work "
+            "immediately, no restart needed. The «Validate» button in the toolbar "
+            "checks the result on a live runner."
         ),
     )

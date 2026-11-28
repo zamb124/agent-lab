@@ -6,26 +6,26 @@
 
 **Result:** the example is inserted at the editor cursor and is ready to run.
 
-## Step 1. Откройте библиотеку примеров
+## Step 1. Open the examples library
 
-В редакторе кода ноды найдите в шапке справа кнопку «Примеры» с иконкой блёстки — рядом с кнопкой документации. Она открывает библиотеку готовых проверенных сценариев для текущего языка ноды.
+In the node code editor, find the «Examples» button with a sparkles icon in the right side of the toolbar — next to the docs button. It opens the library of ready-made verified scenarios for the node's current language.
 
-![Откройте библиотеку примеров](code-examples-library--01-examples-button-in-toolbar.png)
+![Open the examples library](code-examples-library--01-examples-button-in-toolbar.png)
 
-## Step 2. Выберите категорию или найдите пример поиском
+## Step 2. Pick a category or search examples
 
-Слева — категории примеров с количеством, по центру — карточки примеров выбранной категории, сверху — поиск по названию, описанию и даже коду. Популярные примеры отмечены звёздочкой и идут первыми.
+The modal opens on the «All examples» showcase: the best verified scenarios come first — popular ones are starred. On the left — categories with example counts for focused navigation, on top — search across names, descriptions, tags and even the example code itself.
 
-![Выберите категорию или найдите пример поиском](code-examples-library--02-examples-modal-three-columns.png)
+![Pick a category or search examples](code-examples-library--02-examples-modal-three-columns.png)
 
-## Step 3. Изучите пример в подробном предпросмотре
+## Step 3. Review the example in the detailed preview
 
-Нажмите на карточку примера: справа появятся его описание, теги и полный код с подсветкой синтаксиса — можно спокойно прочитать, что именно делает пример, прежде чем вставлять. Например, «HTTP GET и разбор JSON» запрашивает внешний API через платформенный http-неймспейс с защитой от SSRF.
+Click an example card: the right panel shows its description, tags, the «Inputs» section with the parameters the node will accept, and the full syntax-highlighted code — so you can calmly read what the example does before inserting it. For instance, «HTTP GET and JSON parsing» queries an external API through the platform http namespace with SSRF protection.
 
-![Изучите пример в подробном предпросмотре](code-examples-library--03-example-detail-with-code-preview.png)
+![Review the example in the detailed preview](code-examples-library--03-example-detail-with-code-preview.png)
 
-## Step 4. Код вставлен в позицию курсора
+## Step 4. Code inserted at the cursor position
 
-Пример вставлен ровно туда, где стоял курсор, — окружение вашего кода сохранено. Дальше пример можно редактировать как обычный код: подстановка методов платформы и типизация args/state работают сразу, без перезапуска. Кнопка «Проверка» в шапке валидирует результат на живом runner.
+The example is inserted exactly where the cursor was — your surrounding code is preserved, and the example inputs are automatically added to the node schema (the «Schema» tab). From here the example can be edited like any regular code: platform method completion and args/state typing work immediately, no restart needed. The «Validate» button in the toolbar checks the result on a live runner.
 
-![Код вставлен в позицию курсора](code-examples-library--04-example-inserted-at-cursor.png)
+![Code inserted at the cursor position](code-examples-library--04-example-inserted-at-cursor.png)
