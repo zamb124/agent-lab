@@ -134,6 +134,30 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 ''',
 }
 
+CATEGORY_META: dict[str, JsonObject] = {
+    "starter": {
+        "title": "Стартовые",
+        "description": "Первый работающий пример новой ноды: HTTP GET и разбор JSON.",
+    },
+    "capabilities": {
+        "title": "Вызов capability",
+        "description": "Обращение к платформенным capability из isolated code runner.",
+    },
+    "platform_tools": {
+        "title": "Платформенные tools",
+        "description": "Вызовы builtin tools платформы из кода ноды.",
+    },
+}
+
+
+def category_meta(category: str) -> JsonObject:
+    """Отображаемые метаданные категории каталога; неизвестная — ошибка каталога."""
+    meta = CATEGORY_META.get(category)
+    if meta is None:
+        raise KeyError(f"code template category meta missing: {category}")
+    return meta
+
+
 STARTER_TEMPLATE_ID = "starter-http-json"
 
 

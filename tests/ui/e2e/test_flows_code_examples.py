@@ -1,0 +1,269 @@
+"""Playwright: библиотека примеров code-ноды — поиск, предпросмотр, вставка в курсор."""
+
+from __future__ import annotations
+
+import os
+from typing import cast
+
+import pytest
+from playwright.async_api import Page, expect
+
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_code_echo_payload,
+    flows_code_wait_editor_mounted,
+    flows_doc_flow_id,
+    flows_e2e_ensure_canvas_layout,
+    flows_open_editor,
+    flows_open_node_editor,
+    flows_select_canvas_node,
+    flows_set_code_node_source,
+)
+from tests.ui.harness import AppUI
+from tests.ui.scenario_doc import ScenarioRecorder
+
+_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+
+_MARKED_SOURCE = (
+    "import json\n\nasync def run(args, state):\n    # вставка-примеров-метка\n    return {}\n"
+)
+_STARTER_CARD_TITLE = "HTTP GET и разбор JSON"
+_STARTER_CODE_TOKEN = "https://api.github.com/users/octocat"
+
+
+async def _read_doc_stable(page: Page, timeout_ms: int = 15_000) -> str:
+    """Читает документ редактора с retry: после вставки roundtrip node_config
+    перемонтирует CodeMirror. Обязательно locator-based evaluate — document.querySelector
+    внутри page.evaluate не пробивает shadow DOM платформы и видит пустоту."""
+    import time as _time
+
+    editor = page.locator(
+        "flows-floating-panel[show-backdrop] flows-code-workbench flows-code-editor"
+    ).first
+    start = _time.monotonic()
+    while (_time.monotonic() - start) * 1000 < timeout_ms:
+        try:
+            doc = await editor.evaluate(
+                "(el) => el._editorView ? el._editorView.state.doc.toString() : null"
+            )
+        except Exception:
+            doc = None
+        if isinstance(doc, str) and len(doc) > 0:
+            return cast(str, doc)
+        await page.wait_for_timeout(200)
+    raise AssertionError("editor document never became readable after insertion")
+
+
+async def _place_caret_stable(page: Page, needle: str, timeout_ms: int = 15_000) -> None:
+    """Ставит курсор после needle атомарно, с retry: редактор может перемонтироваться
+    в окне между пробами (lit re-render validation-цикла пересоздаёт элемент)."""
+    import time as _time
+
+    editor = page.locator(
+        "flows-floating-panel[show-backdrop] flows-code-workbench flows-code-editor"
+    ).first
+    start = _time.monotonic()
+    last_error: object = None
+    while (_time.monotonic() - start) * 1000 < timeout_ms:
+        try:
+            placed = await editor.evaluate(
+                """
+                (el, needle) => {
+                    if (!el._editorView) {
+                        return 'unmounted';
+                    }
+                    const doc = el._editorView.state.doc.toString();
+                    const index = doc.lastIndexOf(needle);
+                    if (index < 0) {
+                        return 'missing';
+                    }
+                    const pos = index + needle.length;
+                    el._editorView.dispatch({ selection: { anchor: pos, head: pos } });
+                    el._editorView.focus();
+                    return 'placed';
+                }
+                """,
+                needle,
+            )
+        except Exception as exc:  # playwright evaluate races with element recreation
+            last_error = exc
+            placed = "detached"
+        if placed == "placed":
+            return
+        if placed == "missing":
+            raise AssertionError(f"caret needle missing from converged doc: {needle!r}")
+        await page.wait_for_timeout(200)
+    raise AssertionError(f"caret placement never stabilised; last error: {last_error}")
+
+
+async def _wait_editor_converged(page: Page, needle: str, timeout_ms: int = 20_000) -> None:
+    """Ждёт, пока CodeMirror смонтируется и roundtrip source→patch→prop сойдётся:
+    документ редактора содержит установленный исходник. Без этого caret-пробы
+    флакируют: монтирование CM асинхронно, а re-render со stale value затирает doc."""
+    editor = page.locator(
+        "flows-floating-panel[show-backdrop] flows-code-workbench flows-code-editor"
+    ).first
+    await expect(editor).to_be_visible(timeout=30_000)
+    deadline = timeout_ms / 1000.0
+    import time as _time
+
+    start = _time.monotonic()
+    last_state = ""
+    while _time.monotonic() - start < deadline:
+        state = await editor.evaluate(
+            """
+            (el, needle) => {
+                if (!el._editorView) {
+                    return 'unmounted';
+                }
+                const doc = el._editorView.state.doc.toString();
+                return doc.includes(needle) ? 'converged' : 'foreign:' + doc.slice(0, 120);
+            }
+            """,
+            needle,
+        )
+        if state == "converged":
+            return
+        last_state = str(state)
+        await page.wait_for_timeout(200)
+    raise AssertionError(f"editor did not converge to source; last state: {last_state}")
+
+
+async def _open_examples_modal(page: Page) -> None:
+    workbench = page.locator("flows-floating-panel[show-backdrop] flows-code-workbench").first
+    await expect(workbench).to_be_visible(timeout=30_000)
+    button = workbench.locator("platform-button", has_text="Примеры").first
+    await expect(button).to_be_visible(timeout=15_000)
+    await button.click()
+    modal = page.locator("flows-code-examples-modal").first
+    await expect(modal).to_be_visible(timeout=30_000)
+    await expect(modal.locator(".examples-card").first).to_be_visible(timeout=30_000)
+
+
+@pytest.mark.scenario(
+    service="flows",
+    tag="nodes",
+    doc_slug="code-examples-library",
+    timeout_seconds=240,
+    title="Как вставить готовый пример кода в ноду",
+    title_en="How to insert a ready-made code example into a node",
+    description=(
+        "**Для чего:** эта инструкция поможет вставить готовый проверенный пример "
+        "в код ноды — не нужно помнить наизусть методы платформы.\n\n"
+        "**Какие проблемы решает:** пустой редактор пугает, а документацию читать долго. "
+        "Библиотека примеров показывает работающие сценарии — HTTP-запросы, файлы, "
+        "обращения к tools — с описанием и предпросмотром, и вставляет код прямо в редактор.\n\n"
+        "**Результат:** пример вставлен в редактор в позицию курсора и готов к запуску."
+    ),
+    description_en=(
+        "**What for:** this guide shows how to insert a ready-made verified example "
+        "into node code — no need to memorize platform methods.\n\n"
+        "**Problems it solves:** an empty editor is intimidating and reading docs is slow. "
+        "The examples library shows working scenarios — HTTP requests, files, tool calls — "
+        "with descriptions and previews, and inserts the code right into the editor.\n\n"
+        "**Result:** the example is inserted at the editor cursor and is ready to run."
+    ),
+)
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
+async def test_flows_code_examples_library_scenario(
+    scenario: ScenarioRecorder,
+    flows_ui: AppUI,
+    ui_page_system: Page,
+    auth_token_system: str,
+    unique_id: str,
+) -> None:
+    page = ui_page_system
+    flow_id = flows_doc_flow_id("code_examples", unique_id)
+    _ = await flows_api_create_flow(
+        flows_ui.origin,
+        auth_token_system,
+        flows_code_echo_payload(flow_id, name="Примеры в code-ноде"),
+    )
+    await flows_open_editor(page, flows_ui, flow_id)
+    await flows_e2e_ensure_canvas_layout(page)
+    await flows_select_canvas_node(page, "echo")
+    _ = await flows_open_node_editor(page, "echo")
+    workbench = page.locator("flows-floating-panel[show-backdrop] flows-code-workbench").first
+    await expect(workbench).to_be_visible(timeout=60_000)
+    await flows_code_wait_editor_mounted(page)
+    await flows_set_code_node_source(page, _MARKED_SOURCE)
+    await _wait_editor_converged(page, "# вставка-примеров-метка")
+    await _place_caret_stable(page, "# вставка-примеров-метка\n")
+
+    await expect(workbench.locator("platform-button", has_text="Примеры").first).to_be_visible(
+        timeout=15_000
+    )
+    await scenario.step(
+        "Откройте библиотеку примеров",
+        page,
+        screenshot_name="examples-button-in-toolbar",
+        details=(
+            "В редакторе кода ноды найдите в шапке справа кнопку «Примеры» с иконкой "
+            "блёстки — рядом с кнопкой документации. Она открывает библиотеку готовых "
+            "проверенных сценариев для текущего языка ноды."
+        ),
+    )
+
+    await _open_examples_modal(page)
+    modal = page.locator("flows-code-examples-modal").first
+    await expect(modal.locator(".examples-category").first).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Выберите категорию или найдите пример поиском",
+        page,
+        screenshot_name="examples-modal-three-columns",
+        details=(
+            "Слева — категории примеров с количеством, по центру — карточки примеров "
+            "выбранной категории, сверху — поиск по названию, описанию и даже коду. "
+            "Популярные примеры отмечены звёздочкой и идут первыми."
+        ),
+    )
+
+    card = modal.locator(".examples-card", has_text=_STARTER_CARD_TITLE).first
+    await expect(card).to_be_visible(timeout=15_000)
+    await card.click()
+    await expect(modal.locator(".examples-detail-title").first).to_have_text(
+        _STARTER_CARD_TITLE, timeout=15_000
+    )
+    await expect(modal.locator(".examples-code-preview flows-code-editor").first).to_be_visible(
+        timeout=15_000
+    )
+    await scenario.step(
+        "Изучите пример в подробном предпросмотре",
+        page,
+        screenshot_name="example-detail-with-code-preview",
+        details=(
+            "Нажмите на карточку примера: справа появятся его описание, теги и полный код "
+            "с подсветкой синтаксиса — можно спокойно прочитать, что именно делает пример, "
+            "прежде чем вставлять. Например, «HTTP GET и разбор JSON» запрашивает внешний "
+            "API через платформенный http-неймспейс с защитой от SSRF."
+        ),
+    )
+
+    insert_button = modal.locator(".examples-detail-actions platform-button").first
+    await expect(insert_button).to_be_visible(timeout=15_000)
+    await insert_button.click()
+    await expect(modal).to_be_hidden(timeout=15_000)
+    inserted = await _read_doc_stable(page)
+
+    # вставка произошла ровно в позицию курсора: маркер на месте, starter сразу после него
+    marker = "# вставка-примеров-метка\n"
+    assert marker in inserted, f"маркер курсора потерян после вставки: {inserted[-200:]}"
+    marker_end = inserted.index(marker) + len(marker)
+    assert inserted[marker_end : marker_end + len("import json")] == "import json", (
+        "вставка не в позицию курсора: после маркера ожидался import json, "
+        f"получено {inserted[marker_end:marker_end+80]!r}"
+    )
+
+    await scenario.step(
+        "Код вставлен в позицию курсора",
+        page,
+        screenshot_name="example-inserted-at-cursor",
+        details=(
+            "Пример вставлен ровно туда, где стоял курсор, — окружение вашего кода "
+            "сохранено. Дальше пример можно редактировать как обычный код: подстановка "
+            "методов платформы и типизация args/state работают сразу, без перезапуска. "
+            "Кнопка «Проверка» в шапке валидирует результат на живом runner."
+        ),
+    )

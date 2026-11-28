@@ -21,6 +21,7 @@ from apps.flows.realtime.operations import (
     require_view_flow,
 )
 from apps.flows.src.a2a.ensure_submitted_task import ensure_submitted_a2a_task
+from apps.flows.src.code_templates import CATEGORY_META, category_meta, starter_templates
 from apps.flows.src.durable_execution import (
     NodeCompletedPayload,
     NodeScheduledPayload,
@@ -32,7 +33,6 @@ from apps.flows.src.durable_execution import (
     create_initial_state,
 )
 from apps.flows.src.flow_ui.templates import default_chat_document
-from apps.flows.src.code_templates import starter_templates
 from apps.flows.src.models.code_api import (
     CodeDocumentationPayload,
     CodeDocumentationResponse,
@@ -49,6 +49,7 @@ from apps.flows.src.models.code_api import (
     ParseSignatureRequest,
     ParseSignatureResponse,
     SourceResponse,
+    TemplateCategoryInfo,
     TemplatesResponse,
     ValidateRequest,
     ValidateResponse,
@@ -124,12 +125,22 @@ def _require_capability_language(language: str) -> CapabilityLanguage:
     return known
 
 
-async def _capability_documentation(language: CapabilityLanguage) -> CapabilityDocumentation:
-    return await CapabilityGatewayClient().get_documentation(language)
+async def _capability_documentation(
+    language: CapabilityLanguage,
+    *,
+    capability_gateway_client: CapabilityGatewayClient,
+) -> CapabilityDocumentation:
+    return await capability_gateway_client.get_documentation(language)
 
 
-async def _capability_markdown(language: CapabilityLanguage) -> str:
-    docs = await _capability_documentation(language)
+async def _capability_markdown(
+    language: CapabilityLanguage,
+    *,
+    capability_gateway_client: CapabilityGatewayClient,
+) -> str:
+    docs = await _capability_documentation(
+        language, capability_gateway_client=capability_gateway_client
+    )
     return docs.markdown
 
 
@@ -431,7 +442,10 @@ async def op_flows_code_documentation(
     capability_language = _require_capability_language(payload.language)
     _ = payload.perspective, payload.include_runtime_namespace_extras
     return CodeDocumentationResponse(
-        markdown=await _capability_markdown(capability_language),
+        markdown=await _capability_markdown(
+            capability_language,
+            capability_gateway_client=di.capability_gateway_client,
+        ),
         language=capability_language,
     )
 
@@ -461,7 +475,15 @@ async def op_flows_code_templates(
             for template in templates
             if required.issubset(set(template.tags or []))
         ]
-    return TemplatesResponse(templates=templates)
+    seen = {template.category for template in templates}
+    categories = [
+        TemplateCategoryInfo(id=category, title=str(meta["title"]), description=str(meta["description"]))
+        for category, meta in (
+            (category, category_meta(category)) for category in CATEGORY_META
+        )
+        if category in seen
+    ]
+    return TemplatesResponse(templates=templates, categories=categories)
 
 
 async def op_flows_code_editor_state(
@@ -1106,7 +1128,7 @@ async def op_flows_code_execute(
 
 def _validate_node_config(config: JsonObject) -> None:
     """Валидация обязательных полей для каждого типа ноды."""
-    node_type = config.get("type")
+    node_type = config.get("node_type")
 
     if node_type == "code":
         code = config.get("code")
@@ -1250,7 +1272,7 @@ async def _build_node_config(request: ExecuteRequest) -> JsonObject:
     config = require_json_object(copy.deepcopy(request.node_config), "execute.node_config")
     if request.code is not None and "code" not in config:
         config["code"] = request.code
-    config["type"] = _require_execute_node_type(str(request.node_type))
+    config["node_type"] = _require_execute_node_type(str(request.node_type))
     if request.entrypoint is not None:
         config["entrypoint"] = request.entrypoint
     _merge_execute_args_into_parameters_schema(config, request.args)
@@ -1281,7 +1303,7 @@ async def _execute_node(
             raise ValueError("execute.state.context_id must be a non-empty string")
         state_data["session_id"] = f"{flow_id}:{context_id}"
 
-    if node_config.get("type") == "llm_node" and "tools" in node_config:
+    if node_config.get("node_type") == "llm_node" and "tools" in node_config:
         tools = node_config.get("tools")
         if isinstance(tools, list) and tools:
             node_config = {
@@ -1297,9 +1319,9 @@ async def _execute_node(
         flow_factory=di.flow_factory,
     )
     state = ExecutionState.model_validate(state_data)
-    node_type = node_config.get("type")
+    node_type = node_config.get("node_type")
     if not isinstance(node_type, str) or not node_type:
-        raise ValueError("execute.node_config.type must be a non-empty string")
+        raise ValueError("execute.node_config.node_type must be a non-empty string")
     state.current_nodes = ["test_node"]
 
     runtime = di.workflow_runtime

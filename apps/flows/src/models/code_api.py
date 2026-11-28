@@ -27,8 +27,15 @@ class CodeTemplatesPayload(BaseModel):
     tags: str | None = None
 
 
+class TemplateCategoryInfo(BaseModel):
+    id: str
+    title: str
+    description: str = ""
+
+
 class TemplatesResponse(BaseModel):
     templates: list[CodeTemplate]
+    categories: list[TemplateCategoryInfo] = []
 
 
 class CodeEditorStatePayload(BaseModel):

@@ -8,7 +8,7 @@
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import './flows-code-editor.js';
+import { FlowsCodeEditor } from './flows-code-editor.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-segmented-control.js';
@@ -437,6 +437,37 @@ export class FlowsCodeWorkbench extends PlatformElement {
         this.openModal('flows.code_docs', { language: lang, documentationPerspective: perspective });
     }
 
+    _openExamples() {
+        const lang = this._normalizedLanguage();
+        this.openModal('flows.code_examples', {
+            language: lang,
+            onInsert: (code: string) => this._insertExampleCode(code),
+        });
+    }
+
+    /**
+     * Вставка примера: в позицию курсора живого редактора, либо в начало кода,
+     * если редактор не смонтирован (например активна вкладка schema).
+     */
+    _insertExampleCode(code: string) {
+        if (typeof code !== 'string' || code.length === 0) {
+            throw new Error('flows-code-workbench: example code required');
+        }
+        const editor = this.renderRoot.querySelector('flows-code-editor');
+        if (editor !== null && !(editor instanceof FlowsCodeEditor)) {
+            throw new Error('flows-code-workbench: flows-code-editor element type mismatch');
+        }
+        if (editor !== null) {
+            editor.insertAtCursor(code);
+        } else {
+            const current = typeof this.code === 'string' ? this.code : '';
+            const separator = current.length > 0 ? '\n' : '';
+            this._emitWorkbench({ type: 'code', value: `${code}${separator}${current}` });
+        }
+        this.closeModal('flows.code_examples');
+        this.toast('code_workbench.example_inserted', { type: 'success' });
+    }
+
     _emitWorkbench(detail: any) {
         if (!detail || typeof detail !== 'object' || !('type' in detail)) {
             throw new Error('flows-code-workbench: code-workbench-change detail');
@@ -558,7 +589,6 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
 
     _renderToolbarStart() {
-        const hintLabel = this.t('code_node_editor.execute_tool_hint_aria');
         const secondaryLabel = this._secondTabLabel();
         const mainTabItems = [
             { value: 'code', label: this.t('code_node_editor.tab_code') },
@@ -581,6 +611,17 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 <div class="toolbar-start-actions">
                     <platform-button
                         variant="ghost"
+                        density="compact"
+                        class="examples-button"
+                        title=${this.t('code_workbench.examples_aria')}
+                        aria-label=${this.t('code_workbench.examples_aria')}
+                        @click=${this._openExamples}
+                    >
+                        <platform-icon name="sparkle" size="15"></platform-icon>
+                        <span>${this.t('code_workbench.examples')}</span>
+                    </platform-button>
+                    <platform-button
+                        variant="ghost"
                         icon-only
                         density="compact"
                         title=${this.t('code_node_editor.docs')}
@@ -589,21 +630,6 @@ export class FlowsCodeWorkbench extends PlatformElement {
                     >
                         <platform-icon name="book-open" size="16"></platform-icon>
                     </platform-button>
-                    <platform-help-hint
-                        .text=${this.t('code_node_editor.execute_tool_hint')}
-                        .label=${hintLabel}
-                        placement="bottom"
-                    >
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="compact"
-                            aria-label=${hintLabel}
-                            title=${hintLabel}
-                        >
-                            <platform-icon name="info" size="16"></platform-icon>
-                        </platform-button>
-                    </platform-help-hint>
                 </div>
             </div>
         `;

@@ -32,6 +32,7 @@ import '../modals/flows-embedded-tool-config-modal.js';
 import '../modals/flows-code-node-drop-modal.js';
 import '../modals/flows-code-modal.js';
 import '../modals/flows-code-docs-modal.js';
+import '../modals/flows-code-examples-modal.js';
 import '../modals/flows-canvas-help-modal.js';
 import '../modals/flows-api-console-modal.js';
 import '../modals/flows-raw-json-modal.js';
@@ -360,7 +361,7 @@ export class FlowEditorPage extends PlatformPage {
         const nodes = branchData && isPlainObject(branchData.nodes) ? branchData.nodes : null;
         const node = nodes === null ? null : nodes[nodeId];
         if (!isPlainObject(node)) return null;
-        const meta = getNodeTypeMeta(typeof node.type === 'string' ? node.type : '');
+        const meta = getNodeTypeMeta(typeof node.node_type === 'string' ? node.node_type : '');
         const title = typeof node.name === 'string' && node.name.length > 0 ? node.name : nodeId;
         return {
             icon: meta.icon,

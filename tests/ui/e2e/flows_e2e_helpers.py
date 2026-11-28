@@ -126,13 +126,13 @@ def flows_graph_payload(flow_id: str, *, name: str, description: str = "") -> di
         "entry": "start",
         "nodes": {
             "start": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Start",
                 "code": "async def run(args, state):\n    return state\n",
                 "language": "python",
             },
             "end": {
-                "type": "code",
+                "node_type": "code",
                 "name": "End",
                 "code": "async def run(args, state):\n    return state\n",
                 "language": "python",
@@ -163,7 +163,7 @@ def flows_llm_payload(
         "entry": "agent",
         "nodes": {
             "agent": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Agent",
                 "prompt": prompt,
                 "tools": tools if tools is not None else [],
@@ -198,7 +198,7 @@ def flows_llm_with_reflection_payload(
     if not isinstance(nodes, dict):
         raise TypeError("flows_llm_payload nodes must be a dict")
     nodes[reflection_node_id] = {
-        "type": "reflection",
+        "node_type": "reflection",
         "name": "Answer review",
         "pos_x": 420,
         "pos_y": 120,
@@ -619,7 +619,7 @@ def flows_chat_echo_payload(
         "entry": "main",
         "nodes": {
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Echo",
                 "code": (
                     "async def run(args, state):\n"
@@ -647,7 +647,7 @@ def flows_chat_slow_payload(flow_id: str, *, sleep_seconds: float = 30.0) -> dic
         "entry": "slow",
         "nodes": {
             "slow": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Slow",
                 "code": (
                     "import asyncio\n"
@@ -1150,7 +1150,7 @@ def flows_background_task_payload(
         "entry": "agent",
         "nodes": {
             "agent": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Agent",
                 "prompt": (
                     "Ты помощник интернет-магазина «Зелёный сад». Если покупатель просит "
@@ -1960,7 +1960,7 @@ def flows_dataflow_broken_payload(flow_id: str) -> dict[str, Any]:
         "entry": "code_1",
         "nodes": {
             "code_1": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Code",
                 "language": "python",
                 "code": ("async def run(args, state):\n    state['topic'] = 'ai'\n    return {}\n"),
@@ -1968,7 +1968,7 @@ def flows_dataflow_broken_payload(flow_id: str) -> dict[str, Any]:
                 "pos_y": 0,
             },
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "LLM",
                 "prompt": "Summarize {topic}",
                 "pos_x": 320,
@@ -1992,7 +1992,7 @@ def flows_dataflow_problems_payload(flow_id: str) -> dict[str, Any]:
         "entry": "llm_1",
         "nodes": {
             "llm_1": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Broken LLM",
                 "prompt": "Explain {missing_topic}",
                 "pos_x": 0,
@@ -2017,7 +2017,7 @@ def flows_branch_condition_payload(flow_id: str, *, name: str) -> dict[str, Any]
         "entry": "router",
         "nodes": {
             "router": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Router",
                 "language": "python",
                 "code": (
@@ -2030,7 +2030,7 @@ def flows_branch_condition_payload(flow_id: str, *, name: str) -> dict[str, Any]
                 "pos_y": 0,
             },
             "order_path": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Order",
                 "language": "python",
                 "code": (
@@ -2042,7 +2042,7 @@ def flows_branch_condition_payload(flow_id: str, *, name: str) -> dict[str, Any]
                 "pos_y": -80,
             },
             "returns_path": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Returns",
                 "language": "python",
                 "code": (
@@ -3540,6 +3540,7 @@ async def flows_seed_ui_mail_mailbox(
         files_service=base_mail._files_service,
         attachment_file_index=base_mail._attachment_file_index,
         calendar_bridge=base_mail._calendar_bridge,
+        calendar_sync=base_mail._calendar_sync,
     )
     set_context(
         Context(
@@ -4052,7 +4053,7 @@ def flows_code_echo_payload(flow_id: str, *, name: str) -> dict[str, Any]:
         "entry": "echo",
         "nodes": {
             "echo": {
-                "type": "code",
+                "node_type": "code",
                 "name": "Echo",
                 "language": "python",
                 "code": (
@@ -4085,7 +4086,7 @@ def flows_code_echo_with_telegram_channel_payload(
     if not isinstance(nodes, dict):
         raise AssertionError("flows_code_echo_payload nodes must be a dict")
     nodes[channel_node_id] = {
-        "type": "channel",
+        "node_type": "channel",
         "channel": "telegram",
         "action": "send_message",
         "name": "Telegram",
@@ -4117,7 +4118,7 @@ def flows_external_api_payload(flow_id: str, *, name: str, url: str) -> dict[str
         "entry": "tracker",
         "nodes": {
             "tracker": {
-                "type": "external_api",
+                "node_type": "external_api",
                 "name": GREEN_GARDEN_ORDER_TRACKER,
                 "method": "GET",
                 "url": url,
@@ -4142,7 +4143,7 @@ def flows_remote_agent_payload(flow_id: str, *, name: str, url: str) -> dict[str
         "entry": "remote_partner",
         "nodes": {
             "remote_partner": {
-                "type": "remote_flow",
+                "node_type": "remote_flow",
                 "name": "Remote partner",
                 "url": url,
                 "branch_id": "default",
@@ -4168,7 +4169,7 @@ def flows_multi_orchestrator_payload(flow_id: str, *, name: str) -> dict[str, An
         "entry": "orchestrator",
         "nodes": {
             "orchestrator": {
-                "type": "llm_node",
+                "node_type": "llm_node",
                 "name": "Orchestrator",
                 "prompt": "Направляй запросы подходящему помощнику магазина.",
                 "tools": [],

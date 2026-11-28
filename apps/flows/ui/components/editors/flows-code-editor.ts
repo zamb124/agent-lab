@@ -16,6 +16,8 @@
  *   - slot `toolbar-start` — светлый DOM слева в шапке (вкладки «Код»/«Схема» и т.п.).
  *   - completionContext: object (опц.) — `{ parameters_schema }` для typed `args` stub LSP.
  *   - completionVariableKeys: string[] (опц.) — ключи `variables` / `state.variables` в stub LSP.
+ *   - disableLsp: boolean (опц.) — не поднимать LSP-сессию (preview-поверхности).
+ *   - insertAtCursor(text) — вставка в курсор/выделение или в начало до mount.
  *
  * События (emit, slot-композиция):
  *   - 'change' { value }
@@ -52,6 +54,7 @@ interface CodeMirrorEditorView {
     dispatch(spec: unknown): void;
     destroy(): void;
     requestMeasure(): void;
+    focus(): void;
 }
 
 interface CodeMirrorUpdate {
@@ -217,6 +220,7 @@ export class FlowsCodeEditor extends PlatformElement {
         lineWrapping: { type: Boolean, reflect: true, attribute: 'line-wrapping' },
         completionContext: { type: Object, attribute: false },
         completionVariableKeys: { type: Array, attribute: false },
+        disableLsp: { type: Boolean },
     }
     declare value: string;
     declare language: string;
@@ -224,6 +228,7 @@ export class FlowsCodeEditor extends PlatformElement {
     declare placeholder: string;
     declare showToolbar: boolean;
     declare headerOnly: boolean;
+    declare disableLsp: boolean;
     declare fillParent: boolean;
     declare fullscreen: boolean;
     declare lineWrapping: boolean;
@@ -441,6 +446,7 @@ export class FlowsCodeEditor extends PlatformElement {
         this.placeholder = '';
         this.showToolbar = true;
         this.headerOnly = false;
+        this.disableLsp = false;
         this.fillParent = false;
         this.fullscreen = false;
         this.lineWrapping = false;
@@ -811,6 +817,9 @@ export class FlowsCodeEditor extends PlatformElement {
             return;
         }
         this._stopLsp();
+        if (this.disableLsp) {
+            return;
+        }
         if (!LSP_LANGUAGES.has(language)) {
             return;
         }
@@ -900,6 +909,28 @@ export class FlowsCodeEditor extends PlatformElement {
                 client.plugin(lsp.documentUri, lsp.languageId),
             ),
         });
+    }
+
+    /**
+     * Вставляет текст в позицию курсора (заменяя выделение) и возвращает фокус
+     * в редактор. Если редактор ещё не смонтирован — в начало документа.
+     * Путь через dispatch сам генерирует 'change' из updateListener.
+     */
+    insertAtCursor(text: string): void {
+        if (typeof text !== 'string' || text.length === 0) {
+            throw new Error('flows-code-editor: insertAtCursor text required');
+        }
+        const view = this._editorView;
+        if (view === null) {
+            const current = asString(this.value);
+            const separator = current.length > 0 ? '\n' : '';
+            const next = `${text}${separator}${current}`;
+            this.value = next;
+            this.emit('change', { value: next });
+            return;
+        }
+        view.dispatch(view.state.replaceSelection(text));
+        view.focus();
     }
 
     _onSaveFromToolbar() {
