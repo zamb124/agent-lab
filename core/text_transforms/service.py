@@ -197,6 +197,61 @@ class TextTransformService:
 
         return await _once()
 
+    async def complete(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        max_output_tokens: int | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> str:
+        """Свободное LLM-дополнение для capability llm.complete: prompt + опциональный
+        system-lead, platform routing LLM_CHAT с billing через llm_context."""
+        async with traced_operation(
+            "core.text_transforms.complete",
+            operation_category="llm",
+            extra_attributes={
+                tattr.ATTR_FILES_CHARS: len(prompt),
+            },
+        ):
+            stripped = prompt.strip()
+            if not stripped:
+                raise ValueError('complete: prompt is empty')
+            lead = (
+                f"{system.strip()}\n\n{stripped}"
+                if system is not None and system.strip()
+                else stripped
+            )
+            messages: list[Message] = [
+                build_a2a_message(
+                    role=Role.ROLE_USER,
+                    parts=[Part(text=lead)],
+                ),
+            ]
+            resolved = self._resolve_company_llm_args(
+                AICapability.LLM_CHAT,
+                provider=provider,
+                model=model,
+            )
+            llm = self.llm_runtime.client_from_ai_model(resolved, max_tokens=max_output_tokens)
+            _summarize_first_token_bound(llm)
+
+            @_summarize_retry
+            async def _once() -> str:
+                async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
+                    out = await llm.chat(
+                        messages,
+                        llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
+                        reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
+                    )
+                text = get_message_text(out).strip()
+                if not text:
+                    raise ValueError('complete: empty model response')
+                return text
+
+            return await _once()
+
     async def summarize_structured(
         self,
         text: str,

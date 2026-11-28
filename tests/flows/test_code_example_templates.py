@@ -38,6 +38,7 @@ CURATED_EXAMPLE_IDS = (
     "text-format-markdown",
     "rag-knowledge-pipeline",
     "files-read-attached",
+    "llm-complete",
     "text-summarize",
     "channel-notify-user",
 )
@@ -310,6 +311,31 @@ async def test_files_read_chain_example_executes(
     assert isinstance(texts, list) and texts, f"{language}: file_texts пуст"
     assert f"chain-{unique_id}" in str(texts[0]), (
         f"{language}: содержимое отчёта не совпало — {str(texts)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_llm_complete_example_executes(
+    sandbox_services: dict[str, str],
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """LLM-пример: llm.complete возвращает непустой ответ модели через mock-провайдер."""
+    _ = sandbox_services
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "llm-complete"
+    )
+    output_state = await _execute_example(
+        flows_client_http,
+        auth_headers_system,
+        template,
+        args={"prompt": "Кратко объясни, что такое очередь сообщений"},
+    )
+    answer = output_state.get("answer")
+    assert isinstance(answer, str) and answer.strip(), (
+        f"{language}: state.answer пуст — {str(output_state)[:300]}"
     )
 
 

@@ -861,6 +861,106 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 """,
 }
 
+_LLM_COMPLETE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Свободный LLM-запрос через llm.complete: prompt + опциональная системная
+# инструкция. Биллинг и выбор модели — на стороне платформы, ключи в коде не нужны.
+async def run(args, state):
+    prompt = args.get("prompt") or (state.get("content") or "")
+    if not prompt:
+        raise ValueError("Передайте prompt в входы ноды или content в state")
+    result = await llm.complete(
+        prompt=prompt,
+        system=args.get("system") or "Отвечай кратко и по делу",
+    )
+    state["answer"] = result["text"]
+    return result
+""",
+    "javascript": """// Свободный LLM-запрос через llm.complete: prompt + опциональная системная инструкция.
+async function run(args, state) {
+  const prompt = args.prompt || state.content || "";
+  if (!prompt) {
+    throw new Error("Передайте prompt в входы ноды или content в state");
+  }
+  const result = await llm.complete({
+    prompt,
+    system: args.system || "Отвечай кратко и по делу",
+  });
+  state.answer = result.text;
+  return result;
+}
+""",
+    "typescript": """// Свободный LLM-запрос через llm.complete: prompt + опциональная системная инструкция.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const prompt = (args.prompt as string) || (state.content as string) || "";
+  if (!prompt) {
+    throw new Error("Передайте prompt в входы ноды или content в state");
+  }
+  const result = await llm.complete({
+    prompt,
+    system: (args.system as string) || "Отвечай кратко и по делу",
+  }) as { text: string };
+  state.answer = result.text;
+  return result;
+}
+""",
+    "go": """package main
+
+import "errors"
+
+// Свободный LLM-запрос через llm.complete: prompt + опциональная системная инструкция.
+func run(args map[string]any, state map[string]any) (any, error) {
+    prompt, _ := args["prompt"].(string)
+    if prompt == "" {
+        prompt, _ = state["content"].(string)
+    }
+    if prompt == "" {
+        return nil, errors.New("Передайте prompt в входы ноды или content в state")
+    }
+    system, _ := args["system"].(string)
+    if system == "" {
+        system = "Отвечай кратко и по делу"
+    }
+    result, err := llm.Complete(map[string]any{
+        "prompt": prompt,
+        "system": system,
+    })
+    if err != nil {
+        return nil, err
+    }
+    obj := result.(map[string]any)
+    state["answer"] = obj["text"]
+    return obj, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Свободный LLM-запрос через llm.complete: prompt + опциональная системная инструкция.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var prompt = args.TryGetValue("prompt", out var pv) && pv is string s0 && s0.Length > 0 ? s0 : "";
+    if (prompt.Length == 0 && state.TryGetValue("content", out var cv) && cv is string sc)
+    {
+        prompt = sc;
+    }
+    if (prompt.Length == 0)
+    {
+        throw new InvalidOperationException("Передайте prompt в входы ноды или content в state");
+    }
+    var system = args.TryGetValue("system", out var sv) && sv is string s1 && s1.Length > 0
+        ? s1
+        : "Отвечай кратко и по делу";
+    var result = (Dictionary<string, object?>) (await llm.Complete(new Dictionary<string, object?> {
+        ["prompt"] = prompt,
+        ["system"] = system,
+    }))!;
+    state["answer"] = result["text"];
+    return result;
+}
+""",
+}
+
 _TEXT_SUMMARIZE_CODE: dict[CapabilityLanguage, str] = {
     "python": """# Сжатие длинного текста через LLM-capability платформы.
 # Биллинг и выбор модели — на стороне платформы, код ноды не знает ключей.
@@ -1182,6 +1282,35 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
             tags=["files", "read", "attachments"],
             language=language,
             parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-llm-complete",
+            name="Свободный LLM-запрос",
+            description=(
+                "Вызов LLM с произвольным prompt и системной инструкцией через llm.complete. "
+                "Маршрутизация модели и биллинг — на платформе, ключи в коде не нужны."
+            ),
+            code=_LLM_COMPLETE_CODE[language],
+            category="text",
+            node_type="code",
+            tags=["llm", "ai", "prompt", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "prompt": {
+                        "type": "string",
+                        "title": "Промпт",
+                        "description": "Текст запроса к модели. Если пусто — берётся content из state.",
+                    },
+                    "system": {
+                        "type": "string",
+                        "title": "Системная инструкция",
+                        "description": "Опциональная инструкция, задающая стиль и ограничения ответа.",
+                    },
+                },
+                "required": [],
+            },
         ),
         CodeTemplate(
             id=f"{language}-text-summarize",

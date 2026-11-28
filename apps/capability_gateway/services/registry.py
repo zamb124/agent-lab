@@ -36,6 +36,7 @@ from apps.capability_gateway.services.documents_capabilities import (
 )
 from apps.capability_gateway.services.invoke_helpers import (
     invoke_text_format_markdown,
+    invoke_llm_complete,
     invoke_text_summarize,
 )
 from apps.capability_gateway.services.rag_capabilities import (
@@ -741,6 +742,7 @@ class CapabilityRegistry:
             "images.edit": self._images_edit,
             "files.fill_docx_template": self._files_fill_docx_template,
             "http.request": self._http_request,
+            "llm.complete": self._llm_complete,
             "text.summarize": self._text_summarize,
             "text.format_markdown": self._text_format_markdown,
             "voice.transcribe_audio": self._voice_transcribe_audio,
@@ -1966,6 +1968,31 @@ class CapabilityRegistry:
                 tags=["http", "web"],
                 sdk_namespace="http",
                 sdk_method="request",
+            ),
+            "llm.complete": CapabilityDefinition(
+                name="llm.complete",
+                title="LLM completion",
+                description="Свободное LLM-дополнение prompt (+опциональный system) через платформенный routing с billing.",
+                input_schema=_schema_object(
+                    properties={
+                        "prompt": _string_schema("Промпт пользователя"),
+                        "system": _string_schema("Опциональная системная инструкция"),
+                        "provider": _string_schema("Опциональный LLM provider"),
+                        "model": _string_schema("Опциональная модель"),
+                        "max_output_tokens": _integer_schema("Лимит выходных токенов"),
+                    },
+                    required=["prompt"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Ответ модели"),
+                    },
+                    required=["text"],
+                ),
+                languages=_supported_languages(),
+                tags=["llm", "text", "billing", "popular"],
+                sdk_namespace="llm",
+                sdk_method="complete",
             ),
             "text.summarize": CapabilityDefinition(
                 name="text.summarize",
@@ -3304,6 +3331,26 @@ class CapabilityRegistry:
                 },
             }
         )
+
+    async def _llm_complete(self, request: CapabilityCallRequest) -> JsonObject:
+        prompt = _required_string(request.kwargs.get("prompt"), "prompt")
+        system = _optional_string(request.kwargs.get("system"), "system")
+        provider = _optional_string(request.kwargs.get("provider"), "provider")
+        model = _optional_string(request.kwargs.get("model"), "model")
+        max_output_tokens = _optional_int(
+            request.kwargs.get("max_output_tokens"),
+            "max_output_tokens",
+        )
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            return await invoke_llm_complete(
+                self._text_transform_service,
+                prompt=prompt,
+                system=system,
+                provider=provider,
+                model=model,
+                max_output_tokens=max_output_tokens,
+            )
 
     async def _text_summarize(self, request: CapabilityCallRequest) -> JsonObject:
         text = _required_string(request.kwargs.get("text"), "text")
