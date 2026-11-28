@@ -1,0 +1,76 @@
+//! Linnex Agent — ACP-адаптер платформы: единый агент для всех IDE по открытому протоколу.
+//!
+//! Тонкая поверхность над linnex-core: адаптирует JSON-RPC протокол ACP к вызовам ядра
+//! и платформы. Не содержит логики исполнения — она вся в core и на сервере.
+
+pub mod agent;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use agent_client_protocol as acp;
+
+/// Состояние одной ACP-сессии: рабочая папка из `session/new` (cwd проекта IDE).
+pub struct SessionState {
+    pub cwd: std::path::PathBuf,
+    /// durable-сессия платформы (flow session id) — связывает IDE с браузером/компаньоном.
+    pub platform_session_id: Option<String>,
+}
+
+/// Разделяемое состояние агента между вызовами протокола.
+pub struct AgentState {
+    pub sessions: HashMap<String, SessionState>,
+    pub next_session_seq: u64,
+    /// Ключ платформы из keychain (компаньон уже залогинен → ноль сложности).
+    pub api_key: Option<String>,
+    pub host: Option<String>,
+}
+
+pub type SharedState = Rc<RefCell<AgentState>>;
+
+pub fn new_shared_state() -> SharedState {
+    Rc::new(RefCell::new(AgentState {
+        sessions: HashMap::new(),
+        next_session_seq: 0,
+        api_key: None,
+        host: None,
+    }))
+}
+
+/// Извлечение текстового содержимого промпта из блоков контента ACP.
+pub fn prompt_text(prompt: &[acp::ContentBlock]) -> String {
+    let mut out = String::new();
+    for block in prompt {
+        if let acp::ContentBlock::Text(text) = block {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&text.text);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_text_concatenates_text_blocks() {
+        let blocks = vec![
+            acp::ContentBlock::Text(acp::TextContent::new("hello".to_string())),
+            acp::ContentBlock::Text(acp::TextContent::new("world".to_string())),
+        ];
+        assert_eq!(prompt_text(&blocks), "hello\nworld");
+    }
+
+    #[test]
+    fn prompt_text_ignores_non_text_blocks() {
+        let blocks = vec![acp::ContentBlock::Image(acp::ImageContent::new(
+            "aGVsbG8=".to_string(),
+            "image/png".to_string(),
+        ))];
+        assert_eq!(prompt_text(&blocks), "");
+    }
+}
