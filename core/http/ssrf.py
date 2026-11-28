@@ -227,7 +227,7 @@ async def request_outbound_http(
 ) -> httpx2.Response:
     current_method = method.upper()
     current_url = url
-    current_params = params
+    current_params = params or None
     current_json = json_body
     current_body = body
     base_headers: dict[str, str] = dict(headers) if headers is not None else {}
