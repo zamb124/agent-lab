@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from starlette.requests import Request
 
 from apps.capability_gateway.api.v1.capabilities import call_capability
 from apps.flows.di import FlowsDi
@@ -15,7 +16,6 @@ from core.capabilities import (
 )
 from core.clients.service_client import ServiceClientError
 from core.websocket import WsCommandError
-from starlette.requests import Request
 
 
 def _http_request() -> Request:
