@@ -149,18 +149,41 @@ export class ProductLandingPage extends PlatformPage {
     /** ОС пользователя из userAgent: для подсветки рекомендуемого таргета.
      * macOS — архитектура не определяется из UA; современный парк — arm64 (Apple Silicon с 2020),
      * поэтому macos-arm64 первичен, Intel остаётся видимым рядом. */
-    _detectUserOs(): string {
+    private _osDetection?: Promise<string>;
+    private _detectedOs: string = '';
+
+    /** Семейство ОС из UA — стабильно во всех браузерах. */
+    _osFamily(): 'windows' | 'macos' | 'linux' | '' {
         const ua = navigator.userAgent;
-        if (/Windows/i.test(ua)) {
-            return /ARM64/i.test(ua) ? 'windows-arm64' : 'windows-x64';
-        }
-        if (/Mac/i.test(ua)) {
-            return 'macos-arm64';
-        }
-        if (/Linux/i.test(ua)) {
-            return 'linux-x64';
-        }
+        if (/Windows/i.test(ua)) return 'windows';
+        if (/Mac/i.test(ua)) return 'macos';
+        if (/Linux/i.test(ua)) return 'linux';
         return '';
+    }
+
+    /**
+     * Архитектура — только из честного источника: userAgentData high-entropy
+     * (Chromium). UA-string архитектуру на macOS/Linux не несёт (заморожен
+     * Apple, молчат браузеры) — угадывать нельзя: неверная рекомендация хуже
+     * её отсутствия, поэтому без честного сигнала первичной кнопки нет.
+     */
+    async _detectUserOs(): Promise<string> {
+        const family = this._osFamily();
+        if (!family) return '';
+        const uaData = (navigator as { userAgentData?: { getHighEntropyValues?: (h: string[]) => Promise<{ architecture?: string }> } }).userAgentData;
+        if (!uaData?.getHighEntropyValues) {
+            // Windows x64 — единственный безопасный вывод из UA: ARM-Windows
+            // сообщает ARM в UA явно, остальное — x64-совместимое.
+            if (family === 'windows') return /ARM64/i.test(navigator.userAgent) ? 'windows-arm64' : 'windows-x64';
+            return '';
+        }
+        try {
+            const entropy = await uaData.getHighEntropyValues(['architecture']);
+            const arch = entropy.architecture === 'arm' ? 'arm64' : 'x64';
+            return `${family}-${arch}`;
+        } catch {
+            return '';
+        }
     }
 
     _renderDownload() {
@@ -168,10 +191,16 @@ export class ProductLandingPage extends PlatformPage {
         if (targets.length === 0) {
             throw new Error(`${this.tagName.toLowerCase()}: download section requires downloadTargets`);
         }
-        const userOs = this._detectUserOs();
-        // Ноль фолбеков: нераспознанная ОС — честное отсутствие рекомендации,
-        // все таргеты равноправны в общей сетке, ничего не навязываем.
-        const primary = userOs ? targets.find((t) => t.os === userOs) : undefined;
+        // Детекция асинхронна (high-entropy userAgentData): до резолва все таргеты
+        // равноправны в сетке — угаданная рекомендация хуже её отсутствия.
+        if (!this._osDetection) {
+            this._osDetection = this._detectUserOs().then((os) => {
+                this._detectedOs = os;
+                this.requestUpdate();
+                return os;
+            });
+        }
+        const primary = this._detectedOs ? targets.find((t) => t.os === this._detectedOs) : undefined;
         const secondary = targets.filter((t) => t !== primary);
         return html`
             <section class="marketing-download" data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._t('dl_title')}>
