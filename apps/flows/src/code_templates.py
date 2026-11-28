@@ -4008,6 +4008,1418 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_TABLES_JOIN_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# SQL JOIN в DataTable: заказы и клиенты в двух таблицах,
+# связанный запрос с агрегацией — основа аналитических выгрузок.
+# session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async def run(args, state):
+    session_id = state.get("session_id") or ""
+    flow_id = session_id.split(":", 1)[0]
+    created = await tables.create(
+        original_name="warehouse.sqlite",
+        scope="flow_session",
+        flow_id=flow_id,
+        session_id=session_id,
+        tables=[
+            {
+                "name": "customers",
+                "columns": [
+                    {"name": "customer_id", "column_type": "integer"},
+                    {"name": "name", "column_type": "text"},
+                    {"name": "segment", "column_type": "text"},
+                ],
+            },
+            {
+                "name": "orders",
+                "columns": [
+                    {"name": "order_id", "column_type": "integer"},
+                    {"name": "customer_id", "column_type": "integer"},
+                    {"name": "total", "column_type": "real"},
+                ],
+            },
+        ],
+    )
+    file_id = created["file_id"]
+    await tables.insert(file_id=file_id, table_name="customers", rows=[
+        {"customer_id": 1, "name": "Анна", "segment": "vip"},
+        {"customer_id": 2, "name": "Борис", "segment": "regular"},
+    ])
+    await tables.insert(file_id=file_id, table_name="orders", rows=[
+        {"order_id": 101, "customer_id": 1, "total": 5000.0},
+        {"order_id": 102, "customer_id": 1, "total": 3000.0},
+        {"order_id": 103, "customer_id": 2, "total": 1500.0},
+    ])
+    result = await tables.query(
+        file_id=file_id,
+        sql=(
+            "SELECT c.name, c.segment, COUNT(o.order_id) AS orders_count, "
+            "SUM(o.total) AS revenue "
+            "FROM orders o JOIN customers c ON c.customer_id = o.customer_id "
+            "GROUP BY c.customer_id ORDER BY revenue DESC"
+        ),
+    )
+    state["join_file_id"] = file_id
+    return {"rows": result["rows"], "columns": result["columns"], "row_count": result["row_count"]}
+""",
+    "javascript": """// SQL JOIN в DataTable: заказы и клиенты в двух таблицах,
+// связанный запрос с агрегацией — основа аналитических выгрузок.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args, state) {
+  const sessionId = state.session_id || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "warehouse.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [
+      {
+        name: "customers",
+        columns: [
+          { name: "customer_id", column_type: "integer" },
+          { name: "name", column_type: "text" },
+          { name: "segment", column_type: "text" },
+        ],
+      },
+      {
+        name: "orders",
+        columns: [
+          { name: "order_id", column_type: "integer" },
+          { name: "customer_id", column_type: "integer" },
+          { name: "total", column_type: "real" },
+        ],
+      },
+    ],
+  });
+  const fileId = created.file_id;
+  await tables.insert({
+    file_id: fileId,
+    table_name: "customers",
+    rows: [
+      { customer_id: 1, name: "Анна", segment: "vip" },
+      { customer_id: 2, name: "Борис", segment: "regular" },
+    ],
+  });
+  await tables.insert({
+    file_id: fileId,
+    table_name: "orders",
+    rows: [
+      { order_id: 101, customer_id: 1, total: 5000.0 },
+      { order_id: 102, customer_id: 1, total: 3000.0 },
+      { order_id: 103, customer_id: 2, total: 1500.0 },
+    ],
+  });
+  const result = await tables.query({
+    file_id: fileId,
+    sql: "SELECT c.name, c.segment, COUNT(o.order_id) AS orders_count, SUM(o.total) AS revenue " +
+      "FROM orders o JOIN customers c ON c.customer_id = o.customer_id " +
+      "GROUP BY c.customer_id ORDER BY revenue DESC",
+  });
+  state.join_file_id = fileId;
+  return { rows: result.rows, columns: result.columns, row_count: result.row_count };
+}
+""",
+    "typescript": """// SQL JOIN в DataTable: заказы и клиенты в двух таблицах,
+// связанный запрос с агрегацией — основа аналитических выгрузок.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const sessionId = (state.session_id as string) || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "warehouse.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [
+      {
+        name: "customers",
+        columns: [
+          { name: "customer_id", column_type: "integer" },
+          { name: "name", column_type: "text" },
+          { name: "segment", column_type: "text" },
+        ],
+      },
+      {
+        name: "orders",
+        columns: [
+          { name: "order_id", column_type: "integer" },
+          { name: "customer_id", column_type: "integer" },
+          { name: "total", column_type: "real" },
+        ],
+      },
+    ],
+  });
+  const fileId = (created as { file_id?: string }).file_id as string;
+  await tables.insert({
+    file_id: fileId,
+    table_name: "customers",
+    rows: [
+      { customer_id: 1, name: "Анна", segment: "vip" },
+      { customer_id: 2, name: "Борис", segment: "regular" },
+    ],
+  });
+  await tables.insert({
+    file_id: fileId,
+    table_name: "orders",
+    rows: [
+      { order_id: 101, customer_id: 1, total: 5000.0 },
+      { order_id: 102, customer_id: 1, total: 3000.0 },
+      { order_id: 103, customer_id: 2, total: 1500.0 },
+    ],
+  });
+  const result = await tables.query({
+    file_id: fileId,
+    sql: "SELECT c.name, c.segment, COUNT(o.order_id) AS orders_count, SUM(o.total) AS revenue " +
+      "FROM orders o JOIN customers c ON c.customer_id = o.customer_id " +
+      "GROUP BY c.customer_id ORDER BY revenue DESC",
+  }) as { rows: unknown[]; columns: string[]; row_count: number };
+  state.join_file_id = fileId;
+  return { rows: result.rows, columns: result.columns, row_count: result.row_count };
+}
+""",
+    "go": """package main
+
+// SQL JOIN в DataTable: заказы и клиенты, связанный запрос с агрегацией.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+func run(args map[string]any, state map[string]any) (any, error) {
+    sessionID, _ := state["session_id"].(string)
+    flowID := sessionID
+    for i, ch := range sessionID {
+        if ch == ':' {
+            flowID = sessionID[:i]
+            break
+        }
+    }
+    created, err := tables.Create(map[string]any{
+        "original_name": "warehouse.sqlite",
+        "scope":         "flow_session",
+        "flow_id":       flowID,
+        "session_id":    sessionID,
+        "tables": []any{
+            map[string]any{
+                "name": "customers",
+                "columns": []any{
+                    map[string]any{"name": "customer_id", "column_type": "integer"},
+                    map[string]any{"name": "name", "column_type": "text"},
+                    map[string]any{"name": "segment", "column_type": "text"},
+                },
+            },
+            map[string]any{
+                "name": "orders",
+                "columns": []any{
+                    map[string]any{"name": "order_id", "column_type": "integer"},
+                    map[string]any{"name": "customer_id", "column_type": "integer"},
+                    map[string]any{"name": "total", "column_type": "real"},
+                },
+            },
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    fileID, _ := createdObj["file_id"].(string)
+    if _, err := tables.Insert(map[string]any{
+        "file_id":    fileID,
+        "table_name": "customers",
+        "rows": []any{
+            map[string]any{"customer_id": 1, "name": "Анна", "segment": "vip"},
+            map[string]any{"customer_id": 2, "name": "Борис", "segment": "regular"},
+        },
+    }); err != nil {
+        return nil, err
+    }
+    if _, err := tables.Insert(map[string]any{
+        "file_id":    fileID,
+        "table_name": "orders",
+        "rows": []any{
+            map[string]any{"order_id": 101, "customer_id": 1, "total": 5000.0},
+            map[string]any{"order_id": 102, "customer_id": 1, "total": 3000.0},
+            map[string]any{"order_id": 103, "customer_id": 2, "total": 1500.0},
+        },
+    }); err != nil {
+        return nil, err
+    }
+    result, err := tables.Query(map[string]any{
+        "file_id": fileID,
+        "sql": "SELECT c.name, c.segment, COUNT(o.order_id) AS orders_count, SUM(o.total) AS revenue " +
+            "FROM orders o JOIN customers c ON c.customer_id = o.customer_id " +
+            "GROUP BY c.customer_id ORDER BY revenue DESC",
+    })
+    if err != nil {
+        return nil, err
+    }
+    resultObj, _ := result.(map[string]any)
+    state["join_file_id"] = fileID
+    return map[string]any{
+        "rows":      resultObj["rows"],
+        "columns":   resultObj["columns"],
+        "row_count": resultObj["row_count"],
+    }, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// SQL JOIN в DataTable: заказы и клиенты, связанный запрос с агрегацией.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var sessionId = state.TryGetValue("session_id", out var sid) ? sid?.ToString() ?? "" : "";
+    var flowId = sessionId.Split(':')[0];
+    var created = (Dictionary<string, object?>)(await tables.Create(new Dictionary<string, object?>
+    {
+        ["original_name"] = "warehouse.sqlite",
+        ["scope"] = "flow_session",
+        ["flow_id"] = flowId,
+        ["session_id"] = sessionId,
+        ["tables"] = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["name"] = "customers",
+                ["columns"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["name"] = "customer_id", ["column_type"] = "integer" },
+                    new Dictionary<string, object?> { ["name"] = "name", ["column_type"] = "text" },
+                    new Dictionary<string, object?> { ["name"] = "segment", ["column_type"] = "text" },
+                },
+            },
+            new Dictionary<string, object?>
+            {
+                ["name"] = "orders",
+                ["columns"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["name"] = "order_id", ["column_type"] = "integer" },
+                    new Dictionary<string, object?> { ["name"] = "customer_id", ["column_type"] = "integer" },
+                    new Dictionary<string, object?> { ["name"] = "total", ["column_type"] = "real" },
+                },
+            },
+        },
+    }))!;
+    var fileId = created["file_id"]?.ToString() ?? "";
+    await tables.Insert(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "customers",
+        ["rows"] = new List<object?>
+        {
+            new Dictionary<string, object?> { ["customer_id"] = 1, ["name"] = "Анна", ["segment"] = "vip" },
+            new Dictionary<string, object?> { ["customer_id"] = 2, ["name"] = "Борис", ["segment"] = "regular" },
+        },
+    });
+    await tables.Insert(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "orders",
+        ["rows"] = new List<object?>
+        {
+            new Dictionary<string, object?> { ["order_id"] = 101, ["customer_id"] = 1, ["total"] = 5000.0 },
+            new Dictionary<string, object?> { ["order_id"] = 102, ["customer_id"] = 1, ["total"] = 3000.0 },
+            new Dictionary<string, object?> { ["order_id"] = 103, ["customer_id"] = 2, ["total"] = 1500.0 },
+        },
+    });
+    var result = (Dictionary<string, object?>)(await tables.Query(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["sql"] = "SELECT c.name, c.segment, COUNT(o.order_id) AS orders_count, SUM(o.total) AS revenue " +
+                  "FROM orders o JOIN customers c ON c.customer_id = o.customer_id " +
+                  "GROUP BY c.customer_id ORDER BY revenue DESC",
+    }))!;
+    state["join_file_id"] = fileId;
+    return new Dictionary<string, object?>
+    {
+        ["rows"] = result["rows"],
+        ["columns"] = result["columns"],
+        ["row_count"] = result["row_count"],
+    };
+}
+""",
+}
+
+_FILES_GREP_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Поиск по содержимому файлов: создание заметок и files.grep по подстроке —
+# discovery-паттерн для потоков, где нода ищет ранее созданные артефакты.
+async def run(args, state):
+    needle = args.get("needle") or "внутренний кодекс"
+    first = await files.create(
+        content="Правила компании: внутренний кодекс требует ревью кода.",
+        original_name="policy-note.txt",
+        content_mode="raw",
+    )
+    second = await files.create(
+        content="Прайс-лист на запчасти без всяких правил.",
+        original_name="price-note.txt",
+        content_mode="raw",
+    )
+    found = await files.grep(pattern=needle, glob="*-note.txt", limit=10)
+    matches = found.get("matches") or []
+    hit_files = sorted({str(match.get("original_name") or match.get("file_name") or "") for match in matches})
+    state["grep_hits"] = len(matches)
+    return {
+        "matches": len(matches),
+        "hit_files": hit_files,
+        "created": [first["file_id"], second["file_id"]],
+    }
+""",
+    "javascript": """// Поиск по содержимому файлов: создание заметок и files.grep по подстроке —
+// discovery-паттерн для потоков, где нода ищет ранее созданные артефакты.
+async function run(args, state) {
+  const needle = args.needle || "внутренний кодекс";
+  const first = await files.create({
+    content: "Правила компании: внутренний кодекс требует ревью кода.",
+    original_name: "policy-note.txt",
+    content_mode: "raw",
+  });
+  const second = await files.create({
+    content: "Прайс-лист на запчасти без всяких правил.",
+    original_name: "price-note.txt",
+    content_mode: "raw",
+  });
+  const found = await files.grep({ pattern: needle, glob: "*-note.txt", limit: 10 });
+  const matches = found.matches || [];
+  const hitFiles = [...new Set(matches.map((match) => String(match.original_name || match.file_name || "")))].sort();
+  state.grep_hits = matches.length;
+  return {
+    matches: matches.length,
+    hit_files: hitFiles,
+    created: [first.file_id, second.file_id],
+  };
+}
+""",
+    "typescript": """// Поиск по содержимому файлов: создание заметок и files.grep по подстроке —
+// discovery-паттерн для потоков, где нода ищет ранее созданные артефакты.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const needle = (args.needle as string) || "внутренний кодекс";
+  const first = await files.create({
+    content: "Правила компании: внутренний кодекс требует ревью кода.",
+    original_name: "policy-note.txt",
+    content_mode: "raw",
+  });
+  const second = await files.create({
+    content: "Прайс-лист на запчасти без всяких правил.",
+    original_name: "price-note.txt",
+    content_mode: "raw",
+  });
+  const found = await files.grep({ pattern: needle, glob: "*-note.txt", limit: 10 }) as {
+    matches?: Array<Record<string, unknown>>;
+  };
+  const matches = found.matches || [];
+  const hitFiles = [...new Set(matches.map((match) => String(match.original_name || match.file_name || "")))].sort();
+  state.grep_hits = matches.length;
+  return {
+    matches: matches.length,
+    hit_files: hitFiles,
+    created: [
+      (first as { file_id?: string }).file_id,
+      (second as { file_id?: string }).file_id,
+    ],
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+)
+
+// Поиск по содержимому файлов: создание заметок и files.grep по подстроке.
+func run(args map[string]any, state map[string]any) (any, error) {
+    needle, _ := args["needle"].(string)
+    if needle == "" {
+        needle = "внутренний кодекс"
+    }
+    first, err := files.Create(map[string]any{
+        "content":       "Правила компании: внутренний кодекс требует ревью кода.",
+        "original_name": "policy-note.txt",
+        "content_mode":  "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    second, err := files.Create(map[string]any{
+        "content":       "Прайс-лист на запчасти без всяких правил.",
+        "original_name": "price-note.txt",
+        "content_mode":  "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    found, err := files.Grep(map[string]any{
+        "pattern": needle,
+        "glob":    "*-note.txt",
+        "limit":   10,
+    })
+    if err != nil {
+        return nil, err
+    }
+    foundObj, _ := found.(map[string]any)
+    matches, _ := foundObj["matches"].([]any)
+    seen := map[string]bool{}
+    hitFiles := []string{}
+    for _, rawMatch := range matches {
+        match, _ := rawMatch.(map[string]any)
+        if match == nil {
+            continue
+        }
+        name, _ := match["original_name"].(string)
+        if name == "" {
+            name, _ = match["file_name"].(string)
+        }
+        if name != "" && !seen[name] {
+            seen[name] = true
+            hitFiles = append(hitFiles, name)
+        }
+    }
+    sort.Strings(hitFiles)
+    firstObj, _ := first.(map[string]any)
+    secondObj, _ := second.(map[string]any)
+    state["grep_hits"] = len(matches)
+    return map[string]any{
+        "matches":   len(matches),
+        "hit_files": hitFiles,
+        "created":   []any{firstObj["file_id"], secondObj["file_id"]},
+    }, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Поиск по содержимому файлов: создание заметок и files.grep по подстроке.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var needle = args.TryGetValue("needle", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "внутренний кодекс";
+    var first = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+    {
+        ["content"] = "Правила компании: внутренний кодекс требует ревью кода.",
+        ["original_name"] = "policy-note.txt",
+        ["content_mode"] = "raw",
+    }))!;
+    var second = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+    {
+        ["content"] = "Прайс-лист на запчасти без всяких правил.",
+        ["original_name"] = "price-note.txt",
+        ["content_mode"] = "raw",
+    }))!;
+    var found = (Dictionary<string, object?>)(await files.Grep(new Dictionary<string, object?>
+    {
+        ["pattern"] = needle,
+        ["glob"] = "*-note.txt",
+        ["limit"] = 10,
+    }))!;
+    var matches = found.TryGetValue("matches", out var m) && m is List<object?> list ? list : new List<object?>();
+    var hitFiles = matches
+        .OfType<Dictionary<string, object?>>()
+        .Select(match =>
+        {
+            if (match.TryGetValue("original_name", out var n) && n is string on && on.Length > 0) return on;
+            return match.TryGetValue("file_name", out var f) ? f?.ToString() ?? "" : "";
+        })
+        .Where(name => name.Length > 0)
+        .Distinct()
+        .OrderBy(name => name)
+        .ToList();
+    state["grep_hits"] = matches.Count;
+    return new Dictionary<string, object?>
+    {
+        ["matches"] = matches.Count,
+        ["hit_files"] = hitFiles,
+        ["created"] = new List<object?> { first["file_id"], second["file_id"] },
+    };
+}
+""",
+}
+
+_DATA_RESILIENT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Устойчивая пакетная обработка: сбой одного элемента не роняет пакет —
+# ошибки собираются с контекстом, валидные результаты доезжают полностью.
+# Паттерн ETL и интеграций, где частичный результат лучше полного отказа.
+async def run(args, state):
+    items = args.get("items") or [
+        {"sku": "A-1", "qty": 3, "price": 100.0},
+        {"sku": "B-2", "qty": "много", "price": 250.0},
+        {"sku": "C-3", "qty": 2, "price": 50.0},
+        {"sku": "", "qty": 1, "price": 10.0},
+        {"sku": "D-4", "qty": 7, "price": 80.0},
+    ]
+    processed = []
+    errors = []
+    for index, item in enumerate(items):
+        try:
+            sku = str(item.get("sku") or "").strip()
+            if not sku:
+                raise ValueError("пустой sku")
+            qty = float(item.get("qty"))
+            price = float(item.get("price"))
+            processed.append({"sku": sku, "line_total": round(qty * price, 2)})
+        except (TypeError, ValueError) as exc:
+            errors.append({"index": index, "sku": item.get("sku"), "error": str(exc)})
+    state["resilient_errors"] = len(errors)
+    return {
+        "processed": processed,
+        "processed_count": len(processed),
+        "errors": errors,
+        "error_count": len(errors),
+        "total": round(sum(row["line_total"] for row in processed), 2),
+    }
+""",
+    "javascript": """// Устойчивая пакетная обработка: сбой одного элемента не роняет пакет —
+// ошибки собираются с контекстом, валидные результаты доезжают полностью.
+// Паттерн ETL и интеграций, где частичный результат лучше полного отказа.
+async function run(args, state) {
+  const items = args.items || [
+    { sku: "A-1", qty: 3, price: 100.0 },
+    { sku: "B-2", qty: "много", price: 250.0 },
+    { sku: "C-3", qty: 2, price: 50.0 },
+    { sku: "", qty: 1, price: 10.0 },
+    { sku: "D-4", qty: 7, price: 80.0 },
+  ];
+  const processed = [];
+  const errors = [];
+  items.forEach((item, index) => {
+    try {
+      const sku = String(item.sku || "").trim();
+      if (!sku) throw new Error("пустой sku");
+      const qty = Number(item.qty);
+      const price = Number(item.price);
+      if (Number.isNaN(qty) || Number.isNaN(price)) throw new Error("qty/price не числа");
+      processed.push({ sku, line_total: Math.round(qty * price * 100) / 100 });
+    } catch (err) {
+      errors.push({ index, sku: item.sku, error: String(err.message || err) });
+    }
+  });
+  state.resilient_errors = errors.length;
+  return {
+    processed,
+    processed_count: processed.length,
+    errors,
+    error_count: errors.length,
+    total: Math.round(processed.reduce((sum, row) => sum + row.line_total, 0) * 100) / 100,
+  };
+}
+""",
+    "typescript": """// Устойчивая пакетная обработка: сбой одного элемента не роняет пакет —
+// ошибки собираются с контекстом, валидные результаты доезжают полностью.
+// Паттерн ETL и интеграций, где частичный результат лучше полного отказа.
+interface PipelineItem {
+  sku?: string;
+  qty?: unknown;
+  price?: unknown;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const items = (args.items as PipelineItem[]) || [
+    { sku: "A-1", qty: 3, price: 100.0 },
+    { sku: "B-2", qty: "много", price: 250.0 },
+    { sku: "C-3", qty: 2, price: 50.0 },
+    { sku: "", qty: 1, price: 10.0 },
+    { sku: "D-4", qty: 7, price: 80.0 },
+  ];
+  const processed: Array<Record<string, unknown>> = [];
+  const errors: Array<Record<string, unknown>> = [];
+  items.forEach((item, index) => {
+    try {
+      const sku = String(item.sku || "").trim();
+      if (!sku) throw new Error("пустой sku");
+      const qty = Number(item.qty);
+      const price = Number(item.price);
+      if (Number.isNaN(qty) || Number.isNaN(price)) throw new Error("qty/price не числа");
+      processed.push({ sku, line_total: Math.round(qty * price * 100) / 100 });
+    } catch (err) {
+      errors.push({ index, sku: item.sku, error: String((err as Error).message || err) });
+    }
+  });
+  state.resilient_errors = errors.length;
+  return {
+    processed,
+    processed_count: processed.length,
+    errors,
+    error_count: errors.length,
+    total: Math.round(processed.reduce((sum, row) => sum + (row.line_total as number), 0) * 100) / 100,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "strings"
+)
+
+// Устойчивая пакетная обработка: сбой элемента не роняет пакет,
+// ошибки собираются с контекстом — частичный результат лучше отказа.
+func run(args map[string]any, state map[string]any) (any, error) {
+    items, ok := args["items"].([]any)
+    if !ok || len(items) == 0 {
+        items = []any{
+            map[string]any{"sku": "A-1", "qty": 3.0, "price": 100.0},
+            map[string]any{"sku": "B-2", "qty": "много", "price": 250.0},
+            map[string]any{"sku": "C-3", "qty": 2.0, "price": 50.0},
+            map[string]any{"sku": "", "qty": 1.0, "price": 10.0},
+            map[string]any{"sku": "D-4", "qty": 7.0, "price": 80.0},
+        }
+    }
+    processed := []any{}
+    errs := []any{}
+    total := 0.0
+    for index, raw := range items {
+        item, _ := raw.(map[string]any)
+        if item == nil {
+            errs = append(errs, map[string]any{"index": index, "sku": nil, "error": "элемент не объект"})
+            continue
+        }
+        sku, _ := item["sku"].(string)
+        sku = strings.TrimSpace(sku)
+        if sku == "" {
+            errs = append(errs, map[string]any{"index": index, "sku": item["sku"], "error": "пустой sku"})
+            continue
+        }
+        qty, qtyOk := item["qty"].(float64)
+        price, priceOk := item["price"].(float64)
+        if !qtyOk || !priceOk {
+            errs = append(errs, map[string]any{"index": index, "sku": sku, "error": "qty/price не числа"})
+            continue
+        }
+        lineTotal := qty * price
+        total += lineTotal
+        processed = append(processed, map[string]any{"sku": sku, "line_total": lineTotal})
+    }
+    state["resilient_errors"] = len(errs)
+    return map[string]any{
+        "processed":       processed,
+        "processed_count": len(processed),
+        "errors":          errs,
+        "error_count":     len(errs),
+        "total":           total,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Устойчивая пакетная обработка: сбой элемента не роняет пакет,
+// ошибки собираются с контекстом — частичный результат лучше отказа.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> items;
+    if (args.TryGetValue("items", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        items = typed;
+    }
+    else
+    {
+        items = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["qty"] = 3.0, ["price"] = 100.0 },
+            new Dictionary<string, object?> { ["sku"] = "B-2", ["qty"] = "много", ["price"] = 250.0 },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["qty"] = 2.0, ["price"] = 50.0 },
+            new Dictionary<string, object?> { ["sku"] = "", ["qty"] = 1.0, ["price"] = 10.0 },
+            new Dictionary<string, object?> { ["sku"] = "D-4", ["qty"] = 7.0, ["price"] = 80.0 },
+        };
+    }
+    var processed = new List<Dictionary<string, object?>>();
+    var errors = new List<Dictionary<string, object?>>();
+    var total = 0.0;
+    for (var index = 0; index < items.Count; index++)
+    {
+        if (items[index] is not Dictionary<string, object?> item) continue;
+        var sku = item.TryGetValue("sku", out var s) ? s?.ToString()?.Trim() ?? "" : "";
+        if (sku.Length == 0)
+        {
+            errors.Add(new Dictionary<string, object?> { ["index"] = index, ["sku"] = item.TryGetValue("sku", out var sk) ? sk : null, ["error"] = "пустой sku" });
+            continue;
+        }
+        double qty;
+        double price;
+        try
+        {
+            qty = Convert.ToDouble(item.TryGetValue("qty", out var q) ? q : null);
+            price = Convert.ToDouble(item.TryGetValue("price", out var p) ? p : null);
+        }
+        catch (Exception)
+        {
+            errors.Add(new Dictionary<string, object?> { ["index"] = index, ["sku"] = sku, ["error"] = "qty/price не числа" });
+            continue;
+        }
+        var lineTotal = Math.Round(qty * price, 2);
+        total += lineTotal;
+        processed.Add(new Dictionary<string, object?> { ["sku"] = sku, ["line_total"] = lineTotal });
+    }
+    state["resilient_errors"] = errors.Count;
+    return new Dictionary<string, object?>
+    {
+        ["processed"] = processed,
+        ["processed_count"] = processed.Count,
+        ["errors"] = errors,
+        ["error_count"] = errors.Count,
+        ["total"] = Math.Round(total, 2),
+    };
+}
+""",
+}
+
+
+_HTTP_PARALLEL_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Параллельные HTTP-запросы: несколько страниц API загружаются конкурентно
+# через asyncio.gather — ускорение выгрузок в разы против последовательного обхода.
+import asyncio
+import json
+
+
+async def run(args, state):
+    base_url = args.get("url") or ""
+    if not base_url:
+        raise ValueError("url is required")
+
+    async def fetch_page(page: int) -> list:
+        response = await http.get(url=f"{base_url}?page={page}&per_page=3", timeout_seconds=15)
+        if response["status_code"] != 200:
+            raise ValueError(f"page {page}: HTTP {response['status_code']}")
+        return json.loads(response["body_text"])["items"]
+
+    # Три страницы конкурентно — один раунд сетевого ожидания вместо трёх
+    pages = await asyncio.gather(fetch_page(1), fetch_page(2), fetch_page(3))
+    items = [item for page_items in pages for item in page_items]
+    state["parallel_items"] = len(items)
+    return {
+        "pages": len(pages),
+        "items": len(items),
+        "names": [item["name"] for item in items],
+        "total_price": round(sum(item["price"] for item in items), 2),
+    }
+""",
+    "javascript": """// Параллельные HTTP-запросы: несколько страниц API загружаются конкурентно
+// через Promise.all — ускорение выгрузок в разы против последовательного обхода.
+async function run(args, state) {
+  const baseUrl = args.url || "";
+  if (!baseUrl) throw new Error("url is required");
+  const fetchPage = async (page) => {
+    const response = await http.get({ url: `${baseUrl}?page=${page}&per_page=3`, timeout_seconds: 15 });
+    if (response.status_code !== 200) throw new Error(`page ${page}: HTTP ${response.status_code}`);
+    return JSON.parse(response.body_text).items;
+  };
+  // Три страницы конкурентно — один раунд сетевого ожидания вместо трёх
+  const pages = await Promise.all([fetchPage(1), fetchPage(2), fetchPage(3)]);
+  const items = pages.flat();
+  state.parallel_items = items.length;
+  return {
+    pages: pages.length,
+    items: items.length,
+    names: items.map((item) => item.name),
+    total_price: Math.round(items.reduce((sum, item) => sum + item.price, 0) * 100) / 100,
+  };
+}
+""",
+    "typescript": """// Параллельные HTTP-запросы: несколько страниц API загружаются конкурентно
+// через Promise.all — ускорение выгрузок в разы против последовательного обхода.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const baseUrl = (args.url as string) || "";
+  if (!baseUrl) throw new Error("url is required");
+  const fetchPage = async (page: number): Promise<Array<Record<string, unknown>>> => {
+    const response = await http.get({ url: `${baseUrl}?page=${page}&per_page=3`, timeout_seconds: 15 });
+    if ((response as { status_code?: number }).status_code !== 200) {
+      throw new Error(`page ${page}: HTTP ${(response as { status_code?: number }).status_code}`);
+    }
+    return JSON.parse((response as { body_text?: string }).body_text as string).items;
+  };
+  // Три страницы конкурентно — один раунд сетевого ожидания вместо трёх
+  const pages = await Promise.all([fetchPage(1), fetchPage(2), fetchPage(3)]);
+  const items = pages.flat() as Array<{ name: string; price: number }>;
+  state.parallel_items = items.length;
+  return {
+    pages: pages.length,
+    items: items.length,
+    names: items.map((item) => item.name),
+    total_price: Math.round(items.reduce((sum, item) => sum + item.price, 0) * 100) / 100,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "sync"
+)
+
+// Параллельные HTTP-запросы: страницы API загружаются конкурентно
+// через goroutine + WaitGroup — ускорение выгрузок в разы.
+func run(args map[string]any, state map[string]any) (any, error) {
+    baseURL, _ := args["url"].(string)
+    if baseURL == "" {
+        return nil, fmt.Errorf("url is required")
+    }
+    type pageResult struct {
+        items []map[string]any
+        err   error
+    }
+    results := make([]pageResult, 3)
+    var wg sync.WaitGroup
+    for page := 1; page <= 3; page++ {
+        wg.Add(1)
+        go func(index int) {
+            defer wg.Done()
+            url := fmt.Sprintf("%s?page=%d&per_page=3", baseURL, index+1)
+            response, err := http.Get(map[string]any{"url": url, "timeout_seconds": 15})
+            if err != nil {
+                results[index] = pageResult{err: err}
+                return
+            }
+            responseObj, _ := response.(map[string]any)
+            if int(responseObj["status_code"].(float64)) != 200 {
+                results[index] = pageResult{err: fmt.Errorf("HTTP %v", responseObj["status_code"])}
+                return
+            }
+            bodyText, _ := responseObj["body_text"].(string)
+            var parsed map[string]any
+            if err := json.Unmarshal([]byte(bodyText), &parsed); err != nil {
+                results[index] = pageResult{err: err}
+                return
+            }
+            rawItems, _ := parsed["items"].([]any)
+            items := []map[string]any{}
+            for _, rawItem := range rawItems {
+                if item, ok := rawItem.(map[string]any); ok {
+                    items = append(items, item)
+                }
+            }
+            results[index] = pageResult{items: items}
+        }(page - 1)
+    }
+    wg.Wait()
+    names := []string{}
+    totalPrice := 0.0
+    count := 0
+    for _, result := range results {
+        if result.err != nil {
+            return nil, result.err
+        }
+        for _, item := range result.items {
+            name, _ := item["name"].(string)
+            names = append(names, name)
+            price, _ := item["price"].(float64)
+            totalPrice += price
+            count++
+        }
+    }
+    state["parallel_items"] = count
+    return map[string]any{
+        "pages":       3,
+        "items":       count,
+        "names":       names,
+        "total_price": totalPrice,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+// Параллельные HTTP-запросы: страницы API загружаются конкурентно
+// через Task.WhenAll — ускорение выгрузок в разы.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var baseUrl = args.TryGetValue("url", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "";
+    if (baseUrl.Length == 0) throw new InvalidOperationException("url is required");
+    async Task<List<Dictionary<string, object?>>> FetchPage(int page)
+    {
+        var response = (Dictionary<string, object?>)(await http.Get(new Dictionary<string, object?>
+        {
+            ["url"] = $"{baseUrl}?page={page}&per_page=3",
+            ["timeout_seconds"] = 15,
+        }))!;
+        var status = Convert.ToInt32(response["status_code"]);
+        if (status != 200) throw new InvalidOperationException($"page {page}: HTTP {status}");
+        var parsed = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            response["body_text"]?.ToString() ?? "{}"
+        );
+        var items = new List<Dictionary<string, object?>>();
+        if (parsed is not null && parsed.TryGetValue("items", out var rawItems) && rawItems is JsonElement element)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                items.Add(JsonSerializer.Deserialize<Dictionary<string, object?>>(item.GetRawText())!);
+            }
+        }
+        return items;
+    }
+    // Три страницы конкурентно — один раунд сетевого ожидания вместо трёх
+    var pages = await Task.WhenAll(FetchPage(1), FetchPage(2), FetchPage(3));
+    var items = pages.SelectMany(page => page).ToList();
+    var totalPrice = 0.0;
+    var names = new List<string>();
+    foreach (var item in items)
+    {
+        if (item.TryGetValue("name", out var n) && n is not null) names.Add(n.ToString() ?? "");
+        if (item.TryGetValue("price", out var p) && p is not null)
+        {
+            totalPrice += Convert.ToDouble(p.ToString());
+        }
+    }
+    state["parallel_items"] = items.Count;
+    return new Dictionary<string, object?>
+    {
+        ["pages"] = pages.Length,
+        ["items"] = items.Count,
+        ["names"] = names,
+        ["total_price"] = Math.Round(totalPrice, 2),
+    };
+}
+""",
+}
+
+_TABLES_DISCOVERY_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Интроспекция DataTable: создание таблицы, список таблиц в файле и чтение
+# схемы колонок — паттерн адаптивных нод, работающих с неизвестной структурой.
+# session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async def run(args, state):
+    session_id = state.get("session_id") or ""
+    flow_id = session_id.split(":", 1)[0]
+    created = await tables.create(
+        original_name="catalog.sqlite",
+        scope="flow_session",
+        flow_id=flow_id,
+        session_id=session_id,
+        tables=[{
+            "name": "products",
+            "columns": [
+                {"name": "sku", "column_type": "text"},
+                {"name": "title", "column_type": "text"},
+                {"name": "price", "column_type": "real"},
+            ],
+        }],
+    )
+    file_id = created["file_id"]
+    listing = await tables.list(file_id=file_id)
+    schema = await tables.schema(file_id=file_id, table_name="products")
+    table_names = [item.get("name") if isinstance(item, dict) else str(item) for item in (listing.get("tables") or listing if isinstance(listing, list) else [])]
+    columns = schema.get("columns") or []
+    column_names = [col.get("name") if isinstance(col, dict) else str(col) for col in columns]
+    state["discovery_file_id"] = file_id
+    return {
+        "tables": table_names,
+        "columns": column_names,
+        "column_count": len(column_names),
+    }
+""",
+    "javascript": """// Интроспекция DataTable: создание таблицы, список таблиц в файле и чтение
+// схемы колонок — паттерн адаптивных нод, работающих с неизвестной структурой.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args, state) {
+  const sessionId = state.session_id || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "catalog.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "products",
+      columns: [
+        { name: "sku", column_type: "text" },
+        { name: "title", column_type: "text" },
+        { name: "price", column_type: "real" },
+      ],
+    }],
+  });
+  const fileId = created.file_id;
+  const listing = await tables.list({ file_id: fileId });
+  const schema = await tables.schema({ file_id: fileId, table_name: "products" });
+  const rawTables = Array.isArray(listing) ? listing : (listing.tables || []);
+  const tableNames = rawTables.map((item) => (item && typeof item === "object" ? item.name : String(item)));
+  const columns = schema.columns || [];
+  const columnNames = columns.map((col) => (col && typeof col === "object" ? col.name : String(col)));
+  state.discovery_file_id = fileId;
+  return { tables: tableNames, columns: columnNames, column_count: columnNames.length };
+}
+""",
+    "typescript": """// Интроспекция DataTable: создание таблицы, список таблиц в файле и чтение
+// схемы колонок — паттерн адаптивных нод, работающих с неизвестной структурой.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const sessionId = (state.session_id as string) || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "catalog.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "products",
+      columns: [
+        { name: "sku", column_type: "text" },
+        { name: "title", column_type: "text" },
+        { name: "price", column_type: "real" },
+      ],
+    }],
+  });
+  const fileId = (created as { file_id?: string }).file_id as string;
+  const listing = await tables.list({ file_id: fileId });
+  const schema = await tables.schema({ file_id: fileId, table_name: "products" }) as {
+    columns?: Array<Record<string, unknown>>;
+  };
+  const listingObj = listing as { tables?: unknown[] };
+  const rawTables = Array.isArray(listing) ? listing as unknown[] : (listingObj.tables || []);
+  const tableNames = rawTables.map((item) => (item && typeof item === "object" ? (item as { name?: string }).name : String(item)));
+  const columns = schema.columns || [];
+  const columnNames = columns.map((col) => (col && typeof col === "object" ? (col as { name?: string }).name : String(col)));
+  state.discovery_file_id = fileId;
+  return { tables: tableNames, columns: columnNames, column_count: columnNames.length };
+}
+""",
+    "go": """package main
+
+// Интроспекция DataTable: создание таблицы, список таблиц и чтение схемы колонок.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+func run(args map[string]any, state map[string]any) (any, error) {
+    sessionID, _ := state["session_id"].(string)
+    flowID := sessionID
+    for i, ch := range sessionID {
+        if ch == ':' {
+            flowID = sessionID[:i]
+            break
+        }
+    }
+    created, err := tables.Create(map[string]any{
+        "original_name": "catalog.sqlite",
+        "scope":         "flow_session",
+        "flow_id":       flowID,
+        "session_id":    sessionID,
+        "tables": []any{
+            map[string]any{
+                "name": "products",
+                "columns": []any{
+                    map[string]any{"name": "sku", "column_type": "text"},
+                    map[string]any{"name": "title", "column_type": "text"},
+                    map[string]any{"name": "price", "column_type": "real"},
+                },
+            },
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    fileID, _ := createdObj["file_id"].(string)
+    listing, err := tables.List(map[string]any{"file_id": fileID})
+    if err != nil {
+        return nil, err
+    }
+    schema, err := tables.Schema(map[string]any{"file_id": fileID, "table_name": "products"})
+    if err != nil {
+        return nil, err
+    }
+    tableNames := []string{}
+    if listingObj, ok := listing.(map[string]any); ok {
+        if rawTables, ok := listingObj["tables"].([]any); ok {
+            for _, rawTable := range rawTables {
+                if table, ok := rawTable.(map[string]any); ok {
+                    if name, ok := table["name"].(string); ok {
+                        tableNames = append(tableNames, name)
+                    }
+                } else if name, ok := rawTable.(string); ok {
+                    tableNames = append(tableNames, name)
+                }
+            }
+        }
+    }
+    schemaObj, _ := schema.(map[string]any)
+    columnNames := []string{}
+    if rawColumns, ok := schemaObj["columns"].([]any); ok {
+        for _, rawColumn := range rawColumns {
+            if column, ok := rawColumn.(map[string]any); ok {
+                if name, ok := column["name"].(string); ok {
+                    columnNames = append(columnNames, name)
+                }
+            }
+        }
+    }
+    state["discovery_file_id"] = fileID
+    return map[string]any{
+        "tables":       tableNames,
+        "columns":      columnNames,
+        "column_count": len(columnNames),
+    }, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Интроспекция DataTable: создание таблицы, список таблиц и чтение схемы колонок.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var sessionId = state.TryGetValue("session_id", out var sid) ? sid?.ToString() ?? "" : "";
+    var flowId = sessionId.Split(':')[0];
+    var created = (Dictionary<string, object?>)(await tables.Create(new Dictionary<string, object?>
+    {
+        ["original_name"] = "catalog.sqlite",
+        ["scope"] = "flow_session",
+        ["flow_id"] = flowId,
+        ["session_id"] = sessionId,
+        ["tables"] = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["name"] = "products",
+                ["columns"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["name"] = "sku", ["column_type"] = "text" },
+                    new Dictionary<string, object?> { ["name"] = "title", ["column_type"] = "text" },
+                    new Dictionary<string, object?> { ["name"] = "price", ["column_type"] = "real" },
+                },
+            },
+        },
+    }))!;
+    var fileId = created["file_id"]?.ToString() ?? "";
+    var listing = (Dictionary<string, object?>)(await tables.List(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+    }))!;
+    var schema = (Dictionary<string, object?>)(await tables.Schema(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "products",
+    }))!;
+    var tableNames = new List<string>();
+    if (listing.TryGetValue("tables", out var rawTables) && rawTables is List<object?> tablesList)
+    {
+        foreach (var rawTable in tablesList)
+        {
+            if (rawTable is Dictionary<string, object?> table && table.TryGetValue("name", out var n))
+            {
+                tableNames.Add(n?.ToString() ?? "");
+            }
+            else if (rawTable is string name)
+            {
+                tableNames.Add(name);
+            }
+        }
+    }
+    var columnNames = new List<string>();
+    if (schema.TryGetValue("columns", out var rawColumns) && rawColumns is List<object?> columnsList)
+    {
+        foreach (var rawColumn in columnsList)
+        {
+            if (rawColumn is Dictionary<string, object?> column && column.TryGetValue("name", out var n))
+            {
+                columnNames.Add(n?.ToString() ?? "");
+            }
+        }
+    }
+    state["discovery_file_id"] = fileId;
+    return new Dictionary<string, object?>
+    {
+        ["tables"] = tableNames,
+        ["columns"] = columnNames,
+        ["column_count"] = columnNames.Count,
+    };
+}
+""",
+}
+
+_DATA_NORMALIZE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Нормализация входных данных: приведение контактов к канонической форме —
+# email в lowercase, телефон к цифрам, имя с обрезкой пробелов и единым регистром.
+# Обязательный первый шаг интеграций перед dedupe/записью.
+import re
+
+
+async def run(args, state):
+    contacts = args.get("contacts") or [
+        {"name": "  анна  иванова ", "email": "Anna@Example.COM ", "phone": "+7 (921) 555-01-02"},
+        {"name": "БОРИС петров", "email": " boris@example.com", "phone": "8 921 555 01 03"},
+    ]
+    normalized = []
+    for contact in contacts:
+        name = " ".join(str(contact.get("name") or "").split()).title()
+        email = str(contact.get("email") or "").strip().lower()
+        digits = re.sub(r"\\D", "", str(contact.get("phone") or ""))
+        phone = "+" + digits if digits else ""
+        normalized.append({"name": name, "email": email, "phone": phone})
+    emails = [item["email"] for item in normalized if item["email"]]
+    duplicates = len(emails) - len(set(emails))
+    state["normalized_count"] = len(normalized)
+    return {"contacts": normalized, "count": len(normalized), "duplicate_emails": duplicates}
+""",
+    "javascript": """// Нормализация входных данных: приведение контактов к канонической форме —
+// email в lowercase, телефон к цифрам, имя с обрезкой пробелов и единым регистром.
+// Обязательный первый шаг интеграций перед dedupe/записью.
+async function run(args, state) {
+  const contacts = args.contacts || [
+    { name: "  анна  иванова ", email: "Anna@Example.COM ", phone: "+7 (921) 555-01-02" },
+    { name: "БОРИС петров", email: " boris@example.com", phone: "8 921 555 01 03" },
+  ];
+  const titleCase = (text) => text.replace(/\\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  const normalized = contacts.map((contact) => {
+    const name = titleCase(String(contact.name || "").trim().replace(/\\s+/g, " "));
+    const email = String(contact.email || "").trim().toLowerCase();
+    const digits = String(contact.phone || "").replace(/\\D/g, "");
+    return { name, email, phone: digits ? "+" + digits : "" };
+  });
+  const emails = normalized.map((item) => item.email).filter((email) => email.length > 0);
+  const duplicates = emails.length - new Set(emails).size;
+  state.normalized_count = normalized.length;
+  return { contacts: normalized, count: normalized.length, duplicate_emails: duplicates };
+}
+""",
+    "typescript": """// Нормализация входных данных: приведение контактов к канонической форме —
+// email в lowercase, телефон к цифрам, имя с обрезкой пробелов и единым регистром.
+// Обязательный первый шаг интеграций перед dedupe/записью.
+interface RawContact {
+  name?: string;
+  email?: string;
+  phone?: string;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const contacts = (args.contacts as RawContact[]) || [
+    { name: "  анна  иванова ", email: "Anna@Example.COM ", phone: "+7 (921) 555-01-02" },
+    { name: "БОРИС петров", email: " boris@example.com", phone: "8 921 555 01 03" },
+  ];
+  const titleCase = (text: string): string =>
+    text.replace(/\\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  const normalized = contacts.map((contact) => {
+    const name = titleCase(String(contact.name || "").trim().replace(/\\s+/g, " "));
+    const email = String(contact.email || "").trim().toLowerCase();
+    const digits = String(contact.phone || "").replace(/\\D/g, "");
+    return { name, email, phone: digits ? "+" + digits : "" };
+  });
+  const emails = normalized.map((item) => item.email).filter((email) => email.length > 0);
+  const duplicates = emails.length - new Set(emails).size;
+  state.normalized_count = normalized.length;
+  return { contacts: normalized, count: normalized.length, duplicate_emails: duplicates };
+}
+""",
+    "go": """package main
+
+import (
+    "regexp"
+    "strings"
+)
+
+// Нормализация входных данных: контакты к канонической форме перед dedupe/записью.
+func run(args map[string]any, state map[string]any) (any, error) {
+    contacts, ok := args["contacts"].([]any)
+    if !ok || len(contacts) == 0 {
+        contacts = []any{
+            map[string]any{"name": "  анна  иванова ", "email": "Anna@Example.COM ", "phone": "+7 (921) 555-01-02"},
+            map[string]any{"name": "БОРИС петров", "email": " boris@example.com", "phone": "8 921 555 01 03"},
+        }
+    }
+    nonDigit := regexp.MustCompile(`\\D`)
+    whitespace := regexp.MustCompile(`\\s+`)
+    normalized := []any{}
+    for _, raw := range contacts {
+        contact, _ := raw.(map[string]any)
+        if contact == nil {
+            continue
+        }
+        nameRaw, _ := contact["name"].(string)
+        nameCompact := strings.TrimSpace(whitespace.ReplaceAllString(nameRaw, " "))
+        words := strings.Fields(nameCompact)
+        for i, word := range words {
+            lower := strings.ToLower(word)
+            runes := []rune(lower)
+            if len(runes) > 0 {
+                words[i] = strings.ToUpper(string(runes[0])) + string(runes[1:])
+            }
+        }
+        emailRaw, _ := contact["email"].(string)
+        email := strings.ToLower(strings.TrimSpace(emailRaw))
+        phoneRaw, _ := contact["phone"].(string)
+        digits := nonDigit.ReplaceAllString(phoneRaw, "")
+        phone := ""
+        if digits != "" {
+            phone = "+" + digits
+        }
+        normalized = append(normalized, map[string]any{
+            "name":  strings.Join(words, " "),
+            "email": email,
+            "phone": phone,
+        })
+    }
+    seen := map[string]bool{}
+    duplicates := 0
+    for _, item := range normalized {
+        email, _ := item.(map[string]any)["email"].(string)
+        if email == "" {
+            continue
+        }
+        if seen[email] {
+            duplicates++
+        } else {
+            seen[email] = true
+        }
+    }
+    state["normalized_count"] = len(normalized)
+    return map[string]any{
+        "contacts":        normalized,
+        "count":           len(normalized),
+        "duplicate_emails": duplicates,
+    }, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+// Нормализация входных данных: контакты к канонической форме перед dedupe/записью.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> contacts;
+    if (args.TryGetValue("contacts", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        contacts = typed;
+    }
+    else
+    {
+        contacts = new List<object?>
+        {
+            new Dictionary<string, object?> { ["name"] = "  анна  иванова ", ["email"] = "Anna@Example.COM ", ["phone"] = "+7 (921) 555-01-02" },
+            new Dictionary<string, object?> { ["name"] = "БОРИС петров", ["email"] = " boris@example.com", ["phone"] = "8 921 555 01 03" },
+        };
+    }
+    var normalized = new List<Dictionary<string, object?>>();
+    foreach (var item in contacts)
+    {
+        if (item is not Dictionary<string, object?> contact) continue;
+        var nameRaw = contact.TryGetValue("name", out var n) ? n?.ToString() ?? "" : "";
+        var words = Regex.Replace(nameRaw.Trim(), @"\\s+", " ")
+            .Split(' ', System.StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.Length > 0 ? char.ToUpperInvariant(word[0]) + word.Substring(1).ToLowerInvariant() : word);
+        var email = (contact.TryGetValue("email", out var e) ? e?.ToString() ?? "" : "").Trim().ToLowerInvariant();
+        var digits = Regex.Replace(contact.TryGetValue("phone", out var p) ? p?.ToString() ?? "" : "", @"\\D", "");
+        normalized.Add(new Dictionary<string, object?>
+        {
+            ["name"] = string.Join(" ", words),
+            ["email"] = email,
+            ["phone"] = digits.Length > 0 ? "+" + digits : "",
+        });
+    }
+    var emails = normalized.Select(item => item["email"]?.ToString() ?? "").Where(email => email.Length > 0).ToList();
+    var duplicates = emails.Count - emails.Distinct().Count();
+    state["normalized_count"] = normalized.Count;
+    return new Dictionary<string, object?>
+    {
+        ["contacts"] = normalized,
+        ["count"] = normalized.Count,
+        ["duplicate_emails"] = duplicates,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -4523,6 +5935,130 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "array",
                         "title": "Строки данных",
                         "description": "Список {sku, name, qty}; без входа используется демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-tables-sql-join",
+            name="SQL JOIN двух таблиц",
+            description=(
+                "Связанные данные в DataTable: заказы и клиенты, JOIN с группировкой "
+                "и агрегацией — основа аналитических выгрузок."
+            ),
+            code=_TABLES_JOIN_CODE[language],
+            category="tables",
+            node_type="code",
+            tags=["tables", "sql", "join", "analytics"],
+            language=language,
+            parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-files-grep-search",
+            name="Поиск по содержимому файлов",
+            description=(
+                "Discovery-паттерн: создание заметок и files.grep по подстроке "
+                "с glob-фильтром имени — нода находит ранее созданные артефакты."
+            ),
+            code=_FILES_GREP_CODE[language],
+            category="files",
+            node_type="code",
+            tags=["files", "grep", "search", "discovery"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "needle": {
+                        "type": "string",
+                        "title": "Строка поиска",
+                        "description": "Подстрока для поиска; без входа — демо-запрос.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-resilient-pipeline",
+            name="Устойчивая пакетная обработка",
+            description=(
+                "Сбой одного элемента не роняет пакет: ошибки собираются с контекстом, "
+                "валидные результаты доезжают — паттерн ETL и интеграций."
+            ),
+            code=_DATA_RESILIENT_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "etl", "errors", "resilience", "batch"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "title": "Элементы пакета",
+                        "description": "Список {sku, qty, price}; без входа демо-набор с битыми записями.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-http-parallel-batch",
+            name="Параллельные HTTP-запросы",
+            description=(
+                "Конкурентная загрузка нескольких страниц API через gather/Promise.all/"
+                "goroutines/Task.WhenAll — ускорение выгрузок в разы."
+            ),
+            code=_HTTP_PARALLEL_CODE[language],
+            category="http",
+            node_type="code",
+            tags=["http", "parallel", "concurrency", "performance", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "title": "URL API",
+                        "description": "Базовый URL выгрузки; пример добавляет ?page=N&per_page=3.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-tables-schema-discovery",
+            name="Интроспекция DataTable",
+            description=(
+                "Адаптивная нода: список таблиц файла и чтение схемы колонок — "
+                "работа с заранее неизвестной структурой данных."
+            ),
+            code=_TABLES_DISCOVERY_CODE[language],
+            category="tables",
+            node_type="code",
+            tags=["tables", "schema", "introspection", "discovery"],
+            language=language,
+            parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-data-normalize-input",
+            name="Нормализация входных данных",
+            description=(
+                "Каноническая форма контактов: email lowercase, телефон к цифрам, "
+                "имя с единым регистром — первый шаг интеграций перед dedupe."
+            ),
+            code=_DATA_NORMALIZE_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "normalize", "etl", "validation", "crm"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "contacts": {
+                        "type": "array",
+                        "title": "Контакты",
+                        "description": "Список {name, email, phone}; без входа демо-набор.",
                     }
                 },
                 "required": [],

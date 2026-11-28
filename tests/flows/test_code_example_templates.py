@@ -806,3 +806,191 @@ async def test_data_csv_write_example_executes(
     assert output_state.get("file_id"), (
         f"{language}: file_id не записан — {str(output_state)[:300]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_tables_sql_join_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """JOIN: Анна лидирует — 2 заказа на 8000, Борис — 1 на 1500."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "tables-sql-join"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("row_count") == 2, (
+        f"{language}: ожидались 2 строки — {str(output_state)[:400]}"
+    )
+    rows = output_state.get("rows")
+    assert isinstance(rows, list) and len(rows) == 2, (
+        f"{language}: rows не список из 2 — {str(rows)[:300]}"
+    )
+    first = rows[0]
+    assert isinstance(first, list) and first[0] == "Анна", (
+        f"{language}: лидер должна быть Анна — {str(first)[:200]}"
+    )
+    assert float(first[2]) == 2.0 and abs(float(first[3]) - 8000.0) < 0.01, (
+        f"{language}: у Анны 2 заказа на 8000 — {str(first)[:200]}"
+    )
+    second = rows[1]
+    assert isinstance(second, list) and second[0] == "Борис" and abs(float(second[3]) - 1500.0) < 0.01, (
+        f"{language}: у Бориса 1500 — {str(second)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_files_grep_search_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Grep: подстрока находится только в policy-note.txt, price-note отфильтрован содержимым."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "files-grep-search"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    matches = output_state.get("matches")
+    assert isinstance(matches, int) and matches >= 1, (
+        f"{language}: ожидалось хотя бы одно совпадение — {str(output_state)[:400]}"
+    )
+    hit_files = output_state.get("hit_files")
+    assert isinstance(hit_files, list), (
+        f"{language}: hit_files не список — {str(hit_files)[:300]}"
+    )
+    assert "policy-note.txt" in hit_files, (
+        f"{language}: policy-note должен быть в хитах — {str(hit_files)[:300]}"
+    )
+    assert "price-note.txt" not in hit_files, (
+        f"{language}: price-note не должен матчиться — {str(hit_files)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_resilient_pipeline_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Resilient: 3 валидных элемента доезжают (total 960), 2 битых собраны в errors."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-resilient-pipeline"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("processed_count") == 3, (
+        f"{language}: ожидались 3 обработанных — {str(output_state)[:400]}"
+    )
+    assert output_state.get("error_count") == 2, (
+        f"{language}: ожидались 2 ошибки — {str(output_state)[:300]}"
+    )
+    assert abs(float(output_state.get("total") or 0) - 960.0) < 0.01, (
+        f"{language}: total должен быть 960 — {str(output_state)[:300]}"
+    )
+    errors = output_state.get("errors")
+    assert isinstance(errors, list) and len(errors) == 2, (
+        f"{language}: errors не список из 2 — {str(errors)[:300]}"
+    )
+    first_error = require_json_object(errors[0], "errors[0]")
+    assert first_error.get("index") == 1, (
+        f"{language}: первая ошибка должна быть index=1 — {str(first_error)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_http_parallel_batch_example_executes(
+    sandbox_services: dict[str, str],
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Parallel: 3 страницы конкурентно — 9 элементов, сумма цен 4500."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "http-parallel-batch"
+    )
+    paginated_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-paginated"
+    output_state = await _execute_example(
+        flows_client_http,
+        auth_headers_system,
+        template,
+        args={"url": paginated_url},
+    )
+    assert output_state.get("pages") == 3, (
+        f"{language}: ожидались 3 страницы — {str(output_state)[:400]}"
+    )
+    assert output_state.get("items") == 9, (
+        f"{language}: ожидались 9 элементов — {str(output_state)[:300]}"
+    )
+    assert abs(float(output_state.get("total_price") or 0) - 4500.0) < 0.01, (
+        f"{language}: total_price должен быть 4500 — {str(output_state)[:300]}"
+    )
+    names = output_state.get("names")
+    assert isinstance(names, list) and names[0] == "item-1" and names[8] == "item-9", (
+        f"{language}: имена item-1..item-9 — {str(names)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_tables_schema_discovery_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Интроспекция: таблица products в списке, схема из 3 колонок sku/title/price."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "tables-schema-discovery"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    tables_list = output_state.get("tables")
+    assert isinstance(tables_list, list) and "products" in tables_list, (
+        f"{language}: products не найдена — {str(tables_list)[:300]}"
+    )
+    columns = output_state.get("columns")
+    assert isinstance(columns, list) and columns == ["sku", "title", "price"], (
+        f"{language}: колонки sku/title/price — {str(columns)[:300]}"
+    )
+    assert output_state.get("column_count") == 3, (
+        f"{language}: column_count должен быть 3 — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_normalize_input_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Нормализация: имена каноничны, email lowercase, телефоны к +цифрам."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-normalize-input"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("count") == 2, (
+        f"{language}: ожидались 2 контакта — {str(output_state)[:400]}"
+    )
+    contacts = output_state.get("contacts")
+    assert isinstance(contacts, list) and len(contacts) == 2, (
+        f"{language}: contacts не список из 2 — {str(contacts)[:300]}"
+    )
+    first = require_json_object(contacts[0], "contacts[0]")
+    assert first.get("name") == "Анна Иванова", (
+        f"{language}: имя должно быть каноничным — {str(first)[:200]}"
+    )
+    assert first.get("email") == "anna@example.com", (
+        f"{language}: email lowercase — {str(first)[:200]}"
+    )
+    assert first.get("phone") == "+79215550102", (
+        f"{language}: телефон к цифрам — {str(first)[:200]}"
+    )
+    second = require_json_object(contacts[1], "contacts[1]")
+    assert second.get("name") == "Борис Петров" and second.get("phone") == "+89215550103", (
+        f"{language}: второй контакт — {str(second)[:200]}"
+    )
+    assert output_state.get("duplicate_emails") == 0, (
+        f"{language}: дубликатов нет — {str(output_state)[:300]}"
+    )
