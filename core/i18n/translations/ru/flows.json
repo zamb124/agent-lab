@@ -1017,6 +1017,7 @@
   "code_examples_modal": {
       "title": "Примеры кода",
       "categories_aria": "Категории примеров",
+      "category_all": "Все примеры",
       "search_placeholder": "Поиск по примерам…",
       "empty_search": "По запросу ничего не найдено",
       "empty_category": "В этой категории пока нет примеров",

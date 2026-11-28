@@ -108,6 +108,24 @@ function sortTemplates(templates: readonly ExampleTemplate[]): ExampleTemplate[]
     });
 }
 
+function sortTemplatesAll(templates: readonly ExampleTemplate[]): ExampleTemplate[] {
+    // Витрина «Все примеры»: популярное сверху, curated- и capability-примеры
+    // раньше автогенерированных platform tools — сигнал важнее шума каталога.
+    return [...templates].sort((a, b) => {
+        const aPopular = a.tags.includes('popular') ? 0 : 1;
+        const bPopular = b.tags.includes('popular') ? 0 : 1;
+        if (aPopular !== bPopular) {
+            return aPopular - bPopular;
+        }
+        const aTools = a.category === 'platform_tools' ? 1 : 0;
+        const bTools = b.category === 'platform_tools' ? 1 : 0;
+        if (aTools !== bTools) {
+            return aTools - bTools;
+        }
+        return a.name.localeCompare(b.name);
+    });
+}
+
 export class FlowsCodeExamplesModal extends PlatformModal {
     static modalKind = 'flows.code_examples';
     static i18nNamespace = 'flows';
@@ -461,23 +479,17 @@ export class FlowsCodeExamplesModal extends PlatformModal {
             );
         }
         const active = this._resolvedActiveCategory();
+        if (active === 'all') {
+            return sortTemplatesAll(templates);
+        }
         return sortTemplates(templates.filter((template) => template.category === active));
     }
 
     _resolvedActiveCategory(): string {
-        const { categories, templates } = this._catalog();
         if (this._activeCategory.length > 0) {
             return this._activeCategory;
         }
-        if (categories.length > 0) {
-            const first = categories[0];
-            if (first === undefined) {
-                throw new Error('flows.code_examples: first category missing');
-            }
-            return first.id;
-        }
-        const firstTemplate = templates[0];
-        return firstTemplate !== undefined ? firstTemplate.category : '';
+        return 'all';
     }
 
     _categoryTitle(categoryId: string): string {
@@ -488,6 +500,9 @@ export class FlowsCodeExamplesModal extends PlatformModal {
 
     _categoryCount(categoryId: string): number {
         const { templates } = this._catalog();
+        if (categoryId === 'all') {
+            return templates.length;
+        }
         return templates.filter((template) => template.category === categoryId).length;
     }
 
@@ -549,9 +564,10 @@ export class FlowsCodeExamplesModal extends PlatformModal {
     _renderCategories(): TemplateResult {
         const { categories, templates } = this._catalog();
         const active = this._resolvedActiveCategory();
-        const ids = categories.length > 0
+        const baseIds = categories.length > 0
             ? categories.map((category) => ({ id: category.id, title: category.title }))
             : [...new Set(templates.map((template) => template.category))].map((id) => ({ id, title: id }));
+        const ids = [{ id: 'all', title: this.t('code_examples_modal.category_all') }, ...baseIds];
         return html`
             <nav class="examples-categories content-panel" aria-label=${this.t('code_examples_modal.categories_aria')}>
                 ${ids.map(({ id, title }) => html`

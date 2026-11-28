@@ -1017,6 +1017,7 @@
   "code_examples_modal": {
       "title": "Code examples",
       "categories_aria": "Example categories",
+      "category_all": "All examples",
       "search_placeholder": "Search examples…",
       "empty_search": "Nothing found for this query",
       "empty_category": "No examples in this category yet",
