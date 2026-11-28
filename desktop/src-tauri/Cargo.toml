@@ -1,0 +1,39 @@
+[package]
+name = "linnex-desktop"
+version = "0.1.0"
+description = "Linnex Desktop — космический агент-компаньон в системном трее"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "linnex_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+linnex-core = { path = "../crates/linnex-core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-http = { version = "2", features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"], default-features = false }
+uuid = { version = "1", features = ["v4"] }
+urlencoding = "2"
+percent-encoding = "2"
+webbrowser = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+thiserror = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tiny_http = "0.12.0"

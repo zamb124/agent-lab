@@ -1,0 +1,47 @@
+[package]
+name = "linnex-core"
+description = "Единое Rust-ядро Linnex: workspace jail, локальные инструменты, sandbox, аутентификация и клиент платформы — общее для компаньона и linnex-agent (ACP/IDE)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+anyhow = "1"
+dunce = "1"
+ignore = "0.4"
+globset = "0.4"
+grep-regex = "0.1"
+grep-matcher = "0.1"
+grep-searcher = "0.1"
+similar = "2"
+encoding_rs = "0.8"
+encoding_rs_io = "0.1"
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"], default-features = false }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+percent-encoding = "2"
+urlencoding = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_Foundation",
+    "Win32_System_Memory",
+    "Win32_Security_Authorization",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+tiny_http = "0.12.0"
