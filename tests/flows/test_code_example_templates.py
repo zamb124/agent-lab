@@ -712,3 +712,97 @@ async def test_json_transform_nested_example_executes(
     assert abs(float(first.get("line_total") or 0) - 200.0) < 0.01, (
         f"{language}: line_total первой строки должен быть 200 — {str(first)[:200]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_tables_crud_full_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """CRUD: 3 вставлено, C-3 удалён, A-1 обновлён до qty=25 — остаются 2 строки."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "tables-crud-full"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("inserted") == 3, (
+        f"{language}: ожидались 3 вставленных — {str(output_state)[:400]}"
+    )
+    assert output_state.get("row_count") == 2, (
+        f"{language}: после удаления должно быть 2 строки — {str(output_state)[:400]}"
+    )
+    rows = output_state.get("rows")
+    assert isinstance(rows, list) and len(rows) == 2, (
+        f"{language}: rows не список из 2 — {str(rows)[:300]}"
+    )
+    first = rows[0]
+    assert isinstance(first, list) and first[0] == "A-1", (
+        f"{language}: первая строка должна быть A-1 — {str(first)[:200]}"
+    )
+    assert float(first[1]) == 25.0, (
+        f"{language}: qty A-1 после update должен быть 25 — {str(first)[:200]}"
+    )
+    second = rows[1]
+    assert isinstance(second, list) and second[0] == "B-2" and float(second[1]) == 5.0, (
+        f"{language}: вторая строка должна быть B-2/5 — {str(second)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_llm_extract_json_example_executes(
+    sandbox_services: dict[str, str],
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """LLM-извлечение: mock отвечает не-JSON — срабатывает fallback-путь с regex-разбором."""
+    _ = sandbox_services
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "llm-extract-json"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("method") == "fallback", (
+        f"{language}: mock не-JSON — ожидался fallback — {str(output_state)[:400]}"
+    )
+    extracted = output_state.get("extracted")
+    assert isinstance(extracted, dict), (
+        f"{language}: extracted не объект — {str(extracted)[:300]}"
+    )
+    assert extracted.get("order_id") == "ORD-42", (
+        f"{language}: order_id не извлечён — {str(extracted)[:300]}"
+    )
+    assert extracted.get("customer") == "ann@example.com", (
+        f"{language}: customer не извлечён — {str(extracted)[:300]}"
+    )
+    total = extracted.get("total")
+    assert total is not None and abs(float(total) - 12500.0) < 0.01, (
+        f"{language}: total должен быть 12500 — {str(extracted)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_csv_write_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """CSV-генерация: 3 строки с запятыми/кавычками в данных — roundtrip парсится корректно."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-csv-write"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("rows_written") == 3, (
+        f"{language}: ожидались 3 записанные строки — {str(output_state)[:400]}"
+    )
+    assert output_state.get("roundtrip_ok") is True, (
+        f"{language}: roundtrip не сошёлся — экранирование сломано — {str(output_state)[:400]}"
+    )
+    assert output_state.get("rows_parsed") == 3, (
+        f"{language}: rows_parsed должен быть 3 — {str(output_state)[:300]}"
+    )
+    assert output_state.get("file_id"), (
+        f"{language}: file_id не записан — {str(output_state)[:300]}"
+    )

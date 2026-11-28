@@ -3243,6 +3243,771 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_TABLES_CRUD_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Полный CRUD-жизненный цикл DataTable: создание, вставка, обновление,
+# удаление и проверка остатка. session_id в state всегда в формате
+# flow_id:context_id (контракт платформы).
+async def run(args, state):
+    session_id = state.get("session_id") or ""
+    flow_id = session_id.split(":", 1)[0]
+    created = await tables.create(
+        original_name="inventory.sqlite",
+        scope="flow_session",
+        flow_id=flow_id,
+        session_id=session_id,
+        tables=[{
+            "name": "stock",
+            "columns": [
+                {"name": "sku", "column_type": "text"},
+                {"name": "qty", "column_type": "integer"},
+            ],
+        }],
+    )
+    file_id = created["file_id"]
+    inserted = await tables.insert(file_id=file_id, table_name="stock", rows=[
+        {"sku": "A-1", "qty": 10},
+        {"sku": "B-2", "qty": 5},
+        {"sku": "C-3", "qty": 1},
+    ])
+    row_ids = inserted["row_ids"]
+    # UPDATE: приход товара A-1 — +15 к остатку
+    await tables.update(file_id=file_id, table_name="stock", row_id=row_ids[0], values={"qty": 25})
+    # DELETE: списание C-3
+    await tables.delete_rows(file_id=file_id, table_name="stock", row_ids=[row_ids[2]])
+    result = await tables.query(file_id=file_id, sql="SELECT sku, qty FROM stock ORDER BY sku")
+    state["inventory_file_id"] = file_id
+    return {
+        "rows": result["rows"],
+        "row_count": result["row_count"],
+        "inserted": len(row_ids),
+    }
+""",
+    "javascript": """// Полный CRUD-жизненный цикл DataTable: создание, вставка, обновление,
+// удаление и проверка остатка. session_id в state всегда в формате
+// flow_id:context_id (контракт платформы).
+async function run(args, state) {
+  const sessionId = state.session_id || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "inventory.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "stock",
+      columns: [
+        { name: "sku", column_type: "text" },
+        { name: "qty", column_type: "integer" },
+      ],
+    }],
+  });
+  const fileId = created.file_id;
+  const inserted = await tables.insert({
+    file_id: fileId,
+    table_name: "stock",
+    rows: [
+      { sku: "A-1", qty: 10 },
+      { sku: "B-2", qty: 5 },
+      { sku: "C-3", qty: 1 },
+    ],
+  });
+  const rowIds = inserted.row_ids;
+  // UPDATE: приход товара A-1 — +15 к остатку
+  await tables.update({ file_id: fileId, table_name: "stock", row_id: rowIds[0], values: { qty: 25 } });
+  // DELETE: списание C-3
+  await tables.delete_rows({ file_id: fileId, table_name: "stock", row_ids: [rowIds[2]] });
+  const result = await tables.query({ file_id: fileId, sql: "SELECT sku, qty FROM stock ORDER BY sku" });
+  state.inventory_file_id = fileId;
+  return { rows: result.rows, row_count: result.row_count, inserted: rowIds.length };
+}
+""",
+    "typescript": """// Полный CRUD-жизненный цикл DataTable: создание, вставка, обновление,
+// удаление и проверка остатка. session_id в state всегда в формате
+// flow_id:context_id (контракт платформы).
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const sessionId = (state.session_id as string) || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "inventory.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "stock",
+      columns: [
+        { name: "sku", column_type: "text" },
+        { name: "qty", column_type: "integer" },
+      ],
+    }],
+  });
+  const fileId = (created as { file_id?: string }).file_id as string;
+  const inserted = await tables.insert({
+    file_id: fileId,
+    table_name: "stock",
+    rows: [
+      { sku: "A-1", qty: 10 },
+      { sku: "B-2", qty: 5 },
+      { sku: "C-3", qty: 1 },
+    ],
+  }) as { row_ids: number[] };
+  const rowIds = inserted.row_ids;
+  // UPDATE: приход товара A-1 — +15 к остатку
+  await tables.update({ file_id: fileId, table_name: "stock", row_id: rowIds[0], values: { qty: 25 } });
+  // DELETE: списание C-3
+  await tables.delete_rows({ file_id: fileId, table_name: "stock", row_ids: [rowIds[2]] });
+  const result = await tables.query({ file_id: fileId, sql: "SELECT sku, qty FROM stock ORDER BY sku" }) as {
+    rows: unknown[];
+    row_count: number;
+  };
+  state.inventory_file_id = fileId;
+  return { rows: result.rows, row_count: result.row_count, inserted: rowIds.length };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+)
+
+// Полный CRUD-жизненный цикл DataTable: создание, вставка, обновление, удаление.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+func run(args map[string]any, state map[string]any) (any, error) {
+    sessionID, _ := state["session_id"].(string)
+    flowID := sessionID
+    for i, ch := range sessionID {
+        if ch == ':' {
+            flowID = sessionID[:i]
+            break
+        }
+    }
+    created, err := tables.Create(map[string]any{
+        "original_name": "inventory.sqlite",
+        "scope":         "flow_session",
+        "flow_id":       flowID,
+        "session_id":    sessionID,
+        "tables": []any{
+            map[string]any{
+                "name": "stock",
+                "columns": []any{
+                    map[string]any{"name": "sku", "column_type": "text"},
+                    map[string]any{"name": "qty", "column_type": "integer"},
+                },
+            },
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    fileID, _ := createdObj["file_id"].(string)
+    inserted, err := tables.Insert(map[string]any{
+        "file_id":    fileID,
+        "table_name": "stock",
+        "rows": []any{
+            map[string]any{"sku": "A-1", "qty": 10},
+            map[string]any{"sku": "B-2", "qty": 5},
+            map[string]any{"sku": "C-3", "qty": 1},
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    insertedObj, _ := inserted.(map[string]any)
+    rowIDs, _ := insertedObj["row_ids"].([]any)
+    if len(rowIDs) != 3 {
+        return nil, fmt.Errorf("expected 3 row_ids, got %d", len(rowIDs))
+    }
+    firstID := int(rowIDs[0].(float64))
+    thirdID := int(rowIDs[2].(float64))
+    // UPDATE: приход товара A-1 — +15 к остатку
+    if _, err := tables.Update(map[string]any{
+        "file_id":    fileID,
+        "table_name": "stock",
+        "row_id":     firstID,
+        "values":     map[string]any{"qty": 25},
+    }); err != nil {
+        return nil, err
+    }
+    // DELETE: списание C-3
+    if _, err := tables.DeleteRows(map[string]any{
+        "file_id":    fileID,
+        "table_name": "stock",
+        "row_ids":    []any{thirdID},
+    }); err != nil {
+        return nil, err
+    }
+    result, err := tables.Query(map[string]any{
+        "file_id": fileID,
+        "sql":     "SELECT sku, qty FROM stock ORDER BY sku",
+    })
+    if err != nil {
+        return nil, err
+    }
+    resultObj, _ := result.(map[string]any)
+    state["inventory_file_id"] = fileID
+    return map[string]any{
+        "rows":      resultObj["rows"],
+        "row_count": resultObj["row_count"],
+        "inserted":  len(rowIDs),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Полный CRUD-жизненный цикл DataTable: создание, вставка, обновление, удаление.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var sessionId = state.TryGetValue("session_id", out var sid) ? sid?.ToString() ?? "" : "";
+    var flowId = sessionId.Split(':')[0];
+    var created = (Dictionary<string, object?>)(await tables.Create(new Dictionary<string, object?>
+    {
+        ["original_name"] = "inventory.sqlite",
+        ["scope"] = "flow_session",
+        ["flow_id"] = flowId,
+        ["session_id"] = sessionId,
+        ["tables"] = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["name"] = "stock",
+                ["columns"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["name"] = "sku", ["column_type"] = "text" },
+                    new Dictionary<string, object?> { ["name"] = "qty", ["column_type"] = "integer" },
+                },
+            },
+        },
+    }))!;
+    var fileId = created["file_id"]?.ToString() ?? "";
+    var inserted = (Dictionary<string, object?>)(await tables.Insert(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "stock",
+        ["rows"] = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["qty"] = 10 },
+            new Dictionary<string, object?> { ["sku"] = "B-2", ["qty"] = 5 },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["qty"] = 1 },
+        },
+    }))!;
+    var rowIds = (List<object?>)inserted["row_ids"]!;
+    var firstId = Convert.ToInt32(rowIds[0]);
+    var thirdId = Convert.ToInt32(rowIds[2]);
+    // UPDATE: приход товара A-1 — +15 к остатку
+    await tables.Update(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "stock",
+        ["row_id"] = firstId,
+        ["values"] = new Dictionary<string, object?> { ["qty"] = 25 },
+    });
+    // DELETE: списание C-3
+    await tables.DeleteRows(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["table_name"] = "stock",
+        ["row_ids"] = new List<object?> { thirdId },
+    });
+    var result = (Dictionary<string, object?>)(await tables.Query(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["sql"] = "SELECT sku, qty FROM stock ORDER BY sku",
+    }))!;
+    state["inventory_file_id"] = fileId;
+    return new Dictionary<string, object?>
+    {
+        ["rows"] = result["rows"],
+        ["row_count"] = result["row_count"],
+        ["inserted"] = rowIds.Count,
+    };
+}
+""",
+}
+
+_LLM_EXTRACT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Извлечение структуры из текста через LLM с обязательной валидацией:
+# модель просят вернуть JSON, ответ парсится строго; при мусоре — детерминированный
+# fallback-разбор. LLM никогда нельзя доверять слепо — паттерн продакшн-извлечения.
+import json
+import re
+
+
+async def run(args, state):
+    source = args.get("source") or (
+        "Заказ ORD-42 для клиента ann@example.com: 3 позиции на сумму 12500 руб."
+    )
+    response = await llm.complete(
+        prompt=(
+            "Извлеки из текста заказ и верни строго JSON "
+            '{"order_id": str, "customer": str, "total": number}. Текст: ' + source
+        ),
+        system="Ты извлекаешь структурированные данные. Отвечай только JSON без пояснений.",
+    )
+    answer = response.get("text") or ""
+    extracted = None
+    method = "json"
+    try:
+        candidate = json.loads(answer.strip())
+        if isinstance(candidate, dict) and "order_id" in candidate:
+            extracted = candidate
+    except (json.JSONDecodeError, ValueError):
+        extracted = None
+    if extracted is None:
+        # Fallback: детерминированный разбор ключевых полей регулярными выражениями
+        method = "fallback"
+        order_match = re.search(r"ORD-\\d+", answer + " " + source)
+        email_match = re.search(r"[\\w.+-]+@[\\w-]+\\.[\\w.]+", answer + " " + source)
+        total_match = re.search(r"(\\d[\\d\\s]*)\\s*руб", source)
+        extracted = {
+            "order_id": order_match.group(0) if order_match else None,
+            "customer": email_match.group(0) if email_match else None,
+            "total": float(total_match.group(1).replace(" ", "")) if total_match else None,
+        }
+    state["extract_method"] = method
+    return {"extracted": extracted, "method": method, "llm_answer": answer[:200]}
+""",
+    "javascript": """// Извлечение структуры из текста через LLM с обязательной валидацией:
+// модель просят вернуть JSON, ответ парсится строго; при мусоре — детерминированный
+// fallback-разбор. LLM никогда нельзя доверять слепо — паттерн продакшн-извлечения.
+async function run(args, state) {
+  const source = args.source || "Заказ ORD-42 для клиента ann@example.com: 3 позиции на сумму 12500 руб.";
+  const response = await llm.complete({
+    prompt: 'Извлеки из текста заказ и верни строго JSON {"order_id": str, "customer": str, "total": number}. Текст: ' + source,
+    system: "Ты извлекаешь структурированные данные. Отвечай только JSON без пояснений.",
+  });
+  const answer = response.text || "";
+  let extracted = null;
+  let method = "json";
+  try {
+    const candidate = JSON.parse(answer.trim());
+    if (candidate && typeof candidate === "object" && "order_id" in candidate) {
+      extracted = candidate;
+    }
+  } catch (err) {
+    extracted = null;
+  }
+  if (extracted === null) {
+    // Fallback: детерминированный разбор ключевых полей регулярными выражениями
+    method = "fallback";
+    const haystack = answer + " " + source;
+    const orderMatch = haystack.match(/ORD-\\d+/);
+    const emailMatch = haystack.match(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/);
+    const totalMatch = source.match(/(\\d[\\d\\s]*)\\s*руб/);
+    extracted = {
+      order_id: orderMatch ? orderMatch[0] : null,
+      customer: emailMatch ? emailMatch[0] : null,
+      total: totalMatch ? parseFloat(totalMatch[1].replace(/\\s/g, "")) : null,
+    };
+  }
+  state.extract_method = method;
+  return { extracted, method, llm_answer: answer.slice(0, 200) };
+}
+""",
+    "typescript": """// Извлечение структуры из текста через LLM с обязательной валидацией:
+// модель просят вернуть JSON, ответ парсится строго; при мусоре — детерминированный
+// fallback-разбор. LLM никогда нельзя доверять слепо — паттерн продакшн-извлечения.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const source = (args.source as string) || "Заказ ORD-42 для клиента ann@example.com: 3 позиции на сумму 12500 руб.";
+  const response = await llm.complete({
+    prompt: 'Извлеки из текста заказ и верни строго JSON {"order_id": str, "customer": str, "total": number}. Текст: ' + source,
+    system: "Ты извлекаешь структурированные данные. Отвечай только JSON без пояснений.",
+  });
+  const answer = ((response as { text?: string }).text) || "";
+  let extracted: Record<string, unknown> | null = null;
+  let method = "json";
+  try {
+    const candidate = JSON.parse(answer.trim());
+    if (candidate && typeof candidate === "object" && "order_id" in candidate) {
+      extracted = candidate as Record<string, unknown>;
+    }
+  } catch (err) {
+    extracted = null;
+  }
+  if (extracted === null) {
+    // Fallback: детерминированный разбор ключевых полей регулярными выражениями
+    method = "fallback";
+    const haystack = answer + " " + source;
+    const orderMatch = haystack.match(/ORD-\\d+/);
+    const emailMatch = haystack.match(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/);
+    const totalMatch = source.match(/(\\d[\\d\\s]*)\\s*руб/);
+    extracted = {
+      order_id: orderMatch ? orderMatch[0] : null,
+      customer: emailMatch ? emailMatch[0] : null,
+      total: totalMatch ? parseFloat(totalMatch[1].replace(/\\s/g, "")) : null,
+    };
+  }
+  state.extract_method = method;
+  return { extracted, method, llm_answer: answer.slice(0, 200) };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/json"
+    "regexp"
+    "strconv"
+    "strings"
+)
+
+// Извлечение структуры из текста через LLM с обязательной валидацией и fallback-разбором.
+func run(args map[string]any, state map[string]any) (any, error) {
+    source, _ := args["source"].(string)
+    if source == "" {
+        source = "Заказ ORD-42 для клиента ann@example.com: 3 позиции на сумму 12500 руб."
+    }
+    prompt := "Извлеки из текста заказ и верни строго JSON " +
+        `{"order_id": str, "customer": str, "total": number}` +
+        ". Текст: " + source
+    response, err := llm.Complete(map[string]any{
+        "prompt": prompt,
+        "system": "Ты извлекаешь структурированные данные. Отвечай только JSON без пояснений.",
+    })
+    if err != nil {
+        return nil, err
+    }
+    responseObj, _ := response.(map[string]any)
+    answer, _ := responseObj["text"].(string)
+    method := "json"
+    var extracted map[string]any
+    if err := json.Unmarshal([]byte(strings.TrimSpace(answer)), &extracted); err != nil || extracted == nil {
+        extracted = nil
+    }
+    if extracted != nil {
+        if _, ok := extracted["order_id"]; !ok {
+            extracted = nil
+        }
+    }
+    if extracted == nil {
+        // Fallback: детерминированный разбор ключевых полей регулярными выражениями
+        method = "fallback"
+        haystack := answer + " " + source
+        orderRe := regexp.MustCompile(`ORD-\\d+`)
+        emailRe := regexp.MustCompile(`[\\w.+-]+@[\\w-]+\\.[\\w.]+`)
+        totalRe := regexp.MustCompile(`(\\d[\\d\\s]*)\\s*руб`)
+        extracted = map[string]any{}
+        if m := orderRe.FindString(haystack); m != "" {
+            extracted["order_id"] = m
+        }
+        if m := emailRe.FindString(haystack); m != "" {
+            extracted["customer"] = m
+        }
+        if m := totalRe.FindStringSubmatch(source); len(m) > 1 {
+            digits := strings.ReplaceAll(m[1], " ", "")
+            if total, parseErr := strconv.ParseFloat(digits, 64); parseErr == nil {
+                extracted["total"] = total
+            }
+        }
+    }
+    state["extract_method"] = method
+    short := answer
+    if len(short) > 200 {
+        short = short[:200]
+    }
+    return map[string]any{"extracted": extracted, "method": method, "llm_answer": short}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+// Извлечение структуры из текста через LLM с обязательной валидацией и fallback-разбором.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var source = args.TryGetValue("source", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "Заказ ORD-42 для клиента ann@example.com: 3 позиции на сумму 12500 руб.";
+    var response = (Dictionary<string, object?>)(await llm.Complete(new Dictionary<string, object?>
+    {
+        ["prompt"] = "Извлеки из текста заказ и верни строго JSON {\\"order_id\\": str, \\"customer\\": str, \\"total\\": number}. Текст: " + source,
+        ["system"] = "Ты извлекаешь структурированные данные. Отвечай только JSON без пояснений.",
+    }))!;
+    var answer = response.TryGetValue("text", out var t) ? t?.ToString() ?? "" : "";
+    var method = "json";
+    Dictionary<string, object?>? extracted = null;
+    try
+    {
+        var candidate = JsonSerializer.Deserialize<Dictionary<string, object?>>(answer.Trim());
+        if (candidate is not null && candidate.ContainsKey("order_id")) extracted = candidate;
+    }
+    catch (JsonException)
+    {
+        extracted = null;
+    }
+    if (extracted is null)
+    {
+        // Fallback: детерминированный разбор ключевых полей регулярными выражениями
+        method = "fallback";
+        var haystack = answer + " " + source;
+        extracted = new Dictionary<string, object?>();
+        var orderMatch = Regex.Match(haystack, @"ORD-\\d+");
+        if (orderMatch.Success) extracted["order_id"] = orderMatch.Value;
+        var emailMatch = Regex.Match(haystack, @"[\\w.+-]+@[\\w-]+\\.[\\w.]+");
+        if (emailMatch.Success) extracted["customer"] = emailMatch.Value;
+        var totalMatch = Regex.Match(source, @"(\\d[\\d\\s]*)\\s*руб");
+        if (totalMatch.Success && double.TryParse(totalMatch.Groups[1].Value.Replace(" ", ""), out var total))
+        {
+            extracted["total"] = total;
+        }
+    }
+    state["extract_method"] = method;
+    return new Dictionary<string, object?>
+    {
+        ["extracted"] = extracted,
+        ["method"] = method,
+        ["llm_answer"] = answer.Length > 200 ? answer.Substring(0, 200) : answer,
+    };
+}
+""",
+}
+
+_CSV_WRITE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Генерация CSV из строк данных с корректным экранированием и сохранением
+# в файловое хранилище — экспортный путь, обратный csv-разбору.
+import csv
+import io
+
+
+async def run(args, state):
+    rows = args.get("rows") or [
+        {"sku": "A-1", "name": "Яблоко, цена за кг", "qty": 3},
+        {"sku": "B-2", "name": 'Банан "эквадор"', "qty": 5},
+        {"sku": "C-3", "name": "Морковь", "qty": 2},
+    ]
+    columns = ["sku", "name", "qty"]
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, quoting=csv.QUOTE_MINIMAL)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({column: row.get(column, "") for column in columns})
+    csv_text = buffer.getvalue()
+    created = await files.create(content=csv_text, original_name="export.csv", content_mode="raw")
+    # Проверка roundtrip: разбираем обратно и сверяем количество строк
+    parsed = list(csv.DictReader(io.StringIO(csv_text)))
+    state["csv_export_file_id"] = created["file_id"]
+    return {
+        "file_id": created["file_id"],
+        "rows_written": len(rows),
+        "rows_parsed": len(parsed),
+        "roundtrip_ok": len(parsed) == len(rows),
+    }
+""",
+    "javascript": """// Генерация CSV из строк данных с корректным экранированием и сохранением
+// в файловое хранилище — экспортный путь, обратный csv-разбору.
+import { parse } from 'csv-parse/sync';
+
+async function run(args, state) {
+  const rows = args.rows || [
+    { sku: "A-1", name: "Яблоко, цена за кг", qty: 3 },
+    { sku: "B-2", name: 'Банан "эквадор"', qty: 5 },
+    { sku: "C-3", name: "Морковь", qty: 2 },
+  ];
+  const columns = ["sku", "name", "qty"];
+  // Экранирование по RFC 4180: поле с запятой, кавычкой или переводом строки — в кавычки, кавычки удваиваются
+  const escapeCell = (value) => {
+    const text = String(value ?? "");
+    if (/[",\\n]/.test(text)) {
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  };
+  const lines = [columns.join(",")];
+  for (const row of rows) {
+    lines.push(columns.map((column) => escapeCell(row[column])).join(","));
+  }
+  const csvText = lines.join("\\n") + "\\n";
+  const created = await files.create({ content: csvText, original_name: "export.csv", content_mode: "raw" });
+  // Проверка roundtrip: разбираем обратно и сверяем количество строк
+  const parsed = parse(csvText, { columns: true, skip_empty_lines: true });
+  state.csv_export_file_id = created.file_id;
+  return {
+    file_id: created.file_id,
+    rows_written: rows.length,
+    rows_parsed: parsed.length,
+    roundtrip_ok: parsed.length === rows.length,
+  };
+}
+""",
+    "typescript": """// Генерация CSV из строк данных с корректным экранированием и сохранением
+// в файловое хранилище — экспортный путь, обратный csv-разбору.
+import { parse } from 'csv-parse/sync';
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const rows = (args.rows as Array<Record<string, unknown>>) || [
+    { sku: "A-1", name: "Яблоко, цена за кг", qty: 3 },
+    { sku: "B-2", name: 'Банан "эквадор"', qty: 5 },
+    { sku: "C-3", name: "Морковь", qty: 2 },
+  ];
+  const columns = ["sku", "name", "qty"];
+  // Экранирование по RFC 4180: поле с запятой, кавычкой или переводом строки — в кавычки, кавычки удваиваются
+  const escapeCell = (value: unknown): string => {
+    const text = String(value ?? "");
+    if (/[",\\n]/.test(text)) {
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  };
+  const lines = [columns.join(",")];
+  for (const row of rows) {
+    lines.push(columns.map((column) => escapeCell(row[column])).join(","));
+  }
+  const csvText = lines.join("\\n") + "\\n";
+  const created = await files.create({ content: csvText, original_name: "export.csv", content_mode: "raw" });
+  const fileId = (created as { file_id?: string }).file_id;
+  // Проверка roundtrip: разбираем обратно и сверяем количество строк
+  const parsed = parse(csvText, { columns: true, skip_empty_lines: true }) as unknown[];
+  state.csv_export_file_id = fileId;
+  return {
+    file_id: fileId,
+    rows_written: rows.length,
+    rows_parsed: parsed.length,
+    roundtrip_ok: parsed.length === rows.length,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "bytes"
+    "encoding/csv"
+    "strconv"
+)
+
+// Генерация CSV из строк данных с корректным экранированием — экспортный путь.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rows, ok := args["rows"].([]any)
+    if !ok || len(rows) == 0 {
+        rows = []any{
+            map[string]any{"sku": "A-1", "name": "Яблоко, цена за кг", "qty": 3.0},
+            map[string]any{"sku": "B-2", "name": `Банан "эквадор"`, "qty": 5.0},
+            map[string]any{"sku": "C-3", "name": "Морковь", "qty": 2.0},
+        }
+    }
+    buffer := &bytes.Buffer{}
+    writer := csv.NewWriter(buffer)
+    if err := writer.Write([]string{"sku", "name", "qty"}); err != nil {
+        return nil, err
+    }
+    for _, raw := range rows {
+        row, _ := raw.(map[string]any)
+        if row == nil {
+            continue
+        }
+        sku, _ := row["sku"].(string)
+        name, _ := row["name"].(string)
+        qty := ""
+        switch v := row["qty"].(type) {
+        case float64:
+            qty = strconv.Itoa(int(v))
+        case string:
+            qty = v
+        }
+        if err := writer.Write([]string{sku, name, qty}); err != nil {
+            return nil, err
+        }
+    }
+    writer.Flush()
+    if err := writer.Error(); err != nil {
+        return nil, err
+    }
+    csvText := buffer.String()
+    created, err := files.Create(map[string]any{
+        "content":       csvText,
+        "original_name": "export.csv",
+        "content_mode":  "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    // Проверка roundtrip: разбираем обратно и сверяем количество строк
+    reader := csv.NewReader(bytes.NewBufferString(csvText))
+    parsed, err := reader.ReadAll()
+    if err != nil {
+        return nil, err
+    }
+    state["csv_export_file_id"] = createdObj["file_id"]
+    return map[string]any{
+        "file_id":      createdObj["file_id"],
+        "rows_written": len(rows),
+        "rows_parsed":  len(parsed) - 1,
+        "roundtrip_ok": len(parsed)-1 == len(rows),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading.Tasks;
+
+// Генерация CSV из строк данных с корректным экранированием — экспортный путь.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rows;
+    if (args.TryGetValue("rows", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rows = typed;
+    }
+    else
+    {
+        rows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["name"] = "Яблоко, цена за кг", ["qty"] = 3 },
+            new Dictionary<string, object?> { ["sku"] = "B-2", ["name"] = "Банан \\"эквадор\\"", ["qty"] = 5 },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["name"] = "Морковь", ["qty"] = 2 },
+        };
+    }
+    // Экранирование по RFC 4180: поле с запятой, кавычкой или переводом строки — в кавычки, кавычки удваиваются
+    string EscapeCell(object? value)
+    {
+        var text = value?.ToString() ?? "";
+        if (text.Contains(',') || text.Contains('"') || text.Contains('\\n'))
+        {
+            return "\\"" + text.Replace("\\"", "\\"\\"") + "\\"";
+        }
+        return text;
+    }
+    var columns = new[] { "sku", "name", "qty" };
+    var builder = new StringBuilder();
+    builder.Append(string.Join(",", columns)).Append('\\n');
+    foreach (var item in rows)
+    {
+        if (item is not Dictionary<string, object?> row) continue;
+        var cells = new List<string>();
+        foreach (var column in columns)
+        {
+            row.TryGetValue(column, out var value);
+            cells.Add(EscapeCell(value));
+        }
+        builder.Append(string.Join(",", cells)).Append('\\n');
+    }
+    var csvText = builder.ToString();
+    var created = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+    {
+        ["content"] = csvText,
+        ["original_name"] = "export.csv",
+        ["content_mode"] = "raw",
+    }))!;
+    // Проверка roundtrip: число непустых строк после заголовка равно числу записанных
+    var lines = csvText.Trim().Split('\\n');
+    var parsed = lines.Length - 1;
+    state["csv_export_file_id"] = created["file_id"];
+    return new Dictionary<string, object?>
+    {
+        ["file_id"] = created["file_id"],
+        ["rows_written"] = rows.Count,
+        ["rows_parsed"] = parsed,
+        ["roundtrip_ok"] = parsed == rows.Count,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -3692,6 +4457,72 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "array",
                         "title": "Заказы",
                         "description": "Список {order_id, customer, items[]}; без входа демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-tables-crud-full",
+            name="DataTable: полный CRUD",
+            description=(
+                "Жизненный цикл таблицы: создание, вставка с row_ids, обновление "
+                "строки, удаление и проверка остатка — основа инвентаризации."
+            ),
+            code=_TABLES_CRUD_CODE[language],
+            category="tables",
+            node_type="code",
+            tags=["tables", "sql", "crud", "inventory", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-llm-extract-json",
+            name="LLM-извлечение с валидацией",
+            description=(
+                "Продакшн-паттерн LLM: строгий разбор JSON-ответа модели "
+                "с детерминированным fallback — модели нельзя доверять слепо."
+            ),
+            code=_LLM_EXTRACT_CODE[language],
+            category="llm",
+            node_type="code",
+            tags=["llm", "extraction", "json", "validation", "fallback"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "title": "Исходный текст",
+                        "description": "Текст для извлечения; без входа используется демо-заказ.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-csv-write",
+            name="Генерация CSV с экранированием",
+            description=(
+                "Экспортный путь: строки данных в csv-текст с экранированием "
+                "по RFC 4180 и сохранением в файловое хранилище."
+            ),
+            code=_CSV_WRITE_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "csv", "export", "files", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "title": "Строки данных",
+                        "description": "Список {sku, name, qty}; без входа используется демо-набор.",
                     }
                 },
                 "required": [],
