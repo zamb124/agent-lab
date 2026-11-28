@@ -170,6 +170,53 @@ describe('flows/editor extraReducer', () => {
         expect(s.isDirty).toBe(false);
     });
 
+    it('flow_reload_from_bundle/succeeded: сбрасывает dirty — явная перезагрузка применяет серверные данные', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        bus.dispatch('flows/editor/branch_data_updated', {
+            data: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+
+        // пользователь осознанно перезагружает flow из bundle — серверное состояние авторитетно
+        bus.dispatch('flows/flow_reload_from_bundle/succeeded', {
+            result: { flow_id: 'demo' },
+            request: { flow_id: 'demo' },
+        });
+
+        expect(getState().flowsEditor.isDirty).toBe(false);
+
+        // refetch привозит перегенерированные из bundle данные — dirty-guard не блокирует
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'bundle regenerated' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+
+        const s = getState().flowsEditor;
+        expect(dig(s, 'branchData', 'nodes', 'a', 'code')).toBe('bundle regenerated');
+        expect(s.isDirty).toBe(false);
+    });
+
+    it('flow_reload_from_bundle/succeeded: чужой flow_id не сбрасывает dirty открытого редактора', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', nodes: { a: { node_type: 'code', code: 'original' } }, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+
+        // установка bundle в НОВЫЙ flow из create-модалки — не отказ от правок открытого
+        bus.dispatch('flows/flow_reload_from_bundle/succeeded', {
+            result: { flow_id: 'brand-new' },
+            request: { flow_id: 'brand-new' },
+        });
+
+        expect(getState().flowsEditor.isDirty).toBe(true);
+    });
+
     it('flow_loaded: авто-раскладка нод 0,0 (>=2) ставит isDirty', () => {
         const { bus, getState } = build();
         bus.dispatch('flows/editor/flow_loaded', {

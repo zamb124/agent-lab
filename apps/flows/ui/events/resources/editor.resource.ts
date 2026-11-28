@@ -1172,6 +1172,22 @@ export const editorResource = createAsyncOp({
             };
         }
 
+        if (t === 'flows/flow_reload_from_bundle/succeeded') {
+            // Явная перезагрузка из bundle — осознанное действие пользователя,
+            // делающее серверное состояние авторитетным: входящий flow_loaded
+            // обязан применить свежие данные, а не блокироваться dirty-guard.
+            // Без этого ветки перезагрузка при наличии несохранённых правок
+            // молча становилась no-op. Scope по flow_id: установку bundle в
+            // новый flow из create-модалки нельзя считать отказом от правок
+            // открытого в редакторе другого flow.
+            const req = _isPlainObject(p.request) ? p.request : null;
+            const reloadFlowId = req && typeof req.flow_id === 'string' ? req.flow_id : null;
+            if (reloadFlowId === null || reloadFlowId !== s.flowId || s.isDirty !== true) {
+                return state;
+            }
+            return { ...state, isDirty: false };
+        }
+
         if (t === 'flows/editor/preview_state_set') {
             return { ...state, previewExecutionState: p.snapshot && typeof p.snapshot === 'object' ? p.snapshot : null };
         }
