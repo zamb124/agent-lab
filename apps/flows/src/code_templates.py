@@ -155,6 +155,14 @@ CATEGORY_META: dict[str, JsonObject] = {
         "title": "Текст и LLM",
         "description": "Текстовые LLM-capability платформы: форматирование, саммари, структурирование.",
     },
+    "rag": {
+        "title": "RAG и поиск знаний",
+        "description": "Базы знаний: индексация текстов и файлов, семантический поиск по смыслу.",
+    },
+    "messaging": {
+        "title": "Сообщения и HITL",
+        "description": "Коммуникация с пользователем: сообщения в чат, кнопки, интерактив.",
+    },
     "capabilities": {
         "title": "Вызов capability",
         "description": "Обращение к платформенным capability из isolated code runner.",
@@ -331,7 +339,7 @@ _FILES_CREATE_CODE: dict[CapabilityLanguage, str] = {
 # хранилище платформы и доступен пользователю в интерфейсе.
 async def run(args, state):
     title = args.get("title") or "Отчёт"
-    content = f"# {title}\n\nСформировано code-нодой платформы.\n"
+    content = f"# {title}\\n\\nСформировано code-нодой платформы.\\n"
     created = await files.create(
         content=content,
         original_name="report.md",
@@ -343,7 +351,7 @@ async def run(args, state):
     "javascript": """// Создание persisted-файла: markdown-отчёт в хранилище платформы.
 async function run(args, state) {
   const title = args.title || "Отчёт";
-  const content = `# ${title}\n\nСформировано code-нодой платформы.\n`;
+  const content = `# ${title}\\n\\nСформировано code-нодой платформы.\\n`;
   const created = await files.create({
     content,
     original_name: "report.md",
@@ -356,7 +364,7 @@ async function run(args, state) {
     "typescript": """// Создание persisted-файла: markdown-отчёт в хранилище платформы.
 async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
   const title = (args.title as string) || "Отчёт";
-  const content = `# ${title}\n\nСформировано code-нодой платформы.\n`;
+  const content = `# ${title}\\n\\nСформировано code-нодой платформы.\\n`;
   const created = await files.create({
     content,
     original_name: "report.md",
@@ -376,7 +384,7 @@ func run(args map[string]any, state map[string]any) (any, error) {
     if title == "" {
         title = "Отчёт"
     }
-    content := fmt.Sprintf("# %s\n\nСформировано code-нодой платформы.\n", title)
+    content := fmt.Sprintf("# %s\\n\\nСформировано code-нодой платформы.\\n", title)
     created, err := files.Create(map[string]any{
         "content": content,
         "original_name": "report.md",
@@ -401,7 +409,7 @@ using System.Threading.Tasks;
 async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
 {
     var title = args.TryGetValue("title", out var raw) && raw is string s && s.Length > 0 ? s : "Отчёт";
-    var content = $"# {title}\n\nСформировано code-нодой платформы.\n";
+    var content = $"# {title}\\n\\nСформировано code-нодой платформы.\\n";
     var created = (Dictionary<string, object?>) (await files.Create(new Dictionary<string, object?> {
         ["content"] = content,
         ["original_name"] = "report.md",
@@ -462,20 +470,16 @@ func run(args map[string]any, state map[string]any) (any, error) {
 }
 """,
     "csharp": """using System.Collections.Generic;
-using System.Text.Json;
 using System.Threading.Tasks;
 
 // Накопление элементов в state между вызовами ноды.
 async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
 {
     var items = new List<object?>();
-    if (state.TryGetValue("items", out var existing) && existing is JsonElement arr
-        && arr.ValueKind == JsonValueKind.Array)
+    // runner нормализует JSON в CLR-типы: массивы state — List<object?>, не JsonElement.
+    if (state.TryGetValue("items", out var existing) && existing is List<object?> arr)
     {
-        foreach (var element in arr.EnumerateArray())
-        {
-            items.Add(element);
-        }
+        items.AddRange(arr);
     }
     if (args.TryGetValue("item", out var item) && item is not null && item.ToString() != "")
     {
@@ -491,14 +495,14 @@ _TEXT_MARKDOWN_CODE: dict[CapabilityLanguage, str] = {
     "python": """# Markdown-форматирование через LLM-capability платформы:
 # сырой текст превращается в структурированный markdown.
 async def run(args, state):
-    raw = args.get("text") or "первая задача\nвторая задача\nтретья задача"
+    raw = args.get("text") or "первая задача\\nвторая задача\\nтретья задача"
     result = await text.format_markdown(text=raw)
     state["formatted_markdown"] = result["markdown"]
     return result
 """,
     "javascript": """// Markdown-форматирование через LLM-capability платформы.
 async function run(args, state) {
-  const raw = args.text || "первая задача\nвторая задача\nтретья задача";
+  const raw = args.text || "первая задача\\nвторая задача\\nтретья задача";
   const result = await text.format_markdown({ text: raw });
   state.formatted_markdown = result.markdown;
   return result;
@@ -506,7 +510,7 @@ async function run(args, state) {
 """,
     "typescript": """// Markdown-форматирование через LLM-capability платформы.
 async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
-  const raw = (args.text as string) || "первая задача\nвторая задача\nтретья задача";
+  const raw = (args.text as string) || "первая задача\\nвторая задача\\nтретья задача";
   const result = await text.format_markdown({ text: raw });
   state.formatted_markdown = (result as { markdown?: string }).markdown;
   return result;
@@ -520,7 +524,7 @@ import "fmt"
 func run(args map[string]any, state map[string]any) (any, error) {
     raw, _ := args["text"].(string)
     if raw == "" {
-        raw = "первая задача\nвторая задача\nтретья задача"
+        raw = "первая задача\\nвторая задача\\nтретья задача"
     }
     result, err := text.FormatMarkdown(map[string]any{"text": raw})
     if err != nil {
@@ -542,12 +546,501 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 {
     var raw = args.TryGetValue("text", out var t) && t is string ts && ts.Length > 0
         ? ts
-        : "первая задача\nвторая задача\nтретья задача";
+        : "первая задача\\nвторая задача\\nтретья задача";
     var result = (Dictionary<string, object?>) (await text.FormatMarkdown(new Dictionary<string, object?> {
         ["text"] = raw,
     }))!;
     state["formatted_markdown"] = result["markdown"];
     return result;
+}
+""",
+}
+
+
+_RAG_PIPELINE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """import json
+
+# RAG-пайплайн: своя база знаний из кода ноды.
+# create_namespace -> ingest_text -> search — полный цикл за один прогон.
+async def run(args, state):
+    namespace = args.get("namespace") or "my-knowledge"
+    created = await rag.create_namespace(
+        name=namespace,
+        description="Знания, собранные flow",
+    )
+    text = args.get("text") or "Платформа умеет индексировать документы и искать по смыслу."
+    ingested = await rag.ingest_text(
+        namespace_id=created["name"],
+        collection_id="docs",
+        text=text,
+        document_name="notes.txt",
+    )
+    found = await rag.search(
+        namespace_id=created["name"],
+        collection_id="docs",
+        query=args.get("query") or "что умеет платформа",
+        limit=3,
+    )
+    state["rag_document_id"] = ingested["document_id"]
+    state["rag_search"] = found
+    return {"namespace": created["name"], "ingest_status": ingested["status"], "search": found}
+""",
+    "javascript": """// RAG-пайплайн: своя база знаний из кода ноды.
+async function run(args, state) {
+  const namespace = args.namespace || "my-knowledge";
+  const created = await rag.create_namespace({
+    name: namespace,
+    description: "Знания, собранные flow",
+  });
+  const text = args.text || "Платформа умеет индексировать документы и искать по смыслу.";
+  const ingested = await rag.ingest_text({
+    namespace_id: created.name,
+    collection_id: "docs",
+    text,
+    document_name: "notes.txt",
+  });
+  const found = await rag.search({
+    namespace_id: created.name,
+    collection_id: "docs",
+    query: args.query || "что умеет платформа",
+    limit: 3,
+  });
+  state.rag_document_id = ingested.document_id;
+  state.rag_search = found;
+  return { namespace: created.name, ingest_status: ingested.status, search: found };
+}
+""",
+    "typescript": """// RAG-пайплайн: своя база знаний из кода ноды.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const namespace = (args.namespace as string) || "my-knowledge";
+  const created = await rag.create_namespace({
+    name: namespace,
+    description: "Знания, собранные flow",
+  }) as { name: string };
+  const text = (args.text as string) || "Платформа умеет индексировать документы и искать по смыслу.";
+  const ingested = await rag.ingest_text({
+    namespace_id: created.name,
+    collection_id: "docs",
+    text,
+    document_name: "notes.txt",
+  }) as { document_id: string; status: string };
+  const found = await rag.search({
+    namespace_id: created.name,
+    collection_id: "docs",
+    query: (args.query as string) || "что умеет платформа",
+    limit: 3,
+  });
+  state.rag_document_id = ingested.document_id;
+  state.rag_search = found;
+  return { namespace: created.name, ingest_status: ingested.status, search: found };
+}
+""",
+    "go": """package main
+
+// RAG-пайплайн: своя база знаний из кода ноды.
+func run(args map[string]any, state map[string]any) (any, error) {
+    namespace, _ := args["namespace"].(string)
+    if namespace == "" {
+        namespace = "my-knowledge"
+    }
+    created, err := rag.CreateNamespace(map[string]any{
+        "name": namespace,
+        "description": "Знания, собранные flow",
+    })
+    if err != nil {
+        return nil, err
+    }
+    ns := created.(map[string]any)["name"].(string)
+    text, _ := args["text"].(string)
+    if text == "" {
+        text = "Платформа умеет индексировать документы и искать по смыслу."
+    }
+    ingested, err := rag.IngestText(map[string]any{
+        "namespace_id": ns,
+        "collection_id": "docs",
+        "text": text,
+        "document_name": "notes.txt",
+    })
+    if err != nil {
+        return nil, err
+    }
+    query, _ := args["query"].(string)
+    if query == "" {
+        query = "что умеет платформа"
+    }
+    found, err := rag.Search(map[string]any{
+        "namespace_id": ns,
+        "collection_id": "docs",
+        "query": query,
+        "limit": 3,
+    })
+    if err != nil {
+        return nil, err
+    }
+    ingObj := ingested.(map[string]any)
+    state["rag_document_id"] = ingObj["document_id"]
+    state["rag_search"] = found
+    return map[string]any{"namespace": ns, "ingest_status": ingObj["status"], "search": found}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// RAG-пайплайн: своя база знаний из кода ноды.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var ns = args.TryGetValue("namespace", out var nsv) && nsv is string s0 && s0.Length > 0 ? s0 : "my-knowledge";
+    var created = (Dictionary<string, object?>) (await rag.CreateNamespace(new Dictionary<string, object?> {
+        ["name"] = ns,
+        ["description"] = "Знания, собранные flow",
+    }))!;
+    var nsName = created["name"]?.ToString() ?? ns;
+    var text = args.TryGetValue("text", out var tv) && tv is string s1 && s1.Length > 0
+        ? s1
+        : "Платформа умеет индексировать документы и искать по смыслу.";
+    var ingested = (Dictionary<string, object?>) (await rag.IngestText(new Dictionary<string, object?> {
+        ["namespace_id"] = nsName,
+        ["collection_id"] = "docs",
+        ["text"] = text,
+        ["document_name"] = "notes.txt",
+    }))!;
+    var query = args.TryGetValue("query", out var qv) && qv is string s2 && s2.Length > 0 ? s2 : "что умеет платформа";
+    var found = await rag.Search(new Dictionary<string, object?> {
+        ["namespace_id"] = nsName,
+        ["collection_id"] = "docs",
+        ["query"] = query,
+        ["limit"] = 3,
+    });
+    state["rag_document_id"] = ingested["document_id"];
+    state["rag_search"] = found;
+    return new Dictionary<string, object?> {
+        ["namespace"] = nsName,
+        ["ingest_status"] = ingested["status"],
+        ["search"] = found,
+    };
+}
+""",
+}
+
+_FILES_READ_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Чтение файлов, приложенных к flow: state.files заполняется платформой,
+# когда пользователь прикрепляет файлы к сессии или они созданы нодами.
+async def run(args, state):
+    file_ids = [f["file_id"] for f in state.get("files") or [] if f.get("file_id")]
+    if not file_ids:
+        return {"texts": [], "count": 0}
+    read = await files.read(file_ids=file_ids)
+    texts = []
+    for entry in read["files"]:
+        for item in entry.get("results") or []:
+            texts.append(item.get("result") or "")
+    state["file_texts"] = texts
+    return {"texts": texts, "count": len(texts)}
+""",
+    "javascript": """// Чтение файлов, приложенных к flow (state.files заполняется платформой).
+async function run(args, state) {
+  const fileIds = (state.files || []).map((f) => f.file_id).filter(Boolean);
+  if (fileIds.length === 0) {
+    return { texts: [], count: 0 };
+  }
+  const read = await files.read({ file_ids: fileIds });
+  const texts = [];
+  for (const entry of read.files) {
+    for (const item of entry.results || []) {
+      texts.push(item.result || "");
+    }
+  }
+  state.file_texts = texts;
+  return { texts, count: texts.length };
+}
+""",
+    "typescript": """// Чтение файлов, приложенных к flow (state.files заполняется платформой).
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const entries = (state.files as Array<{ file_id?: string }>) || [];
+  const fileIds = entries.map((f) => f.file_id).filter(Boolean) as string[];
+  if (fileIds.length === 0) {
+    return { texts: [] as string[], count: 0 };
+  }
+  const read = await files.read({ file_ids: fileIds }) as {
+    files: Array<{ results?: Array<{ result?: string }> }>;
+  };
+  const texts: string[] = [];
+  for (const entry of read.files) {
+    for (const item of entry.results || []) {
+      texts.push(item.result || "");
+    }
+  }
+  state.file_texts = texts;
+  return { texts, count: texts.length };
+}
+""",
+    "go": """package main
+
+// Чтение файлов, приложенных к flow (state.files заполняется платформой).
+func run(args map[string]any, state map[string]any) (any, error) {
+    fileIds := []string{}
+    if raw, ok := state["files"].([]any); ok {
+        for _, item := range raw {
+            if obj, ok := item.(map[string]any); ok {
+                if id, ok := obj["file_id"].(string); ok && id != "" {
+                    fileIds = append(fileIds, id)
+                }
+            }
+        }
+    }
+    texts := []string{}
+    if len(fileIds) > 0 {
+        ids := make([]any, len(fileIds))
+        for i, id := range fileIds {
+            ids[i] = id
+        }
+        read, err := files.Read(map[string]any{"file_ids": ids})
+        if err != nil {
+            return nil, err
+        }
+        if arr, ok := read.(map[string]any)["files"].([]any); ok {
+            for _, entry := range arr {
+                results, _ := entry.(map[string]any)["results"].([]any)
+                for _, r := range results {
+                    if text, ok := r.(map[string]any)["result"].(string); ok {
+                        texts = append(texts, text)
+                    }
+                }
+            }
+        }
+    }
+    state["file_texts"] = texts
+    return map[string]any{"texts": texts, "count": len(texts)}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Чтение файлов, приложенных к flow (state.files заполняется платформой).
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var fileIds = new List<object?>();
+    if (state.TryGetValue("files", out var rawFiles) && rawFiles is IEnumerable<object> arr)
+    {
+        foreach (var item in arr)
+        {
+            if (item is Dictionary<string, object?> obj && obj.TryGetValue("file_id", out var id) && id is string s && s.Length > 0)
+            {
+                fileIds.Add(s);
+            }
+        }
+    }
+    var texts = new List<string>();
+    if (fileIds.Count > 0)
+    {
+        var read = (Dictionary<string, object?>) (await files.Read(new Dictionary<string, object?> {
+            ["file_ids"] = fileIds,
+        }))!;
+        if (read.TryGetValue("files", out var filesArr) && filesArr is IEnumerable<object> entries)
+        {
+            foreach (var entry in entries)
+            {
+                if (entry is not Dictionary<string, object?> eo) continue;
+                if (!eo.TryGetValue("results", out var results) || results is not IEnumerable<object> rows) continue;
+                foreach (var row in rows)
+                {
+                    if (row is Dictionary<string, object?> ro && ro.TryGetValue("result", out var text) && text is string ts)
+                    {
+                        texts.Add(ts);
+                    }
+                }
+            }
+        }
+    }
+    state["file_texts"] = texts;
+    return new Dictionary<string, object?> { ["texts"] = texts, ["count"] = texts.Count };
+}
+""",
+}
+
+_TEXT_SUMMARIZE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Сжатие длинного текста через LLM-capability платформы.
+# Биллинг и выбор модели — на стороне платформы, код ноды не знает ключей.
+async def run(args, state):
+    source = args.get("text") or (state.get("content") or "")
+    if not source:
+        raise ValueError("Передайте text в входы ноды или content в state")
+    result = await text.summarize(
+        text=source,
+        instruction=args.get("instruction") or "Сожми до трёх предложений",
+    )
+    state["summary"] = result["summary"]
+    return result
+""",
+    "javascript": """// Сжатие длинного текста через LLM-capability платформы.
+async function run(args, state) {
+  const source = args.text || state.content || "";
+  if (!source) {
+    throw new Error("Передайте text в входы ноды или content в state");
+  }
+  const result = await text.summarize({
+    text: source,
+    instruction: args.instruction || "Сожми до трёх предложений",
+  });
+  state.summary = result.summary;
+  return result;
+}
+""",
+    "typescript": """// Сжатие длинного текста через LLM-capability платформы.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const source = (args.text as string) || (state.content as string) || "";
+  if (!source) {
+    throw new Error("Передайте text в входы ноды или content в state");
+  }
+  const result = await text.summarize({
+    text: source,
+    instruction: (args.instruction as string) || "Сожми до трёх предложений",
+  }) as { summary: string };
+  state.summary = result.summary;
+  return result;
+}
+""",
+    "go": """package main
+
+import "errors"
+
+// Сжатие длинного текста через LLM-capability платформы.
+func run(args map[string]any, state map[string]any) (any, error) {
+    source, _ := args["text"].(string)
+    if source == "" {
+        source, _ = state["content"].(string)
+    }
+    if source == "" {
+        return nil, errors.New("Передайте text в входы ноды или content в state")
+    }
+    instruction, _ := args["instruction"].(string)
+    if instruction == "" {
+        instruction = "Сожми до трёх предложений"
+    }
+    result, err := text.Summarize(map[string]any{
+        "text": source,
+        "instruction": instruction,
+    })
+    if err != nil {
+        return nil, err
+    }
+    obj := result.(map[string]any)
+    state["summary"] = obj["summary"]
+    return obj, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Сжатие длинного текста через LLM-capability платформы.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var source = args.TryGetValue("text", out var tv) && tv is string s0 && s0.Length > 0 ? s0 : "";
+    if (source.Length == 0 && state.TryGetValue("content", out var cv) && cv is string sc)
+    {
+        source = sc;
+    }
+    if (source.Length == 0)
+    {
+        throw new InvalidOperationException("Передайте text в входы ноды или content в state");
+    }
+    var instruction = args.TryGetValue("instruction", out var iv) && iv is string s1 && s1.Length > 0
+        ? s1
+        : "Сожми до трёх предложений";
+    var result = (Dictionary<string, object?>) (await text.Summarize(new Dictionary<string, object?> {
+        ["text"] = source,
+        ["instruction"] = instruction,
+    }))!;
+    state["summary"] = result["summary"];
+    return result;
+}
+""",
+}
+
+_CHANNEL_NOTIFY_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Сообщение пользователю в чат прямо из кода ноды.
+# Кнопки превращают сообщение в интерактив: выбор пользователя вернётся в flow.
+async def run(args, state):
+    text = args.get("text") or "Нода завершила обработку"
+    buttons = args.get("buttons") or []
+    if buttons:
+        sent = await channel.send_with_buttons(content=text, buttons=buttons)
+    else:
+        sent = await channel.send(content=text)
+    state["notified"] = True
+    return sent
+""",
+    "javascript": """// Сообщение пользователю в чат прямо из кода ноды.
+async function run(args, state) {
+  const text = args.text || "Нода завершила обработку";
+  const buttons = args.buttons || [];
+  const sent = buttons.length > 0
+    ? await channel.send_with_buttons({ content: text, buttons })
+    : await channel.send({ content: text });
+  state.notified = true;
+  return sent;
+}
+""",
+    "typescript": """// Сообщение пользователю в чат прямо из кода ноды.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const text = (args.text as string) || "Нода завершила обработку";
+  const buttons = (args.buttons as string[]) || [];
+  const sent = buttons.length > 0
+    ? await channel.send_with_buttons({ content: text, buttons })
+    : await channel.send({ content: text });
+  state.notified = true;
+  return sent;
+}
+""",
+    "go": """package main
+
+// Сообщение пользователю в чат прямо из кода ноды.
+func run(args map[string]any, state map[string]any) (any, error) {
+    text, _ := args["text"].(string)
+    if text == "" {
+        text = "Нода завершила обработку"
+    }
+    var sent any
+    var err error
+    if raw, ok := args["buttons"].([]any); ok && len(raw) > 0 {
+        sent, err = channel.SendWithButtons(map[string]any{"content": text, "buttons": raw})
+    } else {
+        sent, err = channel.Send(map[string]any{"content": text})
+    }
+    if err != nil {
+        return nil, err
+    }
+    state["notified"] = true
+    return sent, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Сообщение пользователю в чат прямо из кода ноды.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var text = args.TryGetValue("text", out var tv) && tv is string s0 && s0.Length > 0 ? s0 : "Нода завершила обработку";
+    object? sent;
+    if (args.TryGetValue("buttons", out var bv) && bv is IEnumerable<object> buttons && buttons.Any())
+    {
+        sent = await channel.SendWithButtons(new Dictionary<string, object?> {
+            ["content"] = text,
+            ["buttons"] = buttons.ToList(),
+        });
+    }
+    else
+    {
+        sent = await channel.Send(new Dictionary<string, object?> { ["content"] = text });
+    }
+    state["notified"] = true;
+    return sent;
 }
 """,
 }
@@ -637,6 +1130,107 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "string",
                         "title": "Текст",
                         "description": "Сырой текст для форматирования.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-rag-knowledge-pipeline",
+            name="RAG: база знаний за один прогон",
+            description=(
+                "Полный цикл работы со знаниями: создать namespace, проиндексировать текст "
+                "и найти фрагменты по смыслу. Основа агентов, отвечающих по документам."
+            ),
+            code=_RAG_PIPELINE_CODE[language],
+            category="rag",
+            node_type="code",
+            tags=["rag", "search", "knowledge", "ingest", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "namespace": {
+                        "type": "string",
+                        "title": "Namespace",
+                        "description": "Имя базы знаний (создаётся при первом прогоне).",
+                    },
+                    "text": {
+                        "type": "string",
+                        "title": "Текст",
+                        "description": "Текст для индексации.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "title": "Запрос",
+                        "description": "Поисковый запрос естественным языком.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-files-read-attached",
+            name="Прочитать приложенные файлы",
+            description=(
+                "Чтение файлов, которые пользователь прикрепил к сессии или создали "
+                "предыдущие ноды: file_id из state.files превращаются в тексты."
+            ),
+            code=_FILES_READ_CODE[language],
+            category="files",
+            node_type="code",
+            tags=["files", "read", "attachments"],
+            language=language,
+            parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-text-summarize",
+            name="Сжать текст через LLM",
+            description=(
+                "Суммаризация длинного текста платформенным LLM: ключи моделей и биллинг "
+                "на стороне платформы, код ноды остаётся чистым."
+            ),
+            code=_TEXT_SUMMARIZE_CODE[language],
+            category="text",
+            node_type="code",
+            tags=["text", "llm", "summary", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "title": "Текст",
+                        "description": "Длинный текст для сжатия.",
+                    },
+                    "instruction": {
+                        "type": "string",
+                        "title": "Инструкция",
+                        "description": "Как сжимать: например «до трёх предложений».",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-channel-notify-user",
+            name="Сообщение пользователю в чат",
+            description=(
+                "Отправка сообщения в чат прямо из кода: уведомления о результатах, "
+                "кнопки для интерактивного выбора пользователя."
+            ),
+            code=_CHANNEL_NOTIFY_CODE[language],
+            category="messaging",
+            node_type="code",
+            tags=["channel", "message", "buttons", "hitl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "title": "Текст",
+                        "description": "Текст сообщения пользователю.",
                     }
                 },
                 "required": [],

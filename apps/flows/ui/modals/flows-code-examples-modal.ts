@@ -4,7 +4,7 @@
  * кода справа. Поиск фильтрует примеры сквозь все категории.
  *
  * Данные — op `flows/code_templates` (backend-каталог, язык ноды). Вставка —
- * обязательный callback `onInsert(code)`: workbench вставляет код в позицию
+ * обязательный callback `onInsert(code, parametersSchema)`: workbench вставляет код в позицию
  * курсора редактора и закрывает модалку.
  */
 
@@ -35,6 +35,7 @@ interface ExampleTemplate {
     category: string;
     tags: string[];
     language: string;
+    parametersSchema: Record<string, unknown> | null;
 }
 
 interface ExampleCategory {
@@ -63,6 +64,7 @@ function parseTemplate(raw: unknown): ExampleTemplate {
         category: _requireString(raw.category, 'template.category'),
         tags: Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === 'string') : [],
         language: _requireString(raw.language, 'template.language'),
+        parametersSchema: isPlainRecord(raw.parameters_schema) ? raw.parameters_schema : null,
     };
 }
 
@@ -119,7 +121,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
         _selectedId: { state: true },
     }
     declare language: string;
-    declare onInsert: ((code: string) => void) | null;
+    declare onInsert: ((code: string, parametersSchema: Record<string, unknown> | null) => void) | null;
     declare _search: string;
     declare _activeCategory: string;
     declare _selectedId: string;
@@ -496,7 +498,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
         if (typeof this.onInsert !== 'function') {
             throw new Error('flows.code_examples: onInsert callback is required');
         }
-        this.onInsert(template.code);
+        this.onInsert(template.code, template.parametersSchema);
     }
 
     override renderHeader() {

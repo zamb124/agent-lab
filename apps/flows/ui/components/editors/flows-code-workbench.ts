@@ -441,7 +441,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         const lang = this._normalizedLanguage();
         this.openModal('flows.code_examples', {
             language: lang,
-            onInsert: (code: string) => this._insertExampleCode(code),
+            onInsert: (code: string, parametersSchema: Record<string, unknown> | null) => this._insertExampleCode(code, parametersSchema),
         });
     }
 
@@ -449,7 +449,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
      * Вставка примера: в позицию курсора живого редактора, либо в начало кода,
      * если редактор не смонтирован (например активна вкладка schema).
      */
-    _insertExampleCode(code: string) {
+    _insertExampleCode(code: string, parametersSchema: Record<string, unknown> | null) {
         if (typeof code !== 'string' || code.length === 0) {
             throw new Error('flows-code-workbench: example code required');
         }
@@ -464,8 +464,43 @@ export class FlowsCodeWorkbench extends PlatformElement {
             const separator = current.length > 0 ? '\n' : '';
             this._emitWorkbench({ type: 'code', value: `${code}${separator}${current}` });
         }
+        const schemaMerged = this._mergeExampleParametersSchema(parametersSchema);
         this.closeModal('flows.code_examples');
-        this.toast('code_workbench.example_inserted', { type: 'success' });
+        this.toast(schemaMerged ? 'code_workbench.example_inserted_with_schema' : 'code_workbench.example_inserted', { type: 'success' });
+    }
+
+    /**
+     * Входы вставленного примера сливаются в parameters_schema ноды: без этого
+     * args пуст и пример работает только на дефолтах. Пользовательские ключи
+     * не перезаписываются — только недостающие.
+     */
+    _mergeExampleParametersSchema(exampleSchema: Record<string, unknown> | null): boolean {
+        if (!isPlainObject(exampleSchema)) {
+            return false;
+        }
+        const exampleProperties = isPlainObject(exampleSchema.properties) ? exampleSchema.properties : null;
+        if (exampleProperties === null || Object.keys(exampleProperties).length === 0) {
+            return false;
+        }
+        const current = this._parametersSchemaObject();
+        const currentProperties = isPlainObject(current) && isPlainObject(current.properties)
+            ? { ...current.properties }
+            : {};
+        const missing = Object.keys(exampleProperties).filter((key) => !(key in currentProperties));
+        if (missing.length === 0) {
+            return false;
+        }
+        for (const key of missing) {
+            currentProperties[key] = exampleProperties[key];
+        }
+        const base = isPlainObject(current) ? { ...current } : {};
+        base.type = 'object';
+        base.properties = currentProperties;
+        if (!Array.isArray(base.required)) {
+            base.required = [];
+        }
+        this._emitWorkbench({ type: 'parameters_schema', parameters_schema: base });
+        return true;
     }
 
     _emitWorkbench(detail: any) {

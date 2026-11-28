@@ -1032,6 +1032,8 @@
   "code_workbench": {
       "examples": "Examples",
       "example_inserted": "Example inserted at cursor position",
+
+      "example_inserted_with_schema": "Example inserted, inputs added to node schema",
       "examples_aria": "Ready-made code examples",
     "tab_params": "Parameters",
     "main_tab_aria": "Code editor view",
