@@ -831,3 +831,435 @@ fn golden_hybrid_shell_timeout_kills_terminal() {
     assert!(kill_sent, "hung terminal must be killed after timeout");
 }
 
+
+// ---------- Фаза 4: session modes — проекция PermissionMode в нативный переключатель IDE ----------
+
+#[test]
+fn golden_session_new_advertises_modes() {
+    let mut h = AcpHarness::spawn();
+    h.send(&initialize_frame(1));
+    h.read_response(1);
+
+    let dir = tempfile::tempdir().unwrap();
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/new",
+        "params": { "cwd": dir.path().to_string_lossy(), "mcpServers": [] }
+    }));
+    let (resp, _) = h.read_response(2);
+    let modes = &resp["result"]["modes"];
+    assert!(
+        modes.is_object(),
+        "session/new must advertise modes for native IDE picker, got: {resp}"
+    );
+    assert_eq!(modes["currentModeId"], "ask", "default mode is ask");
+    let ids: Vec<&str> = modes["availableModes"]
+        .as_array()
+        .expect("availableModes array")
+        .iter()
+        .filter_map(|m| m["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["ask", "auto_edit", "allow_all"],
+        "mode ids must be exact parity projection of core PermissionMode"
+    );
+}
+
+#[test]
+fn golden_set_mode_roundtrip_and_invalid_rejected() {
+    let mut h = AcpHarness::spawn();
+    h.send(&initialize_frame(1));
+    h.read_response(1);
+
+    let dir = tempfile::tempdir().unwrap();
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/new",
+        "params": { "cwd": dir.path().to_string_lossy(), "mcpServers": [] }
+    }));
+    let (resp, _) = h.read_response(2);
+    let session_id = resp["result"]["sessionId"].as_str().unwrap().to_string();
+
+    // Валидный режим принимается.
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/set_mode",
+        "params": { "sessionId": session_id, "modeId": "allow_all" }
+    }));
+    let (resp, _) = h.read_response(3);
+    assert!(
+        resp["error"].is_null() || !resp["error"].is_object(),
+        "valid set_mode must succeed, got: {resp}"
+    );
+
+    // Невалидный — protocol-level ошибка со списком доступных, а не паника.
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "session/set_mode",
+        "params": { "sessionId": session_id, "modeId": "yolo" }
+    }));
+    let (resp, _) = h.read_response(4);
+    assert!(
+        resp["error"].is_object(),
+        "unknown mode must yield error, got: {resp}"
+    );
+    let err = serde_json::to_string(&resp["error"]).unwrap_or_default();
+    assert!(
+        err.contains("available"),
+        "error must name available modes for the IDE, got: {err}"
+    );
+
+    // Несуществующая сессия — тоже честная ошибка, а не молчаливый no-op.
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "session/set_mode",
+        "params": { "sessionId": "session-does-not-exist", "modeId": "ask" }
+    }));
+    let (resp, _) = h.read_response(5);
+    assert!(
+        resp["error"].is_object(),
+        "unknown session must yield error, got: {resp}"
+    );
+}
+
+/// Общий прогон wave-сценария под управлением режима: возвращает факты —
+/// запрашивалось ли разрешение, создан ли файл, пришло ли уведомление о смене режима.
+struct WaveModeRun {
+    permission_requested: bool,
+    mode_update_notification: bool,
+    prompt_done: bool,
+}
+
+fn run_wave_with_mode(
+    workspace: &std::path::Path,
+    set_mode_before_prompt: Option<&str>,
+    permission_answer: &str,
+) -> WaveModeRun {
+    let port = spawn_wave_mock_platform(workspace);
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let mut permission_requested = false;
+    let mut mode_update_notification = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_mode = set_mode_before_prompt.is_none();
+    let mut sent_prompt = false;
+    let mut frames_read = 0;
+    let cwd = workspace.to_string_lossy().to_string();
+    let mut session_id = String::new();
+
+    // Клиент без fs capabilities: исполнение в jail, разрешения — через permission flow.
+    send(initialize_frame_with_fs(1, false));
+    while frames_read < 120 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+
+        if frame["method"] == "session/request_permission" {
+            permission_requested = true;
+            let id = frame["id"].clone();
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": id,
+                "result": { "outcome": { "outcome": "selected", "optionId": permission_answer } }
+            }));
+            continue;
+        }
+        if frame["method"] == "session/update" {
+            let update = &frame["params"]["update"];
+            if update["sessionUpdate"] == "current_mode_update" {
+                mode_update_notification = true;
+            }
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            sent_session = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": { "cwd": cwd, "mcpServers": [] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) {
+            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            if !sent_mode {
+                sent_mode = true;
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 4, "method": "session/set_mode",
+                    "params": { "sessionId": session_id, "modeId": set_mode_before_prompt.unwrap() }
+                }));
+                continue;
+            }
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(4) && !sent_prompt {
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "выполни" }] }
+            }));
+            continue;
+        }
+        // Когда режим не задаётся — prompt идёт сразу после session/new.
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && sent_mode && !sent_prompt {
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "выполни" }] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+            prompt_done = true;
+        }
+    }
+    let _ = child.kill();
+    WaveModeRun {
+        permission_requested,
+        mode_update_notification,
+        prompt_done,
+    }
+}
+
+#[test]
+fn golden_allow_all_mode_skips_wave_permissions() {
+    // allow_all — контракт «не спрашивать ничего»: волна исполняется без единого
+    // permission-запроса, файл появляется в jail. Это режим Claude Code --dangerously-skip-permissions,
+    // но per-session и нативно переключаемый в IDE.
+    let workspace = tempfile::tempdir().unwrap();
+    let run = run_wave_with_mode(workspace.path(), Some("allow_all"), "allow_once");
+    assert!(run.prompt_done, "prompt must complete in allow_all mode");
+    assert!(
+        !run.permission_requested,
+        "allow_all mode must NOT ask permissions at all"
+    );
+    assert!(
+        workspace.path().join("wave-created.txt").exists(),
+        "wave file must still be written — mode gates confirmations, not execution"
+    );
+}
+
+#[test]
+fn golden_ask_mode_still_requires_permission_baseline() {
+    // Контрольный базлайн: без смены режима поведение фазы 3 неизменно —
+    // волна спрашивает разрешение и исполняется после allow_once.
+    let workspace = tempfile::tempdir().unwrap();
+    let run = run_wave_with_mode(workspace.path(), None, "allow_once");
+    assert!(run.prompt_done, "prompt must complete in ask mode");
+    assert!(run.permission_requested, "ask mode must request permission");
+    assert!(workspace.path().join("wave-created.txt").exists());
+}
+
+#[test]
+fn golden_allow_always_flips_mode_and_notifies_ide() {
+    // allow_always в permission-карточке — переход сессии в allow_all:
+    // IDE получает нативную current_mode_update нотификацию и обновляет индикатор.
+    let workspace = tempfile::tempdir().unwrap();
+    let run = run_wave_with_mode(workspace.path(), None, "allow_always");
+    assert!(run.prompt_done, "prompt must complete after allow_always");
+    assert!(run.permission_requested, "first call in ask mode must still ask");
+    assert!(
+        run.mode_update_notification,
+        "allow_always flip must emit current_mode_update so IDE refreshes its mode indicator"
+    );
+    assert!(workspace.path().join("wave-created.txt").exists());
+}
+
+#[test]
+fn golden_config_options_advertised_and_v2_set_roundtrip() {
+    // Forward-compat: v2-механизм configOptions рекламируется рядом с legacy modes,
+    // запись через session/set_config_option валидируется тем же резолвером.
+    let mut h = AcpHarness::spawn();
+    h.send(&initialize_frame(1));
+    h.read_response(1);
+
+    let dir = tempfile::tempdir().unwrap();
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/new",
+        "params": { "cwd": dir.path().to_string_lossy(), "mcpServers": [] }
+    }));
+    let (resp, _) = h.read_response(2);
+    let options = resp["result"]["configOptions"]
+        .as_array()
+        .expect("configOptions must be advertised for v2 clients");
+    let mode_opt = options
+        .iter()
+        .find(|o| o["id"] == "mode")
+        .expect("mode config option must exist");
+    assert_eq!(mode_opt["type"], "select", "mode is a select config option");
+    assert_eq!(mode_opt["currentValue"], "ask");
+    let values: Vec<&str> = mode_opt["options"]
+        .as_array()
+        .expect("select options array")
+        .iter()
+        .filter_map(|o| o["value"].as_str())
+        .collect();
+    assert_eq!(values, vec!["ask", "auto_edit", "allow_all"]);
+    let session_id = resp["result"]["sessionId"].as_str().unwrap().to_string();
+
+    // v2-путь записи: ответ несёт полное состояние опций с новым значением (контракт протокола).
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/set_config_option",
+        "params": { "sessionId": session_id, "configId": "mode", "value": "allow_all" }
+    }));
+    let (resp, _) = h.read_response(3);
+    let updated = &resp["result"]["configOptions"];
+    assert!(
+        updated.as_array().map(|a| a.iter().any(|o| o["id"] == "mode" && o["currentValue"] == "allow_all")).unwrap_or(false),
+        "set_config_option response must carry updated full state, got: {resp}"
+    );
+
+    // Неизвестная опция — честная ошибка со списком доступных.
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "session/set_config_option",
+        "params": { "sessionId": session_id, "configId": "turbo", "value": "x" }
+    }));
+    let (resp, _) = h.read_response(4);
+    assert!(resp["error"].is_object(), "unknown config option must error, got: {resp}");
+}
+
+#[test]
+fn golden_mid_turn_mode_switch_applies_from_next_tool_call() {
+    // Явная семантика протокола: смена режима mid-turn действует со СЛЕДУЮЩЕГО tool call.
+    // Волна из двух пишущих вызовов: первый спрашивает (ask), до ответа на permission
+    // переключаем режим в allow_all — второй вызов исполняется уже без вопроса.
+    let workspace = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([
+        { "tool_call_id": "tc-1", "name": "local_write", "arguments": { "path": "wave-created.txt", "content": "first" } },
+        { "tool_call_id": "tc-2", "name": "local_write", "arguments": { "path": "second.txt", "content": "second" } }
+    ]);
+    let port = spawn_wave_mock_with_calls(workspace.path(), calls);
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let mut permission_count = 0;
+    let mut mode_switch_sent = false;
+    let mut mode_switch_confirmed = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    let mut frames_read = 0;
+    let cwd = workspace.path().to_string_lossy().to_string();
+    let mut session_id = String::new();
+    let mut pending_permission: Option<serde_json::Value> = None;
+
+    send(initialize_frame_with_fs(1, false));
+    while frames_read < 140 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+
+        if frame["method"] == "session/request_permission" {
+            permission_count += 1;
+            if !mode_switch_sent {
+                // Mid-turn переключение: шлём set_mode ДО ответа на permission и ждём
+                // его подтверждения — детерминированный порядок записи в ячейку.
+                mode_switch_sent = true;
+                pending_permission = Some(frame["id"].clone());
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": 5, "method": "session/set_mode",
+                    "params": { "sessionId": session_id, "modeId": "allow_all" }
+                }));
+                continue;
+            }
+            // Permission для второго вызова — нарушение семантики: allow_all уже активен.
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": frame["id"],
+                "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(5) {
+            // Режим записан — теперь отвечаем на первый permission.
+            mode_switch_confirmed = true;
+            if let Some(perm_id) = pending_permission.take() {
+                send(serde_json::json!({
+                    "jsonrpc": "2.0", "id": perm_id,
+                    "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+                }));
+            }
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            sent_session = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": { "cwd": cwd, "mcpServers": [] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "выполни" }] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+            prompt_done = true;
+        }
+    }
+    let _ = child.kill();
+
+    assert!(prompt_done, "prompt must complete, frames={frames_read}");
+    assert!(mode_switch_confirmed, "mid-turn set_mode must be processed during wave");
+    assert_eq!(
+        permission_count, 1,
+        "exactly the first call must ask — second call executes under allow_all from mid-turn switch"
+    );
+    assert!(workspace.path().join("wave-created.txt").exists(), "first file written");
+    assert!(workspace.path().join("second.txt").exists(), "second file written without asking");
+}

@@ -47,6 +47,28 @@ impl LinnexAcpAgent {
         )
     }
 
+    /// Нотификация смены режима — IDE обновляет нативный индикатор режима.
+    async fn emit_mode_update(
+        &self,
+        session_id: &acp::SessionId,
+        mode: linnex_core::permission::PermissionMode,
+    ) -> Result<(), acp::Error> {
+        let (tx, rx) = oneshot::channel();
+        self.session_update_tx
+            .send((
+                acp::SessionNotification::new(
+                    session_id.clone(),
+                    acp::SessionUpdate::CurrentModeUpdate(acp::CurrentModeUpdate::new(
+                        mode.as_str(),
+                    )),
+                ),
+                tx,
+            ))
+            .map_err(|_| acp::Error::internal_error())?;
+        rx.await.map_err(|_| acp::Error::internal_error())?;
+        Ok(())
+    }
+
     /// Публикация чанка ответа в поток сессии; нарушение канала — internal error протокола.
     async fn emit_text(
         &self,
@@ -235,12 +257,82 @@ impl acp::Agent for LinnexAcpAgent {
                     flow_id: None,
                     context_id: None,
                     task_id: None,
-                    permission_mode: linnex_core::permission::PermissionMode::Ask,
+                    permission_mode: std::rc::Rc::new(std::cell::RefCell::new(
+                        linnex_core::permission::PermissionMode::Ask,
+                    )),
                 },
             );
         }
         log::info!("new_session: {session_id} cwd={:?}", args.cwd);
-        Ok(acp::NewSessionResponse::new(session_id))
+        // Режимы подтверждений платформы как нативные session modes протокола —
+        // прямая проекция PermissionMode ядра (parity с компаньоном 1:1).
+        // Рекламируются ОБОИМИ механизмами — legacy `modes` и v2 `configOptions`
+        // из одного резолвера: IDE любого поколения видит переключатель,
+        // записи обоих путей сходятся в одной ячейке режима сессии.
+        let spec = permission_mode_spec();
+        let modes = acp::SessionModeState::new(
+            "ask",
+            spec.iter()
+                .map(|(id, name, desc)| acp::SessionMode::new(*id, *name).description(*desc))
+                .collect::<Vec<_>>(),
+        );
+        Ok(acp::NewSessionResponse::new(session_id)
+            .modes(modes)
+            .config_options(vec![mode_config_option("ask")]))
+    }
+
+    async fn set_session_config_option(
+        &self,
+        args: acp::SetSessionConfigOptionRequest,
+    ) -> Result<acp::SetSessionConfigOptionResponse, acp::Error> {
+        // v2-путь переключения: config_id "mode" — тот же резолвер, что и set_session_mode.
+        let config_id = args.config_id.to_string();
+        if config_id != "mode" {
+            return Err(acp::Error::invalid_params().data(serde_json::json!({
+                "reason": format!("unknown config option: {config_id}"),
+                "available": ["mode"],
+            })));
+        }
+        let mode_id = args.value.to_string();
+        let mode = linnex_core::permission::PermissionMode::parse(&mode_id)
+            .map_err(|_| acp::Error::invalid_params().data(serde_json::json!({
+                "reason": format!("unknown mode: {mode_id}"),
+                "available": ["ask", "auto_edit", "allow_all"],
+            })))?;
+        let session_key = args.session_id.to_string();
+        let mut state = self.state.borrow_mut();
+        let Some(session) = state.sessions.get_mut(&session_key) else {
+            return Err(acp::Error::invalid_params().data(serde_json::json!({
+                "reason": format!("unknown session: {session_key}")
+            })));
+        };
+        *session.permission_mode.borrow_mut() = mode;
+        log::info!("set_session_config_option: {session_key} mode → {mode_id}");
+        Ok(acp::SetSessionConfigOptionResponse::new(vec![
+            mode_config_option(mode.as_str()),
+        ]))
+    }
+
+    async fn set_session_mode(
+        &self,
+        args: acp::SetSessionModeRequest,
+    ) -> Result<acp::SetSessionModeResponse, acp::Error> {
+        let mode_id = args.mode_id.to_string();
+        let mode = linnex_core::permission::PermissionMode::parse(&mode_id)
+            .map_err(|_| acp::Error::invalid_params().data(serde_json::json!({
+                "reason": format!("unknown mode: {mode_id}"),
+                "available": ["ask", "auto_edit", "allow_all"],
+            })))?;
+        let session_key = args.session_id.to_string();
+        let mut state = self.state.borrow_mut();
+        let Some(session) = state.sessions.get_mut(&session_key) else {
+            return Err(acp::Error::invalid_params().data(serde_json::json!({
+                "reason": format!("unknown session: {session_key}")
+            })));
+        };
+        *session.permission_mode.borrow_mut() = mode;
+        log::info!("set_session_mode: {session_key} → {mode_id}");
+        Ok(acp::SetSessionModeResponse::default())
     }
 
     async fn prompt(&self, args: acp::PromptRequest) -> Result<acp::PromptResponse, acp::Error> {
@@ -363,14 +455,18 @@ impl acp::Agent for LinnexAcpAgent {
             };
             if let Some(root) = jail_root {
                 if let Ok(jail) = linnex_core::WorkspaceJail::new(&root) {
-                    let mut mode = {
+                    let mode_cell = {
                         let state = self.state.borrow();
                         state
                             .sessions
                             .get(&session_key)
-                            .map(|s| s.permission_mode)
-                            .unwrap_or(linnex_core::permission::PermissionMode::Ask)
+                            .map(|s| s.permission_mode.clone())
                     };
+                    let Some(mode_cell) = mode_cell else {
+                        log::warn!("session vanished before wave loop: {session_key}");
+                        return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
+                    };
+                    let initial_mode = *mode_cell.borrow();
                     let device = crate::client_tools::device_name();
                     let mut executed_tasks = std::collections::HashSet::new();
                     for _wave in 0..32 {
@@ -383,7 +479,7 @@ impl acp::Agent for LinnexAcpAgent {
                             &client,
                             &args.session_id,
                             &jail,
-                            mode,
+                            mode_cell.clone(),
                             &ctx,
                             &device,
                             &executed_tasks,
@@ -391,8 +487,7 @@ impl acp::Agent for LinnexAcpAgent {
                         )
                         .await;
                         match wave {
-                            Ok(Some((results, wave_ctx, wave_task, new_mode))) => {
-                                mode = new_mode;
+                            Ok(Some((results, wave_ctx, wave_task))) => {
                                 executed_tasks.insert(wave_task.clone());
                                 // Стриминг-коммит: продолжение волны уходит в IDE вживую —
                                 // пользователь видит ответ агента после исполнения на его машине.
@@ -414,10 +509,12 @@ impl acp::Agent for LinnexAcpAgent {
                             }
                         }
                     }
-                    // Сохраняем режим сессии (allow_always переживает волны внутри turn'а).
-                    let mut state = self.state.borrow_mut();
-                    if let Some(session) = state.sessions.get_mut(&session_key) {
-                        session.permission_mode = mode;
+                    // allow_always-флип внутри волны писал прямо в ячейку — это и есть
+                    // живое состояние сессии. IDE узнаёт о внешнем (не ею инициированном)
+                    // изменении нативной current_mode_update нотификацией.
+                    let final_mode = *mode_cell.borrow();
+                    if final_mode != initial_mode {
+                        self.emit_mode_update(&args.session_id, final_mode).await?;
                     }
                 }
             }
@@ -456,4 +553,29 @@ impl acp::Agent for LinnexAcpAgent {
         log::info!("cancel session={:?}", args.session_id);
         Ok(())
     }
+}
+
+/// Спека режимов подтверждений — единственный источник для legacy modes и v2 configOptions.
+/// Порядок значим: от строгого к свободному, как в нативном переключателе IDE.
+/// v2 configOption «Режим подтверждений» с текущим значением — из той же спеки, что и modes.
+fn mode_config_option(current: &str) -> acp::SessionConfigOption {
+    acp::SessionConfigOption::new(
+        "mode",
+        "Режим подтверждений",
+        acp::SessionConfigKind::Select(acp::SessionConfigSelect::new(
+            current.to_string(),
+            permission_mode_spec()
+                .iter()
+                .map(|(id, name, _desc)| acp::SessionConfigSelectOption::new(*id, *name))
+                .collect::<Vec<_>>(),
+        )),
+    )
+}
+
+fn permission_mode_spec() -> [(&'static str, &'static str, &'static str); 3] {
+    [
+        ("ask", "Спрашивать", "Каждая пишущая операция требует подтверждения"),
+        ("auto_edit", "Авто-правки", "Файлы правятся без подтверждений, shell и удаление — спрашивают"),
+        ("allow_all", "Без подтверждений", "Все операции исполняются сразу до конца сессии"),
+    ]
 }

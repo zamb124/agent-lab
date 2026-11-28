@@ -102,17 +102,22 @@ pub async fn execute_wave(
     conn_slot: &ConnSlot,
     session_id: &acp::SessionId,
     jail: &WorkspaceJail,
-    mode: PermissionMode,
+    mode_cell: std::rc::Rc<std::cell::RefCell<PermissionMode>>,
     record: &ClientToolPendingRecord,
     caps: crate::ClientCaps,
-) -> (Vec<LocalToolResultWire>, PermissionMode, Vec<(String, String, bool)>) {
+) -> (Vec<LocalToolResultWire>, Vec<(String, String, bool)>) {
     let mut results = Vec::new();
-    let mut mode = mode;
     // (tool_call_id, title, executed) — для tool-call обновлений в IDE.
     let mut executed_report = Vec::new();
     for call in &record.calls {
         let title = tool_title(&call.name, &call.arguments);
-        let needs_confirmation = tool_requires_confirmation(&call.name, mode);
+        // Режим перечитывается на каждый вызов: переключение в IDE mid-turn
+        // (или allow_always на предыдущем вызове) действует со СЛЕДУЮЩЕГО tool call —
+        // явная семантика, идентичная лучшим реализациям протокола.
+        let needs_confirmation = {
+            let mode = *mode_cell.borrow();
+            tool_requires_confirmation(&call.name, mode)
+        };
         let decision = if !needs_confirmation {
             Decision::Execute
         } else {
@@ -131,7 +136,8 @@ pub async fn execute_wave(
         if matches!(decision, Decision::ExecuteAndRemember) {
             // Решение «всегда» запоминается на сессию — как в компаньоне (in-memory,
             // перезапуск сбрасывает); дальнейшие вызовы волны идут без подтверждений.
-            mode = PermissionMode::AllowAll;
+            // Запись прямо в ячейку сессии — эффект мгновенный и переживает волны turn'а.
+            *mode_cell.borrow_mut() = PermissionMode::AllowAll;
         }
         match decision {
             Decision::Execute | Decision::ExecuteAndRemember => {
@@ -169,7 +175,7 @@ pub async fn execute_wave(
             }
         }
     }
-    (results, mode, executed_report)
+    (results, executed_report)
 }
 
 /// Подхват одной припаркованной волны для сессии: find по context_id → claim →
@@ -180,12 +186,12 @@ pub async fn claim_and_execute_wave(
     client: &A2aClient,
     session_id: &acp::SessionId,
     jail: &WorkspaceJail,
-    mode: PermissionMode,
+    mode_cell: std::rc::Rc<std::cell::RefCell<PermissionMode>>,
     context_id: &str,
     device: &str,
     executed_tasks: &std::collections::HashSet<String>,
     caps: crate::ClientCaps,
-) -> Result<Option<(Vec<LocalToolResultWire>, String, String, PermissionMode)>, String> {
+) -> Result<Option<(Vec<LocalToolResultWire>, String, String)>, String> {
     let pending = client.client_tools_pending().await?;
     // Дедупликация: уже исполненная в этом turn'е волна не исполняется повторно
     // даже если серверный индекс аномально вернул её снова.
@@ -200,8 +206,9 @@ pub async fn claim_and_execute_wave(
         // Подхвачено другим устройством владельца (компаньон/веб) — честный no-op.
         return Ok(None);
     }
-    let (results, mode, _report) = execute_wave(conn_slot, session_id, jail, mode, &record, caps).await;
-    Ok(Some((results, record.context_id, record.task_id, mode)))
+    let (results, _report) =
+        execute_wave(conn_slot, session_id, jail, mode_cell, &record, caps).await;
+    Ok(Some((results, record.context_id, record.task_id)))
 }
 
 /// Имя устройства для claim-семантики: стабильное per-install, как у компаньона.

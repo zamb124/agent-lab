@@ -23,7 +23,10 @@ pub struct SessionState {
     pub context_id: Option<String>,
     pub task_id: Option<String>,
     /// Режим подтверждений сессии — разделяет семантику ядра с компаньоном.
-    pub permission_mode: linnex_core::permission::PermissionMode,
+    /// Разделяемая ячейка — single source of truth режима: set_session_mode из IDE,
+    /// wave-исполнение и allow_always-флип пишут и читают одну ячейку, поэтому
+    /// смена режима mid-turn применяется со следующего tool call (явная семантика протокола).
+    pub permission_mode: std::rc::Rc<std::cell::RefCell<linnex_core::permission::PermissionMode>>,
 }
 
 /// Зафиксированные возможности IDE-клиента из initialize — основа гибридного
