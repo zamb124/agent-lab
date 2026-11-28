@@ -631,7 +631,7 @@ impl acp::Agent for LinnexAcpAgent {
             state.host.clone()
         }
         .or_else(|| std::env::var("LINNEX_HOST").ok().filter(|v| !v.is_empty()))
-        .unwrap_or_else(|| "https://linnex.ru".to_string());
+        .unwrap_or_else(|| "https://linnex.io".to_string());
 
         let device = crate::client_tools::device_name();
         match linnex_core::terminal_login::terminal_login(

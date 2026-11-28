@@ -512,12 +512,84 @@ export const marketingDownloadStyles = css`
         color: var(--error);
     }
 
+    .marketing-download-title {
+        font-size: var(--text-3xl);
+        font-weight: var(--font-bold);
+        margin: 0 0 var(--space-3);
+        color: var(--text-primary);
+    }
+
+    .marketing-download-subtitle {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0 auto var(--space-8);
+        max-width: 40rem;
+    }
+
     .marketing-download-actions {
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
         gap: var(--space-3);
         margin-bottom: var(--space-6);
+    }
+
+    .marketing-download-other {
+        margin-bottom: var(--space-10);
+    }
+
+    .marketing-download-other-label {
+        display: block;
+        font-size: var(--text-sm);
+        color: var(--text-tertiary);
+        margin-bottom: var(--space-3);
+    }
+
+    .marketing-download-other-grid {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-2);
+    }
+
+    .marketing-download-other-grid .marketing-download-link--secondary {
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-sm);
+    }
+
+    .marketing-download-quickstart {
+        max-width: 34rem;
+        margin: 0 auto;
+        text-align: left;
+    }
+
+    .marketing-download-quickstart-title {
+        font-size: var(--text-lg);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+        text-align: center;
+    }
+
+    .marketing-download-quickstart-list {
+        margin: 0;
+        padding-left: var(--space-6);
+        color: var(--text-secondary);
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+    }
+
+    .marketing-download-quickstart-list li {
+        margin-bottom: var(--space-2);
+    }
+
+    .marketing-download-quickstart-list code {
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
+        background: var(--accent-subtle);
+        padding: 0 var(--space-1);
+        border-radius: var(--radius-sm);
     }
 
     .marketing-download-link {

@@ -74,7 +74,7 @@ fn resolve_host() -> String {
             return profile.host;
         }
     }
-    "https://linnex.ru".to_string()
+    "https://linnex.io".to_string()
 }
 
 async fn cmd_login() -> Result<(), String> {

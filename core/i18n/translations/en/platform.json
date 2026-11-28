@@ -787,7 +787,8 @@
     "theme_dark": "Dark theme",
     "theme_light": "Light theme",
     "user_button_title": "User menu",
-    "user_fallback": "Account"
+    "user_fallback": "Account",
+    "agent_download": "Download IDE agent"
   },
   "mobile_nav": {
     "aria": "Primary navigation",

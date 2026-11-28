@@ -787,7 +787,8 @@
     "theme_dark": "Тёмная тема",
     "theme_light": "Светлая тема",
     "user_button_title": "Меню пользователя",
-    "user_fallback": "Аккаунт"
+    "user_fallback": "Аккаунт",
+    "agent_download": "Скачать агента для IDE"
   },
   "mobile_nav": {
     "aria": "Основная навигация",

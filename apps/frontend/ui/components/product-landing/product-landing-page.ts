@@ -16,7 +16,13 @@ import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { AuthStatus } from '@platform/lib/events/reducers/auth.js';
 
-export type ProductLandingSection = 'hero' | 'gallery' | 'features' | 'steps' | 'benefits' | 'use-cases' | 'faq' | 'cta';
+export type ProductLandingSection = 'hero' | 'download' | 'gallery' | 'features' | 'steps' | 'benefits' | 'use-cases' | 'faq' | 'cta';
+
+/** Таргет скачивания десктопного продукта: ОС + архитектура, URL ассета релиза. */
+export interface ProductLandingDownloadTarget {
+    os: 'macos-arm64' | 'macos-x64' | 'windows-x64' | 'windows-arm64' | 'linux-x64' | 'linux-arm64';
+    url: string;
+}
 
 export interface ProductLandingHeroImage {
     kind: 'static' | 'locale';
@@ -39,6 +45,7 @@ export class ProductLandingPage extends PlatformPage {
     static productAccent: ProductLandingAccent = 'accent';
     static heroImage: ProductLandingHeroImage = { kind: 'static', value: '' };
     static galleryImages: ProductLandingGalleryImage[] = [];
+    static downloadTargets: ProductLandingDownloadTarget[] = [];
 
     static override styles: CSSResultGroup = [PlatformPage.styles, ...marketingProductPageStyles];
 
@@ -134,6 +141,65 @@ export class ProductLandingPage extends PlatformPage {
                     <platform-button variant="primary" @click=${this._handleProductCtaClick}>
                         ${this._t('cta_try')}
                     </platform-button>
+                </div>
+            </section>
+        `;
+    }
+
+    /** ОС пользователя из userAgent: для подсветки рекомендуемого таргета.
+     * macOS — архитектура не определяется из UA; современный парк — arm64 (Apple Silicon с 2020),
+     * поэтому macos-arm64 первичен, Intel остаётся видимым рядом. */
+    _detectUserOs(): string {
+        const ua = navigator.userAgent;
+        if (/Windows/i.test(ua)) {
+            return /ARM64/i.test(ua) ? 'windows-arm64' : 'windows-x64';
+        }
+        if (/Mac/i.test(ua)) {
+            return 'macos-arm64';
+        }
+        if (/Linux/i.test(ua)) {
+            return 'linux-x64';
+        }
+        return '';
+    }
+
+    _renderDownload() {
+        const targets = (this.constructor as typeof ProductLandingPage).downloadTargets;
+        if (targets.length === 0) {
+            throw new Error(`${this.tagName.toLowerCase()}: download section requires downloadTargets`);
+        }
+        const userOs = this._detectUserOs();
+        // Ноль фолбеков: нераспознанная ОС — честное отсутствие рекомендации,
+        // все таргеты равноправны в общей сетке, ничего не навязываем.
+        const primary = userOs ? targets.find((t) => t.os === userOs) : undefined;
+        const secondary = targets.filter((t) => t !== primary);
+        return html`
+            <section class="marketing-download" data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._t('dl_title')}>
+                <h2 class="marketing-download-title">${this._t('dl_title')}</h2>
+                <p class="marketing-download-subtitle">${this._t('dl_subtitle')}</p>
+                ${primary ? html`
+                    <div class="marketing-download-actions">
+                        <a class="marketing-download-link marketing-download-link--primary" href=${primary.url} download>
+                            ${this._t('dl_action')} — ${this._t(`dl_os_${primary.os}`)}
+                        </a>
+                    </div>
+                ` : html``}
+                <div class="marketing-download-other">
+                    <span class="marketing-download-other-label">${this._t('dl_other')}</span>
+                    <div class="marketing-download-other-grid">
+                        ${secondary.map((target) => html`
+                                <a class="marketing-download-link marketing-download-link--secondary" href=${target.url} download>
+                                    ${this._t(`dl_os_${target.os}`)}
+                                </a>
+                            `,
+                        )}
+                    </div>
+                </div>
+                <div class="marketing-download-quickstart">
+                    <h3 class="marketing-download-quickstart-title">${this._t('dl_quickstart_title')}</h3>
+                    <ol class="marketing-download-quickstart-list">
+                        ${[1, 2, 3].map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
+                    </ol>
                 </div>
             </section>
         `;
@@ -276,6 +342,8 @@ export class ProductLandingPage extends PlatformPage {
         switch (sectionKey) {
             case 'hero':
                 return this._renderHero();
+            case 'download':
+                return this._renderDownload();
             case 'gallery':
                 return this._renderGallery();
             case 'features':

@@ -238,6 +238,11 @@ export class PlatformUser extends PlatformElement {
         window.open(url, '_blank', 'noopener,noreferrer');
     }
 
+    _openAgentDownload(): void {
+        this._closeMenu();
+        window.location.href = '/products/agents';
+    }
+
     _openServicesHub(e: Event): void {
         e.stopPropagation();
         this._menuOpen = false;
@@ -392,6 +397,11 @@ export class PlatformUser extends PlatformElement {
                     <button class="menu-item" type="button" data-menu-action="apps" @click=${this._openServicesHub}>
                         <platform-icon class="menu-icon" name="apps" size="18"></platform-icon>
                         <span class="menu-item-label">${this.t('menu.apps')}</span>
+                    </button>
+
+                    <button class="menu-item menu-item-agent" type="button" data-menu-action="agent-download" @click=${this._openAgentDownload}>
+                        <platform-icon class="menu-icon" name="download" size="18"></platform-icon>
+                        <span class="menu-item-label">${this.t('menu.agent_download')}</span>
                     </button>
 
                     <div class="menu-divider"></div>
