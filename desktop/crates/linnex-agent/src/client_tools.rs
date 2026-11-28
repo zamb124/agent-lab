@@ -3,7 +3,7 @@
 //! обратно в durable runtime — полный цикл «руки агента на машине пользователя».
 
 use agent_client_protocol as acp;
-use linnex_core::dispatch::{self, LocalToolResultWire, CLIENT_TOOL_USER_REJECTED_CONTENT};
+use linnex_core::dispatch::{LocalToolResultWire, CLIENT_TOOL_USER_REJECTED_CONTENT};
 use linnex_core::permission::{tool_requires_confirmation, PermissionMode};
 use linnex_core::platform_client::{A2aClient, ClientToolPendingRecord};
 use linnex_core::WorkspaceJail;
@@ -104,6 +104,7 @@ pub async fn execute_wave(
     jail: &WorkspaceJail,
     mode: PermissionMode,
     record: &ClientToolPendingRecord,
+    caps: crate::ClientCaps,
 ) -> (Vec<LocalToolResultWire>, PermissionMode, Vec<(String, String, bool)>) {
     let mut results = Vec::new();
     let mut mode = mode;
@@ -134,7 +135,17 @@ pub async fn execute_wave(
         }
         match decision {
             Decision::Execute | Decision::ExecuteAndRemember => {
-                let out = dispatch::execute_one(jail, &call.name, &call.arguments);
+                // Гибрид: fs-операции нативно в IDE при capability, остальное — jail.
+                let conn = conn_slot.borrow().clone();
+                let out = crate::ide_exec::execute_one_hybrid(
+                    conn.as_deref(),
+                    session_id,
+                    caps,
+                    jail,
+                    &call.name,
+                    &call.arguments,
+                )
+                .await;
                 let (content, is_error) = match out {
                     Ok(text) => (text, false),
                     Err(err) => (err, true),
@@ -173,6 +184,7 @@ pub async fn claim_and_execute_wave(
     context_id: &str,
     device: &str,
     executed_tasks: &std::collections::HashSet<String>,
+    caps: crate::ClientCaps,
 ) -> Result<Option<(Vec<LocalToolResultWire>, String, String, PermissionMode)>, String> {
     let pending = client.client_tools_pending().await?;
     // Дедупликация: уже исполненная в этом turn'е волна не исполняется повторно
@@ -188,7 +200,7 @@ pub async fn claim_and_execute_wave(
         // Подхвачено другим устройством владельца (компаньон/веб) — честный no-op.
         return Ok(None);
     }
-    let (results, mode, _report) = execute_wave(conn_slot, session_id, jail, mode, &record).await;
+    let (results, mode, _report) = execute_wave(conn_slot, session_id, jail, mode, &record, caps).await;
     Ok(Some((results, record.context_id, record.task_id, mode)))
 }
 

@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod client_tools;
+pub mod ide_exec;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -25,6 +26,15 @@ pub struct SessionState {
     pub permission_mode: linnex_core::permission::PermissionMode,
 }
 
+/// Зафиксированные возможности IDE-клиента из initialize — основа гибридного
+/// исполнения: IDE с fs/terminal получает нативные diff и живой терминал.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClientCaps {
+    pub fs_read: bool,
+    pub fs_write: bool,
+    pub terminal: bool,
+}
+
 /// Разделяемое состояние агента между вызовами протокола.
 pub struct AgentState {
     pub sessions: HashMap<String, SessionState>,
@@ -34,6 +44,8 @@ pub struct AgentState {
     pub host: Option<String>,
     /// Кэш discovery агентов компании (flow_id выбранного по умолчанию).
     pub default_flow_id: Option<String>,
+    /// Capabilities клиента из initialize — фиксируются один раз на процесс.
+    pub client_caps: ClientCaps,
 }
 
 pub type SharedState = Rc<RefCell<AgentState>>;
@@ -45,6 +57,7 @@ pub fn new_shared_state() -> SharedState {
         api_key: None,
         host: None,
         default_flow_id: None,
+        client_caps: ClientCaps::default(),
     }))
 }
 

@@ -116,6 +116,14 @@ impl acp::Agent for LinnexAcpAgent {
         args: acp::InitializeRequest,
     ) -> Result<acp::InitializeResponse, acp::Error> {
         log::info!("initialize: client={:?}", args.client_info);
+        {
+            let mut state = self.state.borrow_mut();
+            state.client_caps = crate::ClientCaps {
+                fs_read: args.client_capabilities.fs.read_text_file,
+                fs_write: args.client_capabilities.fs.write_text_file,
+                terminal: args.client_capabilities.terminal,
+            };
+        }
         // Аутентификация: ключ платформы из общего с компаньоном keychain (ноль сложности)
         // либо terminal-auth — наполняется в фазе 2 мегаплана.
         // Приоритет: явная env-конфигурация (CI, headless Linux, golden-тесты),
@@ -369,6 +377,7 @@ impl acp::Agent for LinnexAcpAgent {
                         // ctx привязки мог обновиться в первичном стриме
                         let ctx = bound_ctx.borrow().clone().or(context_id.clone());
                         let Some(ctx) = ctx else { break };
+                        let caps = self.state.borrow().client_caps;
                         let wave = crate::client_tools::claim_and_execute_wave(
                             &self.conn_slot,
                             &client,
@@ -378,6 +387,7 @@ impl acp::Agent for LinnexAcpAgent {
                             &ctx,
                             &device,
                             &executed_tasks,
+                            caps,
                         )
                         .await;
                         match wave {

@@ -76,6 +76,12 @@ impl Drop for AcpHarness {
 }
 
 fn initialize_frame(id: u64) -> serde_json::Value {
+    initialize_frame_with_fs(id, true)
+}
+
+/// Клиент без fs capabilities — IDE уровня Vim/минимальных клиентов:
+/// единственный честный способ проверить jail fallback ветку гибрида.
+fn initialize_frame_with_fs(id: u64, fs_capable: bool) -> serde_json::Value {
     serde_json::json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -83,8 +89,8 @@ fn initialize_frame(id: u64) -> serde_json::Value {
         "params": {
             "protocolVersion": 1,
             "clientCapabilities": {
-                "fs": { "readTextFile": true, "writeTextFile": true },
-                "terminal": true
+                "fs": { "readTextFile": fs_capable, "writeTextFile": fs_capable },
+                "terminal": fs_capable
             },
             "clientInfo": { "name": "acp-golden-harness", "version": "0.1.0" }
         }
@@ -421,7 +427,8 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
     let cwd = workspace.path().to_string_lossy().to_string();
     let mut session_id = String::new();
 
-    send(initialize_frame(1));
+    // Клиент без fs capabilities: исполнение обязано уйти в jail ядра.
+    send(initialize_frame_with_fs(1, false));
     while frames_read < 120 && !prompt_done {
         let mut line = String::new();
         if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
@@ -479,3 +486,105 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
     );
     assert!(continuation_streamed, "wave continuation must stream into IDE");
 }
+
+/// Гибридное исполнение: когда IDE объявляет fs.write — local_write делегируется
+/// в редактор (нативные diff), а НЕ в jail. Harness исполняет роль файловой системы
+/// IDE: файл на диске появляться НЕ должен, но платформа получает успешный результат.
+#[test]
+fn golden_hybrid_write_delegates_to_ide_when_capable() {
+    let workspace = tempfile::tempdir().unwrap();
+    let port = spawn_wave_mock_platform(workspace.path());
+    let bin = env!("CARGO_BIN_EXE_linnex-agent");
+    let isolated_creds = std::env::temp_dir()
+        .join(format!("linnex-golden-no-creds-{}", std::process::id()))
+        .join("credentials.json");
+    let mut child = Command::new(bin)
+        .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
+        .env("LINNEX_API_KEY", "test-key")
+        .env("LINNEX_CREDENTIALS_FILE", isolated_creds.to_string_lossy().to_string())
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("linnex-agent must spawn");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |frame: serde_json::Value| {
+        let line = serde_json::to_string(&frame).unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+
+    use std::io::BufRead;
+    let cwd = workspace.path().to_string_lossy().to_string();
+    let mut ide_write_received = false;
+    let mut prompt_done = false;
+    let mut sent_session = false;
+    let mut sent_prompt = false;
+    let mut session_id = String::new();
+    let mut frames_read = 0;
+
+    send(initialize_frame(1));
+    while frames_read < 120 && !prompt_done {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        frames_read += 1;
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+
+        // Отвечаем как IDE на все клиентские запросы агента.
+        if frame["method"] == "session/request_permission" {
+            let id = frame["id"].clone();
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": id,
+                "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+            }));
+            continue;
+        }
+        if frame["method"] == "fs/write_text_file" {
+            ide_write_received = true;
+            // Контракт: путь абсолютный внутри workspace проекта, контент из вызова.
+            assert!(
+                frame["params"]["path"].as_str().unwrap_or("").contains("wave-created.txt"),
+                "IDE write must carry resolved workspace path: {frame}"
+            );
+            assert_eq!(frame["params"]["content"], "wave-executed");
+            let id = frame["id"].clone();
+            send(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            sent_session = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                "params": { "cwd": cwd, "mcpServers": [] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(2) && !sent_prompt {
+            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            sent_prompt = true;
+            send(serde_json::json!({
+                "jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                "params": { "sessionId": session_id, "prompt": [{ "type": "text", "text": "создай файл" }] }
+            }));
+            continue;
+        }
+        if frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
+            prompt_done = true;
+        }
+    }
+    let _ = child.kill();
+
+    assert!(prompt_done, "prompt must complete, frames={frames_read}");
+    assert!(ide_write_received, "write must be delegated to IDE when fs capability is on");
+    // Ключевой инвариант гибрида: исполнитель — IDE, jail файл НЕ создаёт.
+    assert!(
+        !workspace.path().join("wave-created.txt").exists(),
+        "jail must NOT write when IDE executes — single executor semantics"
+    );
+}
+
