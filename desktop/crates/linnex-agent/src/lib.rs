@@ -115,3 +115,4 @@ mod tests {
         assert_eq!(prompt_text(&blocks), "");
     }
 }
+pub mod install;

@@ -23,6 +23,7 @@ async fn main() -> acp::Result<()> {
         None => run_acp_stdio().await,
         Some("login") => exit_with(cmd_login().await),
         Some("logout") => exit_with(cmd_logout()),
+        Some("install") => exit_with(cmd_install()),
         Some("doctor") => exit_with(cmd_doctor().await),
         Some("--version") | Some("-V") => {
             println!("linnex-agent {}", env!("CARGO_PKG_VERSION"));
@@ -47,6 +48,7 @@ fn print_usage() {
         ИСПОЛЬЗОВАНИЕ:\n\
         \x20 linnex-agent            запуск агента (вызывается IDE, не человеком)\n\
         \x20 linnex-agent login      вход через браузер — один клик, ключ в системном хранилище\n\
+        \x20 linnex-agent install    регистрация агента в IDE (Zed) — идемпотентно, с бэкапом конфига\n\
         \x20 linnex-agent logout     удаление ключа устройства\n\
         \x20 linnex-agent doctor     диагностика подключения и окружения\n"
     );
@@ -75,6 +77,19 @@ fn resolve_host() -> String {
         }
     }
     "https://linnex.io".to_string()
+}
+
+/// Регистрация агента в IDE пользователя. Бинарь регистрирует сам себя:
+/// в конфигурацию попадает канонический путь текущего исполняемого файла.
+fn cmd_install() -> Result<(), String> {
+    let binary = std::env::current_exe()
+        .map_err(|e| format!("не удалось определить путь бинаря: {e}"))?
+        .display()
+        .to_string();
+    let msg = linnex_agent::install::install_zed(&binary).map_err(|e| e.to_string())?;
+    println!("{msg}");
+    println!("Перезапустите IDE — Linnex появится в панели агентов.");
+    Ok(())
 }
 
 async fn cmd_login() -> Result<(), String> {

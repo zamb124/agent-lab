@@ -18,11 +18,10 @@ Unpack the archive and run `linnex-agent login` in a terminal. A browser opens w
 
 ![Browser sign-in](ide-agent-first-run--02-02-login.png)
 
-## Step 3. The agent appears in the IDE
+## Step 3. One command — and the agent is in your IDE
 
-Open your editor's agent panel — Linnex is already there. In Zed it's the external agents panel on the right, in VS Code and Cursor — the chat provider list. Nothing to configure: editors find the agent automatically after sign-in.
+Run `linnex-agent install` — the agent registers itself in your editor settings: it carefully adds itself to the configuration without deleting anything, and backs up the settings file before writing. Restart the editor — Linnex appears in the agent panel. Automatic installation currently supports Zed; the download page shows a short guide for other editors.
 
-![Agent in Zed panel](ide-agent-first-run--03-03-agent-panel.png)
 
 ## Step 4. First task
 
