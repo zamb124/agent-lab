@@ -269,8 +269,10 @@ ROUTE_RULES: list[RouteRule] = [
 
     # Управление компаниями (пользователь авторизован, но ещё не выбрал компанию)
     RouteRule("/select-company", context_type="frontend", auth_required=True),
-    # Страница подтверждения подключения Linnex Desktop (deep-link handoff)
-    RouteRule("/desktop-auth", context_type="frontend", auth_required=True),
+    # Страница подтверждения подключения Linnex Desktop — публичная входная
+    # точка: JS сам проверяет авторизацию и открывает auth modal с returnPath,
+    # approve API остаётся защищённым (паттерн страницы /join)
+    RouteRule("/desktop-auth", auth_required=False, context_type="anonymous"),
     RouteRule("/api/companies/check-slug", context_type="api", auth_required=True),
     RouteRule("/api/companies/me", context_type="api", auth_required=True),
     RouteRule("/api/companies", context_type="api", auth_required=True),
