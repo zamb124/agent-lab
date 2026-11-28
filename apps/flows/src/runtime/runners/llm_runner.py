@@ -51,6 +51,7 @@ from apps.flows.src.runtime.agent_skill_runtime import (
 )
 from apps.flows.src.runtime.effective_llm_config import (
     EffectiveLLMConfig,
+    image_node_call,
     resolve_effective_llm_config_for_node,
     resolved_image_model,
 )
@@ -719,12 +720,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         context_id: str,
         task_id: str,
     ) -> None:
-        """Исполнение ``image_gen`` ноды: промпт + image-референсы ``state.files`` → file_ids.
+        """Исполнение image-ноды: промпт → file_ids.
 
-        Image-файлы из ``state.files`` идут референсами генерации; их наличие
-        включает режим редактирования (enhance), отсутствие — генерацию с нуля.
-        Результат — ``{"file_ids": [...]}`` в ``state.response``, FileRef'ы
-        дописываются в ``state.files``.
+        ``image_edit`` берёт image file_id из ``state.files`` референсами.
+        ``image_gen`` референсы не передаёт. Результат — ``{"file_ids": [...]}``
+        в ``state.response``, FileRef'ы дописываются в ``state.files``.
         """
         sid = self._source_node_id()
         system_prompt = await self._render_prompt(state)
@@ -750,7 +750,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             for ref in references
             if ref.file_id is not None and ref.file_id.strip() != ""
         )
-        if reference_ids:
+        if image_node_call(effective_llm.capability) == "edit":
             image_result = await client.edit(
                 ImageGenSpec(prompt=prompt, references=reference_ids),
                 resolved=resolved,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from core.ai.company_settings import (
@@ -158,6 +159,16 @@ def _fallback_models_billing_resource(
 
 
 _IMAGE_CAPABILITIES = frozenset({AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT})
+ImageNodeCall = Literal["generate", "edit"]
+
+
+def image_node_call(capability: AICapability) -> ImageNodeCall:
+    """Операция image-ноды. Файлы в state её не переключают."""
+    if capability == AICapability.IMAGE_GEN:
+        return "generate"
+    if capability == AICapability.IMAGE_EDIT:
+        return "edit"
+    raise ValueError(f"capability {capability.value} is not an image node call")
 
 
 def _image_node_names_a_model(base: NodeLLMConfig) -> bool:
@@ -338,6 +349,7 @@ def resolved_image_model(effective: EffectiveLLMConfig) -> ResolvedAIModel:
 __all__ = [
     "EffectiveLLMConfig",
     "llm_capability_from_node_config",
+    "image_node_call",
     "resolve_effective_llm_config_for_node",
     "resolved_image_model",
 ]

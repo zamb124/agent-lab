@@ -6,6 +6,7 @@ import hashlib
 
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
 from core.ai.llm_config import LLMCallConfig
+from core.types import JsonObject
 
 
 def candidate_key(candidate: LLMCallConfig) -> str:
@@ -24,12 +25,26 @@ def candidate_capability_metadata_is_strict(candidate: LLMCallConfig) -> bool:
     )
 
 
+def request_requires_image_output(extra_body: JsonObject | None) -> bool:
+    """True, когда вызов просит картинку через extra_body.modalities."""
+    if extra_body is None or "modalities" not in extra_body:
+        return False
+    modalities = extra_body["modalities"]
+    if not isinstance(modalities, list):
+        raise ValueError("llm extra_body.modalities must be a list")
+    for item in modalities:
+        if not isinstance(item, str):
+            raise ValueError("llm extra_body.modalities items must be strings")
+    return "image" in modalities
+
+
 def candidate_supports_request(
     candidate: LLMCallConfig,
     *,
     has_files: bool,
     has_tools: bool,
     has_response_format: bool,
+    requires_image_output: bool,
 ) -> bool:
     # Пустые metadata означают "unknown" для explicit-моделей. Verified free-pool
     # записи являются результатом provider discovery, поэтому отсутствие capability
@@ -64,10 +79,18 @@ def candidate_supports_request(
         )
     ):
         return False
+    if requires_image_output:
+        if "image" not in candidate.output_modalities and (
+            candidate.output_modalities
+            or candidate.source == PLATFORM_PAID_FALLBACK_SOURCE
+            or strict_metadata
+        ):
+            return False
     return True
 
 
 __all__ = [
     "candidate_key",
     "candidate_supports_request",
+    "request_requires_image_output",
 ]

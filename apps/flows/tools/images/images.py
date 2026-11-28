@@ -171,8 +171,8 @@ async def images_generate(
 @tool(
     name="images_edit",
     description=(
-        "Edit or generate images from a prompt plus reference images via "
-        "universal image API (AICapability.IMAGE_GEN). references[] items are "
+        "Edit images from a prompt plus reference images via "
+        "universal image API (AICapability.IMAGE_EDIT). references[] items are "
         "{file_id} or {file_id, page} — a PDF page is rasterized to an image "
         "first. Cropping and instruction edits are prompt-driven; there is no "
         "bbox. Returns files[]={file_id, url, content_type, original_name} "

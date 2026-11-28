@@ -11,7 +11,10 @@ from a2a.types import Message, Part, Role
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import LLMCapability, NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
+from apps.flows.src.runtime.effective_llm_config import (
+    image_node_call,
+    resolve_effective_llm_config_for_node,
+)
 from core.ai.adapters.openai_compatible import google_image_model_seeds
 from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, CompanyLLMOverride
 from core.ai.company_settings.platform_defaults import (
@@ -44,10 +47,17 @@ _NAME_ROOTS = (
     _REPO / "core",
     _REPO / "conf.json",
     _REPO / "conf.local.json",
+    _REPO / "conf.local.json.example",
     _REPO / "deploy" / "helm" / "agent-lab" / "files" / "app-conf.json",
     _REPO / ".cursor" / "rules",
+    _REPO / "tests" / "core" / "ai" / "fixtures" / "scoring" / "catalog_google.json",
 )
-_FORBIDDEN_NAME_PARTS = ("nano_banana", "NanoBanana", "nano banana", "nanobanana")
+_FORBIDDEN_NAME_PARTS = (
+    "nano_banana",
+    "nanobanana",
+    "nano-banana",
+    "nano banana",
+)
 
 
 def test_require_image_gen_enabled_names_the_caller() -> None:
@@ -440,6 +450,13 @@ def test_google_adapter_owns_image_model_seeds() -> None:
         _ = google_image_model_seeds("google", object())
     with pytest.raises(ValueError, match="llm.google.image_models entries must be non-empty"):
         _ = google_image_model_seeds("google", GoogleLLMProviderConfig(image_models=[" "]))
+
+
+def test_image_node_call_follows_capability() -> None:
+    assert image_node_call(AICapability.IMAGE_GEN) == "generate"
+    assert image_node_call(AICapability.IMAGE_EDIT) == "edit"
+    with pytest.raises(ValueError, match="capability llm_chat is not an image node call"):
+        _ = image_node_call(AICapability.LLM_CHAT)
 
 
 def test_platform_sources_do_not_name_nano_banana() -> None:

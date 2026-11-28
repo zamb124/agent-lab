@@ -880,22 +880,15 @@ export const editorResource = createAsyncOp({
                 throw new Error('flows/editor: flow_id required');
             }
             const nextFlowId = loadedFlowId;
+            const resolvedLayout = resolveEditorLayout(nextBranchData, nextFlowId, null);
             // Повторная загрузка того же flow (дублирующийся item_loaded,
             // refresh после save) не должна сбрасывать открытые панели и выбор.
             const isSameFlow = s.flowId === nextFlowId;
-            // Dirty-guard: повторная загрузка того же flow (push/refetch ресурса)
-            // не имеет права затирать несохранённые локальные правки — серверные
-            // данные в этот момент всегда старше локальных. Без этого guard любой
-            // item_loaded уничтожал весь ввод пользователя в редакторе.
-            const preserveLocalEdits = isSameFlow && s.isDirty === true
-                && _isPlainObject(s.branchData);
-            const effectiveBranchData = preserveLocalEdits ? s.branchData : nextBranchData;
-            const resolvedLayout = resolveEditorLayout(effectiveBranchData, nextFlowId, null);
-            const nextNodes = _isPlainObject(effectiveBranchData) && _isPlainObject(effectiveBranchData.nodes)
-                ? effectiveBranchData.nodes
+            const nextNodes = _isPlainObject(nextBranchData) && _isPlainObject(nextBranchData.nodes)
+                ? nextBranchData.nodes
                 : {};
-            const nextResources = _isPlainObject(effectiveBranchData) && _isPlainObject(effectiveBranchData.resources)
-                ? effectiveBranchData.resources
+            const nextResources = _isPlainObject(nextBranchData) && _isPlainObject(nextBranchData.resources)
+                ? nextBranchData.resources
                 : {};
             const keptOpenIds = isSameFlow
                 ? (Array.isArray(s.openNodePanelIds) ? s.openNodePanelIds : []).filter((id) => id in nextNodes)
@@ -913,19 +906,19 @@ export const editorResource = createAsyncOp({
                 ...state,
                 flowId: nextFlowId,
                 flowConfig: flow,
-                branchData: effectiveBranchData,
+                branchData: nextBranchData,
                 currentBranchId: requestedBranchId,
-                inheritedNodeIds: preserveLocalEdits ? s.inheritedNodeIds : effective.inheritedNodeIds,
-                inheritedEdgeKeys: preserveLocalEdits ? s.inheritedEdgeKeys : effective.inheritedEdgeKeys,
+                inheritedNodeIds: effective.inheritedNodeIds,
+                inheritedEdgeKeys: effective.inheritedEdgeKeys,
                 previewExecutionState: p.previewExecutionState && typeof p.previewExecutionState === 'object' ? p.previewExecutionState : null,
                 dataflow: null,
                 dataflowObservations: {},
                 agentExecutionRunning: false,
-                isDirty: preserveLocalEdits ? true : loadLayoutDirty,
-                historyStack: preserveLocalEdits && Array.isArray(s.historyStack) ? s.historyStack : [],
-                historyPosition: preserveLocalEdits && typeof s.historyPosition === 'number' ? s.historyPosition : -1,
-                canUndo: preserveLocalEdits ? s.canUndo === true : false,
-                canRedo: preserveLocalEdits ? s.canRedo === true : false,
+                isDirty: loadLayoutDirty,
+                historyStack: [],
+                historyPosition: -1,
+                canUndo: false,
+                canRedo: false,
                 runningNodeIds: [],
                 completedNodeIds: [],
                 runningEdgeIndices: [],
@@ -939,7 +932,7 @@ export const editorResource = createAsyncOp({
                 runTrace: EMPTY_RUN_TRACE,
                 startWireRunState: null,
                 endWireRunStateByNodeId: EMPTY_END_WIRE_STATE,
-                entryNodeId: preserveLocalEdits ? s.entryNodeId : effective.entryNodeId,
+                entryNodeId: effective.entryNodeId,
                 multiSelection: keptMultiSelection,
                 stickyNotes,
                 pendingNodeToolId: isSameFlow && keptSelectedNodeId ? s.pendingNodeToolId : null,
@@ -952,7 +945,7 @@ export const editorResource = createAsyncOp({
                     ? EDITOR_LAYOUT_AGENT
                     : EDITOR_LAYOUT_CANVAS,
             };
-            return applyEditorLayoutToState(loaded, resolvedLayout, effectiveBranchData);
+            return applyEditorLayoutToState(loaded, resolvedLayout, nextBranchData);
         }
 
         if (t === 'flows/editor/branch_set') {

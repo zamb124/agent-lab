@@ -351,13 +351,21 @@ def test_candidate_supports_request_vision_and_json():
     )
     assert (
         candidate_supports_request(
-            text_only, has_files=True, has_tools=False, has_response_format=False
+            text_only,
+            has_files=True,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=False,
         )
         is False
     )
     assert (
         candidate_supports_request(
-            vision, has_files=True, has_tools=False, has_response_format=False
+            vision,
+            has_files=True,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=False,
         )
         is True
     )
@@ -367,6 +375,7 @@ def test_candidate_supports_request_vision_and_json():
             has_files=True,
             has_tools=False,
             has_response_format=False,
+            requires_image_output=False,
         )
         is False
     )
@@ -376,24 +385,110 @@ def test_candidate_supports_request_vision_and_json():
             has_files=False,
             has_tools=False,
             has_response_format=False,
+            requires_image_output=False,
         )
         is True
     )
     assert (
         candidate_supports_request(
-            text_only, has_files=False, has_tools=False, has_response_format=True
+            text_only,
+            has_files=False,
+            has_tools=False,
+            has_response_format=True,
+            requires_image_output=False,
         )
         is False
     )
     assert (
         candidate_supports_request(
-            json_schema, has_files=False, has_tools=False, has_response_format=True
+            json_schema,
+            has_files=False,
+            has_tools=False,
+            has_response_format=True,
+            requires_image_output=False,
         )
         is True
     )
     assert (
         candidate_supports_request(
-            structured, has_files=False, has_tools=False, has_response_format=True
+            structured,
+            has_files=False,
+            has_tools=False,
+            has_response_format=True,
+            requires_image_output=False,
+        )
+        is True
+    )
+
+
+def test_candidate_image_output_keeps_image_models() -> None:
+    from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
+    from core.ai.llm_config import LLMCallConfig
+    from core.clients.llm.candidates import (
+        candidate_supports_request,
+        request_requires_image_output,
+    )
+
+    text_only = LLMCallConfig(
+        provider="groq",
+        model="text-only",
+        source=PLATFORM_FREE_MODEL_SOURCE,
+        output_modalities=frozenset({"text"}),
+        capability_metadata_verified=True,
+    )
+    image_model = text_only.model_copy(
+        update={"output_modalities": frozenset({"text", "image"})}
+    )
+    paid_fallback = LLMCallConfig(
+        provider="openrouter",
+        model="qwen/qwen-2.5-7b-instruct",
+        source=PLATFORM_PAID_FALLBACK_SOURCE,
+    )
+    explicit = LLMCallConfig(provider="openrouter", model="vendor/image")
+    assert request_requires_image_output(None) is False
+    assert request_requires_image_output({"modalities": ["image", "text"]}) is True
+    assert request_requires_image_output({"modalities": ["text"]}) is False
+    with pytest.raises(ValueError, match="llm extra_body.modalities must be a list"):
+        _ = request_requires_image_output({"modalities": "image"})
+    with pytest.raises(ValueError, match="llm extra_body.modalities items must be strings"):
+        _ = request_requires_image_output({"modalities": ["image", 1]})
+    assert (
+        candidate_supports_request(
+            text_only,
+            has_files=False,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=True,
+        )
+        is False
+    )
+    assert (
+        candidate_supports_request(
+            image_model,
+            has_files=False,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=True,
+        )
+        is True
+    )
+    assert (
+        candidate_supports_request(
+            paid_fallback,
+            has_files=False,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=True,
+        )
+        is False
+    )
+    assert (
+        candidate_supports_request(
+            explicit,
+            has_files=False,
+            has_tools=False,
+            has_response_format=False,
+            requires_image_output=True,
         )
         is True
     )

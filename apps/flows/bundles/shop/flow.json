@@ -82,11 +82,11 @@
     },
     "enhance_photo": {
       "name": "Enhance product photo",
-      "description": "Улучшение фотографии блюда/товара для витрины. Вход: image-файл в state.files (референс, режим редактирования), variables.product_name (опц.). Выход: {\"file_ids\": [file_id]}.",
+      "description": "Улучшение фотографии блюда/товара для витрины. Вход: image-файл в state.files (референс image_edit), variables.product_name (опц.). Выход: {\"file_ids\": [file_id]}.",
       "nodes": {
         "main": {
           "prompt": "prompts/enhance_photo.md",
-          "llm_capability": "image_gen",
+          "llm_capability": "image_edit",
           "llm": {
             "model": "auto",
             "provider": "linnex_llm"

@@ -43,6 +43,9 @@ from core.clients.llm.candidates import (
 from core.clients.llm.candidates import (
     candidate_supports_request as _candidate_supports_request,
 )
+from core.clients.llm.candidates import (
+    request_requires_image_output as _request_requires_image_output,
+)
 from core.clients.llm.context_layer import (
     LLMContextInput,
     PreparedLLMContextMessages,
@@ -274,6 +277,7 @@ class LLMClient:
         openai_messages: list[JsonObject],
         tools: list[JsonObject] | None,
         response_format: JsonObject | None,
+        extra_body: JsonObject | None,
         model_override: str | None = None,
         paid_fallback_allowed: bool | None = None,
     ) -> list[LLMCallConfig]:
@@ -319,6 +323,7 @@ class LLMClient:
         has_files = _messages_have_non_text_parts(openai_messages)
         has_tools = bool(tools)
         has_response_format = bool(response_format)
+        requires_image_output = _request_requires_image_output(extra_body)
         cooldown_left = await self._cooldowns.ttl_map(candidates)
         filtered_candidates: list[LLMCallConfig] = []
         seen_candidate_keys: set[str] = set()
@@ -341,6 +346,7 @@ class LLMClient:
                 has_files=has_files,
                 has_tools=has_tools,
                 has_response_format=has_response_format,
+                requires_image_output=requires_image_output,
             ):
                 logger.info(
                     "llm.candidate_skipped_capability",
@@ -349,6 +355,7 @@ class LLMClient:
                     has_files=has_files,
                     has_tools=has_tools,
                     has_response_format=has_response_format,
+                    requires_image_output=requires_image_output,
                 )
                 continue
             filtered_candidates.append(candidate)
@@ -376,7 +383,7 @@ class LLMClient:
         if self.platform_default_free_pool and candidates:
             raise RuntimeError(
                 "LLM default free-pool: no available models compatible with request parameters "
-                + "(tools/response_format/files) and not in cooldown; paid fallback "
+                + "(tools/response_format/files/image output) and not in cooldown; paid fallback "
                 + "is unavailable or also incompatible"
             )
         if (
@@ -462,6 +469,7 @@ class LLMClient:
             openai_messages=base_openai_messages,
             tools=tools,
             response_format=response_format,
+            extra_body=extra_body,
             model_override=model,
             paid_fallback_allowed=paid_fallback,
         )
@@ -720,6 +728,7 @@ class LLMClient:
             openai_messages=base_openai_messages,
             tools=None,
             response_format={"type": "json_object"} if json_output else None,
+            extra_body=extra_body,
             paid_fallback_allowed=paid_fallback,
         )
         prepared_context = await prepare_messages_for_context_layer(
