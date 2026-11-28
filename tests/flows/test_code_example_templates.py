@@ -41,6 +41,11 @@ CURATED_EXAMPLE_IDS = (
     "llm-complete",
     "text-summarize",
     "channel-notify-user",
+    "tables-sql-report",
+    "data-validate-order",
+    "csv-sales-etl",
+    "http-pagination",
+    "http-retry-backoff",
 )
 
 
@@ -388,4 +393,265 @@ async def test_channel_notify_example_executes(
     )
     assert output_state.get("queued") is True, (
         f"{language}: сообщение не встало в очередь — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_tables_sql_report_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Tables-пример: DataTable создаётся, строки вставляются, SQL-агрегация возвращает revenue."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "tables-sql-report"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    # return dict ноды — результат tables.query — мержится в state напрямую.
+    assert output_state.get("row_count") == 2, (
+        f"{language}: ожидались 2 агрегированные строки — {str(output_state)[:400]}"
+    )
+    rows = output_state.get("rows")
+    assert isinstance(rows, list) and len(rows) == 2, (
+        f"{language}: rows не список из 2 — {str(rows)[:300]}"
+    )
+    first = rows[0]
+    assert isinstance(first, list) and first[0] == "Pro", (
+        f"{language}: первая строка агрегации должна быть Pro (revenue 9950) — {str(first)[:200]}"
+    )
+    revenue = first[1]
+    assert isinstance(revenue, (int, float)) and abs(float(revenue) - 9950.0) < 0.01, (
+        f"{language}: revenue Pro != 9950 — {str(revenue)[:100]}"
+    )
+    assert output_state.get("sales_table_file_id"), (
+        f"{language}: file_id таблицы не сохранён в state — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_validate_order_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Validate-пример: валидный заказ считает total, невалидный возвращает ошибку без падения."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-validate-order"
+    )
+    valid_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert valid_state.get("valid") is True, (
+        f"{language}: демо-заказ должен быть валиден — {str(valid_state)[:400]}"
+    )
+    total = valid_state.get("total")
+    assert isinstance(total, (int, float)) and abs(float(total) - 10970.0) < 0.01, (
+        f"{language}: total != 10970 — {str(total)[:100]}"
+    )
+    assert valid_state.get("positions") == 2, (
+        f"{language}: positions != 2 — {str(valid_state)[:300]}"
+    )
+
+    invalid_state = await _execute_example(
+        flows_client_http,
+        auth_headers_system,
+        template,
+        args={"order": {"customer": "", "items": []}},
+    )
+    assert invalid_state.get("valid") is False, (
+        f"{language}: пустой заказ обязан быть невалиден — {str(invalid_state)[:400]}"
+    )
+    assert invalid_state.get("first_error") or invalid_state.get("error_count"), (
+        f"{language}: нет структурированной ошибки — {str(invalid_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_csv_sales_etl_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """CSV-пример: демо-набор агрегируется по категориям, markdown-отчёт создаётся в файлах."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "csv-sales-etl"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("rows") == 4, (
+        f"{language}: ожидались 4 строки csv — {str(output_state)[:400]}"
+    )
+    ranking = output_state.get("ranking")
+    assert isinstance(ranking, list) and len(ranking) == 2, (
+        f"{language}: ranking не список из 2 категорий — {str(ranking)[:300]}"
+    )
+    first = require_json_object(ranking[0], "ranking[0]")
+    assert first.get("category") == "veg" and first.get("qty") == 9, (
+        f"{language}: первая категория должна быть veg=9 — {str(first)[:200]}"
+    )
+    second = require_json_object(ranking[1], "ranking[1]")
+    assert second.get("category") == "fruit" and second.get("qty") == 5, (
+        f"{language}: вторая категория должна быть fruit=5 — {str(second)[:200]}"
+    )
+    assert output_state.get("report_file_id"), (
+        f"{language}: report_file_id не записан — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_http_pagination_example_executes(
+    sandbox_services: dict[str, str],
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Pagination-пример: обходит 3 страницы testing-endpoint и собирает все 7 элементов."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "http-pagination"
+    )
+    paginated_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-paginated"
+    output_state = await _execute_example(
+        flows_client_http,
+        auth_headers_system,
+        template,
+        args={"url": paginated_url},
+    )
+    assert output_state.get("count") == 7, (
+        f"{language}: должно собраться 7 элементов со всех страниц — {str(output_state)[:400]}"
+    )
+    assert output_state.get("pages") == 3, (
+        f"{language}: 7 элементов по 3 на страницу — 3 страницы — {str(output_state)[:300]}"
+    )
+    assert output_state.get("items_collected") == 7, (
+        f"{language}: state.items_collected не записан — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_http_retry_backoff_example_executes(
+    sandbox_services: dict[str, str],
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Retry-пример: flaky-endpoint падает на попытках 1-2, успех ровно на 3-й."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "http-retry-backoff"
+    )
+    flaky_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-flaky"
+    output_state = await _execute_example(
+        flows_client_http,
+        auth_headers_system,
+        template,
+        args={"url": flaky_url},
+    )
+    assert output_state.get("attempts") == 3, (
+        f"{language}: успех должен быть ровно на 3-й попытке — {str(output_state)[:400]}"
+    )
+    data = require_json_object(output_state.get("data"), "output_state.data")
+    assert data.get("ok") is True, (
+        f"{language}: flaky-endpoint не вернул ok — {str(data)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_group_aggregate_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Группировка: демо-продажи агрегируются по регионам — msk лидирует (320 за 2 сделки)."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-group-aggregate"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("groups") == 3, (
+        f"{language}: ожидались 3 группы — {str(output_state)[:400]}"
+    )
+    ranking = output_state.get("ranking")
+    assert isinstance(ranking, list) and len(ranking) == 3, (
+        f"{language}: ranking не список из 3 — {str(ranking)[:300]}"
+    )
+    first = require_json_object(ranking[0], "ranking[0]")
+    assert first.get("region") == "msk", (
+        f"{language}: лидер должен быть msk — {str(first)[:200]}"
+    )
+    assert abs(float(first.get("total") or 0) - 320.0) < 0.01, (
+        f"{language}: total msk должен быть 320 — {str(first)[:200]}"
+    )
+    assert first.get("count") == 2, (
+        f"{language}: count msk должен быть 2 — {str(first)[:200]}"
+    )
+    assert abs(float(first.get("average") or 0) - 160.0) < 0.01, (
+        f"{language}: average msk должен быть 160 — {str(first)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_dedupe_merge_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Слияние: 3 уникальных контакта, конфликт ann@ решается в пользу primary."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-dedupe-merge"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("unique") == 3, (
+        f"{language}: ожидались 3 уникальных — {str(output_state)[:400]}"
+    )
+    assert output_state.get("conflicts") == 1, (
+        f"{language}: ожидался 1 конфликт — {str(output_state)[:300]}"
+    )
+    assert output_state.get("primary") == 2 and output_state.get("secondary_added") == 1, (
+        f"{language}: статистика мержа неверна — {str(output_state)[:300]}"
+    )
+    contacts = output_state.get("contacts")
+    assert isinstance(contacts, list), f"{language}: contacts не список — {str(contacts)[:200]}"
+    ann = next(
+        (require_json_object(item, "contact") for item in contacts
+         if require_json_object(item, "contact").get("email") == "ann@example.com"),
+        None,
+    )
+    assert ann is not None, f"{language}: ann@ не найден — {str(contacts)[:300]}"
+    assert ann.get("name") == "Ann Primary", (
+        f"{language}: конфликт должен решиться в пользу primary — {str(ann)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_markdown_report_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Markdown-отчёт: таблица из 3 метрик рендерится с трендами."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-markdown-report"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    markdown = output_state.get("markdown")
+    assert isinstance(markdown, str) and len(markdown) > 0, (
+        f"{language}: markdown пуст — {str(output_state)[:400]}"
+    )
+    assert markdown.startswith("# Отчёт по метрикам"), (
+        f"{language}: нет заголовка — {markdown[:200]}"
+    )
+    assert "| Метрика | Значение | Тренд |" in markdown, (
+        f"{language}: нет шапки таблицы — {markdown[:300]}"
+    )
+    assert "Выручка" in markdown and "▲ +12.4%" in markdown, (
+        f"{language}: нет строки выручки с трендом — {markdown[:400]}"
+    )
+    assert output_state.get("metrics") == 3, (
+        f"{language}: ожидались 3 метрики — {str(output_state)[:300]}"
+    )
+    assert output_state.get("positive") == 2, (
+        f"{language}: ожидались 2 позитивных тренда — {str(output_state)[:300]}"
     )

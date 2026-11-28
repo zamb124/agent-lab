@@ -16,7 +16,7 @@ from core.capabilities import (
 )
 from core.clients.service_client import ServiceClientError
 from core.types import JsonObject
-from core.websocket import WsCommandError, raise_not_found
+from core.websocket import WsCommandError, raise_invalid, raise_not_found, raise_upstream
 
 router = APIRouter(prefix="/capabilities", tags=["capabilities"])
 
@@ -106,3 +106,47 @@ async def post_testing_echo(payload: JsonObject) -> JsonObject:
     if not is_testing():
         raise_not_found(ValueError("testing echo endpoint is not available outside the testing environment"))
     return {"method": "POST", "echo": payload}
+
+
+_TESTING_PAGINATED_ITEMS: list[JsonObject] = [
+    {"id": index, "name": f"item-{index}", "price": index * 100.0} for index in range(1, 8)
+]
+
+
+@router.get("/testing-paginated")
+async def get_testing_paginated(page: int = 1, per_page: int = 3) -> JsonObject:
+    """Pagination-positive target тестового контура: детерминированный набор из 7 items.
+
+    Примеры библиотеки с пагинацией не могут целиться во внешний интернет (в тестах
+    недоступен, SSRF пропускает только origin gateway): endpoint отдаёт страницы
+    с has_more — ровно контракт типичного внешнего API. В production — not_found.
+    """
+    if not is_testing():
+        raise_not_found(ValueError("testing endpoint is not available outside the testing environment"))
+    if page < 1 or not 1 <= per_page <= 100:
+        raise_invalid(ValueError("page must be >= 1 and per_page in 1..100"))
+    start = (page - 1) * per_page
+    chunk = _TESTING_PAGINATED_ITEMS[start:start + per_page]
+    return {
+        "items": chunk,
+        "page": page,
+        "per_page": per_page,
+        "total": len(_TESTING_PAGINATED_ITEMS),
+        "has_more": start + per_page < len(_TESTING_PAGINATED_ITEMS),
+    }
+
+
+@router.get("/testing-flaky")
+async def get_testing_flaky(attempt: int = 1) -> JsonObject:
+    """Flaky-positive target тестового контура: 500 пока attempt < 3, успех с третьей попытки.
+
+    Номер попытки клиент передаёт явно — endpoint без состояния, но retry-пример
+    библиотеки исполняет реальный цикл повторов: первая и вторая попытки падают,
+    третья успешна, и ответ фиксирует число попыток для assertion'а теста.
+    В production — not_found.
+    """
+    if not is_testing():
+        raise_not_found(ValueError("testing endpoint is not available outside the testing environment"))
+    if attempt < 3:
+        raise_upstream(ValueError(f"simulated transient failure on attempt {attempt}"))
+    return {"ok": True, "attempt": attempt, "message": "recovered on attempt 3"}

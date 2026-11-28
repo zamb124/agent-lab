@@ -147,6 +147,14 @@ CATEGORY_META: dict[str, JsonObject] = {
         "title": "Файлы",
         "description": "Создание и чтение persisted-файлов платформы из кода ноды.",
     },
+    "data": {
+        "title": "Данные и ETL",
+        "description": "Валидация, разбор и трансформация данных: CSV, JSON, контракты входа.",
+    },
+    "tables": {
+        "title": "Таблицы и SQL",
+        "description": "DataTable — SQLite внутри платформы: создание таблиц, строки, SQL-запросы.",
+    },
     "state": {
         "title": "State и данные",
         "description": "Общее состояние графа: накопление, трансформация, обмен между нодами.",
@@ -1146,6 +1154,1646 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_TABLES_SQL_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# SQL-аналитика в DataTable: SQLite-таблица внутри платформы,
+# вставка строк и агрегирующий запрос одной нодой.
+# session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async def run(args, state):
+    session_id = state.get("session_id") or ""
+    flow_id = session_id.split(":", 1)[0]
+    created = await tables.create(
+        original_name="sales-report.sqlite",
+        scope="flow_session",
+        flow_id=flow_id,
+        session_id=session_id,
+        tables=[{
+            "name": "sales",
+            "columns": [
+                {"name": "product", "column_type": "text"},
+                {"name": "price", "column_type": "real"},
+                {"name": "qty", "column_type": "integer"},
+            ],
+        }],
+    )
+    file_id = created["file_id"]
+    await tables.insert(file_id=file_id, table_name="sales", rows=[
+        {"product": "Pro", "price": 1990.0, "qty": 3},
+        {"product": "Team", "price": 4990.0, "qty": 1},
+        {"product": "Pro", "price": 1990.0, "qty": 2},
+    ])
+    result = await tables.query(
+        file_id=file_id,
+        sql="SELECT product, SUM(price * qty) AS revenue FROM sales GROUP BY product ORDER BY revenue DESC",
+    )
+    state["sales_table_file_id"] = file_id
+    return result
+""",
+    "javascript": """// SQL-аналитика в DataTable: SQLite-таблица внутри платформы,
+// вставка строк и агрегирующий запрос одной нодой.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args, state) {
+  const sessionId = state.session_id || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "sales-report.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "sales",
+      columns: [
+        { name: "product", column_type: "text" },
+        { name: "price", column_type: "real" },
+        { name: "qty", column_type: "integer" },
+      ],
+    }],
+  });
+  const fileId = created.file_id;
+  await tables.insert({
+    file_id: fileId,
+    table_name: "sales",
+    rows: [
+      { product: "Pro", price: 1990.0, qty: 3 },
+      { product: "Team", price: 4990.0, qty: 1 },
+      { product: "Pro", price: 1990.0, qty: 2 },
+    ],
+  });
+  const result = await tables.query({
+    file_id: fileId,
+    sql: "SELECT product, SUM(price * qty) AS revenue FROM sales GROUP BY product ORDER BY revenue DESC",
+  });
+  state.sales_table_file_id = fileId;
+  return result;
+}
+""",
+    "typescript": """// SQL-аналитика в DataTable: SQLite-таблица внутри платформы,
+// вставка строк и агрегирующий запрос одной нодой.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const sessionId = (state.session_id as string) || "";
+  const flowId = sessionId.split(":")[0];
+  const created = await tables.create({
+    original_name: "sales-report.sqlite",
+    scope: "flow_session",
+    flow_id: flowId,
+    session_id: sessionId,
+    tables: [{
+      name: "sales",
+      columns: [
+        { name: "product", column_type: "text" },
+        { name: "price", column_type: "real" },
+        { name: "qty", column_type: "integer" },
+      ],
+    }],
+  });
+  const fileId = (created as { file_id?: string }).file_id;
+  await tables.insert({
+    file_id: fileId,
+    table_name: "sales",
+    rows: [
+      { product: "Pro", price: 1990.0, qty: 3 },
+      { product: "Team", price: 4990.0, qty: 1 },
+      { product: "Pro", price: 1990.0, qty: 2 },
+    ],
+  });
+  const result = await tables.query({
+    file_id: fileId,
+    sql: "SELECT product, SUM(price * qty) AS revenue FROM sales GROUP BY product ORDER BY revenue DESC",
+  });
+  state.sales_table_file_id = fileId;
+  return result;
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "strings"
+)
+
+// SQL-аналитика в DataTable: SQLite-таблица внутри платформы.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+func run(args map[string]any, state map[string]any) (any, error) {
+    sessionId, _ := state["session_id"].(string)
+    flowId := sessionId
+    if idx := strings.Index(sessionId, ":"); idx >= 0 {
+        flowId = sessionId[:idx]
+    }
+    created, err := tables.Create(map[string]any{
+        "original_name": "sales-report.sqlite",
+        "scope":         "flow_session",
+        "flow_id":       flowId,
+        "session_id":    sessionId,
+        "tables": []any{
+            map[string]any{
+                "name": "sales",
+                "columns": []any{
+                    map[string]any{"name": "product", "column_type": "text"},
+                    map[string]any{"name": "price", "column_type": "real"},
+                    map[string]any{"name": "qty", "column_type": "integer"},
+                },
+            },
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, ok := created.(map[string]any)
+    if !ok {
+        return nil, fmt.Errorf("unexpected response type %T", created)
+    }
+    fileId, _ := createdObj["file_id"].(string)
+    _, err = tables.Insert(map[string]any{
+        "file_id":    fileId,
+        "table_name": "sales",
+        "rows": []any{
+            map[string]any{"product": "Pro", "price": 1990.0, "qty": 3},
+            map[string]any{"product": "Team", "price": 4990.0, "qty": 1},
+            map[string]any{"product": "Pro", "price": 1990.0, "qty": 2},
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+    result, err := tables.Query(map[string]any{
+        "file_id": fileId,
+        "sql":     "SELECT product, SUM(price * qty) AS revenue FROM sales GROUP BY product ORDER BY revenue DESC",
+    })
+    if err != nil {
+        return nil, err
+    }
+    state["sales_table_file_id"] = fileId
+    return result, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// SQL-аналитика в DataTable: SQLite-таблица внутри платформы.
+// session_id в state всегда в формате flow_id:context_id (контракт платформы).
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var sessionId = state.TryGetValue("session_id", out var rawSession) && rawSession is string s ? s : "";
+    var flowId = sessionId.Contains(":") ? sessionId.Split(':', 2)[0] : sessionId;
+    var created = (Dictionary<string, object?>)(await tables.Create(new Dictionary<string, object?> {
+        ["original_name"] = "sales-report.sqlite",
+        ["scope"] = "flow_session",
+        ["flow_id"] = flowId,
+        ["session_id"] = sessionId,
+        ["tables"] = new List<object?> {
+            new Dictionary<string, object?> {
+                ["name"] = "sales",
+                ["columns"] = new List<object?> {
+                    new Dictionary<string, object?> { ["name"] = "product", ["column_type"] = "text" },
+                    new Dictionary<string, object?> { ["name"] = "price", ["column_type"] = "real" },
+                    new Dictionary<string, object?> { ["name"] = "qty", ["column_type"] = "integer" },
+                },
+            },
+        },
+    }))!;
+    var fileId = created["file_id"] as string;
+    await tables.Insert(new Dictionary<string, object?> {
+        ["file_id"] = fileId,
+        ["table_name"] = "sales",
+        ["rows"] = new List<object?> {
+            new Dictionary<string, object?> { ["product"] = "Pro", ["price"] = 1990.0, ["qty"] = 3 },
+            new Dictionary<string, object?> { ["product"] = "Team", ["price"] = 4990.0, ["qty"] = 1 },
+            new Dictionary<string, object?> { ["product"] = "Pro", ["price"] = 1990.0, ["qty"] = 2 },
+        },
+    });
+    var result = await tables.Query(new Dictionary<string, object?> {
+        ["file_id"] = fileId,
+        ["sql"] = "SELECT product, SUM(price * qty) AS revenue FROM sales GROUP BY product ORDER BY revenue DESC",
+    });
+    state["sales_table_file_id"] = fileId;
+    return result;
+}
+""",
+}
+
+_DATA_VALIDATE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Валидация входящего заказа через pydantic: невалидные данные
+# возвращают структурированный ответ вместо падения ноды.
+# TypeAdapter(list[OrderItem]) вычисляется сразу — в отличие от lazy-аннотаций
+# вложенных моделей, которые sandbox не резолвит (компиляция с future annotations).
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+
+
+class OrderItem(BaseModel):
+    sku: str = Field(min_length=1)
+    qty: int = Field(gt=0)
+    price: float = Field(ge=0)
+
+
+_ITEMS_ADAPTER = TypeAdapter(list[OrderItem])
+
+
+async def run(args, state):
+    raw = args.get("order") or {
+        "customer": "ООО Ромашка",
+        "items": [
+            {"sku": "pro-monthly", "qty": 3, "price": 1990.0},
+            {"sku": "support", "qty": 1, "price": 5000.0},
+        ],
+    }
+    customer = raw.get("customer") if isinstance(raw, dict) else None
+    if not isinstance(customer, str) or not customer.strip():
+        return {"valid": False, "first_error": "customer: non-empty string required"}
+    items_raw = raw.get("items") if isinstance(raw, dict) else None
+    if not isinstance(items_raw, list) or len(items_raw) == 0:
+        return {"valid": False, "first_error": "items: non-empty array required"}
+    try:
+        items = _ITEMS_ADAPTER.validate_python(items_raw)
+    except ValidationError as exc:
+        first = exc.errors()[0] if exc.errors() else {}
+        return {
+            "valid": False,
+            "error_count": exc.error_count(),
+            "first_error": str(first.get("msg", "invalid")),
+        }
+    total = round(sum(item.qty * item.price for item in items), 2)
+    state["last_order_total"] = total
+    return {
+        "valid": True,
+        "customer": customer,
+        "total": total,
+        "positions": len(items),
+    }
+""",
+    "javascript": """// Валидация входящего заказа через zod: невалидные данные
+// возвращают структурированный ответ вместо падения ноды.
+import { z } from 'zod';
+
+const OrderItem = z.object({
+  sku: z.string().min(1),
+  qty: z.number().int(),
+  price: z.number(),
+});
+const Order = z.object({
+  customer: z.string().min(1),
+  items: z.array(OrderItem).min(1),
+});
+
+async function run(args, state) {
+  const raw = args.order || {
+    customer: "ООО Ромашка",
+    items: [
+      { sku: "pro-monthly", qty: 3, price: 1990.0 },
+      { sku: "support", qty: 1, price: 5000.0 },
+    ],
+  };
+  const parsed = Order.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues;
+    return {
+      valid: false,
+      error_count: issues.length,
+      first_error: issues.length > 0 ? issues[0].message : "invalid",
+    };
+  }
+  const total = parsed.data.items.reduce((sum, item) => sum + item.qty * item.price, 0);
+  state.last_order_total = total;
+  return { valid: true, customer: parsed.data.customer, total, positions: parsed.data.items.length };
+}
+""",
+    "typescript": """// Валидация входящего заказа через zod: невалидные данные
+// возвращают структурированный ответ вместо падения ноды.
+import { z } from 'zod';
+
+const OrderItem = z.object({
+  sku: z.string().min(1),
+  qty: z.number().int(),
+  price: z.number(),
+});
+const Order = z.object({
+  customer: z.string().min(1),
+  items: z.array(OrderItem).min(1),
+});
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const raw = (args.order as object) || {
+    customer: "ООО Ромашка",
+    items: [
+      { sku: "pro-monthly", qty: 3, price: 1990.0 },
+      { sku: "support", qty: 1, price: 5000.0 },
+    ],
+  };
+  const parsed = Order.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues;
+    return {
+      valid: false,
+      error_count: issues.length,
+      first_error: issues.length > 0 ? issues[0].message : "invalid",
+    };
+  }
+  const total = parsed.data.items.reduce((sum, item) => sum + item.qty * item.price, 0);
+  state.last_order_total = total;
+  return { valid: true, customer: parsed.data.customer, total, positions: parsed.data.items.length };
+}
+""",
+    "go": """package main
+
+import "fmt"
+
+// Валидация входящего заказа: ручная проверка контракта,
+// структурированный ответ вместо падения ноды.
+func run(args map[string]any, state map[string]any) (any, error) {
+    asFloat := func(v any) (float64, bool) {
+        switch n := v.(type) {
+        case float64:
+            return n, true
+        case int:
+            return float64(n), true
+        case int64:
+            return float64(n), true
+        }
+        return 0, false
+    }
+    invalid := func(msg string) (any, error) {
+        return map[string]any{"valid": false, "first_error": msg}, nil
+    }
+    raw, ok := args["order"].(map[string]any)
+    if !ok {
+        raw = map[string]any{
+            "customer": "ООО Ромашка",
+            "items": []any{
+                map[string]any{"sku": "pro-monthly", "qty": 3, "price": 1990.0},
+                map[string]any{"sku": "support", "qty": 1, "price": 5000.0},
+            },
+        }
+    }
+    customer, ok := raw["customer"].(string)
+    if !ok || customer == "" {
+        return invalid("customer: non-empty string required")
+    }
+    items, ok := raw["items"].([]any)
+    if !ok || len(items) == 0 {
+        return invalid("items: non-empty array required")
+    }
+    total := 0.0
+    for i, entry := range items {
+        item, ok := entry.(map[string]any)
+        if !ok {
+            return invalid(fmt.Sprintf("items[%d]: object required", i))
+        }
+        if _, okSku := item["sku"].(string); !okSku {
+            return invalid(fmt.Sprintf("items[%d].sku: string required", i))
+        }
+        qty, okQty := asFloat(item["qty"])
+        price, okPrice := asFloat(item["price"])
+        if !okQty || !okPrice {
+            return invalid(fmt.Sprintf("items[%d]: qty and price must be numbers", i))
+        }
+        total += qty * price
+    }
+    state["last_order_total"] = total
+    return map[string]any{"valid": true, "customer": customer, "total": total, "positions": len(items)}, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Валидация входящего заказа: проверка контракта вручную,
+// структурированный ответ вместо падения ноды.
+// runner нормализует JSON в CLR-типы: объекты — Dictionary, массивы — List.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    static double? AsDouble(object? v)
+    {
+        if (v is int i) return i;
+        if (v is long l) return l;
+        if (v is double d) return d;
+        if (v is float f) return f;
+        return null;
+    }
+
+    Dictionary<string, object?> Invalid(string msg)
+    {
+        return new Dictionary<string, object?> { ["valid"] = false, ["first_error"] = msg };
+    }
+
+    if (!args.TryGetValue("order", out var rawObj) || rawObj is not Dictionary<string, object?> raw)
+    {
+        raw = new Dictionary<string, object?> {
+            ["customer"] = "ООО Ромашка",
+            ["items"] = new List<object?> {
+                new Dictionary<string, object?> { ["sku"] = "pro-monthly", ["qty"] = 3, ["price"] = 1990.0 },
+                new Dictionary<string, object?> { ["sku"] = "support", ["qty"] = 1, ["price"] = 5000.0 },
+            },
+        };
+    }
+    if (!raw.TryGetValue("customer", out var customerObj) || customerObj is not string customer || customer.Length == 0)
+    {
+        return Invalid("customer: non-empty string required");
+    }
+    if (!raw.TryGetValue("items", out var itemsObj) || itemsObj is not List<object?> items || items.Count == 0)
+    {
+        return Invalid("items: non-empty array required");
+    }
+    double total = 0.0;
+    for (var i = 0; i < items.Count; i++)
+    {
+        if (items[i] is not Dictionary<string, object?> item)
+        {
+            return Invalid($"items[{i}]: object required");
+        }
+        if (!item.TryGetValue("sku", out var skuObj) || skuObj is not string)
+        {
+            return Invalid($"items[{i}].sku: string required");
+        }
+        var qty = item.TryGetValue("qty", out var qtyObj) ? AsDouble(qtyObj) : null;
+        var price = item.TryGetValue("price", out var priceObj) ? AsDouble(priceObj) : null;
+        if (qty is null || price is null)
+        {
+            return Invalid($"items[{i}]: qty and price must be numbers");
+        }
+        total += qty.Value * price.Value;
+    }
+    state["last_order_total"] = total;
+    return new Dictionary<string, object?> {
+        ["valid"] = true,
+        ["customer"] = customer,
+        ["total"] = total,
+        ["positions"] = items.Count,
+    };
+}
+""",
+}
+
+_CSV_ETL_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# CSV-ETL: разбор csv-текста, агрегация по категориям и markdown-отчёт
+# в файловом хранилище — полный цикл подготовки данных одной нодой.
+import csv
+import io
+
+
+async def run(args, state):
+    csv_text = args.get("csv_text") or (
+        "category,product,qty\\nfruit,apple,3\\nveg,carrot,5\\nfruit,banana,2\\nveg,potato,4\\n"
+    )
+    reader = csv.DictReader(io.StringIO(csv_text))
+    totals: dict[str, int] = {}
+    rows = 0
+    for row in reader:
+        category = (row.get("category") or "unknown").strip() or "unknown"
+        try:
+            qty = int((row.get("qty") or "0").strip())
+        except ValueError:
+            qty = 0
+        totals[category] = totals.get(category, 0) + qty
+        rows += 1
+    ranking = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    lines = [f"| {category} | {qty} |" for category, qty in ranking]
+    report = "# CSV-сводка\\n\\n| Категория | Количество |\\n| --- | --- |\\n" + "\\n".join(lines) + "\\n"
+    created = await files.create(content=report, original_name="csv-summary.md", content_mode="markdown")
+    state["csv_report_file_id"] = created["file_id"]
+    return {
+        "rows": rows,
+        "ranking": [{"category": category, "qty": qty} for category, qty in ranking],
+        "report_file_id": created["file_id"],
+    }
+""",
+    "javascript": """// CSV-ETL: разбор csv-текста, агрегация по категориям и markdown-отчёт
+// в файловом хранилище — полный цикл подготовки данных одной нодой.
+import { parse } from 'csv-parse/sync';
+
+async function run(args, state) {
+  const csvText = args.csv_text || "category,product,qty\\nfruit,apple,3\\nveg,carrot,5\\nfruit,banana,2\\nveg,potato,4\\n";
+  const records = parse(csvText, { columns: true, skip_empty_lines: true, trim: true });
+  const totals = new Map();
+  let rows = 0;
+  for (const record of records) {
+    const category = (record.category || "unknown").trim() || "unknown";
+    const qty = parseInt((record.qty || "0").trim(), 10) || 0;
+    totals.set(category, (totals.get(category) || 0) + qty);
+    rows += 1;
+  }
+  const ranking = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  const reportLines = ranking.map(([cat, qty]) => `| ${cat} | ${qty} |`);
+  const report = "# CSV-сводка\\n\\n| Категория | Количество |\\n| --- | --- |\\n" + reportLines.join("\\n") + "\\n";
+  const created = await files.create({ content: report, original_name: "csv-summary.md", content_mode: "markdown" });
+  state.csv_report_file_id = created.file_id;
+  return {
+    rows,
+    ranking: ranking.map(([category, qty]) => ({ category, qty })),
+    report_file_id: created.file_id,
+  };
+}
+""",
+    "typescript": """// CSV-ETL: разбор csv-текста, агрегация по категориям и markdown-отчёт
+// в файловом хранилище — полный цикл подготовки данных одной нодой.
+import { parse } from 'csv-parse/sync';
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const csvText = (args.csv_text as string) || "category,product,qty\\nfruit,apple,3\\nveg,carrot,5\\nfruit,banana,2\\nveg,potato,4\\n";
+  const records = parse(csvText, { columns: true, skip_empty_lines: true, trim: true }) as Array<Record<string, string>>;
+  const totals = new Map<string, number>();
+  let rows = 0;
+  for (const record of records) {
+    const category = (record.category || "unknown").trim() || "unknown";
+    const qty = parseInt((record.qty || "0").trim(), 10) || 0;
+    totals.set(category, (totals.get(category) || 0) + qty);
+    rows += 1;
+  }
+  const ranking = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+  const reportLines = ranking.map(([cat, qty]) => `| ${cat} | ${qty} |`);
+  const report = "# CSV-сводка\\n\\n| Категория | Количество |\\n| --- | --- |\\n" + reportLines.join("\\n") + "\\n";
+  const created = await files.create({ content: report, original_name: "csv-summary.md", content_mode: "markdown" });
+  state.csv_report_file_id = (created as { file_id?: string }).file_id;
+  return {
+    rows,
+    ranking: ranking.map(([category, qty]) => ({ category, qty })),
+    report_file_id: (created as { file_id?: string }).file_id,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/csv"
+    "fmt"
+    "sort"
+    "strconv"
+    "strings"
+)
+
+// CSV-ETL: разбор csv-текста, агрегация по категориям и markdown-отчёт.
+func run(args map[string]any, state map[string]any) (any, error) {
+    csvText, _ := args["csv_text"].(string)
+    if csvText == "" {
+        csvText = "category,product,qty\\nfruit,apple,3\\nveg,carrot,5\\nfruit,banana,2\\nveg,potato,4\\n"
+    }
+    reader := csv.NewReader(strings.NewReader(csvText))
+    records, err := reader.ReadAll()
+    if err != nil {
+        return nil, fmt.Errorf("csv parse: %w", err)
+    }
+    totals := map[string]int{}
+    rows := 0
+    for i, record := range records {
+        if i == 0 || len(record) < 3 {
+            continue
+        }
+        category := strings.TrimSpace(record[0])
+        if category == "" {
+            category = "unknown"
+        }
+        qty, _ := strconv.Atoi(strings.TrimSpace(record[2]))
+        totals[category] += qty
+        rows++
+    }
+    type entry struct {
+        Category string
+        Qty      int
+    }
+    ranking := []entry{}
+    for cat, qty := range totals {
+        ranking = append(ranking, entry{cat, qty})
+    }
+    sort.Slice(ranking, func(i, j int) bool { return ranking[i].Qty > ranking[j].Qty })
+    reportLines := []string{}
+    rankingOut := []any{}
+    for _, e := range ranking {
+        reportLines = append(reportLines, fmt.Sprintf("| %s | %d |", e.Category, e.Qty))
+        rankingOut = append(rankingOut, map[string]any{"category": e.Category, "qty": e.Qty})
+    }
+    report := "# CSV-сводка\\n\\n| Категория | Количество |\\n| --- | --- |\\n" + strings.Join(reportLines, "\\n") + "\\n"
+    created, err := files.Create(map[string]any{
+        "content":       report,
+        "original_name": "csv-summary.md",
+        "content_mode":  "markdown",
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, ok := created.(map[string]any)
+    if !ok {
+        return nil, fmt.Errorf("unexpected response type %T", created)
+    }
+    state["csv_report_file_id"] = createdObj["file_id"]
+    return map[string]any{"rows": rows, "ranking": rankingOut, "report_file_id": createdObj["file_id"]}, nil
+}
+""",
+    "csharp": """using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// CSV-ETL: разбор csv-текста, агрегация по категориям и markdown-отчёт.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var csvText = args.TryGetValue("csv_text", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "category,product,qty\\nfruit,apple,3\\nveg,carrot,5\\nfruit,banana,2\\nveg,potato,4\\n";
+    var lines = csvText.Trim().Split('\\n');
+    var totals = new Dictionary<string, int>();
+    var rows = 0;
+    foreach (var line in lines.Skip(1))
+    {
+        var cells = line.Split(',');
+        if (cells.Length < 3) continue;
+        var category = cells[0].Trim();
+        if (category.Length == 0) category = "unknown";
+        if (!int.TryParse(cells[2].Trim(), out var qty)) qty = 0;
+        totals[category] = totals.GetValueOrDefault(category, 0) + qty;
+        rows++;
+    }
+    var ranking = totals.OrderByDescending(kv => kv.Value).ToList();
+    var report = "# CSV-сводка\\n\\n| Категория | Количество |\\n| --- | --- |\\n"
+        + string.Join("\\n", ranking.Select(kv => $"| {kv.Key} | {kv.Value} |")) + "\\n";
+    var created = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?> {
+        ["content"] = report,
+        ["original_name"] = "csv-summary.md",
+        ["content_mode"] = "markdown",
+    }))!;
+    state["csv_report_file_id"] = created["file_id"];
+    return new Dictionary<string, object?> {
+        ["rows"] = rows,
+        ["ranking"] = ranking.Select(kv => new Dictionary<string, object?> { ["category"] = kv.Key, ["qty"] = kv.Value }).ToList(),
+        ["report_file_id"] = created["file_id"],
+    };
+}
+""",
+}
+
+
+_HTTP_PAGINATION_CODE: dict[CapabilityLanguage, str] = {
+    "python": """import json
+
+# Пагинация внешнего API: обход всех страниц с накоплением элементов.
+# Паттерн для каталогов, выгрузок и синхронизаций — limit защищает от бесконечного цикла.
+async def run(args, state):
+    base_url = args.get("url") or "https://api.example.com/items"
+    collected = []
+    page = 1
+    while True:
+        response = await http.get(url=f"{base_url}?page={page}&per_page=3", timeout_seconds=10)
+        if response["status_code"] != 200:
+            raise ValueError(f"pagination stopped on page {page}: HTTP {response['status_code']}")
+        body = json.loads(response["body_text"])
+        collected.extend(body.get("items") or [])
+        if not body.get("has_more"):
+            break
+        page += 1
+        if page > 100:
+            raise ValueError("pagination safety limit: more than 100 pages")
+    state["items_collected"] = len(collected)
+    return {"count": len(collected), "pages": page, "items": collected}
+""",
+    "javascript": """// Пагинация внешнего API: обход всех страниц с накоплением элементов.
+async function run(args, state) {
+  const baseUrl = args.url || "https://api.example.com/items";
+  const collected = [];
+  let page = 1;
+  while (true) {
+    const response = await http.get({ url: `${baseUrl}?page=${page}&per_page=3`, timeout_seconds: 10 });
+    if (response.status_code !== 200) {
+      throw new Error(`pagination stopped on page ${page}: HTTP ${response.status_code}`);
+    }
+    const body = JSON.parse(response.body_text || "{}");
+    collected.push(...(body.items || []));
+    if (!body.has_more) break;
+    page += 1;
+    if (page > 100) throw new Error("pagination safety limit: more than 100 pages");
+  }
+  state.items_collected = collected.length;
+  return { count: collected.length, pages: page, items: collected };
+}
+""",
+    "typescript": """// Пагинация внешнего API: обход всех страниц с накоплением элементов.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const baseUrl = (args.url as string) || "https://api.example.com/items";
+  const collected: unknown[] = [];
+  let page = 1;
+  while (true) {
+    const response = await http.get({ url: `${baseUrl}?page=${page}&per_page=3`, timeout_seconds: 10 });
+    if ((response as { status_code?: number }).status_code !== 200) {
+      throw new Error(`pagination stopped on page ${page}: HTTP ${(response as { status_code?: number }).status_code}`);
+    }
+    const body = JSON.parse((response as { body_text?: string }).body_text || "{}");
+    collected.push(...(body.items || []));
+    if (!body.has_more) break;
+    page += 1;
+    if (page > 100) throw new Error("pagination safety limit: more than 100 pages");
+  }
+  state.items_collected = collected.length;
+  return { count: collected.length, pages: page, items: collected };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/json"
+    "fmt"
+)
+
+// Пагинация внешнего API: обход всех страниц с накоплением элементов.
+func run(args map[string]any, state map[string]any) (any, error) {
+    baseUrl, _ := args["url"].(string)
+    if baseUrl == "" {
+        baseUrl = "https://api.example.com/items"
+    }
+    collected := []any{}
+    page := 1
+    for {
+        response, err := http.Get(map[string]any{
+            "url":             fmt.Sprintf("%s?page=%d&per_page=3", baseUrl, page),
+            "timeout_seconds": 10,
+        })
+        if err != nil {
+            return nil, err
+        }
+        obj, ok := response.(map[string]any)
+        if !ok {
+            return nil, fmt.Errorf("unexpected response type %T", response)
+        }
+        if fmt.Sprint(obj["status_code"]) != "200" {
+            return nil, fmt.Errorf("pagination stopped on page %d: HTTP %v", page, obj["status_code"])
+        }
+        bodyText, _ := obj["body_text"].(string)
+        var body map[string]any
+        if err := json.Unmarshal([]byte(bodyText), &body); err != nil {
+            return nil, err
+        }
+        if items, ok := body["items"].([]any); ok {
+            collected = append(collected, items...)
+        }
+        hasMore, _ := body["has_more"].(bool)
+        if !hasMore {
+            break
+        }
+        page++
+        if page > 100 {
+            return nil, fmt.Errorf("pagination safety limit: more than 100 pages")
+        }
+    }
+    state["items_collected"] = len(collected)
+    return map[string]any{"count": len(collected), "pages": page, "items": collected}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+// Пагинация внешнего API: обход всех страниц с накоплением элементов.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var baseUrl = args.TryGetValue("url", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "https://api.example.com/items";
+    var collected = new List<object?>();
+    var page = 1;
+    while (true)
+    {
+        var response = (Dictionary<string, object?>)(await http.Get(new Dictionary<string, object?> {
+            ["url"] = $"{baseUrl}?page={page}&per_page=3",
+            ["timeout_seconds"] = 10,
+        }))!;
+        var status = Convert.ToInt32(response["status_code"]);
+        if (status != 200)
+        {
+            throw new InvalidOperationException($"pagination stopped on page {page}: HTTP {status}");
+        }
+        var body = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            response["body_text"]?.ToString() ?? "{}"
+        ) ?? new Dictionary<string, object?>();
+        if (body.TryGetValue("items", out var itemsObj) && itemsObj is JsonElement itemsEl && itemsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in itemsEl.EnumerateArray())
+            {
+                collected.Add(item);
+            }
+        }
+        if (!body.TryGetValue("has_more", out var moreObj) || moreObj is not JsonElement moreEl || moreEl.ValueKind != JsonValueKind.True)
+        {
+            break;
+        }
+        page++;
+        if (page > 100)
+        {
+            throw new InvalidOperationException("pagination safety limit: more than 100 pages");
+        }
+    }
+    state["items_collected"] = collected.Count;
+    return new Dictionary<string, object?> { ["count"] = collected.Count, ["pages"] = page, ["items"] = collected };
+}
+""",
+}
+
+_HTTP_RETRY_CODE: dict[CapabilityLanguage, str] = {
+    "python": """import asyncio
+import json
+
+# Retry с backoff: повторные попытки при transient-сбоях внешнего API.
+async def run(args, state):
+    base_url = args.get("url") or "https://api.example.com/unstable"
+    max_attempts = 5
+    last_error = "unknown"
+    for attempt in range(1, max_attempts + 1):
+        response = await http.get(url=f"{base_url}?attempt={attempt}", timeout_seconds=10)
+        if response["status_code"] == 200:
+            data = json.loads(response["body_text"])
+            state["retry_attempts_used"] = attempt
+            return {"attempts": attempt, "data": data}
+        last_error = f"HTTP {response['status_code']}"
+        await asyncio.sleep(min(0.1 * attempt, 1.0))
+    raise ValueError(f"all {max_attempts} attempts failed: {last_error}")
+""",
+    "javascript": """// Retry с backoff: повторные попытки при transient-сбоях внешнего API.
+async function run(args, state) {
+  const baseUrl = args.url || "https://api.example.com/unstable";
+  const maxAttempts = 5;
+  let lastError = "unknown";
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const response = await http.get({ url: `${baseUrl}?attempt=${attempt}`, timeout_seconds: 10 });
+    if (response.status_code === 200) {
+      const data = JSON.parse(response.body_text || "{}");
+      state.retry_attempts_used = attempt;
+      return { attempts: attempt, data };
+    }
+    lastError = `HTTP ${response.status_code}`;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(100 * attempt, 1000)));
+  }
+  throw new Error(`all ${maxAttempts} attempts failed: ${lastError}`);
+}
+""",
+    "typescript": """// Retry с backoff: повторные попытки при transient-сбоях внешнего API.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const baseUrl = (args.url as string) || "https://api.example.com/unstable";
+  const maxAttempts = 5;
+  let lastError = "unknown";
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const response = await http.get({ url: `${baseUrl}?attempt=${attempt}`, timeout_seconds: 10 });
+    if ((response as { status_code?: number }).status_code === 200) {
+      const data = JSON.parse((response as { body_text?: string }).body_text || "{}");
+      state.retry_attempts_used = attempt;
+      return { attempts: attempt, data };
+    }
+    lastError = `HTTP ${(response as { status_code?: number }).status_code}`;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(100 * attempt, 1000)));
+  }
+  throw new Error(`all ${maxAttempts} attempts failed: ${lastError}`);
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "time"
+)
+
+// Retry с backoff: повторные попытки при transient-сбоях внешнего API.
+func run(args map[string]any, state map[string]any) (any, error) {
+    baseUrl, _ := args["url"].(string)
+    if baseUrl == "" {
+        baseUrl = "https://api.example.com/unstable"
+    }
+    maxAttempts := 5
+    lastError := "unknown"
+    for attempt := 1; attempt <= maxAttempts; attempt++ {
+        response, err := http.Get(map[string]any{
+            "url":             fmt.Sprintf("%s?attempt=%d", baseUrl, attempt),
+            "timeout_seconds": 10,
+        })
+        if err != nil {
+            return nil, err
+        }
+        obj, ok := response.(map[string]any)
+        if !ok {
+            return nil, fmt.Errorf("unexpected response type %T", response)
+        }
+        if fmt.Sprint(obj["status_code"]) == "200" {
+            bodyText, _ := obj["body_text"].(string)
+            var data map[string]any
+            if err := json.Unmarshal([]byte(bodyText), &data); err != nil {
+                return nil, err
+            }
+            state["retry_attempts_used"] = attempt
+            return map[string]any{"attempts": attempt, "data": data}, nil
+        }
+        lastError = fmt.Sprintf("HTTP %v", obj["status_code"])
+        time.Sleep(time.Duration(100*attempt) * time.Millisecond)
+    }
+    return nil, fmt.Errorf("all %d attempts failed: %s", maxAttempts, lastError)
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+// Retry с backoff: повторные попытки при transient-сбоях внешнего API.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var baseUrl = args.TryGetValue("url", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "https://api.example.com/unstable";
+    const int maxAttempts = 5;
+    var lastError = "unknown";
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
+    {
+        var response = (Dictionary<string, object?>)(await http.Get(new Dictionary<string, object?> {
+            ["url"] = $"{baseUrl}?attempt={attempt}",
+            ["timeout_seconds"] = 10,
+        }))!;
+        var status = Convert.ToInt32(response["status_code"]);
+        if (status == 200)
+        {
+            var data = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+                response["body_text"]?.ToString() ?? "{}"
+            );
+            state["retry_attempts_used"] = attempt;
+            return new Dictionary<string, object?> { ["attempts"] = attempt, ["data"] = data };
+        }
+        lastError = $"HTTP {status}";
+        await Task.Delay(Math.Min(100 * attempt, 1000));
+    }
+    throw new InvalidOperationException($"all {maxAttempts} attempts failed: {lastError}");
+}
+""",
+}
+
+
+_DATA_GROUP_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Группировка и агрегация: продажи по регионам — сумма, число сделок,
+# средний чек и ранжирование. Базовый паттерн аналитики без внешних вызовов.
+from collections import defaultdict
+
+
+async def run(args, state):
+    rows = args.get("rows") or [
+        {"region": "msk", "amount": 120.0},
+        {"region": "spb", "amount": 80.0},
+        {"region": "msk", "amount": 200.0},
+        {"region": "spb", "amount": 150.0},
+        {"region": "nsk", "amount": 90.0},
+    ]
+    totals: dict[str, float] = defaultdict(float)
+    counts: dict[str, int] = defaultdict(int)
+    for row in rows:
+        region = str(row.get("region") or "unknown")
+        try:
+            amount = float(row.get("amount") or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        totals[region] += amount
+        counts[region] += 1
+    ranking = sorted(
+        (
+            {
+                "region": region,
+                "total": round(totals[region], 2),
+                "count": counts[region],
+                "average": round(totals[region] / counts[region], 2),
+            }
+            for region in totals
+        ),
+        key=lambda item: item["total"],
+        reverse=True,
+    )
+    state["top_region"] = ranking[0]["region"] if ranking else None
+    return {"groups": len(ranking), "rows": len(rows), "ranking": ranking}
+""",
+    "javascript": """// Группировка и агрегация: продажи по регионам — сумма, число сделок,
+// средний чек и ранжирование. Базовый паттерн аналитики без внешних вызовов.
+async function run(args, state) {
+  const rows = args.rows || [
+    { region: "msk", amount: 120.0 },
+    { region: "spb", amount: 80.0 },
+    { region: "msk", amount: 200.0 },
+    { region: "spb", amount: 150.0 },
+    { region: "nsk", amount: 90.0 },
+  ];
+  const totals = new Map();
+  const counts = new Map();
+  for (const row of rows) {
+    const region = String(row.region || "unknown");
+    const amount = Number(row.amount) || 0;
+    totals.set(region, (totals.get(region) || 0) + amount);
+    counts.set(region, (counts.get(region) || 0) + 1);
+  }
+  const ranking = [...totals.keys()]
+    .map((region) => ({
+      region,
+      total: Math.round(totals.get(region) * 100) / 100,
+      count: counts.get(region),
+      average: Math.round((totals.get(region) / counts.get(region)) * 100) / 100,
+    }))
+    .sort((a, b) => b.total - a.total);
+  state.top_region = ranking.length > 0 ? ranking[0].region : null;
+  return { groups: ranking.length, rows: rows.length, ranking };
+}
+""",
+    "typescript": """// Группировка и агрегация: продажи по регионам — сумма, число сделок,
+// средний чек и ранжирование. Базовый паттерн аналитики без внешних вызовов.
+interface SalesRow {
+  region?: string;
+  amount?: number;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const rows = (args.rows as SalesRow[]) || [
+    { region: "msk", amount: 120.0 },
+    { region: "spb", amount: 80.0 },
+    { region: "msk", amount: 200.0 },
+    { region: "spb", amount: 150.0 },
+    { region: "nsk", amount: 90.0 },
+  ];
+  const totals = new Map<string, number>();
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const region = String(row.region || "unknown");
+    const amount = Number(row.amount) || 0;
+    totals.set(region, (totals.get(region) || 0) + amount);
+    counts.set(region, (counts.get(region) || 0) + 1);
+  }
+  const ranking = [...totals.keys()]
+    .map((region) => ({
+      region,
+      total: Math.round((totals.get(region) as number) * 100) / 100,
+      count: counts.get(region) as number,
+      average: Math.round(((totals.get(region) as number) / (counts.get(region) as number)) * 100) / 100,
+    }))
+    .sort((a, b) => b.total - a.total);
+  state.top_region = ranking.length > 0 ? ranking[0].region : null;
+  return { groups: ranking.length, rows: rows.length, ranking };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+)
+
+// Группировка и агрегация: продажи по регионам — сумма, число сделок, средний чек.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rows, ok := args["rows"].([]any)
+    if !ok || len(rows) == 0 {
+        rows = []any{
+            map[string]any{"region": "msk", "amount": 120.0},
+            map[string]any{"region": "spb", "amount": 80.0},
+            map[string]any{"region": "msk", "amount": 200.0},
+            map[string]any{"region": "spb", "amount": 150.0},
+            map[string]any{"region": "nsk", "amount": 90.0},
+        }
+    }
+    totals := map[string]float64{}
+    counts := map[string]int{}
+    for _, raw := range rows {
+        row, _ := raw.(map[string]any)
+        if row == nil {
+            continue
+        }
+        region, _ := row["region"].(string)
+        if region == "" {
+            region = "unknown"
+        }
+        amount, _ := row["amount"].(float64)
+        totals[region] += amount
+        counts[region]++
+    }
+    ranking := []any{}
+    for region, total := range totals {
+        count := counts[region]
+        ranking = append(ranking, map[string]any{
+            "region":  region,
+            "total":   total,
+            "count":   count,
+            "average": total / float64(count),
+        })
+    }
+    sort.Slice(ranking, func(i, j int) bool {
+        return ranking[i].(map[string]any)["total"].(float64) > ranking[j].(map[string]any)["total"].(float64)
+    })
+    if len(ranking) > 0 {
+        state["top_region"] = ranking[0].(map[string]any)["region"]
+    }
+    return map[string]any{"groups": len(ranking), "rows": len(rows), "ranking": ranking}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Группировка и агрегация: продажи по регионам — сумма, число сделок, средний чек.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rows;
+    if (args.TryGetValue("rows", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rows = typed;
+    }
+    else
+    {
+        rows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["region"] = "msk", ["amount"] = 120.0 },
+            new Dictionary<string, object?> { ["region"] = "spb", ["amount"] = 80.0 },
+            new Dictionary<string, object?> { ["region"] = "msk", ["amount"] = 200.0 },
+            new Dictionary<string, object?> { ["region"] = "spb", ["amount"] = 150.0 },
+            new Dictionary<string, object?> { ["region"] = "nsk", ["amount"] = 90.0 },
+        };
+    }
+    var totals = new Dictionary<string, double>();
+    var counts = new Dictionary<string, int>();
+    foreach (var item in rows)
+    {
+        if (item is not Dictionary<string, object?> row) continue;
+        var region = row.TryGetValue("region", out var r) && r is string rs && rs.Length > 0 ? rs : "unknown";
+        var amount = 0.0;
+        if (row.TryGetValue("amount", out var a) && a is not null)
+        {
+            try { amount = Convert.ToDouble(a); } catch { amount = 0.0; }
+        }
+        totals[region] = totals.GetValueOrDefault(region, 0.0) + amount;
+        counts[region] = counts.GetValueOrDefault(region, 0) + 1;
+    }
+    var ranking = totals
+        .Select(kv => new Dictionary<string, object?>
+        {
+            ["region"] = kv.Key,
+            ["total"] = Math.Round(kv.Value, 2),
+            ["count"] = counts[kv.Key],
+            ["average"] = Math.Round(kv.Value / counts[kv.Key], 2),
+        })
+        .OrderByDescending(x => (double)x["total"]!)
+        .ToList();
+    state["top_region"] = ranking.Count > 0 ? ranking[0]["region"] : null;
+    return new Dictionary<string, object?>
+    {
+        ["groups"] = ranking.Count,
+        ["rows"] = rows.Count,
+        ["ranking"] = ranking,
+    };
+}
+""",
+}
+
+_DATA_DEDUPE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Слияние двух источников с дедупликацией по ключу: контакты primary
+# выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+async def run(args, state):
+    primary = args.get("primary") or [
+        {"email": "ann@example.com", "name": "Ann Primary", "phone": "+100"},
+        {"email": "bob@example.com", "name": "Bob", "phone": "+101"},
+    ]
+    secondary = args.get("secondary") or [
+        {"email": "ann@example.com", "name": "Ann Secondary", "phone": "+200"},
+        {"email": "kate@example.com", "name": "Kate", "phone": "+201"},
+    ]
+    merged: dict[str, dict] = {}
+    stats = {"primary": 0, "secondary_added": 0, "conflicts": 0}
+    for contact in primary:
+        email = str(contact.get("email") or "").strip().lower()
+        if not email:
+            continue
+        merged[email] = dict(contact)
+        stats["primary"] += 1
+    for contact in secondary:
+        email = str(contact.get("email") or "").strip().lower()
+        if not email:
+            continue
+        if email in merged:
+            stats["conflicts"] += 1
+            continue
+        merged[email] = dict(contact)
+        stats["secondary_added"] += 1
+    contacts = sorted(merged.values(), key=lambda item: str(item.get("email") or ""))
+    state["dedupe_count"] = len(contacts)
+    return {"contacts": contacts, "unique": len(contacts), **stats}
+""",
+    "javascript": """// Слияние двух источников с дедупликацией по ключу: контакты primary
+// выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+async function run(args, state) {
+  const primary = args.primary || [
+    { email: "ann@example.com", name: "Ann Primary", phone: "+100" },
+    { email: "bob@example.com", name: "Bob", phone: "+101" },
+  ];
+  const secondary = args.secondary || [
+    { email: "ann@example.com", name: "Ann Secondary", phone: "+200" },
+    { email: "kate@example.com", name: "Kate", phone: "+201" },
+  ];
+  const merged = new Map();
+  const stats = { primary: 0, secondary_added: 0, conflicts: 0 };
+  for (const contact of primary) {
+    const email = String(contact.email || "").trim().toLowerCase();
+    if (!email) continue;
+    merged.set(email, { ...contact });
+    stats.primary += 1;
+  }
+  for (const contact of secondary) {
+    const email = String(contact.email || "").trim().toLowerCase();
+    if (!email) continue;
+    if (merged.has(email)) {
+      stats.conflicts += 1;
+      continue;
+    }
+    merged.set(email, { ...contact });
+    stats.secondary_added += 1;
+  }
+  const contacts = [...merged.values()].sort((a, b) => String(a.email).localeCompare(String(b.email)));
+  state.dedupe_count = contacts.length;
+  return { contacts, unique: contacts.length, ...stats };
+}
+""",
+    "typescript": """// Слияние двух источников с дедупликацией по ключу: контакты primary
+// выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+interface Contact {
+  email?: string;
+  name?: string;
+  phone?: string;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const primary = (args.primary as Contact[]) || [
+    { email: "ann@example.com", name: "Ann Primary", phone: "+100" },
+    { email: "bob@example.com", name: "Bob", phone: "+101" },
+  ];
+  const secondary = (args.secondary as Contact[]) || [
+    { email: "ann@example.com", name: "Ann Secondary", phone: "+200" },
+    { email: "kate@example.com", name: "Kate", phone: "+201" },
+  ];
+  const merged = new Map<string, Contact>();
+  const stats = { primary: 0, secondary_added: 0, conflicts: 0 };
+  for (const contact of primary) {
+    const email = String(contact.email || "").trim().toLowerCase();
+    if (!email) continue;
+    merged.set(email, { ...contact });
+    stats.primary += 1;
+  }
+  for (const contact of secondary) {
+    const email = String(contact.email || "").trim().toLowerCase();
+    if (!email) continue;
+    if (merged.has(email)) {
+      stats.conflicts += 1;
+      continue;
+    }
+    merged.set(email, { ...contact });
+    stats.secondary_added += 1;
+  }
+  const contacts = [...merged.values()].sort((a, b) => String(a.email).localeCompare(String(b.email)));
+  state.dedupe_count = contacts.length;
+  return { contacts, unique: contacts.length, ...stats };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+    "strings"
+)
+
+// Слияние двух источников с дедупликацией по ключу: primary выигрывает конфликты.
+func run(args map[string]any, state map[string]any) (any, error) {
+    primary, ok := args["primary"].([]any)
+    if !ok || len(primary) == 0 {
+        primary = []any{
+            map[string]any{"email": "ann@example.com", "name": "Ann Primary", "phone": "+100"},
+            map[string]any{"email": "bob@example.com", "name": "Bob", "phone": "+101"},
+        }
+    }
+    secondary, ok := args["secondary"].([]any)
+    if !ok || len(secondary) == 0 {
+        secondary = []any{
+            map[string]any{"email": "ann@example.com", "name": "Ann Secondary", "phone": "+200"},
+            map[string]any{"email": "kate@example.com", "name": "Kate", "phone": "+201"},
+        }
+    }
+    merged := map[string]map[string]any{}
+    order := []string{}
+    stats := map[string]any{"primary": 0, "secondary_added": 0, "conflicts": 0}
+    keyOf := func(raw any) (map[string]any, string) {
+        contact, _ := raw.(map[string]any)
+        if contact == nil {
+            return nil, ""
+        }
+        email, _ := contact["email"].(string)
+        email = strings.ToLower(strings.TrimSpace(email))
+        return contact, email
+    }
+    for _, raw := range primary {
+        contact, email := keyOf(raw)
+        if email == "" {
+            continue
+        }
+        if _, exists := merged[email]; !exists {
+            order = append(order, email)
+        }
+        merged[email] = contact
+        stats["primary"] = stats["primary"].(int) + 1
+    }
+    for _, raw := range secondary {
+        contact, email := keyOf(raw)
+        if email == "" {
+            continue
+        }
+        if _, exists := merged[email]; exists {
+            stats["conflicts"] = stats["conflicts"].(int) + 1
+            continue
+        }
+        merged[email] = contact
+        order = append(order, email)
+        stats["secondary_added"] = stats["secondary_added"].(int) + 1
+    }
+    sort.Strings(order)
+    contacts := []any{}
+    for _, email := range order {
+        contacts = append(contacts, merged[email])
+    }
+    state["dedupe_count"] = len(contacts)
+    return map[string]any{
+        "contacts":        contacts,
+        "unique":          len(contacts),
+        "primary":         stats["primary"],
+        "secondary_added": stats["secondary_added"],
+        "conflicts":       stats["conflicts"],
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Слияние двух источников с дедупликацией по ключу: primary выигрывает конфликты.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> primary;
+    if (args.TryGetValue("primary", out var rawP) && rawP is List<object?> tp && tp.Count > 0)
+    {
+        primary = tp;
+    }
+    else
+    {
+        primary = new List<object?>
+        {
+            new Dictionary<string, object?> { ["email"] = "ann@example.com", ["name"] = "Ann Primary", ["phone"] = "+100" },
+            new Dictionary<string, object?> { ["email"] = "bob@example.com", ["name"] = "Bob", ["phone"] = "+101" },
+        };
+    }
+    List<object?> secondary;
+    if (args.TryGetValue("secondary", out var rawS) && rawS is List<object?> ts && ts.Count > 0)
+    {
+        secondary = ts;
+    }
+    else
+    {
+        secondary = new List<object?>
+        {
+            new Dictionary<string, object?> { ["email"] = "ann@example.com", ["name"] = "Ann Secondary", ["phone"] = "+200" },
+            new Dictionary<string, object?> { ["email"] = "kate@example.com", ["name"] = "Kate", ["phone"] = "+201" },
+        };
+    }
+    var merged = new Dictionary<string, Dictionary<string, object?>>();
+    var stats = new Dictionary<string, int> { ["primary"] = 0, ["secondary_added"] = 0, ["conflicts"] = 0 };
+    string KeyOf(object? raw)
+    {
+        if (raw is not Dictionary<string, object?> contact) return "";
+        if (!contact.TryGetValue("email", out var e) || e is not string es) return "";
+        return es.Trim().ToLowerInvariant();
+    }
+    foreach (var raw in primary)
+    {
+        var key = KeyOf(raw);
+        if (key.Length == 0) continue;
+        merged[key] = new Dictionary<string, object?>((Dictionary<string, object?>)raw);
+        stats["primary"]++;
+    }
+    foreach (var raw in secondary)
+    {
+        var key = KeyOf(raw);
+        if (key.Length == 0) continue;
+        if (merged.ContainsKey(key))
+        {
+            stats["conflicts"]++;
+            continue;
+        }
+        merged[key] = new Dictionary<string, object?>((Dictionary<string, object?>)raw);
+        stats["secondary_added"]++;
+    }
+    var contacts = merged.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    state["dedupe_count"] = contacts.Count;
+    return new Dictionary<string, object?>
+    {
+        ["contacts"] = contacts,
+        ["unique"] = contacts.Count,
+        ["primary"] = stats["primary"],
+        ["secondary_added"] = stats["secondary_added"],
+        ["conflicts"] = stats["conflicts"],
+    };
+}
+""",
+}
+
+_DATA_MARKDOWN_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Рендер markdown-отчёта из метрик: таблица с трендами и итогом.
+# Формирование человекочитаемых отчётов для файлов, wiki и уведомлений.
+async def run(args, state):
+    metrics = args.get("metrics") or [
+        {"name": "Выручка", "value": 1240.5, "delta": 12.4},
+        {"name": "Заказы", "value": 86, "delta": -3.1},
+        {"name": "Средний чек", "value": 14.4, "delta": 5.2},
+    ]
+
+    def trend(delta) -> str:
+        try:
+            value = float(delta)
+        except (TypeError, ValueError):
+            return "—"
+        if value > 0:
+            return f"▲ +{value:g}%"
+        if value < 0:
+            return f"▼ {value:g}%"
+        return "0%"
+
+    lines = ["| Метрика | Значение | Тренд |", "| --- | --- | --- |"]
+    for metric in metrics:
+        name = str(metric.get("name") or "metric")
+        value = metric.get("value")
+        lines.append(f"| {name} | {value} | {trend(metric.get('delta'))} |")
+    report = "# Отчёт по метрикам\\n\\n" + "\\n".join(lines) + "\\n"
+    positive = sum(
+        1
+        for metric in metrics
+        if isinstance(metric.get("delta"), (int, float)) and metric.get("delta") > 0
+    )
+    state["report_lines"] = len(lines) - 2
+    return {"markdown": report, "metrics": len(metrics), "positive": positive}
+""",
+    "javascript": """// Рендер markdown-отчёта из метрик: таблица с трендами и итогом.
+// Формирование человекочитаемых отчётов для файлов, wiki и уведомлений.
+async function run(args, state) {
+  const metrics = args.metrics || [
+    { name: "Выручка", value: 1240.5, delta: 12.4 },
+    { name: "Заказы", value: 86, delta: -3.1 },
+    { name: "Средний чек", value: 14.4, delta: 5.2 },
+  ];
+  const trend = (delta) => {
+    const value = Number(delta);
+    if (Number.isNaN(value)) return "—";
+    if (value > 0) return `▲ +${value}%`;
+    if (value < 0) return `▼ ${value}%`;
+    return "0%";
+  };
+  const lines = ["| Метрика | Значение | Тренд |", "| --- | --- | --- |"];
+  for (const metric of metrics) {
+    lines.push(`| ${metric.name || "metric"} | ${metric.value} | ${trend(metric.delta)} |`);
+  }
+  const report = "# Отчёт по метрикам\\n\\n" + lines.join("\\n") + "\\n";
+  const positive = metrics.filter((m) => typeof m.delta === "number" && m.delta > 0).length;
+  state.report_lines = lines.length - 2;
+  return { markdown: report, metrics: metrics.length, positive };
+}
+""",
+    "typescript": """// Рендер markdown-отчёта из метрик: таблица с трендами и итогом.
+// Формирование человекочитаемых отчётов для файлов, wiki и уведомлений.
+interface Metric {
+  name?: string;
+  value?: number;
+  delta?: number;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const metrics = (args.metrics as Metric[]) || [
+    { name: "Выручка", value: 1240.5, delta: 12.4 },
+    { name: "Заказы", value: 86, delta: -3.1 },
+    { name: "Средний чек", value: 14.4, delta: 5.2 },
+  ];
+  const trend = (delta: unknown): string => {
+    const value = Number(delta);
+    if (Number.isNaN(value)) return "—";
+    if (value > 0) return `▲ +${value}%`;
+    if (value < 0) return `▼ ${value}%`;
+    return "0%";
+  };
+  const lines = ["| Метрика | Значение | Тренд |", "| --- | --- | --- |"];
+  for (const metric of metrics) {
+    lines.push(`| ${metric.name || "metric"} | ${metric.value} | ${trend(metric.delta)} |`);
+  }
+  const report = "# Отчёт по метрикам\\n\\n" + lines.join("\\n") + "\\n";
+  const positive = metrics.filter((m) => typeof m.delta === "number" && (m.delta as number) > 0).length;
+  state.report_lines = lines.length - 2;
+  return { markdown: report, metrics: metrics.length, positive };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "strings"
+)
+
+// Рендер markdown-отчёта из метрик: таблица с трендами и итогом.
+func run(args map[string]any, state map[string]any) (any, error) {
+    metrics, ok := args["metrics"].([]any)
+    if !ok || len(metrics) == 0 {
+        metrics = []any{
+            map[string]any{"name": "Выручка", "value": 1240.5, "delta": 12.4},
+            map[string]any{"name": "Заказы", "value": 86.0, "delta": -3.1},
+            map[string]any{"name": "Средний чек", "value": 14.4, "delta": 5.2},
+        }
+    }
+    trend := func(delta any) string {
+        value, ok := delta.(float64)
+        if !ok {
+            return "—"
+        }
+        if value > 0 {
+            return fmt.Sprintf("▲ +%g%%", value)
+        }
+        if value < 0 {
+            return fmt.Sprintf("▼ %g%%", value)
+        }
+        return "0%"
+    }
+    lines := []string{"| Метрика | Значение | Тренд |", "| --- | --- | --- |"}
+    positive := 0
+    for _, raw := range metrics {
+        metric, _ := raw.(map[string]any)
+        if metric == nil {
+            continue
+        }
+        name, _ := metric["name"].(string)
+        if name == "" {
+            name = "metric"
+        }
+        lines = append(lines, fmt.Sprintf("| %s | %v | %s |", name, metric["value"], trend(metric["delta"])))
+        if delta, ok := metric["delta"].(float64); ok && delta > 0 {
+            positive++
+        }
+    }
+    report := "# Отчёт по метрикам\\n\\n" + strings.Join(lines, "\\n") + "\\n"
+    state["report_lines"] = len(lines) - 2
+    return map[string]any{"markdown": report, "metrics": len(metrics), "positive": positive}, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Рендер markdown-отчёта из метрик: таблица с трендами и итогом.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> metrics;
+    if (args.TryGetValue("metrics", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        metrics = typed;
+    }
+    else
+    {
+        metrics = new List<object?>
+        {
+            new Dictionary<string, object?> { ["name"] = "Выручка", ["value"] = 1240.5, ["delta"] = 12.4 },
+            new Dictionary<string, object?> { ["name"] = "Заказы", ["value"] = 86, ["delta"] = -3.1 },
+            new Dictionary<string, object?> { ["name"] = "Средний чек", ["value"] = 14.4, ["delta"] = 5.2 },
+        };
+    }
+    string Trend(object? delta)
+    {
+        if (delta is null) return "—";
+        double value;
+        try { value = Convert.ToDouble(delta, CultureInfo.InvariantCulture); }
+        catch { return "—"; }
+        var formatted = value.ToString(CultureInfo.InvariantCulture);
+        if (value > 0) return $"▲ +{formatted}%";
+        if (value < 0) return $"▼ {formatted}%";
+        return "0%";
+    }
+    var lines = new List<string> { "| Метрика | Значение | Тренд |", "| --- | --- | --- |" };
+    var positive = 0;
+    foreach (var item in metrics)
+    {
+        if (item is not Dictionary<string, object?> metric) continue;
+        var name = metric.TryGetValue("name", out var n) && n is string ns && ns.Length > 0 ? ns : "metric";
+        metric.TryGetValue("value", out var value);
+        metric.TryGetValue("delta", out var delta);
+        var rendered = value is double dv
+            ? dv.ToString(CultureInfo.InvariantCulture)
+            : value?.ToString() ?? "";
+        lines.Add($"| {name} | {rendered} | {Trend(delta)} |");
+        if (delta is not null)
+        {
+            try { if (Convert.ToDouble(delta, CultureInfo.InvariantCulture) > 0) positive++; } catch { }
+        }
+    }
+    var report = "# Отчёт по метрикам\\n\\n" + string.Join("\\n", lines) + "\\n";
+    state["report_lines"] = lines.Count - 2;
+    return new Dictionary<string, object?>
+    {
+        ["markdown"] = report,
+        ["metrics"] = metrics.Count,
+        ["positive"] = positive,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -1360,6 +3008,193 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "string",
                         "title": "Текст",
                         "description": "Текст сообщения пользователю.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-tables-sql-report",
+            name="SQL-отчёт в DataTable",
+            description=(
+                "SQLite-таблица внутри платформы: создание схемы, вставка строк "
+                "и агрегирующий SQL-запрос одной нодой. file_id сохраняется в state."
+            ),
+            code=_TABLES_SQL_CODE[language],
+            category="tables",
+            node_type="code",
+            tags=["tables", "sql", "sqlite", "analytics", "popular"],
+            language=language,
+            parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-data-validate-order",
+            name="Валидация входящих данных",
+            description=(
+                "Проверка контракта входа: pydantic/zod или ручная валидация заказа "
+                "со структурированными ошибками вместо падения ноды."
+            ),
+            code=_DATA_VALIDATE_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "validation", "pydantic", "zod", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "order": {
+                        "type": "object",
+                        "title": "Заказ",
+                        "description": "Объект заказа {customer, items[]}; без входа используется демо-заказ.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-csv-sales-etl",
+            name="CSV-разбор со сводкой",
+            description=(
+                "ETL-паттерн: разбор csv-текста, агрегация по категориям и "
+                "markdown-отчёт в файловом хранилище одной нодой."
+            ),
+            code=_CSV_ETL_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "csv", "etl", "report", "files"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "csv_text": {
+                        "type": "string",
+                        "title": "CSV-текст",
+                        "description": "CSV с колонками category,product,qty; без входа используется демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-http-pagination",
+            name="Обход пагинации API",
+            description=(
+                "Выгрузка всех страниц внешнего API: цикл page by page с накоплением "
+                "элементов и защитным лимитом — паттерн каталогов и синхронизаций."
+            ),
+            code=_HTTP_PAGINATION_CODE[language],
+            category="http",
+            node_type="code",
+            tags=["http", "pagination", "api", "sync", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "title": "URL API",
+                        "description": "Базовый URL выгрузки; пример добавляет ?page=N&per_page=3.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-http-retry-backoff",
+            name="Retry с backoff",
+            description=(
+                "Устойчивость к transient-сбоям внешнего API: повторные попытки "
+                "с нарастающей паузой и честной ошибкой после исчерпания."
+            ),
+            code=_HTTP_RETRY_CODE[language],
+            category="http",
+            node_type="code",
+            tags=["http", "retry", "backoff", "resilience"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "title": "URL API",
+                        "description": "URL нестабильного endpoint; пример добавляет ?attempt=N.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-group-aggregate",
+            name="Группировка с агрегацией",
+            description=(
+                "Аналитика без внешних вызовов: группировка продаж по регионам — "
+                "сумма, число сделок, средний чек и ранжирование."
+            ),
+            code=_DATA_GROUP_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "analytics", "groupby", "aggregation", "popular"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "title": "Строки продаж",
+                        "description": "Список {region, amount}; без входа используется демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-dedupe-merge",
+            name="Слияние источников с дедупликацией",
+            description=(
+                "CRM-паттерн: слияние двух списков контактов по email — "
+                "primary выигрывает конфликты, статистика мержа в результате."
+            ),
+            code=_DATA_DEDUPE_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "merge", "dedupe", "crm", "sync"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "primary": {
+                        "type": "array",
+                        "title": "Primary-контакты",
+                        "description": "Приоритетный список {email, name, phone}; выигрывает конфликты.",
+                    },
+                    "secondary": {
+                        "type": "array",
+                        "title": "Secondary-контакты",
+                        "description": "Дополняющий список; конфликтующие email пропускаются.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-markdown-report",
+            name="Markdown-отчёт из метрик",
+            description=(
+                "Рендер человекочитаемого отчёта: markdown-таблица метрик "
+                "с трендами — заготовка для файлов, wiki и уведомлений."
+            ),
+            code=_DATA_MARKDOWN_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "markdown", "report", "metrics"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "metrics": {
+                        "type": "array",
+                        "title": "Метрики",
+                        "description": "Список {name, value, delta}; без входа используется демо-набор.",
                     }
                 },
                 "required": [],
