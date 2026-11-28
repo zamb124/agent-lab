@@ -2514,7 +2514,10 @@ class CapabilityRegistry:
         return _handler
 
     async def _files_create(self, request: CapabilityCallRequest) -> JsonObject:
-        content = _required_string(request.kwargs.get("content"), "content")
+        content_value = request.kwargs.get("content")
+        if not isinstance(content_value, str) or not content_value.strip():
+            raise TypeError("content must be non-empty string")
+        content = content_value
         original_name = _required_string(request.kwargs.get("original_name"), "original_name")
         content_mode = _content_mode(
             _optional_string(request.kwargs.get("content_mode"), "content_mode") or "auto"
@@ -2555,7 +2558,10 @@ class CapabilityRegistry:
 
     async def _files_replace(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        content = _required_string(request.kwargs.get("content"), "content")
+        content_value = request.kwargs.get("content")
+        if not isinstance(content_value, str) or not content_value.strip():
+            raise TypeError("content must be non-empty string")
+        content = content_value
         content_mode = _content_mode(
             _optional_string(request.kwargs.get("content_mode"), "content_mode") or "raw"
         )
