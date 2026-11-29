@@ -70,6 +70,8 @@ env:
 jobs:
   build:
     name: Build & Push Docker image
+    # image_tag задан вручную — образы уже в ghcr, пересборка впустую жгла бы 40 минут
+    if: ${{ inputs.image_tag == '' || github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
