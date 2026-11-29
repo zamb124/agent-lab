@@ -295,6 +295,11 @@ def _annotate_python_entrypoints(source: str) -> str:
             lines.append(line)
             continue
         lines.append(f"{line}  # type: (Args, State) -> object")
+    # Платформенные глобалы в скоуп документа: хвост-инъекция не сдвигает позиции
+    # пользовательского кода, а pyright строит module scope по всему документу —
+    # `files.`/`http.` резолвятся в классы typings/<ns>.pyi и completion показывает
+    # методы неймспейса вместо fallback-списка builtins.
+    lines.extend(["", "", "from runtime import *  # platform globals (vfs-only injection)"])
     return "\n".join(lines)
 
 
@@ -308,7 +313,7 @@ def _python_files(
         LspWorkspaceFile(path="pyrightconfig.json", content=_pyrightconfig()),
         LspWorkspaceFile(
             path="typings/runtime.pyi",
-            content=_python_runtime_stub(request),
+            content=_python_runtime_stub(request, documentation),
         ),
         LspWorkspaceFile(
             path="typings/__builtins__.pyi",
@@ -344,7 +349,7 @@ def _pyrightconfig() -> str:
     )
 
 
-def _python_runtime_stub(request: CodeLspSessionCreateRequest) -> str:
+def _python_runtime_stub(request: CodeLspSessionCreateRequest, documentation: CapabilityDocumentation) -> str:
     properties = _schema_properties(request.parameters_schema)
     required = _schema_required(request.parameters_schema)
     required_props = {
@@ -398,6 +403,19 @@ def _python_runtime_stub(request: CodeLspSessionCreateRequest) -> str:
             "",
         ]
     )
+    # Неймспейсы платформы как module-level инстансы: vfs-копия документа пользователя
+    # импортирует их через `from runtime import *` (хвост-инъекция без сдвига позиций),
+    # иначе `files.`/`http.` не резолвятся статическим анализом и completion деградирует
+    # до fallback-списка builtins вместо методов неймспейса.
+    exported = ["args", "state", "variables", "Args", "State", "Variables"]
+    for namespace in documentation.namespaces:
+        class_name = _namespace_class_name(namespace.name)
+        lines.append(f"from {namespace.name} import {class_name} as {class_name}")
+        lines.append(f"{namespace.name}: {class_name}")
+        exported.append(namespace.name)
+    lines.append("")
+    lines.append(f"__all__ = {exported!r}")
+    lines.append("")
     return "\n".join(lines)
 
 

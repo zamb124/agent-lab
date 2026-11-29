@@ -41,3 +41,9 @@ Click an example card: the right panel shows its description, tags, the «Inputs
 The example is inserted exactly where the cursor was — your surrounding code is preserved, and the example inputs are automatically added to the node schema (the «Schema» tab). From here the example can be edited like any regular code: platform method completion and args/state typing work immediately, no restart needed. The «Validate» button in the toolbar checks the result on a live runner.
 
 ![Code inserted at the cursor position](code-examples-library--06-example-inserted-at-cursor.png)
+
+## Step 7. The editor suggests platform methods right inside the inserted example
+
+Completion works immediately after insertion, no restart needed: type a platform namespace with a dot — for example files. — and the editor lists available methods with short hints, like a regular IDE. Suggestions cover all platform namespaces (files, http, tables, crm, wiki and more) plus your node's typed args/state.
+
+![The editor suggests platform methods right inside the inserted example](code-examples-library--07-example-completion-in-action.png)

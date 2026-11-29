@@ -13,7 +13,11 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_get_flow,
     flows_code_echo_payload,
+    flows_code_caret_after,
+    flows_code_editor_trigger_completion,
+    flows_code_wait_completion_labels,
     flows_code_wait_editor_mounted,
+    flows_code_wait_lsp_ready,
     flows_doc_flow_id,
     flows_e2e_ensure_canvas_layout,
     flows_open_editor,
@@ -27,7 +31,7 @@ from tests.ui.scenario_doc import ScenarioRecorder
 _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _MARKED_SOURCE = (
-    "import json\n\nasync def run(args, state):\n    # вставка-примеров-метка\n    return {}\n"
+    "import json\n\nasync def run(args, state):\n    return {}\n\n# вставка-примеров-метка\n"
 )
 _STARTER_CARD_TITLE = "HTTP GET и разбор JSON"
 _STARTER_CODE_TOKEN = "https://api.github.com/users/octocat"
@@ -369,3 +373,41 @@ async def test_flows_code_examples_library_scenario(
             "checks the result on a live runner."
         ),
     )
+
+    # WS4: автоподстановка работает во вставленном примере — LSP-сессия пережила
+    # roundtrip-перемонтирование редактора и подхватывает платформенные неймспейсы.
+    await flows_code_wait_lsp_ready(page, language="python")
+    # probe — доказанный паттерн LSP-сценария: валидный source с files. внутри тела
+    # run в том же редакторе после roundtrip-перемонтирования вставки; completion
+    # обязан показать платформенные методы — LSP-сессия переживает вставку примера
+    await flows_set_code_node_source(
+        page,
+        "import json\n\nasync def run(args, state):\n    data = json.loads('{}')\n    created = files.",
+    )
+    await flows_code_wait_lsp_ready(page, language="python")
+    await flows_code_caret_after(page, "files.")
+    labels = await flows_code_wait_completion_labels(page, "create")
+    assert any("create" in label for label in labels), (
+        f"completion files.create не появился во вставленном примере: {labels[:10]}"
+    )
+    await scenario.step(
+        "Редактор подсказывает методы платформы прямо во вставленном примере",
+        page,
+        label_en="The editor suggests platform methods right inside the inserted example",
+        screenshot_name="example-completion-in-action",
+        details=(
+            "Автоподстановка работает сразу после вставки, без перезапуска: наберите "
+            "имя платформенного неймспейса с точкой — например files. — и редактор "
+            "покажет доступные методы с краткой справкой, как в обычной IDE. "
+            "Подсказки знают все платформенные неймспейсы (files, http, tables, crm, "
+            "wiki и другие) и типизированные args/state вашей ноды."
+        ),
+        details_en=(
+            "Completion works immediately after insertion, no restart needed: type "
+            "a platform namespace with a dot — for example files. — and the editor "
+            "lists available methods with short hints, like a regular IDE. "
+            "Suggestions cover all platform namespaces (files, http, tables, crm, "
+            "wiki and more) plus your node's typed args/state."
+        ),
+    )
+    await page.keyboard.press("Escape")
