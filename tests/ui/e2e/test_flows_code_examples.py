@@ -237,6 +237,39 @@ async def test_flows_code_examples_library_scenario(
         ),
     )
 
+    data_category = modal.locator(".examples-category", has_text="Данные").first
+    await expect(data_category).to_be_visible(timeout=15_000)
+    await data_category.click()
+    data_card = modal.locator(".examples-card", has_text="Валидация входящих данных").first
+    await expect(data_card).to_be_visible(timeout=15_000)
+    # фильтрация по категории честная: HTTP-пример скрыт
+    await expect(
+        modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first
+    ).to_be_hidden(timeout=15_000)
+    await scenario.step(
+        "Отфильтруйте примеры по категории",
+        page,
+        label_en="Filter examples by category",
+        screenshot_name="examples-category-filter",
+        details=(
+            "Кликните категорию слева — например «Данные и ETL»: витрина мгновенно "
+            "сужается до сценариев этой темы — валидация, CSV, агрегации, отчёты. "
+            "Число рядом с категорией показывает, сколько примеров внутри. "
+            "Вернитесь на «Все примеры», чтобы снова увидеть всю библиотеку."
+        ),
+        details_en=(
+            "Click a category on the left — for example «Data & ETL»: the showcase "
+            "instantly narrows to scenarios of that topic — validation, CSV, "
+            "aggregations, reports. The number next to a category shows how many "
+            "examples it holds. Return to «All examples» to see the whole library again."
+        ),
+    )
+    all_category = modal.locator(".examples-category", has_text="Все примеры").first
+    await all_category.click()
+    await expect(
+        modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first
+    ).to_be_visible(timeout=15_000)
+
     search_input = modal.locator("platform-modal-search-field input").first
     await expect(search_input).to_be_visible(timeout=15_000)
     await search_input.click()
