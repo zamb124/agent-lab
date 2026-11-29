@@ -21,8 +21,6 @@ jobs:
   cargo-test:
     name: cargo test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -310,6 +308,8 @@ jobs:
     name: desktop app (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/agent-v')
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
