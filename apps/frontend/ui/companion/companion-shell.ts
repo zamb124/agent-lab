@@ -1,5 +1,5 @@
 /**
- * Корневой элемент Linnex Desktop: login → workspace → agent picker → чат.
+ * Корневой элемент Linnex Agent: login → workspace → agent picker → чат.
  *
  * Внутри Tauri монтируется штатный <platform-flow-ui> с космической темой;
  * локальные инструменты исполняются через tauri-desktop-bridge → Rust IPC.
@@ -449,7 +449,7 @@ export class CompanionShell extends PlatformElement {
             storageSet(COMPANION_DEVICE_STORAGE_KEY, id);
         }
         const os = this._workspaceInfo?.os_platform ?? 'desktop';
-        this._deviceName = `Linnex Desktop · ${os} · ${id}`;
+        this._deviceName = `Linnex Agent · ${os} · ${id}`;
         return this._deviceName;
     }
 
@@ -649,7 +649,7 @@ export class CompanionShell extends PlatformElement {
         return html`
             <div class="center">
                 <div class="logo">✦</div>
-                <h1>Linnex Desktop</h1>
+                <h1>Linnex Agent</h1>
                 <p class="sub">${this.tChrome('login_subtitle')}</p>
                 <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._startBrowserLogin()}>
                     ${this._loginBusy ? this.tChrome('login_waiting') : this.tChrome('login_cta')}

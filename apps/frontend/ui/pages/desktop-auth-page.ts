@@ -144,7 +144,7 @@ export class DesktopAuthPage extends PlatformPage {
             <div class="wrap">
                 <div class="card">
                     <div class="logo">✦</div>
-                    <h1>Вход в Linnex Desktop</h1>
+                    <h1>Вход в Linnex Agent</h1>
                     ${this._status === 'done' || this._status === 'redirecting' ? html`
                         <p>Приложение открывается… Если ничего не произошло — скопируйте код и вставьте его в окно Linnex Desktop:</p>
                         <div class="code">${this._code}</div>
