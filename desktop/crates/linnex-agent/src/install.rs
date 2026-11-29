@@ -143,6 +143,118 @@ fn agent_entry(binary: &str) -> String {
     )
 }
 
+
+/// Стабильный путь установленного бинаря: ~/.local/bin на unix,
+/// %LOCALAPPDATA%\linnex\bin на Windows. Регистрация всегда указывает сюда —
+/// распакованная во временный каталог копия не устаревает при её удалении.
+pub fn stable_binary_path() -> Result<PathBuf, InstallError> {
+    #[cfg(windows)]
+    {
+        let base = std::env::var("LOCALAPPDATA").map_err(|_| InstallError::Homeless)?;
+        return Ok(PathBuf::from(base).join("linnex").join("bin").join("linnex-agent.exe"));
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME").map_err(|_| InstallError::Homeless)?;
+        Ok(PathBuf::from(home).join(".local").join("bin").join("linnex-agent"))
+    }
+}
+
+/// Копирует текущий exe в стабильный путь, если запущен не из него.
+/// Переустановка/обновление тем самым перезаписывает тот же файл —
+/// регистрация в IDE никогда не устаревает.
+pub fn ensure_stable_binary() -> Result<PathBuf, InstallError> {
+    let stable = stable_binary_path()?;
+    let current = std::env::current_exe()?;
+    // Canonicalize обе стороны: /tmp/x/./linnex-agent и /tmp/x/linnex-agent — один файл.
+    let same = current.canonicalize().ok().zip(stable.canonicalize().ok())
+        .map(|(a, b)| a == b).unwrap_or(false);
+    if same {
+        return Ok(stable);
+    }
+    if let Some(dir) = stable.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(&current, &stable)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&stable, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(stable)
+}
+
+
+/// Спан значения строки `"command"` внутри объекта ключа linnex в agent_servers.
+/// (start, end) — позиции внутренности строки без кавычек, готовые к splice.
+fn find_command_value_span(src: &str) -> Option<(usize, usize)> {
+    let (_, open) = scan_jsonc(src);
+    let open = open?;
+    let bytes = src.as_bytes();
+    // Ищем строку-ключ "linnex" на depth 1 блока agent_servers, затем внутри её объекта — "command".
+    let mut depth = 1i32;
+    let mut i = open;
+    let mut in_linnex = false;
+    let mut linnex_depth = 0i32;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' { i += 1; }
+            continue;
+        }
+        if c == b'"' {
+            let start = i + 1;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' { i += 2; continue; }
+                if bytes[i] == b'"' { break; }
+                i += 1;
+            }
+            let end = i;
+            let text = &src[start..end];
+            // Ключ ли это — смотрим ':' впереди.
+            let mut j = i + 1;
+            while j < bytes.len() && (bytes[j] as char).is_whitespace() { j += 1; }
+            let is_key = j < bytes.len() && bytes[j] == b':';
+            if is_key && !in_linnex && depth == 1 && text == AGENT_KEY {
+                in_linnex = true;
+            } else if is_key && in_linnex && depth == linnex_depth + 1 && text == "command" {
+                // Значение-строка после ':'
+                let mut k = j + 1;
+                while k < bytes.len() && (bytes[k] as char).is_whitespace() { k += 1; }
+                if k < bytes.len() && bytes[k] == b'"' {
+                    let vstart = k + 1;
+                    let mut m = vstart;
+                    while m < bytes.len() {
+                        if bytes[m] == b'\\' { m += 2; continue; }
+                        if bytes[m] == b'"' { break; }
+                        m += 1;
+                    }
+                    return Some((vstart, m));
+                }
+                return None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'{' {
+            depth += 1;
+            if in_linnex && linnex_depth == 0 { linnex_depth = depth - 1; }
+            i += 1;
+            continue;
+        }
+        if c == b'}' {
+            if in_linnex && depth == linnex_depth + 1 { return None; }
+            depth -= 1;
+            if depth == 0 { return None; }
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Идемпотентная регистрация в settings.json Zed.
 /// Возвращает описание выполненного действия для вывода пользователю.
 pub fn install_zed(binary_path: &str) -> Result<String, InstallError> {
@@ -158,13 +270,27 @@ pub fn install_zed(binary_path: &str) -> Result<String, InstallError> {
     }
 
     let src = std::fs::read_to_string(&path)?;
-    // Идемпотентность: ключ linnex уже есть в agent_servers — обновлять нечего,
-    // путь бинаря сообщаем пользователю как есть.
+    // Идемпотентность честная: ключ есть и путь совпадает — ничего не изменено.
+    // Ключ есть, но путь устарел (debug-сборка, удалённая распаковка) — обновляем
+    // значение command хирургически, остальной файл не трогается.
     if agent_servers_block_contains(&src, AGENT_KEY) {
-        return Ok(format!(
-            "агент уже зарегистрирован в {} — ничего не изменено",
-            path.display()
-        ));
+        if let Some((vstart, vend)) = find_command_value_span(&src) {
+            if &src[vstart..vend] == binary_path {
+                return Ok(format!(
+                    "агент уже зарегистрирован в {} — ничего не изменено",
+                    path.display()
+                ));
+            }
+            let backup = path.with_extension("json.linnex-backup");
+            std::fs::write(&backup, &src)?;
+            let patched = format!("{}{}{}", &src[..vstart], binary_path, &src[vend..]);
+            std::fs::write(&path, patched)?;
+            return Ok(format!(
+                "путь агента обновлён в {} (бэкап: {})",
+                path.display(),
+                backup.display()
+            ));
+        }
     }
 
     let (root_open, agent_open) = scan_jsonc(&src);
@@ -282,6 +408,48 @@ mod tests {
         let src = "{\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\"}\n  }\n}\n";
         assert!(agent_servers_block_contains(src, "linnex"));
         assert!(!agent_servers_block_contains(src, "other"));
+    }
+
+    #[test]
+    fn command_value_span_found_in_linnex_block() {
+        let src = "{\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\", \"command\": \"/old/path\", \"args\": []}\n  }\n}\n";
+        let (s, e) = find_command_value_span(src).expect("span");
+        assert_eq!(&src[s..e], "/old/path");
+    }
+
+    #[test]
+    fn command_value_span_ignores_other_agents() {
+        let src = "{\n  \"agent_servers\": {\n    \"other\": {\"command\": \"/x\"},\n    \"linnex\": {\"command\": \"/y\"}\n  }\n}\n";
+        let (s, e) = find_command_value_span(src).expect("span");
+        assert_eq!(&src[s..e], "/y");
+    }
+
+    #[test]
+    fn command_value_span_escaped_quote_in_path() {
+        let src = "{\n  \"agent_servers\": {\"linnex\": {\"command\": \"C:\\\\weird \\\\\\\" path\"}}\n}\n";
+        let span = find_command_value_span(src);
+        assert!(span.is_some());
+    }
+
+    #[test]
+    fn command_value_span_absent_without_linnex() {
+        let src = "{\n  \"agent_servers\": {\"other\": {\"command\": \"/x\"}}\n}\n";
+        assert!(find_command_value_span(src).is_none());
+    }
+
+    #[test]
+    fn update_splice_preserves_rest_of_file() {
+        let src = "{\n  \"theme\": \"One Dark\",\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\", \"command\": \"/tmp/stale\", \"args\": [], \"env\": {}}\n  }\n}\n";
+        let (s, e) = find_command_value_span(src).expect("span");
+        let patched = format!("{}{}{}", &src[..s], "/Users/u/.local/bin/linnex-agent", &src[e..]);
+        assert!(patched.contains("\"theme\": \"One Dark\""));
+        assert!(patched.contains("/Users/u/.local/bin/linnex-agent"));
+        assert!(!patched.contains("/tmp/stale"));
+        // Хирургия точечная: длина изменилась ровно на разницу путей.
+        assert_eq!(
+            patched.len() as isize - src.len() as isize,
+            "/Users/u/.local/bin/linnex-agent".len() as isize - "/tmp/stale".len() as isize
+        );
     }
 
     #[test]

@@ -79,11 +79,12 @@ fn resolve_host() -> String {
     "https://linnex.io".to_string()
 }
 
-/// Регистрация агента в IDE пользователя. Бинарь регистрирует сам себя:
-/// в конфигурацию попадает канонический путь текущего исполняемого файла.
+/// Регистрация агента в IDE пользователя. Бинарь сначала копирует себя
+/// в стабильный путь (~/.local/bin / %LOCALAPPDATA%) — регистрация не устаревает
+/// при удалении распакованного архива, а обновление перезаписывает тот же файл.
 fn cmd_install() -> Result<(), String> {
-    let binary = std::env::current_exe()
-        .map_err(|e| format!("не удалось определить путь бинаря: {e}"))?
+    let binary = linnex_agent::install::ensure_stable_binary()
+        .map_err(|e| format!("не удалось установить бинарь: {e}"))?
         .display()
         .to_string();
     let msg = linnex_agent::install::install_zed(&binary).map_err(|e| e.to_string())?;
