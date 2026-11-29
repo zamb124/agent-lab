@@ -1,6 +1,6 @@
 # Agent in your IDE: install, sign-in and first task
 
-**What for:** connect the platform's AI developer to your code editor — Zed, VS Code, Cursor or Windsurf. The agent writes and fixes code right on your computer, and it also works with company services: tasks, documents and knowledge bases.
+**What for:** connect the platform's AI developer to your code editor — Zed is set up with a single command, and any editor speaking the ACP protocol can be connected manually. The agent writes and fixes code right on your computer, and it also works with company services: tasks, documents and knowledge bases.
 
 **Problems it solves:** no switching between editor and browser — the agent lives in the IDE but remembers everything the platform can do. The conversation is never lost: start in the editor, continue from your phone.
 
