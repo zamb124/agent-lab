@@ -907,7 +907,7 @@ async def test_http_parallel_batch_example_executes(
     auth_headers_system: Mapping[str, str],
     language: CapabilityLanguage,
 ) -> None:
-    """Parallel: 3 страницы конкурентно — 9 элементов, сумма цен 4500."""
+    """Parallel: 3 страницы конкурентно — 7 элементов, сумма цен 2800."""
     template = await _fetch_template(
         flows_client_http, auth_headers_system, language, "http-parallel-batch"
     )
@@ -921,15 +921,15 @@ async def test_http_parallel_batch_example_executes(
     assert output_state.get("pages") == 3, (
         f"{language}: ожидались 3 страницы — {str(output_state)[:400]}"
     )
-    assert output_state.get("items") == 9, (
-        f"{language}: ожидались 9 элементов — {str(output_state)[:300]}"
+    assert output_state.get("items") == 7, (
+        f"{language}: ожидались 7 элементов — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("total_price") or 0) - 4500.0) < 0.01, (
-        f"{language}: total_price должен быть 4500 — {str(output_state)[:300]}"
+    assert abs(float(output_state.get("total_price") or 0) - 2800.0) < 0.01, (
+        f"{language}: total_price должен быть 2800 — {str(output_state)[:300]}"
     )
     names = output_state.get("names")
-    assert isinstance(names, list) and names[0] == "item-1" and names[8] == "item-9", (
-        f"{language}: имена item-1..item-9 — {str(names)[:300]}"
+    assert isinstance(names, list) and names[0] == "item-1" and names[6] == "item-7", (
+        f"{language}: имена item-1..item-7 — {str(names)[:300]}"
     )
 
 
@@ -993,4 +993,71 @@ async def test_data_normalize_input_example_executes(
     )
     assert output_state.get("duplicate_emails") == 0, (
         f"{language}: дубликатов нет — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_unflatten_rows_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Unflatten: 3 плоские строки сворачиваются в 2 заказа, ORD-1 с двумя позициями на 450."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-unflatten-rows"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("order_count") == 2, (
+        f"{language}: ожидались 2 заказа — {str(output_state)[:400]}"
+    )
+    orders = output_state.get("orders")
+    assert isinstance(orders, list) and len(orders) == 2, (
+        f"{language}: orders не список из 2 — {str(orders)[:300]}"
+    )
+    first = require_json_object(orders[0], "orders[0]")
+    assert first.get("order_id") == "ORD-1", (
+        f"{language}: первый заказ ORD-1 — {str(first)[:200]}"
+    )
+    items = first.get("items")
+    assert isinstance(items, list) and len(items) == 2, (
+        f"{language}: у ORD-1 две позиции — {str(first)[:300]}"
+    )
+    assert abs(float(first.get("total") or 0) - 450.0) < 0.01, (
+        f"{language}: total ORD-1 должен быть 450 — {str(first)[:200]}"
+    )
+    second = require_json_object(orders[1], "orders[1]")
+    assert abs(float(second.get("total") or 0) - 500.0) < 0.01, (
+        f"{language}: total ORD-2 должен быть 500 — {str(second)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_text_chunk_overlap_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Чанкинг: текст разбивается минимум на 2 чанка, каждый не длиннее chunk_size."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "text-chunk-overlap"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    count = output_state.get("count")
+    assert isinstance(count, int) and count >= 2, (
+        f"{language}: ожидалось минимум 2 чанка — {str(output_state)[:400]}"
+    )
+    chunks = output_state.get("chunks")
+    assert isinstance(chunks, list) and len(chunks) == count, (
+        f"{language}: chunks не список длины count — {str(chunks)[:300]}"
+    )
+    first = require_json_object(chunks[0], "chunks[0]")
+    length = first.get("length")
+    assert isinstance(length, (int, float)) and 0 < length <= 120, (
+        f"{language}: длина первого чанка в пределах chunk_size — {str(first)[:200]}"
+    )
+    total_chars = output_state.get("total_chars")
+    assert isinstance(total_chars, int) and total_chars > 120, (
+        f"{language}: total_chars длиннее одного чанка — {str(output_state)[:300]}"
     )

@@ -4842,11 +4842,10 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
 import (
     "encoding/json"
     "fmt"
-    "sync"
 )
 
 // Параллельные HTTP-запросы: страницы API загружаются конкурентно
-// через goroutine + WaitGroup — ускорение выгрузок в разы.
+// через goroutine и канала завершения — ускорение выгрузок в разы.
 func run(args map[string]any, state map[string]any) (any, error) {
     baseURL, _ := args["url"].(string)
     if baseURL == "" {
@@ -4857,11 +4856,10 @@ func run(args map[string]any, state map[string]any) (any, error) {
         err   error
     }
     results := make([]pageResult, 3)
-    var wg sync.WaitGroup
+    done := make(chan bool, 3)
     for page := 1; page <= 3; page++ {
-        wg.Add(1)
         go func(index int) {
-            defer wg.Done()
+            defer func() { done <- true }()
             url := fmt.Sprintf("%s?page=%d&per_page=3", baseURL, index+1)
             response, err := http.Get(map[string]any{"url": url, "timeout_seconds": 15})
             if err != nil {
@@ -4889,7 +4887,9 @@ func run(args map[string]any, state map[string]any) (any, error) {
             results[index] = pageResult{items: items}
         }(page - 1)
     }
-    wg.Wait()
+    for i := 0; i < 3; i++ {
+        <-done
+    }
     names := []string{}
     totalPrice := 0.0
     count := 0
@@ -4958,9 +4958,10 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
     foreach (var item in items)
     {
         if (item.TryGetValue("name", out var n) && n is not null) names.Add(n.ToString() ?? "");
-        if (item.TryGetValue("price", out var p) && p is not null)
+        if (item.TryGetValue("price", out var p) && p is JsonElement priceEl && priceEl.ValueKind == JsonValueKind.Number)
         {
-            totalPrice += Convert.ToDouble(p.ToString());
+            // JsonElement.GetDouble не зависит от культуры — Convert.ToDouble(string) в ru-RU падает на точке
+            totalPrice += priceEl.GetDouble();
         }
     }
     state["parallel_items"] = items.Count;
@@ -4997,11 +4998,14 @@ async def run(args, state):
         }],
     )
     file_id = created["file_id"]
-    listing = await tables.list(file_id=file_id)
-    schema = await tables.schema(file_id=file_id, table_name="products")
-    table_names = [item.get("name") if isinstance(item, dict) else str(item) for item in (listing.get("tables") or listing if isinstance(listing, list) else [])]
-    columns = schema.get("columns") or []
-    column_names = [col.get("name") if isinstance(col, dict) else str(col) for col in columns]
+    # tables.list возвращает snapshot файла: schema_snapshot.tables[{name, row_count, columns}]
+    snapshot = await tables.list(file_id=file_id)
+    schema_snapshot = snapshot.get("schema_snapshot") or {}
+    tables_list = schema_snapshot.get("tables") or []
+    table_names = [str(item.get("name") or "") for item in tables_list if isinstance(item, dict)]
+    first_table = tables_list[0] if tables_list else {}
+    columns = first_table.get("columns") or []
+    column_names = [str(col.get("name") or "") for col in columns if isinstance(col, dict)]
     state["discovery_file_id"] = file_id
     return {
         "tables": table_names,
@@ -5030,12 +5034,14 @@ async function run(args, state) {
     }],
   });
   const fileId = created.file_id;
-  const listing = await tables.list({ file_id: fileId });
-  const schema = await tables.schema({ file_id: fileId, table_name: "products" });
-  const rawTables = Array.isArray(listing) ? listing : (listing.tables || []);
-  const tableNames = rawTables.map((item) => (item && typeof item === "object" ? item.name : String(item)));
-  const columns = schema.columns || [];
-  const columnNames = columns.map((col) => (col && typeof col === "object" ? col.name : String(col)));
+  // tables.list возвращает snapshot файла: schema_snapshot.tables[{name, row_count, columns}]
+  const snapshot = await tables.list({ file_id: fileId });
+  const schemaSnapshot = snapshot.schema_snapshot || {};
+  const tablesList = schemaSnapshot.tables || [];
+  const tableNames = tablesList.map((item) => String(item.name || ""));
+  const firstTable = tablesList[0] || {};
+  const columns = firstTable.columns || [];
+  const columnNames = columns.map((col) => String(col.name || ""));
   state.discovery_file_id = fileId;
   return { tables: tableNames, columns: columnNames, column_count: columnNames.length };
 }
@@ -5061,15 +5067,14 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
     }],
   });
   const fileId = (created as { file_id?: string }).file_id as string;
-  const listing = await tables.list({ file_id: fileId });
-  const schema = await tables.schema({ file_id: fileId, table_name: "products" }) as {
-    columns?: Array<Record<string, unknown>>;
+  // tables.list возвращает snapshot файла: schema_snapshot.tables[{name, row_count, columns}]
+  const snapshot = await tables.list({ file_id: fileId }) as {
+    schema_snapshot?: { tables?: Array<{ name?: string; columns?: Array<{ name?: string }> }> };
   };
-  const listingObj = listing as { tables?: unknown[] };
-  const rawTables = Array.isArray(listing) ? listing as unknown[] : (listingObj.tables || []);
-  const tableNames = rawTables.map((item) => (item && typeof item === "object" ? (item as { name?: string }).name : String(item)));
-  const columns = schema.columns || [];
-  const columnNames = columns.map((col) => (col && typeof col === "object" ? (col as { name?: string }).name : String(col)));
+  const tablesList = snapshot.schema_snapshot?.tables || [];
+  const tableNames = tablesList.map((item) => String(item.name || ""));
+  const firstTable = tablesList[0];
+  const columnNames = (firstTable?.columns || []).map((col) => String(col.name || ""));
   state.discovery_file_id = fileId;
   return { tables: tableNames, columns: columnNames, column_count: columnNames.length };
 }
@@ -5108,35 +5113,32 @@ func run(args map[string]any, state map[string]any) (any, error) {
     }
     createdObj, _ := created.(map[string]any)
     fileID, _ := createdObj["file_id"].(string)
-    listing, err := tables.List(map[string]any{"file_id": fileID})
+    // tables.list возвращает snapshot файла: schema_snapshot.tables[{name, row_count, columns}]
+    snapshot, err := tables.List(map[string]any{"file_id": fileID})
     if err != nil {
         return nil, err
     }
-    schema, err := tables.Schema(map[string]any{"file_id": fileID, "table_name": "products"})
-    if err != nil {
-        return nil, err
-    }
+    snapshotObj, _ := snapshot.(map[string]any)
+    schemaSnapshot, _ := snapshotObj["schema_snapshot"].(map[string]any)
     tableNames := []string{}
-    if listingObj, ok := listing.(map[string]any); ok {
-        if rawTables, ok := listingObj["tables"].([]any); ok {
-            for _, rawTable := range rawTables {
-                if table, ok := rawTable.(map[string]any); ok {
-                    if name, ok := table["name"].(string); ok {
-                        tableNames = append(tableNames, name)
-                    }
-                } else if name, ok := rawTable.(string); ok {
-                    tableNames = append(tableNames, name)
-                }
-            }
-        }
-    }
-    schemaObj, _ := schema.(map[string]any)
     columnNames := []string{}
-    if rawColumns, ok := schemaObj["columns"].([]any); ok {
-        for _, rawColumn := range rawColumns {
-            if column, ok := rawColumn.(map[string]any); ok {
-                if name, ok := column["name"].(string); ok {
-                    columnNames = append(columnNames, name)
+    rawTables, _ := schemaSnapshot["tables"].([]any)
+    for index, rawTable := range rawTables {
+        table, _ := rawTable.(map[string]any)
+        if table == nil {
+            continue
+        }
+        if name, ok := table["name"].(string); ok {
+            tableNames = append(tableNames, name)
+        }
+        if index == 0 {
+            if rawColumns, ok := table["columns"].([]any); ok {
+                for _, rawColumn := range rawColumns {
+                    if column, ok := rawColumn.(map[string]any); ok {
+                        if colName, ok := column["name"].(string); ok {
+                            columnNames = append(columnNames, colName)
+                        }
+                    }
                 }
             }
         }
@@ -5180,39 +5182,32 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
         },
     }))!;
     var fileId = created["file_id"]?.ToString() ?? "";
-    var listing = (Dictionary<string, object?>)(await tables.List(new Dictionary<string, object?>
+    // tables.list возвращает snapshot файла: schema_snapshot.tables[{name, row_count, columns}]
+    var snapshot = (Dictionary<string, object?>)(await tables.List(new Dictionary<string, object?>
     {
         ["file_id"] = fileId,
-    }))!;
-    var schema = (Dictionary<string, object?>)(await tables.Schema(new Dictionary<string, object?>
-    {
-        ["file_id"] = fileId,
-        ["table_name"] = "products",
     }))!;
     var tableNames = new List<string>();
-    if (listing.TryGetValue("tables", out var rawTables) && rawTables is List<object?> tablesList)
+    var columnNames = new List<string>();
+    if (snapshot.TryGetValue("schema_snapshot", out var ssRaw) && ssRaw is Dictionary<string, object?> schemaSnapshot
+        && schemaSnapshot.TryGetValue("tables", out var tablesRaw) && tablesRaw is List<object?> tablesList)
     {
+        var index = 0;
         foreach (var rawTable in tablesList)
         {
-            if (rawTable is Dictionary<string, object?> table && table.TryGetValue("name", out var n))
+            if (rawTable is not Dictionary<string, object?> table) continue;
+            if (table.TryGetValue("name", out var n)) tableNames.Add(n?.ToString() ?? "");
+            if (index == 0 && table.TryGetValue("columns", out var colsRaw) && colsRaw is List<object?> colsList)
             {
-                tableNames.Add(n?.ToString() ?? "");
+                foreach (var rawColumn in colsList)
+                {
+                    if (rawColumn is Dictionary<string, object?> column && column.TryGetValue("name", out var cn))
+                    {
+                        columnNames.Add(cn?.ToString() ?? "");
+                    }
+                }
             }
-            else if (rawTable is string name)
-            {
-                tableNames.Add(name);
-            }
-        }
-    }
-    var columnNames = new List<string>();
-    if (schema.TryGetValue("columns", out var rawColumns) && rawColumns is List<object?> columnsList)
-    {
-        foreach (var rawColumn in columnsList)
-        {
-            if (rawColumn is Dictionary<string, object?> column && column.TryGetValue("name", out var n))
-            {
-                columnNames.Add(n?.ToString() ?? "");
-            }
+            index++;
         }
     }
     state["discovery_file_id"] = fileId;
@@ -5414,6 +5409,439 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
         ["contacts"] = normalized,
         ["count"] = normalized.Count,
         ["duplicate_emails"] = duplicates,
+    };
+}
+""",
+}
+
+
+_DATA_UNFLATTEN_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Сборка вложенной структуры из плоских строк: табличная выгрузка
+# сворачивается в заказы с позициями — обратная операция к разворачиванию,
+# нужна при отправке данных в системы с иерархическим API.
+async def run(args, state):
+    rows = args.get("rows") or [
+        {"order_id": "ORD-1", "customer": "ann@example.com", "sku": "A-1", "qty": 2, "price": 100.0},
+        {"order_id": "ORD-1", "customer": "ann@example.com", "sku": "B-2", "qty": 1, "price": 250.0},
+        {"order_id": "ORD-2", "customer": "bob@example.com", "sku": "A-1", "qty": 5, "price": 100.0},
+    ]
+    orders: dict[str, dict] = {}
+    for row in rows:
+        order_id = str(row.get("order_id") or "")
+        if not order_id:
+            continue
+        if order_id not in orders:
+            orders[order_id] = {
+                "order_id": order_id,
+                "customer": row.get("customer"),
+                "items": [],
+                "total": 0.0,
+            }
+        qty = row.get("qty") or 0
+        price = row.get("price") or 0
+        orders[order_id]["items"].append({"sku": row.get("sku"), "qty": qty, "price": price})
+        orders[order_id]["total"] = round(orders[order_id]["total"] + qty * price, 2)
+    result = sorted(orders.values(), key=lambda order: str(order["order_id"]))
+    state["unflatten_orders"] = len(result)
+    return {"orders": result, "order_count": len(result), "rows_consumed": len(rows)}
+""",
+    "javascript": """// Сборка вложенной структуры из плоских строк: табличная выгрузка
+// сворачивается в заказы с позициями — обратная операция к разворачиванию,
+// нужна при отправке данных в системы с иерархическим API.
+async function run(args, state) {
+  const rows = args.rows || [
+    { order_id: "ORD-1", customer: "ann@example.com", sku: "A-1", qty: 2, price: 100.0 },
+    { order_id: "ORD-1", customer: "ann@example.com", sku: "B-2", qty: 1, price: 250.0 },
+    { order_id: "ORD-2", customer: "bob@example.com", sku: "A-1", qty: 5, price: 100.0 },
+  ];
+  const orders = new Map();
+  for (const row of rows) {
+    const orderId = String(row.order_id || "");
+    if (!orderId) continue;
+    if (!orders.has(orderId)) {
+      orders.set(orderId, { order_id: orderId, customer: row.customer, items: [], total: 0.0 });
+    }
+    const order = orders.get(orderId);
+    const qty = row.qty || 0;
+    const price = row.price || 0;
+    order.items.push({ sku: row.sku, qty, price });
+    order.total = Math.round((order.total + qty * price) * 100) / 100;
+  }
+  const result = [...orders.values()].sort((a, b) => String(a.order_id).localeCompare(String(b.order_id)));
+  state.unflatten_orders = result.length;
+  return { orders: result, order_count: result.length, rows_consumed: rows.length };
+}
+""",
+    "typescript": """// Сборка вложенной структуры из плоских строк: табличная выгрузка
+// сворачивается в заказы с позициями — обратная операция к разворачиванию,
+// нужна при отправке данных в системы с иерархическим API.
+interface FlatRow {
+  order_id?: string;
+  customer?: string;
+  sku?: string;
+  qty?: number;
+  price?: number;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const rows = (args.rows as FlatRow[]) || [
+    { order_id: "ORD-1", customer: "ann@example.com", sku: "A-1", qty: 2, price: 100.0 },
+    { order_id: "ORD-1", customer: "ann@example.com", sku: "B-2", qty: 1, price: 250.0 },
+    { order_id: "ORD-2", customer: "bob@example.com", sku: "A-1", qty: 5, price: 100.0 },
+  ];
+  const orders = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const orderId = String(row.order_id || "");
+    if (!orderId) continue;
+    if (!orders.has(orderId)) {
+      orders.set(orderId, { order_id: orderId, customer: row.customer, items: [], total: 0.0 });
+    }
+    const order = orders.get(orderId) as { items: unknown[]; total: number };
+    const qty = row.qty || 0;
+    const price = row.price || 0;
+    order.items.push({ sku: row.sku, qty, price });
+    order.total = Math.round((order.total + qty * price) * 100) / 100;
+  }
+  const result = [...orders.values()].sort((a, b) =>
+    String(a.order_id).localeCompare(String(b.order_id))
+  );
+  state.unflatten_orders = result.length;
+  return { orders: result, order_count: result.length, rows_consumed: rows.length };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+)
+
+// Сборка вложенной структуры из плоских строк — обратная операция к разворачиванию.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rows, ok := args["rows"].([]any)
+    if !ok || len(rows) == 0 {
+        rows = []any{
+            map[string]any{"order_id": "ORD-1", "customer": "ann@example.com", "sku": "A-1", "qty": 2.0, "price": 100.0},
+            map[string]any{"order_id": "ORD-1", "customer": "ann@example.com", "sku": "B-2", "qty": 1.0, "price": 250.0},
+            map[string]any{"order_id": "ORD-2", "customer": "bob@example.com", "sku": "A-1", "qty": 5.0, "price": 100.0},
+        }
+    }
+    orders := map[string]map[string]any{}
+    orderIDs := []string{}
+    for _, raw := range rows {
+        row, _ := raw.(map[string]any)
+        if row == nil {
+            continue
+        }
+        orderID, _ := row["order_id"].(string)
+        if orderID == "" {
+            continue
+        }
+        order, exists := orders[orderID]
+        if !exists {
+            order = map[string]any{
+                "order_id": orderID,
+                "customer": row["customer"],
+                "items":    []any{},
+                "total":    0.0,
+            }
+            orders[orderID] = order
+            orderIDs = append(orderIDs, orderID)
+        }
+        qty, _ := row["qty"].(float64)
+        price, _ := row["price"].(float64)
+        items := order["items"].([]any)
+        order["items"] = append(items, map[string]any{"sku": row["sku"], "qty": qty, "price": price})
+        order["total"] = order["total"].(float64) + qty*price
+    }
+    sort.Strings(orderIDs)
+    result := []any{}
+    for _, orderID := range orderIDs {
+        result = append(result, orders[orderID])
+    }
+    state["unflatten_orders"] = len(result)
+    return map[string]any{
+        "orders":        result,
+        "order_count":   len(result),
+        "rows_consumed": len(rows),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Сборка вложенной структуры из плоских строк — обратная операция к разворачиванию.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rows;
+    if (args.TryGetValue("rows", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rows = typed;
+    }
+    else
+    {
+        rows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["order_id"] = "ORD-1", ["customer"] = "ann@example.com", ["sku"] = "A-1", ["qty"] = 2.0, ["price"] = 100.0 },
+            new Dictionary<string, object?> { ["order_id"] = "ORD-1", ["customer"] = "ann@example.com", ["sku"] = "B-2", ["qty"] = 1.0, ["price"] = 250.0 },
+            new Dictionary<string, object?> { ["order_id"] = "ORD-2", ["customer"] = "bob@example.com", ["sku"] = "A-1", ["qty"] = 5.0, ["price"] = 100.0 },
+        };
+    }
+    var orders = new Dictionary<string, Dictionary<string, object?>>();
+    foreach (var item in rows)
+    {
+        if (item is not Dictionary<string, object?> row) continue;
+        var orderId = row.TryGetValue("order_id", out var oid) ? oid?.ToString() ?? "" : "";
+        if (orderId.Length == 0) continue;
+        if (!orders.TryGetValue(orderId, out var order))
+        {
+            order = new Dictionary<string, object?>
+            {
+                ["order_id"] = orderId,
+                ["customer"] = row.TryGetValue("customer", out var c) ? c : null,
+                ["items"] = new List<object?>(),
+                ["total"] = 0.0,
+            };
+            orders[orderId] = order;
+        }
+        var qty = row.TryGetValue("qty", out var q) && q is not null ? Convert.ToDouble(q) : 0.0;
+        var price = row.TryGetValue("price", out var p) && p is not null ? Convert.ToDouble(p) : 0.0;
+        ((List<object?>)order["items"]!).Add(new Dictionary<string, object?>
+        {
+            ["sku"] = row.TryGetValue("sku", out var sku) ? sku : null,
+            ["qty"] = qty,
+            ["price"] = price,
+        });
+        order["total"] = Math.Round((double)order["total"]! + qty * price, 2);
+    }
+    var result = orders.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    state["unflatten_orders"] = result.Count;
+    return new Dictionary<string, object?>
+    {
+        ["orders"] = result,
+        ["order_count"] = result.Count,
+        ["rows_consumed"] = rows.Count,
+    };
+}
+""",
+}
+
+_TEXT_CHUNK_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Разбиение длинного текста на чанки с перекрытием — подготовка контекста
+# для LLM и RAG: каждый чанк помещается в окно модели, перекрытие не рвёт мысль.
+async def run(args, state):
+    text = args.get("text") or (
+        "Раздел первый. Описание архитектуры платформы и её основных компонентов. "
+        "Раздел второй. Потоки данных между сервисами и шина событий реального времени. "
+        "Раздел третий. Хранение файлов, таблицы данных и полнотекстовый поиск. "
+        "Раздел четвёртый. Интеграции с внешними системами через capability gateway."
+    )
+    chunk_size = int(args.get("chunk_size") or 120)
+    overlap = int(args.get("overlap") or 30)
+    if chunk_size <= overlap:
+        raise ValueError("chunk_size должен быть больше overlap")
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = min(start + chunk_size, len(text))
+        # Отступаем к границе предложения, чтобы не резать фразу посередине
+        if end < len(text):
+            boundary = text.rfind(". ", start, end)
+            if boundary > start:
+                end = boundary + 1
+        chunks.append({"index": len(chunks), "start": start, "end": end, "text": text[start:end]})
+        next_start = end - overlap if end < len(text) else len(text)
+        if next_start <= start:
+            next_start = end
+        start = next_start
+    state["chunks_count"] = len(chunks)
+    return {
+        "chunks": [{"index": chunk["index"], "length": chunk["end"] - chunk["start"]} for chunk in chunks],
+        "count": len(chunks),
+        "total_chars": len(text),
+    }
+""",
+    "javascript": """// Разбиение длинного текста на чанки с перекрытием — подготовка контекста
+// для LLM и RAG: каждый чанк помещается в окно модели, перекрытие не рвёт мысль.
+async function run(args, state) {
+  const text = args.text || (
+    "Раздел первый. Описание архитектуры платформы и её основных компонентов. " +
+    "Раздел второй. Потоки данных между сервисами и шина событий реального времени. " +
+    "Раздел третий. Хранение файлов, таблицы данных и полнотекстовый поиск. " +
+    "Раздел четвёртый. Интеграции с внешними системами через capability gateway."
+  );
+  const chunkSize = parseInt(args.chunk_size, 10) || 120;
+  const overlap = parseInt(args.overlap, 10) || 30;
+  if (chunkSize <= overlap) throw new Error("chunk_size должен быть больше overlap");
+  const chunks = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + chunkSize, text.length);
+    // Отступаем к границе предложения, чтобы не резать фразу посередине
+    if (end < text.length) {
+      const boundary = text.lastIndexOf(". ", end);
+      if (boundary > start) end = boundary + 1;
+    }
+    chunks.push({ index: chunks.length, start, end, text: text.slice(start, end) });
+    let nextStart = end < text.length ? end - overlap : text.length;
+    if (nextStart <= start) nextStart = end;
+    start = nextStart;
+  }
+  state.chunks_count = chunks.length;
+  return {
+    chunks: chunks.map((chunk) => ({ index: chunk.index, length: chunk.end - chunk.start })),
+    count: chunks.length,
+    total_chars: text.length,
+  };
+}
+""",
+    "typescript": """// Разбиение длинного текста на чанки с перекрытием — подготовка контекста
+// для LLM и RAG: каждый чанк помещается в окно модели, перекрытие не рвёт мысль.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const text = (args.text as string) || (
+    "Раздел первый. Описание архитектуры платформы и её основных компонентов. " +
+    "Раздел второй. Потоки данных между сервисами и шина событий реального времени. " +
+    "Раздел третий. Хранение файлов, таблицы данных и полнотекстовый поиск. " +
+    "Раздел четвёртый. Интеграции с внешними системами через capability gateway."
+  );
+  const chunkSize = Number(args.chunk_size) || 120;
+  const overlap = Number(args.overlap) || 30;
+  if (chunkSize <= overlap) throw new Error("chunk_size должен быть больше overlap");
+  const chunks: Array<{ index: number; start: number; end: number; text: string }> = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + chunkSize, text.length);
+    // Отступаем к границе предложения, чтобы не резать фразу посередине
+    if (end < text.length) {
+      const boundary = text.lastIndexOf(". ", end);
+      if (boundary > start) end = boundary + 1;
+    }
+    chunks.push({ index: chunks.length, start, end, text: text.slice(start, end) });
+    let nextStart = end < text.length ? end - overlap : text.length;
+    if (nextStart <= start) nextStart = end;
+    start = nextStart;
+  }
+  state.chunks_count = chunks.length;
+  return {
+    chunks: chunks.map((chunk) => ({ index: chunk.index, length: chunk.end - chunk.start })),
+    count: chunks.length,
+    total_chars: text.length,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "strings"
+)
+
+// Разбиение длинного текста на чанки с перекрытием — подготовка контекста для LLM и RAG.
+func run(args map[string]any, state map[string]any) (any, error) {
+    text, _ := args["text"].(string)
+    if text == "" {
+        text = "Раздел первый. Описание архитектуры платформы и её основных компонентов. " +
+            "Раздел второй. Потоки данных между сервисами и шина событий реального времени. " +
+            "Раздел третий. Хранение файлов, таблицы данных и полнотекстовый поиск. " +
+            "Раздел четвёртый. Интеграции с внешними системами через capability gateway."
+    }
+    chunkSize := 120
+    if raw, ok := args["chunk_size"].(float64); ok && raw > 0 {
+        chunkSize = int(raw)
+    }
+    overlap := 30
+    if raw, ok := args["overlap"].(float64); ok && raw >= 0 {
+        overlap = int(raw)
+    }
+    runes := []rune(text)
+    chunks := []any{}
+    start := 0
+    for start < len(runes) {
+        end := start + chunkSize
+        if end > len(runes) {
+            end = len(runes)
+        }
+        if end < len(runes) {
+            window := string(runes[start:end])
+            if boundary := strings.LastIndex(window, ". "); boundary > 0 {
+                end = start + len([]rune(window[:boundary])) + 1
+            }
+        }
+        chunks = append(chunks, map[string]any{
+            "index": len(chunks),
+            "start": start,
+            "end":   end,
+            "text":  string(runes[start:end]),
+        })
+        nextStart := len(runes)
+        if end < len(runes) {
+            nextStart = end - overlap
+        }
+        if nextStart <= start {
+            nextStart = end
+        }
+        start = nextStart
+    }
+    lengths := []any{}
+    for _, rawChunk := range chunks {
+        chunk := rawChunk.(map[string]any)
+        lengths = append(lengths, map[string]any{
+            "index":  chunk["index"],
+            "length": chunk["end"].(int) - chunk["start"].(int),
+        })
+    }
+    state["chunks_count"] = len(chunks)
+    return map[string]any{
+        "chunks":      lengths,
+        "count":       len(chunks),
+        "total_chars": len(runes),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Разбиение длинного текста на чанки с перекрытием — подготовка контекста для LLM и RAG.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var text = args.TryGetValue("text", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "Раздел первый. Описание архитектуры платформы и её основных компонентов. " +
+          "Раздел второй. Потоки данных между сервисами и шина событий реального времени. " +
+          "Раздел третий. Хранение файлов, таблицы данных и полнотекстовый поиск. " +
+          "Раздел четвёртый. Интеграции с внешними системами через capability gateway.";
+    var chunkSize = args.TryGetValue("chunk_size", out var cs) && cs is not null ? Convert.ToInt32(cs) : 120;
+    var overlap = args.TryGetValue("overlap", out var ov) && ov is not null ? Convert.ToInt32(ov) : 30;
+    if (chunkSize <= overlap) throw new InvalidOperationException("chunk_size должен быть больше overlap");
+    var chunks = new List<Dictionary<string, object?>>();
+    var start = 0;
+    while (start < text.Length)
+    {
+        var end = Math.Min(start + chunkSize, text.Length);
+        // Отступаем к границе предложения, чтобы не резать фразу посередине
+        if (end < text.Length)
+        {
+            var boundary = text.LastIndexOf(". ", end - 1, end - start, StringComparison.Ordinal);
+            if (boundary > start) end = boundary + 1;
+        }
+        chunks.Add(new Dictionary<string, object?>
+        {
+            ["index"] = chunks.Count,
+            ["start"] = start,
+            ["end"] = end,
+            ["length"] = end - start,
+        });
+        var nextStart = end < text.Length ? end - overlap : text.Length;
+        if (nextStart <= start) nextStart = end;
+        start = nextStart;
+    }
+    state["chunks_count"] = chunks.Count;
+    return new Dictionary<string, object?>
+    {
+        ["chunks"] = chunks,
+        ["count"] = chunks.Count,
+        ["total_chars"] = text.Length,
     };
 }
 """,
@@ -6060,6 +6488,64 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "title": "Контакты",
                         "description": "Список {name, email, phone}; без входа демо-набор.",
                     }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-unflatten-rows",
+            name="Плоские строки во вложенность",
+            description=(
+                "Обратная операция к разворачиванию: табличная выгрузка сворачивается "
+                "в заказы с позициями — для систем с иерархическим API."
+            ),
+            code=_DATA_UNFLATTEN_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "json", "transform", "nested", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "title": "Плоские строки",
+                        "description": "Список {order_id, customer, sku, qty, price}; без входа демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-text-chunk-overlap",
+            name="Чанкинг текста с перекрытием",
+            description=(
+                "Разбиение длинного текста на чанки для окна LLM с перекрытием "
+                "и границами по предложениям — подготовка контекста для RAG."
+            ),
+            code=_TEXT_CHUNK_CODE[language],
+            category="llm",
+            node_type="code",
+            tags=["llm", "rag", "chunking", "text", "context"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "title": "Текст",
+                        "description": "Длинный текст для разбиения; без входа демо-документ.",
+                    },
+                    "chunk_size": {
+                        "type": "integer",
+                        "title": "Размер чанка",
+                        "description": "Максимальная длина чанка в символах, по умолчанию 120.",
+                    },
+                    "overlap": {
+                        "type": "integer",
+                        "title": "Перекрытие",
+                        "description": "Перекрытие соседних чанков, по умолчанию 30.",
+                    },
                 },
                 "required": [],
             },
