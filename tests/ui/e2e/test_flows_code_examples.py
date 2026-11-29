@@ -390,6 +390,15 @@ async def test_flows_code_examples_library_scenario(
     assert any("create" in label for label in labels), (
         f"completion files.create не появился во вставленном примере: {labels[:10]}"
     )
+    # свежий перевызов перед скриншотом: первый trigger может уйти до синка
+    # didChange с текстом probe — тогда tooltip держит устаревший fallback-список
+    await page.keyboard.press("Escape")
+    await page.wait_for_timeout(800)
+    await flows_code_editor_trigger_completion(page)
+    fresh = await flows_code_wait_completion_labels(page, "create", timeout_ms=20_000)
+    assert any("create" in label for label in fresh), (
+        f"свежий completion не показал files.create: {fresh[:10]}"
+    )
     await scenario.step(
         "Редактор подсказывает методы платформы прямо во вставленном примере",
         page,
