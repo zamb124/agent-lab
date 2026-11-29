@@ -162,9 +162,15 @@ jobs:
             # notarytool принимает zip/dmg/pkg — голый бинарь заворачиваем в zip,
             # билет привязывается к cdhash бинаря внутри.
             ditto -c -k --keepParent "$BIN" notarize.zip
-            xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            if xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
+              echo "нотаризация пройдена — Gatekeeper пропустит бинарь при любом способе скачивания"
+            else
+              # Нефатально: типовая причина — неподписанное agreement в Apple Developer
+              # аккаунте (чинится владельцем на developer.apple.com за минуту). Бинарь
+              # уже подписан; install.sh остаётся рабочим каноническим путём.
+              echo "::warning::нотаризация не прошла — бинарь подписан, но Gatekeeper браузерных скачиваний остаётся строгим. Проверьте agreements на developer.apple.com"
+            fi
             rm notarize.zip
-            echo "нотаризация пройдена — Gatekeeper пропустит бинарь при любом способе скачивания"
           else
             echo "::warning::APPLE_ID_PASSWORD не настроен — бинарь подписан, но не нотаризован"
           fi
