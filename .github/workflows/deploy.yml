@@ -415,6 +415,20 @@ jobs:
           printf '%s\n' "image_tag=$TAG" >> "${GITHUB_OUTPUT}"
           printf '%s\n' "Deploying image tag: ${TAG}"
 
+      - name: Airgap image transfer to master node
+        # ghcr троттлит egress ноды до ~500KB/s — прямой pull не успевает за timeout.
+        # Runner качает на гигабите, inbound ноды по SSH не троттлится: переносим
+        # образ потоково runner→node и импортируем в containerd напрямую.
+        env:
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ github.repository_owner }}
+          AIRGAP_IMAGES: |
+            ${{ env.IMAGE }}:${{ steps.tag.outputs.image_tag }}
+            ${{ env.IMAGE_GPU }}:${{ steps.tag.outputs.image_tag }}
+            ${{ env.IMAGE_PG }}:${{ steps.tag.outputs.image_tag }}
+        run: bash deploy/scripts/airgap-image.sh ${AIRGAP_IMAGES}
+
       - name: Pre-pull image to master node
         # Образ ~2GB тянется с GHCR ~25 мин — без pre-pull старые поды уже мертвы,
         # пока новые висят в ImagePull. До helm upgrade нода должна иметь образ.
