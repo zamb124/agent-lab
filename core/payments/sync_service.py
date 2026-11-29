@@ -5,7 +5,7 @@
 from datetime import datetime, timedelta, timezone
 
 from core.clients.payment.factory import PaymentProvider, PaymentProviderFactory
-from core.config import get_settings
+from core.config.models import PaymentProvidersConfig
 from core.logging import get_logger
 from core.models.payment_models import (
     PaymentProviderSyncStats,
@@ -51,8 +51,20 @@ def _combine_stats(first: PaymentSyncStats, second: PaymentSyncStats) -> Payment
 class PaymentSyncService:
     """Сверка pending с банком: запасной канал к webhook."""
 
-    def __init__(self, *, payment_service: PaymentService) -> None:
+    def __init__(
+        self,
+        payment_service: PaymentService,
+        payment_providers: PaymentProvidersConfig,
+    ) -> None:
+        if payment_providers.sync_pending_max_age_hours <= 0:
+            raise ValueError(
+                "payment_providers.sync_pending_max_age_hours must be greater than 0."
+            )
+        if payment_providers.sync_check_order_limit <= 0:
+            raise ValueError("payment_providers.sync_check_order_limit must be greater than 0.")
         self._payment_service: PaymentService = payment_service
+        self._payment_providers: PaymentProvidersConfig = payment_providers
+        self.sync_enabled: bool = payment_providers.sync_enabled
 
     async def sync_pending_transactions(self, company_id: str) -> PaymentSyncStats:
         clean_company_id = company_id.strip()
@@ -62,6 +74,16 @@ class PaymentSyncService:
         return stats
 
     async def sync_all_companies(self) -> PaymentSyncAllCompaniesStats:
+        if not self._payment_providers.sync_enabled:
+            logger.debug("payments.pending")
+            return PaymentSyncAllCompaniesStats(
+                companies_checked=0,
+                total_pending=0,
+                total_found=0,
+                total_updated=0,
+            )
+        if not PaymentProviderFactory.get_available_providers():
+            PaymentProviderFactory.initialize(self._payment_providers)
         logger.info("payments.event")
         stats, company_ids = await self._sync_company(None)
         total_stats = PaymentSyncAllCompaniesStats(
@@ -82,9 +104,10 @@ class PaymentSyncService:
         return total_stats
 
     async def _sync_company(self, company_id: str | None) -> tuple[PaymentSyncStats, set[str]]:
-        cfg = get_settings().payment_providers
-        window_start = datetime.now(timezone.utc) - timedelta(hours=cfg.sync_pending_max_age_hours)
-        check_limit = cfg.sync_check_order_limit
+        window_start = datetime.now(timezone.utc) - timedelta(
+            hours=self._payment_providers.sync_pending_max_age_hours
+        )
+        check_limit = self._payment_providers.sync_check_order_limit
 
         expired = await self._payment_service.list_pending_transactions(
             company_id=company_id,

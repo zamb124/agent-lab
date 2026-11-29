@@ -7,7 +7,7 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 
 import { isAllowedLandingScrollSectionId, storePendingLandingSectionTarget } from './landing-section-scroll.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
+import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 const INTERNAL_HREF_TO_ROUTE = Object.freeze({
@@ -182,14 +182,14 @@ export class LandingHeader extends PlatformElement {
                 min-width: 620px;
                 max-width: calc(100vw - 48px);
                 background: var(--glass-solid-strong);
-                backdrop-filter: blur(24px);
+                backdrop-filter: blur(var(--glass-blur-subtle));
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg, 16px);
+                border-radius: var(--radius-lg);
                 padding: 14px;
                 display: none;
                 grid-template-columns: repeat(4, 1fr);
                 gap: 8px;
-                box-shadow: var(--glass-shadow-strong), 0 0 40px rgba(61, 220, 255, 0.08);
+                box-shadow: var(--glass-shadow-strong), 0 0 40px color-mix(in srgb, var(--marketing-cosmic-cyan) 8%, transparent);
                 max-height: calc(100vh - 96px);
                 overflow-y: auto;
                 opacity: 0;
@@ -197,7 +197,7 @@ export class LandingHeader extends PlatformElement {
 
             .nav-dropdown.open .nav-dropdown-menu {
                 display: grid;
-                animation: nav-menu-in 0.32s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+                animation: nav-menu-in var(--motion-duration-layout) var(--motion-ease-emphasized) forwards;
             }
 
             @keyframes nav-menu-in {
@@ -207,35 +207,48 @@ export class LandingHeader extends PlatformElement {
                 }
             }
 
-            .nav-dropdown-item {
+            .product-nav-card {
                 position: relative;
                 display: flex;
                 flex-direction: column;
                 align-items: flex-start;
-                gap: 10px;
-                padding: 16px 14px;
-                color: var(--text-secondary);
+                gap: var(--space-3);
+                padding: var(--space-4) var(--space-3);
+                color: var(--marketing-cosmic-muted);
                 text-decoration: none;
-                border-radius: var(--radius-md, 12px);
-                border: 1px solid transparent;
-                background: color-mix(in srgb, var(--glass-bg-subtle, rgba(10, 16, 28, 0.5)) 60%, transparent);
+                border-radius: var(--radius-md);
+                border: 1px solid var(--marketing-cosmic-panel-border);
+                background: var(--marketing-cosmic-glass);
                 overflow: hidden;
                 transition: var(--motion-transition-interactive);
                 opacity: 0;
             }
 
-            .nav-dropdown.open .nav-dropdown-item {
-                animation: nav-tile-in 0.4s cubic-bezier(0.22, 1.3, 0.36, 1) forwards;
+            .nav-dropdown.open .product-nav-card,
+            .mobile-menu.active .product-nav-card {
+                animation: nav-tile-in var(--motion-duration-layout) var(--motion-ease-emphasized) both;
             }
 
-            .nav-dropdown.open .nav-dropdown-item:nth-child(1) { animation-delay: 0.02s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(2) { animation-delay: 0.05s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(3) { animation-delay: 0.08s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(4) { animation-delay: 0.11s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(5) { animation-delay: 0.14s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(6) { animation-delay: 0.17s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(7) { animation-delay: 0.20s; }
-            .nav-dropdown.open .nav-dropdown-item:nth-child(8) { animation-delay: 0.23s; }
+            .nav-dropdown.open .product-nav-card:nth-child(1),
+            .mobile-menu.active .product-nav-card:nth-child(1) { animation-delay: 0.02s; }
+            .nav-dropdown.open .product-nav-card:nth-child(2),
+            .mobile-menu.active .product-nav-card:nth-child(2) { animation-delay: 0.05s; }
+            .nav-dropdown.open .product-nav-card:nth-child(3),
+            .mobile-menu.active .product-nav-card:nth-child(3) { animation-delay: 0.08s; }
+            .nav-dropdown.open .product-nav-card:nth-child(4),
+            .mobile-menu.active .product-nav-card:nth-child(4) { animation-delay: 0.11s; }
+            .nav-dropdown.open .product-nav-card:nth-child(5),
+            .mobile-menu.active .product-nav-card:nth-child(5) { animation-delay: 0.14s; }
+            .nav-dropdown.open .product-nav-card:nth-child(6),
+            .mobile-menu.active .product-nav-card:nth-child(6) { animation-delay: 0.17s; }
+            .nav-dropdown.open .product-nav-card:nth-child(7),
+            .mobile-menu.active .product-nav-card:nth-child(7) { animation-delay: 0.20s; }
+            .nav-dropdown.open .product-nav-card:nth-child(8),
+            .mobile-menu.active .product-nav-card:nth-child(8) { animation-delay: 0.23s; }
+            .nav-dropdown.open .product-nav-card:nth-child(9),
+            .mobile-menu.active .product-nav-card:nth-child(9) { animation-delay: 0.26s; }
+            .nav-dropdown.open .product-nav-card:nth-child(10),
+            .mobile-menu.active .product-nav-card:nth-child(10) { animation-delay: 0.29s; }
 
             @keyframes nav-tile-in {
                 from {
@@ -248,33 +261,37 @@ export class LandingHeader extends PlatformElement {
                 }
             }
 
-            .nav-dropdown-item::before {
+            .product-nav-card::before {
                 content: '';
                 position: absolute;
                 inset: 0;
                 border-radius: inherit;
                 background: radial-gradient(
                     120px circle at var(--tile-glow-x, 50%) var(--tile-glow-y, 0%),
-                    rgba(61, 220, 255, 0.14),
+                    color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent),
                     transparent 70%
                 );
                 opacity: 0;
-                transition: opacity 0.3s ease;
+                transition: opacity var(--motion-duration-enter) var(--motion-ease-standard);
                 pointer-events: none;
             }
 
-            .nav-dropdown-item:hover {
-                border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-                color: var(--text-primary);
+            .product-nav-card:hover,
+            .product-nav-card:focus-visible {
+                border-color: color-mix(in srgb, var(--marketing-cosmic-cyan) 42%, transparent);
+                color: var(--marketing-cosmic-text);
                 transform: translateY(-3px);
-                box-shadow: 0 8px 28px rgba(3, 5, 8, 0.5), 0 0 24px rgba(61, 220, 255, 0.14);
+                box-shadow:
+                    var(--glass-shadow-medium),
+                    0 0 24px color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
             }
 
-            .nav-dropdown-item:hover::before {
+            .product-nav-card:hover::before,
+            .product-nav-card:focus-visible::before {
                 opacity: 1;
             }
 
-            .nav-dropdown-item-icon {
+            .product-nav-card-icon {
                 width: 34px;
                 height: 34px;
                 flex-shrink: 0;
@@ -282,43 +299,44 @@ export class LandingHeader extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 border-radius: 10px;
-                background: color-mix(in srgb, var(--accent) 10%, transparent);
-                border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 10%, transparent);
+                border: 1px solid color-mix(in srgb, var(--marketing-cosmic-cyan) 18%, transparent);
                 transition: var(--motion-transition-interactive);
             }
 
-            .nav-dropdown-item-icon img {
+            .product-nav-card-icon img {
                 width: 22px;
                 height: 22px;
                 object-fit: contain;
             }
 
-            .nav-dropdown-item:hover .nav-dropdown-item-icon {
-                background: color-mix(in srgb, var(--accent) 20%, transparent);
-                border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-                box-shadow: 0 0 16px rgba(61, 220, 255, 0.35);
+            .product-nav-card:hover .product-nav-card-icon,
+            .product-nav-card:focus-visible .product-nav-card-icon {
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 20%, transparent);
+                border-color: color-mix(in srgb, var(--marketing-cosmic-cyan) 45%, transparent);
+                box-shadow: 0 0 16px color-mix(in srgb, var(--marketing-cosmic-cyan) 35%, transparent);
                 transform: scale(1.06);
             }
 
-            .nav-dropdown-item-content {
+            .product-nav-card-content {
                 display: flex;
                 flex-direction: column;
                 gap: 3px;
             }
 
-            .nav-dropdown-item-title {
+            .product-nav-card-title {
                 font-family: var(--font-sans);
                 font-size: 14px;
                 font-weight: 600;
-                color: var(--text-primary);
+                color: var(--marketing-cosmic-text);
                 letter-spacing: -0.01em;
             }
 
-            .nav-dropdown-item-desc {
+            .product-nav-card-desc {
                 font-family: var(--font-sans);
                 font-size: 11px;
                 line-height: 1.4;
-                color: var(--text-tertiary, var(--text-secondary));
+                color: var(--marketing-cosmic-muted);
             }
 
             @media (max-width: 1400px) {
@@ -460,53 +478,310 @@ export class LandingHeader extends PlatformElement {
             }
             
             .mobile-menu {
-                display: none;
                 position: fixed;
                 inset: 0;
                 top: var(--marketing-header-height);
                 box-sizing: border-box;
-                padding: clamp(16px, 4vw, 28px) clamp(16px, 5vw, 24px) max(24px, env(safe-area-inset-bottom));
-                flex-direction: column;
-                align-items: stretch;
-                gap: clamp(12px, 3vw, 20px);
+                padding:
+                    clamp(var(--space-3), 2.5vw, var(--space-6))
+                    max(var(--space-3), env(safe-area-inset-right, 0px))
+                    max(var(--space-4), env(safe-area-inset-bottom, 0px))
+                    max(var(--space-3), env(safe-area-inset-left, 0px));
                 z-index: 10000;
-                background: var(--marketing-cosmic-bg, var(--marketing-page-bg));
+                background:
+                    radial-gradient(38rem circle at 16% 0%, var(--marketing-cosmic-nebula-a), transparent 72%),
+                    radial-gradient(42rem circle at 92% 18%, var(--marketing-cosmic-nebula-b), transparent 76%),
+                    var(--marketing-cosmic-bg);
                 overflow-y: auto;
+                overscroll-behavior: contain;
                 -webkit-overflow-scrolling: touch;
                 min-height: calc(100vh - var(--marketing-header-height));
                 min-height: calc(100dvh - var(--marketing-header-height));
                 max-width: 100vw;
+                opacity: 0;
+                visibility: hidden;
+                pointer-events: none;
+                transform: translate3d(0, -0.5rem, 0);
+                transition:
+                    opacity var(--motion-duration-enter) var(--motion-ease-decelerate),
+                    transform var(--motion-duration-enter) var(--motion-ease-decelerate),
+                    visibility 0s linear var(--motion-duration-enter);
             }
-            
+
             .mobile-menu.active {
-                display: flex;
+                opacity: 1;
+                visibility: visible;
+                pointer-events: auto;
+                transform: translate3d(0, 0, 0);
+                transition-delay: 0s;
             }
-            
-            .mobile-menu .nav-link {
+
+            .mobile-menu-panel {
+                width: min(100%, 68rem);
+                margin: 0 auto;
                 box-sizing: border-box;
-                display: block;
-                width: 100%;
-                padding: 12px 0;
-                font-size: clamp(17px, 4.6vw, 20px);
-                font-weight: 500;
-                line-height: 1.3;
-                text-align: start;
+                display: flex;
+                flex-direction: column;
+                gap: var(--space-5);
+                padding: clamp(var(--space-4), 3vw, var(--space-8));
+                border: 1px solid var(--marketing-cosmic-panel-border);
+                border-radius: var(--radius-2xl);
+                background: var(--marketing-cosmic-panel-bg);
+                box-shadow: var(--marketing-cosmic-panel-shadow);
+                backdrop-filter: blur(var(--glass-blur-medium));
+            }
+
+            .mobile-menu-primary {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: var(--space-3);
+            }
+
+            .mobile-primary-link {
+                position: relative;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-3);
+                min-height: 3.5rem;
+                box-sizing: border-box;
+                padding: 0 var(--space-4);
+                border: 1px solid var(--marketing-cosmic-panel-border);
+                border-radius: var(--radius-lg);
+                background: var(--marketing-cosmic-glass);
+                color: var(--marketing-cosmic-text);
+                font-family: var(--font-sans);
+                font-size: var(--text-base);
+                font-weight: 600;
+                line-height: 1.2;
                 text-decoration: none;
+                transition: var(--motion-transition-interactive);
             }
-            
+
+            .mobile-primary-link platform-icon {
+                color: var(--marketing-cosmic-cyan);
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
+            }
+
+            .mobile-primary-link:hover,
+            .mobile-primary-link:focus-visible {
+                border-color: var(--marketing-cosmic-panel-border-strong);
+                background: var(--marketing-cosmic-glass-strong);
+                color: var(--marketing-cosmic-text);
+            }
+
+            .mobile-primary-link:hover platform-icon,
+            .mobile-primary-link:focus-visible platform-icon {
+                transform: translateX(0.25rem);
+            }
+
+            .mobile-products-group {
+                display: flex;
+                flex-direction: column;
+                gap: var(--space-3);
+                width: 100%;
+                box-sizing: border-box;
+            }
+
+            .mobile-section-heading {
+                display: flex;
+                align-items: center;
+                gap: var(--space-3);
+                min-height: 1.5rem;
+            }
+
+            .mobile-section-title {
+                font-family: var(--font-mono);
+                font-size: var(--text-xs);
+                font-weight: 600;
+                color: var(--marketing-cosmic-label);
+                text-transform: uppercase;
+                letter-spacing: 0.1em;
+                white-space: nowrap;
+            }
+
+            .mobile-section-line {
+                height: 1px;
+                flex: 1;
+                background: var(--marketing-cosmic-line);
+            }
+
+            .mobile-products-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: var(--space-3);
+            }
+
+            .mobile-product-card {
+                min-width: 0;
+                min-height: 9.25rem;
+                padding: var(--space-3);
+                gap: var(--space-2);
+                border-radius: var(--radius-lg);
+                background: var(--marketing-cosmic-glass);
+            }
+
+            .mobile-product-card .product-nav-card-icon {
+                width: 2rem;
+                height: 2rem;
+                border-radius: var(--radius-sm);
+            }
+
+            .mobile-product-card .product-nav-card-icon img {
+                width: 1.25rem;
+                height: 1.25rem;
+            }
+
+            .mobile-product-card .product-nav-card-content {
+                min-width: 0;
+            }
+
+            .mobile-product-card .product-nav-card-title {
+                font-size: var(--text-sm);
+                line-height: 1.2;
+            }
+
+            .mobile-product-card .product-nav-card-desc {
+                color: var(--marketing-cosmic-muted);
+                font-size: var(--text-xs);
+                line-height: 1.35;
+            }
+
+            .mobile-menu-secondary {
+                display: flex;
+                flex-direction: column;
+                gap: var(--space-3);
+                width: 100%;
+                box-sizing: border-box;
+            }
+
+            .mobile-secondary-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: var(--space-2);
+            }
+
+            .mobile-secondary-link {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 2.75rem;
+                box-sizing: border-box;
+                padding: 0 var(--space-3);
+                border: 1px solid var(--marketing-cosmic-panel-border);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--marketing-cosmic-glass) 72%, transparent);
+                color: var(--marketing-cosmic-muted);
+                font-family: var(--font-sans);
+                font-size: var(--text-sm);
+                font-weight: 500;
+                line-height: 1.2;
+                text-align: center;
+                text-decoration: none;
+                transition: var(--motion-transition-interactive);
+            }
+
+            .mobile-secondary-link:hover,
+            .mobile-secondary-link:focus-visible {
+                border-color: var(--marketing-cosmic-panel-border-strong);
+                background: var(--marketing-cosmic-glass-strong);
+                color: var(--marketing-cosmic-text);
+            }
+
             .mobile-menu-footer {
-                margin-top: auto;
-                padding-top: clamp(12px, 3vw, 20px);
+                padding-top: var(--space-4);
+                border-top: 1px solid var(--marketing-cosmic-line);
             }
-            
+
             .mobile-menu .login-btn,
             .mobile-menu .dashboard-btn {
-                display: block;
+                display: flex;
+                align-items: center;
+                justify-content: center;
                 box-sizing: border-box;
                 width: 100%;
-                padding: 14px 20px;
-                font-size: 17px;
+                min-height: 3.25rem;
+                padding: 0 var(--space-5);
+                font-size: var(--text-lg);
                 text-align: center;
+            }
+
+            .mobile-menu a:focus-visible,
+            .mobile-menu button:focus-visible {
+                outline: 2px solid var(--marketing-cosmic-cyan);
+                outline-offset: 2px;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                .mobile-menu,
+                .product-nav-card,
+                .nav-dropdown.open .product-nav-card,
+                .mobile-menu.active .product-nav-card,
+                .product-nav-card::before,
+                .product-nav-card-icon,
+                .mobile-primary-link,
+                .mobile-primary-link platform-icon,
+                .mobile-secondary-link {
+                    animation: none;
+                    transition: none;
+                }
+
+                .product-nav-card {
+                    opacity: 1;
+                    transform: none;
+                }
+            }
+
+            @media (max-width: 390px) {
+                .mobile-menu-panel {
+                    gap: var(--space-4);
+                    border-radius: var(--radius-xl);
+                }
+
+                .mobile-products-grid {
+                    gap: var(--space-2);
+                }
+
+                .mobile-product-card {
+                    min-height: 8.75rem;
+                    padding: var(--space-2);
+                }
+            }
+
+            @media (min-width: 640px) {
+                .mobile-menu-primary {
+                    gap: var(--space-4);
+                }
+
+                .mobile-primary-link {
+                    min-height: 4rem;
+                    font-size: var(--text-lg);
+                }
+
+                .mobile-products-grid {
+                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                    gap: var(--space-4);
+                }
+
+                .mobile-product-card {
+                    min-height: 10rem;
+                    padding: var(--space-4);
+                }
+
+                .mobile-secondary-grid {
+                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                    gap: var(--space-3);
+                }
+            }
+
+            @media (min-width: 1024px) {
+                .mobile-products-grid {
+                    grid-template-columns: repeat(4, minmax(0, 1fr));
+                }
+
+                .mobile-secondary-grid {
+                    grid-template-columns: repeat(5, minmax(0, 1fr));
+                }
             }
 
             /* Шапка: CTA только в нижней части выезжающего меню, без дубля рядом с бургером */
@@ -568,7 +843,8 @@ export class LandingHeader extends PlatformElement {
                     display: flex;
                 }
                 
-                .burger {
+                .burger,
+                .mobile-menu {
                     display: none;
                 }
             }
@@ -617,68 +893,6 @@ export class LandingHeader extends PlatformElement {
                 }
             }
             
-            .mobile-products-group {
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-                width: 100%;
-                box-sizing: border-box;
-                padding-top: 4px;
-                border-top: 1px solid var(--glass-border-medium);
-            }
-            
-            .mobile-products-title {
-                font-family: var(--font-sans);
-                font-size: 12px;
-                color: var(--text-disabled);
-                text-transform: uppercase;
-                letter-spacing: 0.08em;
-                padding: 12px 0 8px;
-                text-align: start;
-                margin: 0;
-            }
-            
-            .mobile-product-link {
-                display: flex;
-                align-items: center;
-                gap: 12px;
-                padding: 12px 12px;
-                color: var(--text-secondary);
-                text-decoration: none;
-                font-family: var(--font-sans);
-                font-size: clamp(16px, 4.2vw, 18px);
-                border-radius: 8px;
-                transition: background 0.2s;
-                justify-content: flex-start;
-                box-sizing: border-box;
-                width: 100%;
-                min-height: 48px;
-            }
-            
-            .mobile-product-link:hover {
-                background: color-mix(in srgb, var(--accent) 15%, transparent);
-            }
-            
-            .mobile-product-icon {
-                width: 24px;
-                height: 24px;
-                flex-shrink: 0;
-            }
-            
-            .mobile-product-icon img {
-                width: 100%;
-                height: 100%;
-                object-fit: contain;
-            }
-
-            .mobile-menu-secondary {
-                display: flex;
-                flex-direction: column;
-                width: 100%;
-                box-sizing: border-box;
-                padding-top: 4px;
-                border-top: 1px solid var(--glass-border-medium);
-            }
         `
     ];
 
@@ -728,9 +942,37 @@ export class LandingHeader extends PlatformElement {
         this.mobileMenuOpen = false;
     }
 
+    override updated(changedProperties: PropertyValues<this>): void {
+        super.updated(changedProperties);
+        if (changedProperties.has('mobileMenuOpen') && this.mobileMenuOpen) {
+            const firstLink = this.shadowRoot?.querySelector('.mobile-menu a');
+            if (firstLink instanceof HTMLElement) {
+                firstLink.focus();
+            }
+        }
+    }
+
     _onMobileMenuShellClick(e: Event) {
         if (e.target === e.currentTarget) {
             this._closeMobileMenu();
+        }
+    }
+
+    _handleKeydown(e: KeyboardEvent) {
+        if (e.key !== 'Escape') {
+            return;
+        }
+        if (this.mobileMenuOpen) {
+            e.preventDefault();
+            this._closeMobileMenu();
+            const burger = this.shadowRoot?.querySelector('.burger');
+            if (burger instanceof HTMLElement) {
+                burger.focus();
+            }
+        }
+        if (this.productsDropdownOpen) {
+            e.preventDefault();
+            this._closeProductsDropdown();
         }
     }
 
@@ -834,7 +1076,7 @@ export class LandingHeader extends PlatformElement {
     }
 
     _onDropdownPointerMove(e: PointerEvent) {
-        const item = (e.target as Element).closest?.('.nav-dropdown-item');
+        const item = (e.target as Element).closest?.('.product-nav-card');
         if (!(item instanceof HTMLElement)) return;
         const r = item.getBoundingClientRect();
         item.style.setProperty('--tile-glow-x', `${e.clientX - r.left}px`);
@@ -844,8 +1086,15 @@ export class LandingHeader extends PlatformElement {
     override connectedCallback(): void {
         super.connectedCallback();
         this._handleOutsideClick = this._handleOutsideClick.bind(this);
+        this._handleKeydown = this._handleKeydown.bind(this);
         this._syncLandingHeaderHeight = this._syncLandingHeaderHeight.bind(this);
         this.useDomEvent(document, 'click', this._handleOutsideClick);
+        this.useDomEvent(document, 'keydown', this._handleKeydown);
+        this.useDomEvent(window, 'resize', () => {
+            if (window.innerWidth >= 1500) {
+                this._closeMobileMenu();
+            }
+        });
     }
 
     override firstUpdated() {
@@ -861,6 +1110,7 @@ export class LandingHeader extends PlatformElement {
             this._headerResizeObserver.disconnect();
             this._headerResizeObserver = null;
         }
+        document.documentElement.style.removeProperty('--marketing-header-height');
         super.disconnectedCallback();
     }
 
@@ -869,7 +1119,7 @@ export class LandingHeader extends PlatformElement {
         if (headerHeightPx <= 0) {
             throw new Error('landing-header: header height must be positive');
         }
-        document.documentElement.style.setProperty('--landing-header-height', `${headerHeightPx}px`);
+        document.documentElement.style.setProperty('--marketing-header-height', `${headerHeightPx}px`);
     }
 
     _handleOutsideClick(e: Event) {
@@ -882,6 +1132,24 @@ export class LandingHeader extends PlatformElement {
 
     _handleLoginClick() {
         this.openModal('auth.login');
+    }
+
+    _renderProductNavCard(href: string, iconSrc: string, title: string, desc: string, mobile: boolean): TemplateResult {
+        return html`
+            <a
+                href=${href}
+                class=${classMap({ 'product-nav-card': true, 'mobile-product-card': mobile })}
+                @click=${this._handleNavClick}
+            >
+                <div class="product-nav-card-icon">
+                    <img src=${iconSrc} alt="" aria-hidden="true" />
+                </div>
+                <div class="product-nav-card-content">
+                    <span class="product-nav-card-title">${title}</span>
+                    <span class="product-nav-card-desc">${desc}</span>
+                </div>
+            </a>
+        `;
     }
 
     override render(): TemplateResult {
@@ -905,101 +1173,87 @@ export class LandingHeader extends PlatformElement {
                     <a href="#about" class="nav-link" @click=${this._handleNavClick}>${h('anchor_about')}</a>
                     <a href="#abilities" class="nav-link" @click=${this._handleNavClick}>${h('features')}</a>
                     <div class=${classMap({ 'nav-dropdown': true, 'open': this.productsDropdownOpen })}>
-                        <button class="nav-dropdown-trigger" @click=${this._toggleProductsDropdown}>
+                        <button
+                            class="nav-dropdown-trigger"
+                            aria-haspopup="true"
+                            aria-expanded=${this.productsDropdownOpen ? 'true' : 'false'}
+                            aria-controls="landing-products-menu"
+                            @click=${this._toggleProductsDropdown}
+                        >
                             ${h('solutions')}
                             <platform-icon name="arrow-down" size="12"></platform-icon>
                         </button>
-                        <div class="nav-dropdown-menu" @pointermove=${this._onDropdownPointerMove}>
-                            <a href="/products/linnex-agent" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/linnex_agent_logo.svg" alt=${h('product_linnex_agent_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_linnex_agent_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_linnex_agent_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/agents" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/agents_logo.svg" alt=${h('product_agents_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_agents_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_agents_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/worktracker" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/worktracker_logo.svg" alt=${h('product_worktracker_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_worktracker_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_worktracker_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/stock" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/stock_logo.svg" alt=${h('product_stock_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_stock_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_stock_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/crm" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/crm_logo.svg" alt=${h('product_crm_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_crm_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_crm_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/sync" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/sync_logo.svg" alt=${h('product_sync_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_sync_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_sync_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/documents" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/documents_logo.svg" alt=${h('product_documents_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_documents_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_documents_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/wiki" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/wiki_logo.svg" alt=${h('product_wiki_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_wiki_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_wiki_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/shop" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/shop_logo.svg" alt=${h('product_shop_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_shop_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_shop_desc')}</span>
-                                </div>
-                            </a>
-                            <a href="/products/geo" class="nav-dropdown-item" @click=${this._handleNavClick}>
-                                <div class="nav-dropdown-item-icon">
-                                    <img src="/static/core/assets/service_logos/geo_logo.svg" alt=${h('product_geo_title')} />
-                                </div>
-                                <div class="nav-dropdown-item-content">
-                                    <span class="nav-dropdown-item-title">${h('product_geo_title')}</span>
-                                    <span class="nav-dropdown-item-desc">${h('product_geo_desc')}</span>
-                                </div>
-                            </a>
+                        <div id="landing-products-menu" class="nav-dropdown-menu" @pointermove=${this._onDropdownPointerMove}>
+                            ${this._renderProductNavCard(
+                                '/products/linnex-agent',
+                                '/static/core/assets/service_logos/linnex_agent_logo.svg',
+                                h('product_linnex_agent_title'),
+                                h('product_linnex_agent_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/agents',
+                                '/static/core/assets/service_logos/agents_logo.svg',
+                                h('product_agents_title'),
+                                h('product_agents_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/worktracker',
+                                '/static/core/assets/service_logos/worktracker_logo.svg',
+                                h('product_worktracker_title'),
+                                h('product_worktracker_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/stock',
+                                '/static/core/assets/service_logos/stock_logo.svg',
+                                h('product_stock_title'),
+                                h('product_stock_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/crm',
+                                '/static/core/assets/service_logos/crm_logo.svg',
+                                h('product_crm_title'),
+                                h('product_crm_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/sync',
+                                '/static/core/assets/service_logos/sync_logo.svg',
+                                h('product_sync_title'),
+                                h('product_sync_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/documents',
+                                '/static/core/assets/service_logos/documents_logo.svg',
+                                h('product_documents_title'),
+                                h('product_documents_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/wiki',
+                                '/static/core/assets/service_logos/wiki_logo.svg',
+                                h('product_wiki_title'),
+                                h('product_wiki_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/shop',
+                                '/static/core/assets/service_logos/shop_logo.svg',
+                                h('product_shop_title'),
+                                h('product_shop_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/geo',
+                                '/static/core/assets/service_logos/geo_logo.svg',
+                                h('product_geo_title'),
+                                h('product_geo_desc'),
+                                false,
+                            )}
                         </div>
                     </div>
                     <a href="/documentation" class="nav-link">${h('docs')}</a>
@@ -1043,6 +1297,8 @@ export class LandingHeader extends PlatformElement {
                         class=${classMap({ burger: true, active: this.mobileMenuOpen })}
                         @click=${this._toggleMobileMenu}
                         aria-label=${h('mobile_nav_aria')}
+                        aria-expanded=${this.mobileMenuOpen ? 'true' : 'false'}
+                        aria-controls="landing-mobile-menu"
                     >
                         <span class="burger-line"></span>
                         <span class="burger-line"></span>
@@ -1052,90 +1308,126 @@ export class LandingHeader extends PlatformElement {
             </header>
             
             <div
+                id="landing-mobile-menu"
                 class=${classMap({ 'mobile-menu': true, active: this.mobileMenuOpen })}
+                role="dialog"
+                aria-modal="true"
+                aria-label=${h('mobile_nav_aria')}
                 @click=${this._onMobileMenuShellClick}
             >
-                <a href="#about" class="nav-link" @click=${this._handleNavClick}>${h('anchor_about')}</a>
-                <a href="#abilities" class="nav-link" @click=${this._handleNavClick}>${h('features')}</a>
-                
-                <div class="mobile-products-group">
-                    <span class="mobile-products-title">${h('solutions')}</span>
-                    <a href="/products/linnex-agent" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/linnex_agent_logo.svg" alt=${h('product_linnex_agent_title')} />
+                <div class="mobile-menu-panel">
+                    <nav class="mobile-menu-primary" aria-label=${h('mobile_nav_aria')}>
+                        <a href="#about" class="mobile-primary-link" @click=${this._handleNavClick}>
+                            <span>${h('anchor_about')}</span>
+                            <platform-icon name="chevron-right" size="16"></platform-icon>
+                        </a>
+                        <a href="#abilities" class="mobile-primary-link" @click=${this._handleNavClick}>
+                            <span>${h('features')}</span>
+                            <platform-icon name="chevron-right" size="16"></platform-icon>
+                        </a>
+                    </nav>
+
+                    <div class="mobile-products-group">
+                        <div class="mobile-section-heading">
+                            <span class="mobile-section-title">${h('solutions')}</span>
+                            <span class="mobile-section-line"></span>
                         </div>
-                        ${h('product_linnex_agent_title')}
-                    </a>
-                    <a href="/products/agents" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/agents_logo.svg" alt=${h('product_agents_title')} />
+                        <div class="mobile-products-grid" @pointermove=${this._onDropdownPointerMove}>
+                            ${this._renderProductNavCard(
+                                '/products/linnex-agent',
+                                '/static/core/assets/service_logos/linnex_agent_logo.svg',
+                                h('product_linnex_agent_title'),
+                                h('product_linnex_agent_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/agents',
+                                '/static/core/assets/service_logos/agents_logo.svg',
+                                h('product_agents_title'),
+                                h('product_agents_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/worktracker',
+                                '/static/core/assets/service_logos/worktracker_logo.svg',
+                                h('product_worktracker_title'),
+                                h('product_worktracker_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/stock',
+                                '/static/core/assets/service_logos/stock_logo.svg',
+                                h('product_stock_title'),
+                                h('product_stock_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/crm',
+                                '/static/core/assets/service_logos/crm_logo.svg',
+                                h('product_crm_title'),
+                                h('product_crm_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/sync',
+                                '/static/core/assets/service_logos/sync_logo.svg',
+                                h('product_sync_title'),
+                                h('product_sync_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/documents',
+                                '/static/core/assets/service_logos/documents_logo.svg',
+                                h('product_documents_title'),
+                                h('product_documents_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/wiki',
+                                '/static/core/assets/service_logos/wiki_logo.svg',
+                                h('product_wiki_title'),
+                                h('product_wiki_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/shop',
+                                '/static/core/assets/service_logos/shop_logo.svg',
+                                h('product_shop_title'),
+                                h('product_shop_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/geo',
+                                '/static/core/assets/service_logos/geo_logo.svg',
+                                h('product_geo_title'),
+                                h('product_geo_desc'),
+                                true,
+                            )}
                         </div>
-                        ${h('product_agents_title')}
-                    </a>
-                    <a href="/products/worktracker" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/worktracker_logo.svg" alt=${h('product_worktracker_title')} />
+                    </div>
+
+                    <nav class="mobile-menu-secondary" aria-label=${h('mobile_nav_aria')}>
+                        <div class="mobile-section-heading">
+                            <span class="mobile-section-title">${h('mobile_nav_aria')}</span>
+                            <span class="mobile-section-line"></span>
                         </div>
-                        ${h('product_worktracker_title')}
-                    </a>
-                    <a href="/products/stock" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/stock_logo.svg" alt=${h('product_stock_title')} />
+                        <div class="mobile-secondary-grid">
+                            <a href="/documentation" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('docs')}</a>
+                            <a href="/support" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
+                            <a href="/blog" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('blog')}</a>
+                            <a href="/about" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('company_page')}</a>
+                            <a href="/roadmap" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
                         </div>
-                        ${h('product_stock_title')}
-                    </a>
-                    <a href="/products/crm" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/crm_logo.svg" alt=${h('product_crm_title')} />
-                        </div>
-                        ${h('product_crm_title')}
-                    </a>
-                    <a href="/products/sync" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/sync_logo.svg" alt=${h('product_sync_title')} />
-                        </div>
-                        ${h('product_sync_title')}
-                    </a>
-                    <a href="/products/documents" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/documents_logo.svg" alt=${h('product_documents_title')} />
-                        </div>
-                        ${h('product_documents_title')}
-                    </a>
-                    <a href="/products/wiki" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/wiki_logo.svg" alt=${h('product_wiki_title')} />
-                        </div>
-                        ${h('product_wiki_title')}
-                    </a>
-                    <a href="/products/shop" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/shop_logo.svg" alt=${h('product_shop_title')} />
-                        </div>
-                        ${h('product_shop_title')}
-                    </a>
-                    <a href="/products/geo" class="mobile-product-link" @click=${this._handleNavClick}>
-                        <div class="mobile-product-icon">
-                            <img src="/static/core/assets/service_logos/geo_logo.svg" alt=${h('product_geo_title')} />
-                        </div>
-                        ${h('product_geo_title')}
-                    </a>
-                </div>
-                
-                <div class="mobile-menu-secondary">
-                    <a href="/documentation" class="nav-link" @click=${this._handleNavClick}>${h('docs')}</a>
-                    <a href="/support" class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
-                    <a href="/blog" class="nav-link" @click=${this._handleNavClick}>${h('blog')}</a>
-                    <a href="/about" class="nav-link" @click=${this._handleNavClick}>${h('company_page')}</a>
-                    <a href="/roadmap" class="nav-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
-                </div>
-                <div class="mobile-menu-footer">
-                    ${this.isAuthenticated
-                        ? html`<a href="/dashboard" class="dashboard-btn" @click=${this._handleNavClick}>${h('dashboard')}</a>`
-                        : html`<button class="login-btn" @click=${() => {
-                            this._closeMobileMenu();
-                            this._handleLoginClick();
-                        }}>${h('login')}</button>`}
+                    </nav>
+
+                    <div class="mobile-menu-footer">
+                        ${this.isAuthenticated
+                            ? html`<a href="/dashboard" class="dashboard-btn" @click=${this._handleNavClick}>${h('dashboard')}</a>`
+                            : html`<button class="login-btn" @click=${() => {
+                                this._closeMobileMenu();
+                                this._handleLoginClick();
+                            }}>${h('login')}</button>`}
+                    </div>
                 </div>
             </div>
         `;

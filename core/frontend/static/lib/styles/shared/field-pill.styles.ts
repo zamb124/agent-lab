@@ -5,8 +5,7 @@
 import { css } from 'lit';
 
 export const fieldPillStyles = css`
-    .field-pill,
-    .form-group {
+    .field-pill {
         display: flex;
         flex-direction: column;
         gap: var(--field-pill-gap);
@@ -15,6 +14,17 @@ export const fieldPillStyles = css`
         box-sizing: border-box;
         background: var(--field-pill-bg);
         border: 1px solid var(--field-pill-border);
+        min-width: 0;
+    }
+
+    /* form-group — чистый layout-контейнер без плашки: поле внутри несёт
+       свою pill-оболочку (platform-field-shell), вторая рамка вокруг —
+       запрещённый паттерн «контрол в контроле». */
+    .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: var(--field-pill-gap);
+        box-sizing: border-box;
         min-width: 0;
     }
 

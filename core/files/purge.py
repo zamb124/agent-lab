@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from core.config import get_settings
+from core.config.models import FilesConfig
 from core.files.models import FileRecord
 from core.files.storage import FileStorage
 from core.logging import get_logger
@@ -20,15 +20,19 @@ class PurgeBatchResult:
 
 
 class FilePurgeService:
-    def __init__(self) -> None:
+    def __init__(self, files: FilesConfig) -> None:
+        batch_size = files.retention.purge_batch_size
+        if batch_size <= 0:
+            raise ValueError("files.retention.purge_batch_size must be greater than 0.")
+        self._purge_enabled: bool = files.retention.purge_enabled
+        self._purge_batch_size: int = batch_size
         self._storage: FileStorage = FileStorage()
 
     async def purge_expired_batch(self) -> PurgeBatchResult:
-        settings = get_settings()
-        if not settings.files.retention.purge_enabled:
+        if not self._purge_enabled:
             return PurgeBatchResult(purged_count=0, failed_file_ids=[])
 
-        batch_limit = settings.files.retention.purge_batch_size
+        batch_limit = self._purge_batch_size
         now = datetime.now(UTC)
         expired = await FileRecord.list_unordered_expired(before=now, limit=batch_limit)
         failed: list[str] = []

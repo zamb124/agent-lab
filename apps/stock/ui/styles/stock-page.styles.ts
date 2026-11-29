@@ -61,12 +61,12 @@ export const stockPageStyles = css`
         font-weight: var(--font-medium);
         font-size: var(--text-xs);
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: var(--tracking-wide);
     }
     tbody tr:last-child td { border-bottom: none; }
     td.num, th.num, .num { text-align: right; font-variant-numeric: tabular-nums; }
     tr.clickable { cursor: pointer; }
-    tr.clickable:hover td { background: var(--surface-2); }
+    tr.clickable:hover td { background: var(--bg-secondary); }
 
     /* Секция внутри страницы (вторая таблица под основной). */
     .section {
@@ -97,7 +97,7 @@ export const stockPageStyles = css`
         padding: 0;
     }
     .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
-    .icon-btn.danger:hover { color: var(--danger, #f87171); }
+    .icon-btn.danger:hover { color: var(--error); }
 
     /* --- Бейджи состояний (волны, партии, рефлекс-решения) --- */
     .lot-badge, .wave-state, .decision-status {
@@ -109,16 +109,16 @@ export const stockPageStyles = css`
         font-weight: var(--font-medium);
         white-space: nowrap;
     }
-    .lot-badge.ok { background: var(--success-bg, #dcfce7); color: var(--success-text, #166534); }
-    .lot-badge.soon, .date-soon { background: var(--warning-bg, #fef9c3); color: var(--warning-text, #854d0e); }
-    .lot-badge.expired, .lot-badge.blocked, .date-expired { background: var(--danger-bg, #fee2e2); color: var(--danger-text, #991b1b); }
+    .lot-badge.ok { background: var(--success-bg); color: var(--success); }
+    .lot-badge.soon, .date-soon { background: var(--warning-bg); color: var(--warning); }
+    .lot-badge.expired, .lot-badge.blocked, .date-expired { background: var(--error-bg); color: var(--error); }
     .date-soon, .date-expired { padding: 2px 8px; border-radius: var(--radius-full); }
-    .wave-state-draft { background: var(--surface-2); color: var(--text-secondary); }
-    .wave-state-released { background: var(--info-bg, #dbeafe); color: var(--info-text, #1e40af); }
-    .wave-state-done { background: var(--success-bg, #dcfce7); color: var(--success-text, #166534); }
-    .decision-suggested { background: var(--warning-bg, #fef9c3); color: var(--warning-text, #854d0e); }
-    .decision-applied { background: var(--success-bg, #dcfce7); color: var(--success-text, #166534); }
-    .decision-rejected { background: var(--surface-2); color: var(--text-tertiary); }
+    .wave-state-draft { background: var(--bg-secondary); color: var(--text-secondary); }
+    .wave-state-released { background: var(--accent-subtle); color: var(--accent); }
+    .wave-state-done { background: var(--success-bg); color: var(--success); }
+    .decision-suggested { background: var(--warning-bg); color: var(--warning); }
+    .decision-applied { background: var(--success-bg); color: var(--success); }
+    .decision-rejected { background: var(--bg-secondary); color: var(--text-tertiary); }
 
     /* Ряд «поле + действие»: dense-контролы — поле и кнопка одной
        высоты (36px) и одного pill-радиуса. */

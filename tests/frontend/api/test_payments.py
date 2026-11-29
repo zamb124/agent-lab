@@ -35,7 +35,7 @@ from tests.fixtures.auth import set_test_company_member_roles
 
 def _require_configured_provider() -> TinkoffProvider:
     if not PaymentProviderFactory.get_available_providers():
-        PaymentProviderFactory.initialize()
+        PaymentProviderFactory.initialize(get_settings().payment_providers)
     provider = PaymentProviderFactory.get_default_provider()
     if provider is None:
         pytest.skip("платёжный провайдер Tinkoff не сконфигурирован")
@@ -597,7 +597,10 @@ class TestPaymentSyncPendingOnly:
             return []
 
         monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
-        sync_service = PaymentSyncService(payment_service=payment_service)
+        sync_service = PaymentSyncService(
+            payment_service,
+            get_settings().payment_providers,
+        )
         try:
             stats = await sync_service.sync_pending_transactions(cid)
             assert stats.total_pending == 0
@@ -658,7 +661,10 @@ class TestPaymentSyncPendingOnly:
             return []
 
         monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
-        sync_service = PaymentSyncService(payment_service=payment_service)
+        sync_service = PaymentSyncService(
+            payment_service,
+            get_settings().payment_providers,
+        )
         try:
             stats = await sync_service.sync_pending_transactions(cid)
             assert stale_id in check_ids

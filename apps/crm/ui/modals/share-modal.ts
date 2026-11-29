@@ -215,7 +215,7 @@ export class CRMShareModal extends PlatformModal {
                 border-color: var(--error);
                 color: var(--error);
             }
-            .revoke-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+            .revoke-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
             .empty-block {
                 padding: var(--space-3);
@@ -258,6 +258,10 @@ export class CRMShareModal extends PlatformModal {
                 border-color: var(--accent);
                 background: var(--crm-selected-bg);
                 box-shadow: 0 0 0 1px var(--accent) inset;
+            }
+            .subject-chip:disabled {
+                opacity: var(--opacity-disabled);
+                cursor: not-allowed;
             }
             .subject-chip .chip-title {
                 font-size: var(--text-sm);
@@ -398,13 +402,13 @@ export class CRMShareModal extends PlatformModal {
             .btn-primary {
                 background: var(--accent);
                 border-color: var(--accent);
-                color: white;
+                color: var(--platform-btn-primary-text);
             }
             .btn-primary:hover:not(:disabled) {
                 filter: brightness(1.05);
             }
             .btn-primary:disabled {
-                opacity: 0.5;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
         `,

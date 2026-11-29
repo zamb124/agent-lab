@@ -64,19 +64,20 @@ export class DashboardQuickActionCard extends PlatformElement {
                 backdrop-filter: blur(var(--glass-blur-medium));
                 -webkit-backdrop-filter: blur(var(--glass-blur-medium));
                 border: 1px solid var(--glass-border-subtle);
-                transition: transform var(--motion-duration-micro) var(--motion-ease-standard),
-                            border-color var(--motion-duration-micro) var(--motion-ease-standard),
-                            box-shadow var(--motion-duration-micro) var(--motion-ease-standard);
+                transition: transform 300ms var(--motion-ease-decelerate),
+                            border-color var(--motion-duration-layout) var(--motion-ease-standard),
+                            box-shadow 300ms var(--motion-ease-decelerate);
             }
             @media (hover: hover) {
                 button:hover .qa-surface {
-                    transform: translateY(-3px);
+                    transform: translateY(-4px);
                     border-color: var(--glass-border-glow);
                     box-shadow: var(--glass-shadow-strong);
                 }
             }
             button:active .qa-surface {
                 transform: translateY(-1px) scale(0.99);
+                transition-duration: var(--motion-duration-micro);
             }
             button:focus-visible {
                 outline: 2px solid var(--accent);

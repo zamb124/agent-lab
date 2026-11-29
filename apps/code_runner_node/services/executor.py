@@ -36,7 +36,7 @@ from core.capabilities.runtime_executables import (
 )
 from core.capabilities.sandbox_libraries import NODE_ALLOWED_PACKAGES, NODE_SAFE_GLOBALS
 from core.capabilities.sandbox_os import kill_process_group
-from core.config import get_settings
+from core.config.models import ServerConfig
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
@@ -507,7 +507,8 @@ class _NodeMultiplexedSupervisor:
 class NodeSandboxExecutor:
     """Исполняет JavaScript/TypeScript код в изолированных worker_threads с лимитами памяти и CPU."""
 
-    def __init__(self) -> None:
+    def __init__(self, server: ServerConfig) -> None:
+        self._server: ServerConfig = server
         self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="code-runner-node-"))
         self._supervisor_path: Path = self._runtime_dir / "node_supervisor.mjs"
         self._worker_entry_path: Path = self._runtime_dir / "node_sandbox_worker.mjs"
@@ -666,7 +667,7 @@ class NodeSandboxExecutor:
                 node_bin = resolve_runtime_executable("node")
                 if node_bin is None:
                     raise RuntimeError(runtime_executable_required_message("node"))
-                gateway_url = get_settings().server.get_service_url("capability_gateway")
+                gateway_url = self._server.get_service_url("capability_gateway").rstrip("/")
                 self._supervisor = _NodeMultiplexedSupervisor(
                     node_bin=node_bin,
                     supervisor_path=self._supervisor_path,

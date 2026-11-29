@@ -1,5 +1,5 @@
 /**
- * Страница /desktop-auth — подтверждение 1-click входа Linnex Desktop.
+ * Страница /desktop-auth — подтверждение 1-click входа Linnex Agent.
  *
  * Пользователь уже залогинен в браузере (иначе — auth modal): один клик
  * создаёт одноразовый PKCE-handoff и редиректит в linnex://auth/callback.
@@ -146,7 +146,7 @@ export class DesktopAuthPage extends PlatformPage {
                     <div class="logo">✦</div>
                     <h1>Вход в Linnex Agent</h1>
                     ${this._status === 'done' || this._status === 'redirecting' ? html`
-                        <p>Приложение открывается… Если ничего не произошло — скопируйте код и вставьте его в окно Linnex Desktop:</p>
+                        <p>Приложение открывается… Если ничего не произошло — скопируйте код и вставьте его в окно Linnex Agent:</p>
                         <div class="code">${this._code}</div>
                         <div class="hint">Код одноразовый и живёт 60 секунд.</div>
                     ` : html`

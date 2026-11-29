@@ -135,7 +135,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
     override async handleSubmit() {
         const interested_products = this._productKeys().filter((key) => this._interests[key] === true);
 
-        await this._submit.run({
+        const result = await this._submit.run({
             contact_name: this._contactName.trim(),
             email: this._email.trim() === '' ? null : this._email.trim(),
             phone: this._phone.trim() === '' ? null : this._phone.trim(),
@@ -145,6 +145,11 @@ export class FrontendLeadFormModal extends PlatformFormModal {
             interested_products,
             comment: this._comment.trim() === '' ? null : this._comment.trim(),
         });
+        // null — FAILED: toast об отказе уже показала фабрика, модалка остаётся
+        // открытой с введёнными данными, чтобы пользователь мог повторить.
+        if (result === null) {
+            return;
+        }
         this.closeAfterSave();
     }
 

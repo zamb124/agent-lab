@@ -39,8 +39,8 @@ export class StockPackagesPage extends PlatformPage {
             :host { display: block; height: 100%; overflow: hidden; }
             .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
             .pkg { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); color: var(--text-primary); display: flex; align-items: center; gap: var(--space-2); }
-            .pkg:hover { background: var(--surface-2); }
-            .pkg.active { background: var(--accent-primary-bg, var(--surface-2)); font-weight: var(--font-medium); }
+            .pkg:hover { background: var(--bg-secondary); }
+            .pkg.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
             .pkg .where { color: var(--text-tertiary); font-size: var(--text-xs); margin-left: auto; }
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }

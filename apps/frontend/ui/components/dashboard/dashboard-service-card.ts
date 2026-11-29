@@ -87,9 +87,9 @@ export class DashboardServiceCard extends PlatformElement {
                 box-shadow: var(--glass-shadow-medium);
                 overflow: hidden;
                 isolation: isolate;
-                transition: transform var(--motion-duration-micro) var(--motion-ease-standard),
-                            box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
-                            border-color var(--motion-duration-micro) var(--motion-ease-standard);
+                transition: transform 300ms var(--motion-ease-decelerate),
+                            box-shadow 300ms var(--motion-ease-decelerate),
+                            border-color var(--motion-duration-layout) var(--motion-ease-standard);
             }
             .card__surface::before {
                 content: '';
@@ -98,6 +98,8 @@ export class DashboardServiceCard extends PlatformElement {
                 height: 4px;
                 background: linear-gradient(90deg, var(--brand-from) 0%, var(--brand-to) 100%);
                 pointer-events: none;
+                transition: box-shadow 300ms var(--motion-ease-decelerate),
+                            filter 300ms var(--motion-ease-decelerate);
             }
             .card__surface::after {
                 content: '';
@@ -109,23 +111,56 @@ export class DashboardServiceCard extends PlatformElement {
                 opacity: 0.18;
                 pointer-events: none;
                 z-index: -1;
-                transition: opacity var(--motion-duration-micro) var(--motion-ease-standard);
+                transition: opacity 320ms var(--motion-ease-decelerate);
             }
             .card__surface > * { position: relative; z-index: 1; }
+            .card__surface > .card__sheen {
+                position: absolute;
+                inset: 0;
+                z-index: 2;
+                pointer-events: none;
+                background: linear-gradient(105deg,
+                    transparent 38%,
+                    color-mix(in srgb, var(--text-inverse, #fff) 7%, transparent) 50%,
+                    transparent 62%);
+                transform: translateX(-130%);
+            }
+            /* Hover — два отдельных правила: экзотический селектор в одном
+               списке с базовым уронил бы всё правило в браузере без его поддержки. */
             @media (hover: hover) {
-                .card:hover .card__surface,
-                :host(:has(.info:hover)) .card__surface {
-                    transform: translateY(-4px);
-                    box-shadow: var(--glass-shadow-strong);
+                .card:hover .card__surface {
+                    transform: translateY(-5px);
+                    box-shadow: var(--glass-shadow-strong),
+                        0 20px 48px -16px color-mix(in srgb, var(--brand-from) 32%, transparent);
                     border-color: var(--glass-border-glow);
                 }
+                :host:has(.info:hover) .card__surface {
+                    transform: translateY(-5px);
+                    box-shadow: var(--glass-shadow-strong),
+                        0 20px 48px -16px color-mix(in srgb, var(--brand-from) 32%, transparent);
+                    border-color: var(--glass-border-glow);
+                }
+                .card:hover .card__surface::before,
+                :host:has(.info:hover) .card__surface::before {
+                    box-shadow: 0 0 14px 0 color-mix(in srgb, var(--brand-from) 65%, transparent);
+                    filter: saturate(1.35);
+                }
                 .card:hover .card__surface::after,
-                :host(:has(.info:hover)) .card__surface::after {
-                    opacity: 0.3;
+                :host:has(.info:hover) .card__surface::after {
+                    opacity: 0.38;
+                }
+                .card:hover .logo,
+                :host:has(.info:hover) .logo {
+                    transform: scale(1.06);
+                }
+                .card:hover .card__sheen {
+                    transform: translateX(130%);
+                    transition: transform 900ms var(--motion-ease-decelerate);
                 }
             }
             .card:active .card__surface {
-                transform: translateY(-1px) scale(0.99);
+                transform: translateY(-2px) scale(0.99);
+                transition-duration: var(--motion-duration-micro);
             }
             .card--disabled {
                 cursor: not-allowed;
@@ -151,6 +186,7 @@ export class DashboardServiceCard extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 padding: var(--space-2);
+                transition: transform 300ms var(--motion-ease-decelerate);
             }
             .logo img { width: 100%; height: 100%; }
             .title {
@@ -202,12 +238,22 @@ export class DashboardServiceCard extends PlatformElement {
                     animation: none;
                 }
                 .card__surface,
+                .card__surface::before,
                 .card__surface::after,
+                .logo,
                 .info {
                     transition: none;
                 }
                 .card:hover .card__surface,
                 .card:active .card__surface {
+                    transform: none;
+                }
+                .card:hover .card__sheen {
+                    transform: translateX(-130%);
+                    transition: none;
+                }
+                .card:hover .logo,
+                :host:has(.info:hover) .logo {
                     transform: none;
                 }
             }
@@ -241,6 +287,7 @@ export class DashboardServiceCard extends PlatformElement {
         const description = this.t(this.descriptionKey, null, 'platform');
         const surface = html`
             <div class="card__surface" style=${cardStyle}>
+                <div class="card__sheen"></div>
                 <div class="head">
                     <div class="logo"><img src=${this.logoSrc} alt=${title}></div>
                     <div class="title">${title}</div>

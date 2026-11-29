@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from core.config.models import FilesConfig
 from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
 from core.files.registry import default_retention_for_source
@@ -39,6 +40,12 @@ def _expires_at_from_ttl(created_at: datetime, ttl_seconds: int) -> datetime | N
 
 
 class FileRetentionBackfillService:
+    def __init__(self, files: FilesConfig) -> None:
+        batch_size = files.retention.backfill_batch_size
+        if batch_size <= 0:
+            raise ValueError("files.retention.backfill_batch_size must be greater than 0.")
+        self.backfill_batch_size: int = batch_size
+
     async def backfill_batch(self, *, limit: int) -> RetentionBackfillBatchResult:
         records = await FileRecord.list_unordered_missing_retention(limit=limit)
         updated = 0

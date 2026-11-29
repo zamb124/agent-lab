@@ -6,12 +6,13 @@ from typing import Annotated
 from apps.code_runner_python.services.executor import PythonSandboxExecutor
 from apps.code_runner_python.services.lsp import prepare_python_lsp_workspace, python_lsp_command
 from core.capabilities.lsp_session import LspSessionManager
+from core.config.models import ServerConfig
 from core.di import ServiceDi, http_di, recipe, task_di
 
 
 @recipe
-async def executor() -> AsyncIterator[PythonSandboxExecutor]:
-    sandbox = PythonSandboxExecutor()
+async def executor(server: ServerConfig) -> AsyncIterator[PythonSandboxExecutor]:
+    sandbox = PythonSandboxExecutor(server)
     yield sandbox
     await sandbox.aclose()
 

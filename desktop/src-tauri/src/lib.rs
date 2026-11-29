@@ -1,4 +1,4 @@
-//! Linnex Desktop: tray-агент платформы.
+//! Linnex Agent: tray-агент платформы.
 //!
 //! Rust-ядро исполняет локальные инструменты нативно (без Python/Git/bash зависимостей),
 //! держит ключи в keychain ОС, управляет tray/окнами и deep-link авторизацией.
@@ -532,7 +532,7 @@ pub fn run() {
             resolve_approval,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Linnex Desktop");
+        .expect("error while running Linnex Agent");
 }
 
 /// Единая установка продукта: .app несёт CLI `linnex-agent` ресурсом бандла.

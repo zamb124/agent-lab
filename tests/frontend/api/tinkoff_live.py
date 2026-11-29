@@ -20,6 +20,7 @@ from core.clients.payment.tinkoff_provider import (
     TinkoffProvider,
 )
 from core.clients.payment.tinkoff_token import TINKOFF_ORDER_ID_MAX_LEN, compute_tinkoff_token
+from core.config import get_settings
 from core.models.identity_models import Company, User
 from core.models.payment_models import CreatePaymentResponse, PaymentSyncStats
 from core.payments.sync_service import PaymentSyncService
@@ -72,7 +73,7 @@ def tinkoff_notification_url(provider: TinkoffProvider) -> str:
 
 def require_tinkoff_live_provider() -> TinkoffProvider:
     if not PaymentProviderFactory.get_available_providers():
-        PaymentProviderFactory.initialize()
+        PaymentProviderFactory.initialize(get_settings().payment_providers)
     provider = PaymentProviderFactory.get_default_provider()
     if provider is None:
         pytest.skip("платёжный провайдер Tinkoff не сконфигурирован")
@@ -193,7 +194,10 @@ async def sync_company_payments(
     frontend_di,
     company_id: str,
 ) -> PaymentSyncStats:
-    sync_service = PaymentSyncService(payment_service=frontend_di.payment_service)
+    sync_service = PaymentSyncService(
+        frontend_di.payment_service,
+        get_settings().payment_providers,
+    )
     return await sync_service.sync_pending_transactions(company_id)
 
 

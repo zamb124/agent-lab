@@ -28,13 +28,14 @@ export class PlatformFormModal extends PlatformModal {
         return {
             loading: { type: Boolean },
             isDirty: { type: Boolean },
+            formErrors: { state: true },
         };
     }
 
     declare loading: boolean;
     declare isDirty: boolean;
+    declare formErrors: Record<string, string>;
 
-    formErrors: Record<string, string>;
     _unsavedCloseDialogActive: boolean;
 
     constructor() {

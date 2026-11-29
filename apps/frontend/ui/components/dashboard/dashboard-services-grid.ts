@@ -129,7 +129,7 @@ export class DashboardServicesGrid extends PlatformElement {
                     name-key=${svc.nameKey}
                     description-key=${descriptionKey}
                     logo-src=${svc.logoSrc}
-                    href=${buildServiceEntryUrl(svc.id)}
+                    href=${svc.entryPath ?? buildServiceEntryUrl(svc.id)}
                     brand-from=${svc.brandFrom}
                     brand-to=${svc.brandTo}
                     product-key=${productKey}

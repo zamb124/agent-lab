@@ -97,7 +97,7 @@ export class ShopBrandEditor extends PlatformElement {
                             border-color var(--motion-duration-micro);
             }
             .fab:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
-            .fab:disabled { opacity: 0.5; cursor: default; }
+            .fab:disabled { opacity: var(--opacity-disabled); cursor: default; }
             .fab.cover-ai { top: var(--space-2); right: var(--space-2); }
             .fab.logo-ai {
                 left: calc(var(--space-4) + 64px);

@@ -25,6 +25,11 @@
       "menu_description": "AI flows: graphs, skills, integrations",
       "name": "Flows"
     },
+    "linnex_agent": {
+      "description": "Desktop agent companion: chat with platform agents on your computer, local tools and a CLI to connect your IDE",
+      "menu_description": "Agent companion for your computer and IDE",
+      "name": "Linnex Agent"
+    },
     "frontend": {
       "description": "Your platform home: company settings, billing, and one-click access to every product",
       "menu_description": "Company, billing, app hub",

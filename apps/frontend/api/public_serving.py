@@ -169,9 +169,11 @@ async def get_install_ps1() -> Response:
 
 
 def _serve_installer(name: str) -> Response:
-    path = Path(f"/app/{name}")
+    # В образе Dockerfile копирует scripts/ в /app/scripts/; в репозитории —
+    # тот же scripts/ от корня. parents[3] — корень репо от apps/frontend/api/.
+    path = Path(f"/app/scripts/{name}")
     if not path.exists():
-        path = Path(__file__).resolve().parents[3] / name
+        path = Path(__file__).resolve().parents[3] / "scripts" / name
     return Response(content=path.read_bytes(), media_type="text/plain; charset=utf-8")
 
 

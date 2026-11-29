@@ -372,7 +372,7 @@ export class PlatformZoneEditorModal extends PlatformModal {
         }
         .ztools {
             display: flex;
-            gap: 8px;
+            gap: var(--space-2);
             padding: 10px 0 0;
             flex-wrap: wrap;
         }
@@ -381,15 +381,15 @@ export class PlatformZoneEditorModal extends PlatformModal {
             align-items: center;
             gap: 7px;
             padding: 8px 14px;
-            border: 1px solid color-mix(in srgb, var(--text-primary, #0f172a) 14%, transparent);
+            border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
             border-radius: 11px;
-            background: var(--glass-tint-medium, rgba(255, 255, 255, 0.55));
+            background: var(--glass-tint-medium);
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);
             font-size: 12.5px;
-            font-weight: 500;
+            font-weight: var(--font-medium);
             cursor: pointer;
-            color: var(--text-primary, #0f172a);
+            color: var(--text-primary);
             transition:
                 background 0.15s ease,
                 border-color 0.15s ease,
@@ -397,8 +397,8 @@ export class PlatformZoneEditorModal extends PlatformModal {
                 box-shadow 0.15s ease;
         }
         .ztool:hover:not(:disabled) {
-            background: var(--accent-subtle, rgba(242, 84, 45, 0.1));
-            border-color: color-mix(in srgb, var(--accent, #f2542d) 45%, transparent);
+            background: var(--accent-subtle);
+            border-color: color-mix(in srgb, var(--accent) 45%, transparent);
             transform: translateY(-1px);
             box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
         }
@@ -406,35 +406,35 @@ export class PlatformZoneEditorModal extends PlatformModal {
             transform: translateY(0);
         }
         .ztool.on {
-            background: var(--accent, #f2542d);
-            border-color: var(--accent, #f2542d);
-            color: #fff;
-            box-shadow: 0 4px 16px color-mix(in srgb, var(--accent, #f2542d) 38%, transparent);
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--text-on-accent);
+            box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 38%, transparent);
         }
         .ztool.danger {
-            color: var(--danger, #dc2626);
+            color: var(--error);
         }
         .ztool.danger:hover:not(:disabled) {
-            background: color-mix(in srgb, var(--danger, #dc2626) 12%, transparent);
-            border-color: color-mix(in srgb, var(--danger, #dc2626) 45%, transparent);
+            background: color-mix(in srgb, var(--error) 12%, transparent);
+            border-color: color-mix(in srgb, var(--error) 45%, transparent);
         }
         .ztool:disabled {
-            opacity: 0.5;
-            cursor: default;
+            opacity: var(--opacity-disabled);
+            cursor: not-allowed;
         }
         .zstats {
             display: flex;
-            gap: 16px;
+            gap: var(--space-4);
             padding: 8px 2px 0;
             font-size: 12px;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             flex-wrap: wrap;
         }
         .zstats b {
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
         }
         .zwarn {
-            color: var(--color-danger, #dc2626);
+            color: var(--error);
         }
         `,
     ];

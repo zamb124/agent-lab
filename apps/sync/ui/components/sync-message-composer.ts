@@ -129,7 +129,7 @@ export class SyncMessageComposer extends PlatformElement {
             justify-content: center;
         }
         .mode-bar .cancel:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
-        .mode-bar .cancel:disabled { opacity: 0.35; cursor: not-allowed; }
+        .mode-bar .cancel:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         .pill {
             display: flex;
             align-items: center;
@@ -199,7 +199,7 @@ export class SyncMessageComposer extends PlatformElement {
         }
         button.send:hover { transform: translateY(-1px); background: var(--accent-hover); }
         button.send:active { transform: translateY(0); }
-        button.send:disabled, button.icon:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+        button.send:disabled, button.icon:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; transform: none; box-shadow: none; }
         button.send.recording {
             background: var(--error);
             box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 60%, transparent);

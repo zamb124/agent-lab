@@ -32,11 +32,11 @@ export class StockMovesPage extends PlatformPage {
         stockPageStyles,
         css`
             .toggle { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
-            .badge { padding: 2px 8px; border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--surface-2); color: var(--text-secondary); }
-            .badge.done { background: var(--color-success-bg, #d4edda); color: var(--color-success-text, #1e7e34); }
-            .badge.cancel { background: var(--color-danger-bg, #f8d7da); color: var(--color-danger-text, #a02622); }
-            .more { display: block; margin: var(--space-4) auto; padding: var(--space-2) var(--space-5); border-radius: var(--radius-md); border: 1px solid var(--glass-border-subtle); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
-            a.link { color: var(--accent-primary); cursor: pointer; text-decoration: none; }
+            .badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--bg-secondary); color: var(--text-secondary); }
+            .badge.done { background: var(--success-bg); color: var(--success); }
+            .badge.cancel { background: var(--error-bg); color: var(--error); }
+            .more { display: block; margin: var(--space-4) auto; padding: var(--space-2) var(--space-5); border-radius: var(--radius-md); border: 1px solid var(--glass-border-subtle); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
+            a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
         `,
     ];
 

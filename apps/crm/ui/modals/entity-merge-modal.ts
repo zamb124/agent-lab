@@ -204,7 +204,7 @@ export class CRMEntityMergeModal extends PlatformModal {
                 justify-content: center;
             }
             .swap-btn:hover { background: var(--crm-selected-bg); border-color: var(--accent); }
-            .swap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+            .swap-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
             .section-title {
                 font-size: var(--text-sm);

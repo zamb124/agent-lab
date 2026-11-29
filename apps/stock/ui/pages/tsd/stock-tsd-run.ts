@@ -159,7 +159,7 @@ export class StockTsdRun extends PlatformElement {
                 background: var(--tsd-warn-subtle);
                 color: var(--tsd-warn);
             }
-            .run-close[disabled] { opacity: 0.7; cursor: default; }
+            .run-close[disabled] { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .release-status {
                 margin: 0;
                 color: var(--text-secondary);
@@ -405,7 +405,7 @@ export class StockTsdRun extends PlatformElement {
                 font-weight: var(--font-semibold);
                 cursor: pointer;
             }
-            .lot-ok:disabled { opacity: 0.5; }
+            .lot-ok:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .lines {
                 display: flex;
                 flex-direction: column;
@@ -492,12 +492,17 @@ export class StockTsdRun extends PlatformElement {
                 height: var(--tsd-touch-xl);
                 border: none;
                 border-radius: var(--radius-2xl);
-                background: linear-gradient(160deg, var(--tsd-ok) 0%, #15803d 100%);
+                background: linear-gradient(
+                    160deg,
+                    var(--tsd-ok) 0%,
+                    color-mix(in srgb, var(--tsd-ok) 68%, black) 100%
+                );
                 color: var(--text-inverse);
                 cursor: pointer;
                 overflow: hidden;
-                box-shadow: 0 8px 24px rgba(22, 163, 74, 0.3),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+                box-shadow:
+                    0 8px 24px color-mix(in srgb, var(--tsd-ok) 30%, transparent),
+                    inset 0 1px 0 color-mix(in srgb, white 25%, transparent);
                 touch-action: none;
                 user-select: none;
             }
@@ -505,11 +510,11 @@ export class StockTsdRun extends PlatformElement {
                 outline: 3px solid var(--accent);
                 outline-offset: 2px;
             }
-            .commit-btn.busy { opacity: 0.85; }
+            .commit-btn.busy { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .commit-fill {
                 position: absolute;
                 inset: 0 auto 0 0;
-                background: rgba(255, 255, 255, 0.18);
+                background: color-mix(in srgb, white 18%, transparent);
             }
             .commit-hint {
                 position: absolute;
@@ -524,17 +529,17 @@ export class StockTsdRun extends PlatformElement {
                 white-space: nowrap;
             }
             .commit-hint platform-icon {
-                opacity: 0.25;
+                opacity: var(--opacity-disabled);
                 animation: commit-chev 1.5s ease-in-out infinite;
             }
             .commit-hint platform-icon:nth-of-type(2) { animation-delay: 0.15s; }
             .commit-hint platform-icon:nth-of-type(3) { animation-delay: 0.3s; }
             @keyframes commit-chev {
-                0%, 100% { opacity: 0.25; }
+                0%, 100% { opacity: var(--opacity-disabled); }
                 50% { opacity: 1; }
             }
             @media (prefers-reduced-motion: reduce) {
-                .commit-hint platform-icon { animation: none; opacity: 0.6; }
+                .commit-hint platform-icon { animation: none; opacity: var(--opacity-disabled); }
             }
             .commit-thumb {
                 position: absolute;
@@ -548,7 +553,7 @@ export class StockTsdRun extends PlatformElement {
                 border-radius: var(--radius-xl);
                 background: var(--text-inverse);
                 color: var(--tsd-ok);
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+                box-shadow: 0 4px 14px color-mix(in srgb, black 28%, transparent);
                 transition: transform 0.18s ease-out;
             }
             .commit-btn.sliding .commit-thumb,

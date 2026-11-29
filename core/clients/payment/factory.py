@@ -5,8 +5,7 @@
 from typing import TypeAlias
 
 from core.clients.payment.tinkoff_provider import TinkoffConfig, TinkoffProvider
-from core.config import get_settings
-from core.config.models import PaymentProviderConfigEntry
+from core.config.models import PaymentProviderConfigEntry, PaymentProvidersConfig
 from core.logging import get_logger
 from core.types import JsonObject
 
@@ -20,20 +19,26 @@ class PaymentProviderFactory:
 
     _providers: dict[str, PaymentProvider] = {}
     _configs: dict[str, PaymentProviderConfigEntry] = {}
+    _default_provider_name: str | None = None
 
     @classmethod
-    def initialize(cls) -> None:
-        settings = get_settings()
-
+    def initialize(cls, payment_providers: PaymentProvidersConfig) -> None:
         logger.info("payments.providers_initialize")
+        default_name = payment_providers.default_provider
+        if default_name is None or default_name.strip() == "":
+            cls._default_provider_name = None
+        else:
+            cls._default_provider_name = default_name
 
-        if not settings.payment_providers.providers:
+        if not payment_providers.providers:
             logger.warning("payments.providers_missing_in_config")
+            cls._providers = {}
+            cls._configs = {}
             return
 
         cls._providers = {}
         cls._configs = {}
-        for provider_name, provider_config in settings.payment_providers.providers.items():
+        for provider_name, provider_config in payment_providers.providers.items():
             cls._configs[provider_name] = provider_config
 
             config_obj = cls._create_config_object(provider_config)
@@ -99,12 +104,9 @@ class PaymentProviderFactory:
 
     @classmethod
     def get_default_provider(cls) -> PaymentProvider | None:
-        settings = get_settings()
-
-        if settings.payment_providers.default_provider:
-            default = settings.payment_providers.default_provider
-            if default in cls._providers:
-                return cls._providers[default]
+        default_name = cls._default_provider_name
+        if default_name is not None and default_name in cls._providers:
+            return cls._providers[default_name]
 
         if cls._providers:
             return next(iter(cls._providers.values()))

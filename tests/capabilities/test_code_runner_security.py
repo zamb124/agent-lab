@@ -22,6 +22,7 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.config import get_settings
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -143,7 +144,7 @@ def test_execution_request_requires_sandbox_wall_time_match() -> None:
 
 def test_go_static_guard_blocks_forbidden_import() -> None:
     with pytest.raises(PermissionError, match="os"):
-        GoSandboxExecutor()._validate_user_source(
+        GoSandboxExecutor(get_settings().server)._validate_user_source(
             'package main\n\nimport "os"\n\n'
             "func Run(args map[string]any, state map[string]any) (any, error) {\n"
             "    return os.Environ(), nil\n"
@@ -153,7 +154,7 @@ def test_go_static_guard_blocks_forbidden_import() -> None:
 
 def test_csharp_static_guard_blocks_forbidden_api() -> None:
     with pytest.raises(PermissionError, match="System.IO"):
-        CsharpSandboxExecutor()._validate_user_source(
+        CsharpSandboxExecutor(get_settings().server)._validate_user_source(
             "using System.Collections.Generic;\n"
             "using System.IO;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"

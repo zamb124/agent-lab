@@ -245,7 +245,7 @@ async def frontend_startup(
     n = await billing_service.ensure_settlement_rules_materialized_for_all_companies()
     logger.info("frontend.settlement", n=n)
 
-    PaymentProviderFactory.initialize()
+    PaymentProviderFactory.initialize(get_settings().payment_providers)
     logger.info("frontend.event")
     schedule_docs_assistant_bootstrap(
         rag_client=rag_client,

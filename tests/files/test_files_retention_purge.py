@@ -13,6 +13,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from core.config import get_settings
+from core.config.models import FilesConfig, FilesRetentionConfig
 from core.files.backfill import FileRetentionBackfillService
 from core.files.create_spec import FileCreateSpec
 from core.files.models import FileRecord, FileStatus
@@ -30,6 +32,31 @@ def _platform_auxiliary_spec(*, is_public: bool = False) -> FileCreateSpec:
             "post_create": {"is_public": is_public},
         }
     )
+
+
+def test_retention_services_reject_non_positive_batch() -> None:
+    broken = FilesConfig.model_construct(
+        retention=FilesRetentionConfig.model_construct(
+            backfill_batch_size=0,
+            purge_batch_size=0,
+        )
+    )
+    with pytest.raises(
+        ValueError,
+        match="files.retention.backfill_batch_size must be greater than 0.",
+    ):
+        _ = FileRetentionBackfillService(broken)
+    with pytest.raises(
+        ValueError,
+        match="files.retention.purge_batch_size must be greater than 0.",
+    ):
+        _ = FilePurgeService(broken)
+
+
+def test_backfill_keeps_batch_size_from_files_section() -> None:
+    files = get_settings().files
+    service = FileRetentionBackfillService(files)
+    assert service.backfill_batch_size == files.retention.backfill_batch_size
 
 
 def test_resolve_retention_ttl_permanent_is_zero():
@@ -62,7 +89,7 @@ async def test_backfill_sets_retention_fields(app, unique_id: str, frontend_di):
     stale = record.model_copy(update={"retention_kind": None, "expires_at": None})
     _ = await FileRecord.set(stale)
 
-    backfill = FileRetentionBackfillService()
+    backfill = FileRetentionBackfillService(get_settings().files)
     for _ in range(300):
         _ = await backfill.backfill_batch(limit=200)
         loaded = await frontend_di.files_service.get(record.file_id)
@@ -93,7 +120,7 @@ async def test_purge_deletes_expired_file(app, unique_id: str, frontend_di):
     )
     _ = await FileRecord.set(expired)
 
-    purge = FilePurgeService()
+    purge = FilePurgeService(get_settings().files)
     purged_own = False
     for _ in range(300):
         _ = await purge.purge_expired_batch()
@@ -127,7 +154,7 @@ async def test_purge_skips_permanent_files(app, unique_id: str, frontend_di):
     )
     _ = await FileRecord.set(permanent)
 
-    purge = FilePurgeService()
+    purge = FilePurgeService(get_settings().files)
     _ = await purge.purge_expired_batch()
 
     loaded = await frontend_di.files_service.get(record.file_id)

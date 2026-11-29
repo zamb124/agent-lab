@@ -1,0 +1,254 @@
+/**
+ * Импорт знаний: «Назад», «Далее» и «Запустить» на общей непрозрачности.
+ * Без пространства мастер не открывается, без источника шаг не проходит.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import crmRu from '../../../../core/i18n/translations/ru/crm.json' with { type: 'json' };
+import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
+import { taskKnowledgeImportStartOp } from '../../../../apps/crm/ui/events/resources/tasks.resource.js';
+import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
+import '@platform/lib/components/platform-modal-stack.js';
+import '../../../../apps/crm/ui/modals/knowledge-import-modal.js';
+
+const EMPTY_SHOT = '/tmp/knowledge-import-empty.png';
+const MODE_SHOT = '/tmp/knowledge-import-mode.png';
+const SOURCE_SHOT = '/tmp/knowledge-import-source.png';
+const START_SHOT = '/tmp/knowledge-import-start.png';
+const realRequest = platformWs.request;
+
+type ImportModal = HTMLElement & {
+    _step: number;
+    _pasteText: string;
+    _chunkMaxChars: number;
+    updateComplete: Promise<boolean>;
+};
+
+function isImport(el: Element): el is ImportModal {
+    return el instanceof HTMLElement
+        && '_step' in el
+        && typeof el._step === 'number'
+        && '_pasteText' in el
+        && 'updateComplete' in el
+        && el.updateComplete instanceof Promise;
+}
+
+function modal(): ImportModal {
+    const el = document.querySelector('crm-knowledge-import-modal');
+    if (el === null || !isImport(el)) throw new Error('knowledge import required');
+    return el;
+}
+
+function panelOf(root: ImportModal): HTMLElement {
+    const panel = shadow(root).querySelector('.modal');
+    if (!(panel instanceof HTMLElement)) throw new Error('import panel required');
+    return panel;
+}
+
+function buttonByText(root: ImportModal, label: string): HTMLButtonElement {
+    const found = [...shadow(root).querySelectorAll('button.ki-btn')].find((node) => {
+        return node instanceof HTMLButtonElement
+            && node.textContent !== null
+            && node.textContent.includes(label);
+    });
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`import button ${label} required`);
+    return found;
+}
+
+function seedCrm(): void {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.ru;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'ru', bundle: { ...previous, crm: crmRu } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'ru', default_namespace: 'crm' },
+        { source: 'system' },
+    );
+}
+
+async function shoot(el: HTMLElement, path: string): Promise<void> {
+    const box = el.getBoundingClientRect();
+    if (box.width < 280 || box.height < 120 || box.top < 0 || box.bottom > window.innerHeight) {
+        throw new Error(`import clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+    });
+}
+
+describe('knowledge import opacity', function () {
+    this.timeout(20_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        setDefaultI18nNamespace('crm');
+        platformWs.request = () => new Promise(() => {});
+        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+        });
+        bootstrapTestBus({
+            factories: [entityTypesResource, taskKnowledgeImportStartOp, platformFileCreateOp],
+        });
+        seedCrm();
+        getPlatformBus().dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+            user: { user_id: 'user-1', company_id: 'cmp-yard', name: 'Виктор' },
+        }, { source: 'local' });
+        getPlatformBus().dispatch(CoreEvents.UI_NAMESPACE_CHANGED, {
+            company_id: 'cmp-yard',
+            selection: 'all',
+        }, { source: 'local' });
+        await ensureTokensLoaded();
+        await setViewport({ width: 1200, height: 980 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        platformWs.request = realRequest;
+        fixtureCleanup();
+    });
+
+    it('шаги импорта гасят кнопки общей непрозрачностью', async () => {
+        let starts = 0;
+        platformWs.request = (opts) => {
+            if (opts.type === 'crm/entity_types/list_requested') {
+                return Promise.resolve({ items: [], total: 0 });
+            }
+            if (opts.type === 'crm/tasks/knowledge_import_start_requested') {
+                starts += 1;
+                return new Promise(() => {});
+            }
+            throw new Error(`unexpected import command ${opts.type}`);
+        };
+        const stack = await fixture<TestEl>(html`
+            <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
+            <platform-modal-stack></platform-modal-stack>
+        `);
+        const muted = document.querySelector('#muted');
+        if (!(muted instanceof HTMLElement)) throw new Error('import opacity probe required');
+        const mutedOpacity = getComputedStyle(muted).opacity;
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+            kind: 'crm.knowledge_import',
+            props: { skipEnterMotion: true },
+        });
+        await elementUpdated(stack);
+        const root = modal();
+        await elementUpdated(root);
+        seedCrm();
+        await elementUpdated(root);
+        await waitUntil(() => {
+            const empty = shadow(root).querySelector('platform-empty-state');
+            return empty instanceof HTMLElement
+                && empty.getAttribute('title') === 'Выберите конкретное пространство в боковой панели — импорт всегда идёт в один namespace.';
+        }, 'namespace warning', { timeout: 3000 });
+        const close = buttonByText(root, 'Закрыть');
+        expect(close.disabled).to.equal(false);
+        expect(getComputedStyle(close).opacity).to.equal('1');
+        await shoot(panelOf(root), EMPTY_SHOT);
+
+        getPlatformBus().dispatch(CoreEvents.UI_NAMESPACE_CHANGED, {
+            company_id: 'cmp-yard',
+            selection: 'yard',
+        }, { source: 'local' });
+        seedCrm();
+        await waitUntil(() => {
+            const back = shadow(root).querySelector('button.ki-btn--ghost');
+            return back instanceof HTMLButtonElement && back.textContent !== null && back.textContent.includes('Назад');
+        }, 'import wizard', { timeout: 3000 });
+        const content = shadow(root).querySelector('.modal-content');
+        if (!(content instanceof HTMLElement)) throw new Error('import content required');
+        expect(getComputedStyle(content).paddingTop).to.equal('16px');
+        expect(getComputedStyle(content).paddingLeft).to.equal('16px');
+        const back = buttonByText(root, 'Назад');
+        const next = buttonByText(root, 'Далее');
+        expect(back.disabled).to.equal(true);
+        expect(next.disabled).to.equal(false);
+        expect(getComputedStyle(back).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(back).cursor).to.equal('not-allowed');
+        expect(getComputedStyle(next).opacity).to.equal('1');
+        const stepBefore = root._step;
+        back.click();
+        expect(root._step).to.equal(stepBefore);
+        expect(shadow(root).textContent).to.contain('Граф знаний');
+        expect(shadow(root).textContent).to.contain('Только заметки');
+        await shoot(panelOf(root), MODE_SHOT);
+
+        next.click();
+        await elementUpdated(root);
+        buttonByText(root, 'Далее').click();
+        await elementUpdated(root);
+        expect(root._step).to.equal(2);
+        expect(buttonByText(root, 'Назад').disabled).to.equal(false);
+        expect(getComputedStyle(buttonByText(root, 'Назад')).opacity).to.equal('1');
+        expect(buttonByText(root, 'Далее').disabled).to.equal(true);
+        expect(getComputedStyle(buttonByText(root, 'Далее')).opacity).to.equal(mutedOpacity);
+        buttonByText(root, 'Далее').click();
+        expect(root._step).to.equal(2);
+        await shoot(panelOf(root), SOURCE_SHOT);
+
+        root._pasteText = '   ';
+        await elementUpdated(root);
+        expect(buttonByText(root, 'Далее').disabled).to.equal(true);
+        root._pasteText = 'Договор о корпусе и цене металла.';
+        await elementUpdated(root);
+        expect(buttonByText(root, 'Далее').disabled).to.equal(false);
+        buttonByText(root, 'Далее').click();
+        await elementUpdated(root);
+        expect(root._step).to.equal(3);
+        root._chunkMaxChars = 10;
+        await elementUpdated(root);
+        expect(buttonByText(root, 'Далее').disabled).to.equal(true);
+        expect(getComputedStyle(buttonByText(root, 'Далее')).opacity).to.equal(mutedOpacity);
+        root._chunkMaxChars = 50000;
+        await elementUpdated(root);
+        buttonByText(root, 'Далее').click();
+        await elementUpdated(root);
+        expect(root._step).to.equal(4);
+        const start = buttonByText(root, 'Запустить');
+        expect(start.disabled).to.equal(false);
+        start.click();
+        await waitUntil(() => {
+            const found = [...shadow(root).querySelectorAll('button.ki-btn--primary')].find((node) => {
+                return node instanceof HTMLButtonElement
+                    && node.textContent !== null
+                    && node.textContent.includes('Запускаем');
+            });
+            return found instanceof HTMLButtonElement
+                && found.disabled === true
+                && getComputedStyle(found).opacity === mutedOpacity;
+        }, 'import starting', { timeout: 3000 });
+        expect(starts).to.equal(1);
+        buttonByText(root, 'Запускаем').click();
+        expect(starts).to.equal(1);
+        const summaryLabel = shadow(root).querySelector('.ki-summary-label');
+        if (!(summaryLabel instanceof HTMLElement)) throw new Error('summary label required');
+        expect(getComputedStyle(summaryLabel).letterSpacing).to.equal('0.48px');
+        await shoot(panelOf(root), START_SHOT);
+
+        root._step = 9;
+        let thrown: unknown = null;
+        try {
+            await root.updateComplete;
+        } catch (error) {
+            thrown = error;
+        }
+        if (!(thrown instanceof Error) || !thrown.message.includes('unknown step')) {
+            throw new Error('unknown step must throw');
+        }
+    });
+});

@@ -117,6 +117,11 @@ export class PlatformSwitch extends PlatformElement {
         }
     }
 
+    /** Публичный переключатель для host-строк (platform-field boolean row). */
+    toggle(): void {
+        this._toggle();
+    }
+
     _toggle(): void {
         if (this.disabled) {
             return;

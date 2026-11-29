@@ -114,7 +114,7 @@ export class CRMEntityDeleteModal extends PlatformModal {
                 border-color: var(--error);
             }
             .btn-danger:hover:not(:disabled) { filter: brightness(1.05); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+            .btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         `,
     ];
 

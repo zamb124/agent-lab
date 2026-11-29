@@ -7,9 +7,10 @@
  * Оболочка — <platform-field-shell>: floating label с notch в бордере,
  * фокус-ринг, error-сообщение.
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
+import '../platform-help-hint.js';
 import './platform-field-shell.js';
 
 import './platform-field-string.js';
@@ -91,6 +92,50 @@ export class PlatformField extends PlatformElement {
             :host {
                 display: block;
                 min-width: 0;
+            }
+
+            /* Boolean edit — строка переключателя без pill-оболочки
+               (ui_fields.mdc: switch-строки shell не использует): label слева,
+               hint у label, switch на правом краю. */
+            .bool-row {
+                display: flex;
+                align-items: center;
+                gap: var(--space-3);
+                min-height: 40px;
+                padding: var(--space-1) var(--space-2);
+                margin: 0 calc(-1 * var(--space-2));
+                box-sizing: border-box;
+                cursor: pointer;
+                user-select: none;
+                border-radius: var(--radius-md);
+                transition: background var(--motion-duration-micro) var(--motion-ease-standard);
+            }
+            .bool-row:hover:not(.bool-row--disabled) {
+                background: var(--glass-tint-medium);
+            }
+            .bool-row--disabled {
+                cursor: default;
+            }
+            .bool-label {
+                flex: 1 1 auto;
+                min-width: 0;
+                display: inline-flex;
+                align-items: center;
+                gap: var(--space-2);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+                color: var(--text-primary);
+            }
+            .bool-row--disabled .bool-label {
+                color: var(--text-tertiary);
+            }
+            .bool-row platform-switch {
+                flex-shrink: 0;
+            }
+            .bool-error {
+                margin-top: var(--space-1);
+                font-size: var(--text-xs);
+                color: var(--error);
             }
         `,
     ];
@@ -337,7 +382,55 @@ export class PlatformField extends PlatformElement {
         }
     }
 
+    _onBoolRowClick(e: Event): void {
+        // Клик по самому switch или hint-иконке — не переключение из строки
+        // (switch переключается сам, hint открывает подсказку).
+        const skipTags = new Set(['platform-switch', 'platform-help-hint']);
+        if (e.composedPath().some((n) => n instanceof Element && skipTags.has(n.tagName.toLowerCase()))) {
+            return;
+        }
+        const boolField = this.renderRoot?.querySelector('platform-field-boolean') as
+            (HTMLElement & { renderRoot?: ShadowRoot | null }) | null;
+        const sw = boolField?.renderRoot?.querySelector('platform-switch') as
+            ({ toggle?: () => void } & Element) | null;
+        sw?.toggle?.();
+    }
+
+    /** Boolean edit — строка switch, а не pill: контрол внутри контрола запрещён. */
+    _renderBooleanEdit(): TemplateResult {
+        const hasHint =
+            (typeof this.hint === 'string' && this.hint !== '')
+            || (typeof this.hintSummary === 'string' && this.hintSummary !== '')
+            || (typeof this.hintDetails === 'string' && this.hintDetails !== '');
+        const hasError = typeof this.error === 'string' && this.error !== '';
+        return html`
+            <div
+                class="bool-row ${this.disabled ? 'bool-row--disabled' : ''}"
+                @click=${this.disabled ? null : this._onBoolRowClick}
+            >
+                <span class="bool-label">
+                    ${this.label}${hasHint
+                        ? html`<platform-help-hint
+                            .text=${this.hint}
+                            .summary=${this.hintSummary}
+                            .details=${this.hintDetails}
+                            .docHref=${this.hintDocHref}
+                            .docLabel=${this.hintDocLabel}
+                        ></platform-help-hint>`
+                        : nothing}
+                </span>
+                ${this._renderField()}
+            </div>
+            ${hasError
+                ? html`<div class="bool-error" role="alert">${this.error}</div>`
+                : nothing}
+        `;
+    }
+
     override render(): TemplateResult {
+        if (this.type === 'boolean' && this.mode === 'edit') {
+            return this._renderBooleanEdit();
+        }
         const multiline = this.type === 'text' || this.type === 'object';
         return html`
             <platform-field-shell

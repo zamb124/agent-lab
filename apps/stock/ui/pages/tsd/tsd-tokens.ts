@@ -25,13 +25,13 @@ export const tsdTokens = css`
            на ходу — сквозь лист не должна мерцать подложка экрана. */
         --glass-solid-strong: var(--bg-surface);
 
-        /* Состояния шага: скан ok / предупреждение / ошибка / инфо-подсказка. */
-        --tsd-ok: var(--color-success, #16a34a);
-        --tsd-ok-subtle: var(--bg-success-subtle, #dcfce7);
-        --tsd-warn: var(--color-warning, #d97706);
-        --tsd-warn-subtle: var(--bg-warning-subtle, #fef3c7);
-        --tsd-error: var(--color-danger, #dc2626);
-        --tsd-error-subtle: var(--bg-danger-subtle, #fee2e2);
+        /* Состояния шага: те же цвета, что у консоли. */
+        --tsd-ok: var(--success);
+        --tsd-ok-subtle: var(--success-bg);
+        --tsd-warn: var(--warning);
+        --tsd-warn-subtle: var(--warning-bg);
+        --tsd-error: var(--error);
+        --tsd-error-subtle: var(--error-bg);
         --tsd-info: var(--accent);
         --tsd-info-subtle: var(--accent-subtle);
     }

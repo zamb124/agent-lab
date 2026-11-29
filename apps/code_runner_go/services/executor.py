@@ -40,7 +40,7 @@ from core.capabilities.sandbox_os import (
     kill_process_group,
     monitor_process_rss,
 )
-from core.config import get_settings
+from core.config.models import ServerConfig
 from core.tracing.operation_span import traced_operation
 from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
@@ -54,7 +54,8 @@ FORBIDDEN_GO_IMPORTS: frozenset[str] = GO_FORBIDDEN_IMPORTS
 class GoSandboxExecutor:
     """Исполняет Go user code через cached build artifact."""
 
-    def __init__(self) -> None:
+    def __init__(self, server: ServerConfig) -> None:
+        self._server: ServerConfig = server
         self._artifact_root: Path = Path(tempfile.mkdtemp(prefix="code-runner-go-artifacts-"))
         self._build_locks: dict[str, asyncio.Lock] = {}
         self._build_locks_guard: asyncio.Lock = asyncio.Lock()
@@ -100,7 +101,7 @@ class GoSandboxExecutor:
                 exception_type="MissingRuntimeExecutableError",
             )
 
-        gateway_url = get_settings().server.get_service_url("capability_gateway")
+        gateway_url = self._server.get_service_url("capability_gateway").rstrip("/")
         async with traced_operation(
             "code_runner_go.execute",
             event_type="code_runner.execute",

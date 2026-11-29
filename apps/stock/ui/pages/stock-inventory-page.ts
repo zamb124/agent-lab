@@ -41,12 +41,13 @@ export class StockInventoryPage extends PlatformPage {
             :host { display: block; height: 100%; overflow: hidden; }
             .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
             .due { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); color: var(--text-primary); display: flex; align-items: center; gap: var(--space-2); }
-            .due:hover { background: var(--surface-2); }
-            .due.active { background: var(--accent-primary-bg, var(--surface-2)); font-weight: var(--font-medium); }
-            .due .days { margin-left: auto; font-size: var(--text-xs); color: var(--color-danger-text, #a02622); }
+            .due:hover { background: var(--bg-secondary); }
+            .due.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
+            .due-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .due .days { flex-shrink: 0; margin-left: auto; font-size: var(--text-xs); color: var(--error); white-space: nowrap; }
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
-            .section { color: var(--text-tertiary); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; margin: var(--space-2) 0; }
+            .section { color: var(--text-tertiary); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-wide); margin: var(--space-2) 0; }
             platform-field { min-width: 110px; --field-pill-compact-radius: var(--radius-full); }
         `,
     ];
@@ -171,7 +172,7 @@ export class StockInventoryPage extends PlatformPage {
                     return html`
                         <div class="due ${l.location_id === this._selectedId ? 'active' : ''}" @click=${() => this._select(l.location_id)}>
                             <platform-icon name=${usageIcon(l.usage)} size="16"></platform-icon>
-                            ${l.complete_name || l.name}
+                            <span class="due-name">${l.complete_name || l.name}</span>
                             ${days !== null ? html`<span class="days">${this.t('inventory.due_days', { days })}</span>` : ''}
                         </div>
                     `;

@@ -49,7 +49,7 @@ from core.capabilities.sandbox_os import (
     kill_process_group,
     monitor_process_rss,
 )
-from core.config import get_settings
+from core.config.models import ServerConfig
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
@@ -256,7 +256,8 @@ class _LinuxZygoteSupervisor:
 class PythonSandboxExecutor:
     """Исполняет пользовательский Python-код в одноразовых изолированных процессах."""
 
-    def __init__(self) -> None:
+    def __init__(self, server: ServerConfig) -> None:
+        self._server: ServerConfig = server
         self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="code-runner-py-"))
         self._worker_path: Path = self._runtime_dir / "python_sandbox_entry.py"
         self._sandbox_site: Path = ensure_python_sandbox_site()
@@ -459,7 +460,7 @@ class PythonSandboxExecutor:
     async def _ensure_zygote(self) -> _LinuxZygoteSupervisor:
         async with self._zygote_init_lock:
             if self._zygote is None:
-                gateway_url = get_settings().server.get_service_url("capability_gateway")
+                gateway_url = self._server.get_service_url("capability_gateway").rstrip("/")
                 self._zygote = _LinuxZygoteSupervisor(
                     worker_path=self._worker_path,
                     gateway_url=gateway_url,
@@ -581,7 +582,7 @@ class PythonSandboxExecutor:
         call_tmp_dir: Path,
         traceparent: str | None,
     ) -> CodeExecutionResponse:
-        gateway_url = get_settings().server.get_service_url("capability_gateway")
+        gateway_url = self._server.get_service_url("capability_gateway").rstrip("/")
         limits = request.sandbox.limits
         process = await asyncio.create_subprocess_exec(
             sys.executable,

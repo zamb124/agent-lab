@@ -283,7 +283,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
                 border-radius: var(--radius-md);
                 cursor: pointer;
             }
-            .ki-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+            .ki-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .ki-btn--ghost {
                 background: transparent;
                 color: var(--text-secondary);

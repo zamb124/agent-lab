@@ -6,10 +6,7 @@ from __future__ import annotations
 
 from apps.idle.di import Di
 from apps.idle.tasks.task_names import TASK_PAYMENT_SYNC_TICK
-from core.clients.payment.factory import PaymentProviderFactory
-from core.config import get_settings
 from core.logging import get_logger
-from core.payments.sync_service import PaymentSyncService
 from core.tasks import platform_task
 
 logger = get_logger(__name__)
@@ -23,18 +20,10 @@ async def payment_sync_tick(
     di: Di,
 ) -> dict[str, int]:
     _ = schedule_task_id, company_id
-    settings = get_settings()
-
-    if not settings.payment_providers.sync_enabled:
+    if not di.payment_sync_service.sync_enabled:
         logger.debug("idle.payment_sync_tick")
         return {"companies_checked": 0, "total_updated": 0}
-
-    sync_service = PaymentSyncService(payment_service=di.payment_service)
-
-    if not PaymentProviderFactory.get_available_providers():
-        PaymentProviderFactory.initialize()
-
-    stats = await sync_service.sync_all_companies()
+    stats = await di.payment_sync_service.sync_all_companies()
 
     logger.info(
         "idle.payment_sync_tick",

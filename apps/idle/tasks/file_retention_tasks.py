@@ -7,8 +7,6 @@ from apps.idle.tasks.task_names import (
     TASK_FILE_RETENTION_BACKFILL_TICK,
     TASK_FILE_RETENTION_PURGE_TICK,
 )
-from core.config import get_settings
-from core.files.backfill import FileRetentionBackfillService
 from core.logging import get_logger
 from core.tasks import platform_task
 
@@ -22,10 +20,6 @@ async def file_retention_purge_tick(
     *,
     di: Di,
 ) -> dict[str, int | list[str]]:
-    settings = get_settings()
-    if not settings.files.retention.purge_enabled:
-        return {"purged_count": 0, "failed_count": 0}
-
     result = await di.file_purge_service.purge_expired_batch()
     logger.info(
         "idle.file_retention_purge_tick",
@@ -44,11 +38,11 @@ async def file_retention_purge_tick(
 async def file_retention_backfill_tick(
     schedule_task_id: str | None = None,
     company_id: str | None = None,
+    *,
+    di: Di,
 ) -> dict[str, int]:
-    settings = get_settings()
-    batch_limit = settings.files.retention.backfill_batch_size
-    backfill = FileRetentionBackfillService()
-    result = await backfill.backfill_batch(limit=batch_limit)
+    backfill = di.file_retention_backfill_service
+    result = await backfill.backfill_batch(limit=backfill.backfill_batch_size)
     logger.info(
         "idle.file_retention_backfill_tick",
         scanned=result.scanned,

@@ -1,0 +1,198 @@
+/**
+ * Поле сообщения: отправка и значки на общей непрозрачности.
+ * Пустой черновик оставляет микрофон, длиннее лимита гасит отправку.
+ */
+
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
+import { messagesSendOp, messagesEditOp, messagesStoreSlice } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
+import { channelTypingOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
+import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
+import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
+import { SYNC_MESSAGE_TEXT_MAX_CHARS } from '../../../../apps/sync/ui/components/_helpers/sync-limits.js';
+import '../../../../apps/sync/ui/components/sync-message-composer.js';
+
+const EMPTY_SHOT = '/tmp/composer-empty.png';
+const READY_SHOT = '/tmp/composer-ready.png';
+const LIMIT_SHOT = '/tmp/composer-limit.png';
+const realRequest = platformWs.request;
+
+type Composer = HTMLElement & {
+    channelId: string;
+    _draft: string;
+    updateComplete: Promise<boolean>;
+};
+
+function isComposer(el: Element): el is Composer {
+    return el instanceof HTMLElement
+        && 'channelId' in el
+        && '_draft' in el
+        && typeof el._draft === 'string'
+        && 'updateComplete' in el
+        && el.updateComplete instanceof Promise;
+}
+
+function composer(): Composer {
+    const el = document.querySelector('sync-message-composer');
+    if (el === null || !isComposer(el)) throw new Error('composer required');
+    return el;
+}
+
+function sendButton(root: Composer): HTMLButtonElement {
+    const button = shadow(root).querySelector('button.send');
+    if (!(button instanceof HTMLButtonElement)) throw new Error('send button required');
+    return button;
+}
+
+function iconButton(root: Composer, title: string): HTMLButtonElement {
+    const found = [...shadow(root).querySelectorAll('button.icon')].find((node) => {
+        return node instanceof HTMLButtonElement && node.getAttribute('title') === title;
+    });
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`composer icon ${title} required`);
+    return found;
+}
+
+function seedSync(): void {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.ru;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'ru', bundle: { ...previous, sync: syncRu } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'ru', default_namespace: 'sync' },
+        { source: 'system' },
+    );
+}
+
+async function shoot(el: HTMLElement, path: string): Promise<void> {
+    const box = el.getBoundingClientRect();
+    if (box.width < 280 || box.height < 48 || box.top < 0 || box.bottom > window.innerHeight) {
+        throw new Error(`composer clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
+    }
+    await executeServerCommand('review-screenshot', {
+        path,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+    });
+}
+
+describe('composer opacity', function () {
+    this.timeout(20_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        setDefaultI18nNamespace('sync');
+        platformWs.request = () => Promise.resolve({ items: [], total: 0 });
+        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+        });
+        bootstrapTestBus({
+            factories: [
+                messagesSendOp,
+                messagesEditOp,
+                messagesStoreSlice,
+                channelTypingOp,
+                companyMembersResource,
+                platformFileCreateOp,
+            ],
+        });
+        seedSync();
+        await ensureTokensLoaded();
+        await setViewport({ width: 1100, height: 720 });
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        platformWs.request = realRequest;
+        fixtureCleanup();
+    });
+
+    it('слишком длинный текст гасит отправку общей непрозрачностью', async () => {
+        let sends = 0;
+        platformWs.request = (opts) => {
+            if (opts.type === 'sync/messages/send_requested') {
+                sends += 1;
+                return new Promise(() => {});
+            }
+            return Promise.resolve({ items: [], total: 0 });
+        };
+        await fixture<TestEl>(html`
+            <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
+            <div style="width:720px;">
+                <sync-message-composer channel-id="ch-yard"></sync-message-composer>
+            </div>
+        `);
+        const muted = document.querySelector('#muted');
+        if (!(muted instanceof HTMLElement)) throw new Error('composer opacity probe required');
+        const mutedOpacity = getComputedStyle(muted).opacity;
+        const root = composer();
+        await elementUpdated(root);
+        seedSync();
+        await waitUntil(() => sendButton(root).getAttribute('aria-label') === 'Голосовое сообщение', 'voice label', { timeout: 3000 });
+
+        expect(getComputedStyle(root).paddingTop).to.equal('16px');
+        expect(getComputedStyle(root).paddingLeft).to.equal('24px');
+        const voice = sendButton(root);
+        expect(voice.disabled).to.equal(false);
+        expect(getComputedStyle(voice).opacity).to.equal('1');
+        const field = shadow(root).querySelector('textarea');
+        if (!(field instanceof HTMLTextAreaElement)) throw new Error('composer field required');
+        expect(field.placeholder).to.equal('Сообщение…');
+        root._draft = '   ';
+        await elementUpdated(root);
+        expect(sendButton(root).getAttribute('aria-label')).to.equal('Голосовое сообщение');
+        root._draft = '';
+        await elementUpdated(root);
+        await shoot(root, EMPTY_SHOT);
+
+        root._draft = 'Привет, верфь';
+        await elementUpdated(root);
+        const send = sendButton(root);
+        expect(send.disabled).to.equal(false);
+        expect(send.getAttribute('aria-label')).to.equal('Отправить');
+        expect(getComputedStyle(send).opacity).to.equal('1');
+        expect(iconButton(root, 'Файл').disabled).to.equal(false);
+        expect(iconButton(root, 'Фото или видео').disabled).to.equal(false);
+        expect(iconButton(root, 'Эмодзи').disabled).to.equal(false);
+        await shoot(root, READY_SHOT);
+
+        const file = iconButton(root, 'Файл');
+        file.disabled = true;
+        expect(getComputedStyle(file).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(file).cursor).to.equal('not-allowed');
+        expect(getComputedStyle(iconButton(root, 'Фото или видео')).opacity).to.equal('1');
+        file.disabled = false;
+
+        root._draft = 'я'.repeat(SYNC_MESSAGE_TEXT_MAX_CHARS);
+        await elementUpdated(root);
+        expect(sendButton(root).disabled).to.equal(false);
+        root._draft = 'я'.repeat(SYNC_MESSAGE_TEXT_MAX_CHARS + 1);
+        await elementUpdated(root);
+        const blocked = sendButton(root);
+        expect(blocked.disabled).to.equal(true);
+        expect(blocked.getAttribute('aria-label')).to.equal('Отправить');
+        expect(getComputedStyle(blocked).opacity).to.equal(mutedOpacity);
+        expect(getComputedStyle(blocked).cursor).to.equal('not-allowed');
+        await waitUntil(() => getComputedStyle(sendButton(root)).boxShadow === 'none', 'send shadow gone', { timeout: 3000 });
+        blocked.click();
+        expect(sends).to.equal(0);
+        const warn = shadow(root).querySelector('.warn');
+        if (!(warn instanceof HTMLElement) || warn.textContent === null) throw new Error('limit warning required');
+        expect(warn.textContent).to.contain('Слишком длинное сообщение');
+        expect(warn.textContent).to.contain(String(SYNC_MESSAGE_TEXT_MAX_CHARS));
+        await shoot(root, LIMIT_SHOT);
+    });
+});

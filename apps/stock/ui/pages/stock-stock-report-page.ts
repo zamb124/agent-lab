@@ -49,11 +49,11 @@ export class StockStockReportPage extends PlatformPage {
         stockPageStyles,
         css`
             .toggle { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
-            tr.group { cursor: pointer; background: var(--surface-2); font-weight: var(--font-medium); }
+            tr.group { cursor: pointer; background: var(--bg-secondary); font-weight: var(--font-medium); }
             tr.group td { padding: var(--space-3); }
             tr.subtotal td { color: var(--text-secondary); font-style: italic; border-top: 1px dashed var(--glass-border-subtle); }
             tr.total td { font-weight: var(--font-semibold); border-top: 2px solid var(--glass-border-subtle); }
-            a.link { color: var(--accent-primary); cursor: pointer; text-decoration: none; }
+            a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
         `,
     ];
 
@@ -215,7 +215,8 @@ export class StockStockReportPage extends PlatformPage {
                     ? html`<platform-empty-state .message=${this.t('report.empty')}></platform-empty-state>`
                     : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                         ${this._mode === 'product' ? html`<th>${this.t('report.col_location')}</th>` : html`<th>${this.t('report.col_product')}</th>`}
-                        <th>Lot</th><th>Owner</th>
+                        <th>${this.t('explorer.col_lot')}</th>
+                        <th>${this.t('explorer.col_owner')}</th>
                         <th class="num">${this.t('report.col_qty')}</th>
                         <th class="num">${this.t('report.col_reserved')}</th>
                         <th class="num">${this.t('report.col_available')}</th>

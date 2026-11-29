@@ -47,15 +47,15 @@ export class StockLocationsPage extends PlatformPage {
             .tree-scroll { flex: 1; overflow-y: auto; }
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .badges { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
-            .badge { padding: 2px 8px; border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--surface-2); color: var(--text-secondary); }
-            .badge.warn { background: var(--color-warning-bg, #fff3cd); color: var(--color-warning-text, #8a6d00); }
-            .badge.off { opacity: 0.6; }
+            .badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--bg-secondary); color: var(--text-secondary); }
+            .badge.warn { background: var(--warning-bg); color: var(--warning); }
+            .badge.off { opacity: var(--opacity-disabled); }
             .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
             .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); font-size: var(--text-sm); }
             .meta-grid dt { color: var(--text-tertiary); }
             .meta-grid dd { margin: 0; color: var(--text-primary); }
-            a.link { color: var(--accent-primary); cursor: pointer; text-decoration: none; }
+            a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
         `,
     ];
 
@@ -180,10 +180,10 @@ export class StockLocationsPage extends PlatformPage {
         const skus = new Set(quants.map((q) => q.product_id)).size;
         return html`
             <div class="kpis">
-                <platform-metric-card .label=${this.t('explorer.kpi_positions')} .value=${String(positions)}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_qty')} .value=${String(qty)}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_reserved')} .value=${String(reserved)}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_sku')} .value=${String(skus)}></platform-metric-card>
+                <platform-metric-card .label=${this.t('explorer.kpi_positions')} .value=${positions}></platform-metric-card>
+                <platform-metric-card .label=${this.t('explorer.kpi_qty')} .value=${qty}></platform-metric-card>
+                <platform-metric-card .label=${this.t('explorer.kpi_reserved')} .value=${reserved}></platform-metric-card>
+                <platform-metric-card .label=${this.t('explorer.kpi_sku')} .value=${skus}></platform-metric-card>
             </div>
         `;
     }

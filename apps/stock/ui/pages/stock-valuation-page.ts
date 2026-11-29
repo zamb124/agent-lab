@@ -114,7 +114,7 @@ export class StockValuationPage extends PlatformPage {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 text-transform: uppercase;
-                letter-spacing: 0.04em;
+                letter-spacing: var(--tracking-wide);
             }
             .kpi-value {
                 margin-top: var(--space-2);

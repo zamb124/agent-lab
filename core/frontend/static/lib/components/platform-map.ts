@@ -2786,7 +2786,7 @@ export class PlatformMapEl extends PlatformElement {
     static override styles = css`
         :host {
             display: block;
-            border-radius: var(--platform-map-radius, var(--radius-lg, 16px));
+            border-radius: var(--platform-map-radius, var(--radius-lg));
         }
         .pm-wrap {
             position: relative;
@@ -2801,12 +2801,12 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-controls {
             position: absolute;
-            top: 12px;
-            right: 12px;
-            bottom: 12px;
+            top: var(--space-3);
+            right: var(--space-3);
+            bottom: var(--space-3);
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: var(--space-2);
             align-items: flex-end;
             z-index: 5;
             pointer-events: none;
@@ -2815,12 +2815,12 @@ export class PlatformMapEl extends PlatformElement {
             pointer-events: auto;
         }
         .pm-ctrl {
-            background: color-mix(in srgb, var(--color-surface, #fff) 88%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid var(--color-border, #e2e8f0);
-            border-radius: 12px;
-            box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+            background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            box-shadow: var(--glass-shadow-subtle);
             overflow: hidden;
         }
         .pm-zoom {
@@ -2828,35 +2828,35 @@ export class PlatformMapEl extends PlatformElement {
             flex-direction: column;
         }
         .pm-zoom button {
-            width: 38px;
-            height: 36px;
+            width: var(--platform-button-icon-size, 36px);
+            height: var(--platform-button-icon-size, 36px);
             border: 0;
             background: transparent;
-            font-size: 18px;
+            font-size: var(--icon-size-sm);
             cursor: pointer;
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
             transition: background 0.15s ease;
         }
         .pm-zoom button:hover {
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
         }
         .pm-zoom button + button {
-            border-top: 1px solid var(--color-border, #e2e8f0);
+            border-top: 1px solid var(--border-default);
         }
         .pm-icon-btn {
-            width: 38px;
-            height: 38px;
-            font-size: 16px;
+            width: var(--platform-button-icon-size, 36px);
+            height: var(--platform-button-icon-size, 36px);
+            font-size: var(--icon-size-sm);
             cursor: pointer;
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
             transition: background 0.15s ease, color 0.15s ease;
         }
         .pm-icon-btn:hover {
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
         }
         .pm-icon-btn.active {
-            background: var(--color-primary-soft, #dbeafe);
-            color: var(--color-primary, #2563eb);
+            background: var(--accent-subtle);
+            color: var(--accent);
         }
         .pm-wrap.ruler .map-canvas {
             cursor: crosshair;
@@ -2878,14 +2878,14 @@ export class PlatformMapEl extends PlatformElement {
             border: 0;
             border-radius: 7px;
             background: transparent;
-            font-size: 12px;
+            font-size: var(--text-xs);
             cursor: pointer;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             white-space: nowrap;
         }
         .pm-layers button.active {
-            color: var(--color-text, #0f172a);
-            background: var(--color-surface-muted, #f1f5f9);
+            color: var(--text-primary);
+            background: var(--bg-secondary);
         }
         .pm-dot {
             width: 8px;
@@ -2900,36 +2900,36 @@ export class PlatformMapEl extends PlatformElement {
         .pm-count {
             margin-left: auto;
             font-size: 10px;
-            color: var(--color-text-muted, #94a3b8);
+            color: var(--text-tertiary);
         }
         .pm-stats {
             position: absolute;
-            left: 12px;
-            bottom: 12px;
+            left: var(--space-3);
+            bottom: var(--space-3);
             display: flex;
             gap: 14px;
             padding: 8px 12px;
-            background: var(--color-surface, #fff);
-            border: 1px solid var(--color-border, #e2e8f0);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-default);
             border-radius: 10px;
-            font-size: 12px;
-            color: var(--color-text-muted, #64748b);
+            font-size: var(--text-xs);
+            color: var(--text-secondary);
             z-index: 5;
         }
         .pm-stats.pm-stats-raised {
             bottom: 129px;
         }
         .pm-stats b {
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
         }
         .pm-stats-err {
-            color: var(--color-danger, #dc2626);
+            color: var(--error);
         }
         .pm-panel {
             position: absolute;
-            top: 12px;
-            left: 12px;
-            bottom: 12px;
+            top: var(--space-3);
+            left: var(--space-3);
+            bottom: var(--space-3);
             width: 300px;
             z-index: 6;
             display: flex;
@@ -2940,10 +2940,10 @@ export class PlatformMapEl extends PlatformElement {
             min-height: 0;
         }
         .pm-hint {
-            font-size: 12px;
+            font-size: var(--text-xs);
         }
         :host .pm-card-popup .maplibregl-popup-content {
-            border-radius: 12px;
+            border-radius: var(--radius-md);
             box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18);
             padding: 0;
         }
@@ -2954,13 +2954,13 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-card {
             font-family: inherit;
-            color: var(--color-text, #0f172a);
-            padding: 12px 14px 10px;
+            color: var(--text-primary);
+            padding: var(--space-3) 14px 10px;
             min-width: 200px;
             max-width: 320px;
         }
         .pm-card + .pm-card {
-            border-top: 1px solid var(--color-border, #e2e8f0);
+            border-top: 1px solid var(--border-default);
             margin-top: 4px;
             padding-top: 10px;
         }
@@ -2972,14 +2972,14 @@ export class PlatformMapEl extends PlatformElement {
             font-weight: 700;
             letter-spacing: 0.06em;
             text-transform: uppercase;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             margin-bottom: 5px;
         }
         .pm-card-dot {
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: var(--chip, var(--color-primary, #155dfc));
+            background: var(--chip, var(--accent));
             box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--chip, #155dfc) 22%, transparent);
             flex-shrink: 0;
         }
@@ -2987,12 +2987,12 @@ export class PlatformMapEl extends PlatformElement {
             font-size: 14px;
             font-weight: 650;
             line-height: 1.3;
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
             margin-right: 14px;
         }
         .pm-card-sub {
             font-size: 12.5px;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             margin-top: 2px;
         }
         .pm-card-rows {
@@ -3005,15 +3005,15 @@ export class PlatformMapEl extends PlatformElement {
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            gap: 12px;
-            font-size: 12px;
+            gap: var(--space-3);
+            font-size: var(--text-xs);
         }
         .pm-card-row-k {
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
         }
         .pm-card-row-v {
-            color: var(--color-text, #0f172a);
-            font-weight: 500;
+            color: var(--text-primary);
+            font-weight: var(--font-medium);
             text-align: right;
             overflow-wrap: anywhere;
         }
@@ -3029,8 +3029,8 @@ export class PlatformMapEl extends PlatformElement {
             min-width: 24px;
             height: 22px;
             border-radius: 7px;
-            background: color-mix(in srgb, var(--color-danger, #dc2626) 10%, transparent);
-            font-size: 13px;
+            background: color-mix(in srgb, var(--error) 10%, transparent);
+            font-size: var(--text-sm);
             line-height: 1;
         }
         .pm-card-hero {
@@ -3040,7 +3040,7 @@ export class PlatformMapEl extends PlatformElement {
             height: 124px;
             margin: -12px -14px 10px;
             object-fit: cover;
-            border-radius: 12px 12px 0 0;
+            border-radius: var(--radius-md) var(--radius-md) 0 0;
         }
         .pm-card-rating {
             display: flex;
@@ -3052,7 +3052,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-card-stars {
             position: relative;
             display: inline-block;
-            font-size: 13px;
+            font-size: var(--text-sm);
             line-height: 1;
             letter-spacing: 1px;
         }
@@ -3070,15 +3070,15 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-card-rating-v {
             font-weight: 650;
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
         }
         .pm-card-rating-n {
-            color: var(--color-text-muted, #64748b);
-            font-size: 12px;
+            color: var(--text-secondary);
+            font-size: var(--text-xs);
         }
         .pm-card-actions {
             display: flex;
-            gap: 8px;
+            gap: var(--space-2);
             margin-top: 10px;
             flex-wrap: wrap;
         }
@@ -3090,10 +3090,10 @@ export class PlatformMapEl extends PlatformElement {
             padding: 0 14px;
             border-radius: 9px;
             border: none;
-            background: color-mix(in srgb, var(--color-primary, #155dfc) 10%, transparent);
-            color: var(--color-primary, #155dfc);
+            background: color-mix(in srgb, var(--accent) 10%, transparent);
+            color: var(--accent);
             font-size: 12.5px;
-            font-weight: 600;
+            font-weight: var(--font-semibold);
             font-family: inherit;
             text-decoration: none;
             cursor: pointer;
@@ -3102,39 +3102,39 @@ export class PlatformMapEl extends PlatformElement {
                 transform 0.1s ease;
         }
         .pm-card-act:hover {
-            background: color-mix(in srgb, var(--color-primary, #155dfc) 16%, transparent);
+            background: color-mix(in srgb, var(--accent) 16%, transparent);
         }
         .pm-card-act:active {
             transform: scale(0.97);
         }
         .pm-card-act-primary {
-            background: var(--color-primary, #155dfc);
-            color: #ffffff;
+            background: var(--accent);
+            color: var(--text-on-accent);
         }
         .pm-card-act-primary:hover {
-            background: color-mix(in srgb, var(--color-primary, #155dfc) 88%, #000000);
+            background: color-mix(in srgb, var(--accent) 88%, #000000);
         }
         .pm-card-act-danger {
-            background: color-mix(in srgb, var(--color-danger, #dc2626) 10%, transparent);
-            color: var(--color-danger, #dc2626);
+            background: color-mix(in srgb, var(--error) 10%, transparent);
+            color: var(--error);
         }
         .pm-card-act-danger:hover {
-            background: color-mix(in srgb, var(--color-danger, #dc2626) 18%, transparent);
+            background: color-mix(in srgb, var(--error) 18%, transparent);
         }
         .pm-card-meta {
             margin-top: 8px;
             font-size: 11px;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
         }
         .pm-card-footer {
             margin-top: 9px;
             padding-top: 8px;
-            border-top: 1px solid color-mix(in srgb, var(--color-border, #e2e8f0) 65%, transparent);
+            border-top: 1px solid color-mix(in srgb, var(--border-default) 65%, transparent);
         }
         .pm-card-coords {
             font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
             font-size: 11px;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             letter-spacing: 0.01em;
         }
         .pm-card-footer .pm-card-meta {
@@ -3142,16 +3142,16 @@ export class PlatformMapEl extends PlatformElement {
         }
         :host .pm-balloon .maplibregl-popup-content,
         :host .pm-cluster-popup .maplibregl-popup-content {
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
         }
         .pm-hint .maplibregl-popup-content {
-            color: var(--color-text, #0f172a);
-            font-weight: 500;
+            color: var(--text-primary);
+            font-weight: var(--font-medium);
         }
         .pm-search {
             position: absolute;
-            top: 12px;
-            left: 12px;
+            top: var(--space-3);
+            left: var(--space-3);
             width: min(320px, calc(100% - 140px));
             z-index: 6;
         }
@@ -3163,40 +3163,40 @@ export class PlatformMapEl extends PlatformElement {
             width: 100%;
             box-sizing: border-box;
             padding: 10px 34px 10px 14px;
-            border: 1px solid var(--color-border, #e2e8f0);
-            border-radius: 12px;
-            background: color-mix(in srgb, var(--color-surface, #fff) 92%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
-            font-size: 13px;
-            color: var(--color-text, #0f172a);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
+            box-shadow: var(--glass-shadow-subtle);
+            font-size: var(--text-sm);
+            color: var(--text-primary);
             outline: none;
             transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
         .pm-search-input:focus {
-            border-color: var(--color-primary, #2563eb);
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary, #2563eb) 18%, transparent), 0 2px 12px rgba(15, 23, 42, 0.14);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent), var(--glass-shadow-subtle);
         }
         .pm-search-busy {
             position: absolute;
-            right: 12px;
+            right: var(--space-3);
             top: 50%;
             width: 14px;
             height: 14px;
             margin-top: -7px;
-            border: 2px solid var(--color-border, #e2e8f0);
-            border-top-color: var(--color-primary, #2563eb);
+            border: 2px solid var(--border-default);
+            border-top-color: var(--accent);
             border-radius: 50%;
             animation: pm-spin 0.7s linear infinite;
         }
         .pm-suggest {
             margin-top: 6px;
-            border: 1px solid var(--color-border, #e2e8f0);
-            border-radius: 12px;
-            background: color-mix(in srgb, var(--color-surface, #fff) 96%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18);
             overflow: hidden;
         }
@@ -3210,16 +3210,16 @@ export class PlatformMapEl extends PlatformElement {
             background: transparent;
             text-align: left;
             cursor: pointer;
-            font-size: 13px;
-            color: var(--color-text, #0f172a);
+            font-size: var(--text-sm);
+            color: var(--text-primary);
             transition: background 0.12s ease;
         }
         .pm-suggest-item:hover,
         .pm-suggest-item:focus-visible {
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
         }
         .pm-suggest-item + .pm-suggest-item {
-            border-top: 1px solid color-mix(in srgb, var(--color-border, #e2e8f0) 60%, transparent);
+            border-top: 1px solid color-mix(in srgb, var(--border-default) 60%, transparent);
         }
         .pm-suggest-name {
             overflow: hidden;
@@ -3228,36 +3228,36 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-suggest-sub {
             font-size: 11px;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
         }
         .pm-status {
             display: flex;
             gap: 10px;
             align-items: center;
             padding: 5px 10px;
-            border-radius: 8px;
-            background: color-mix(in srgb, var(--color-surface, #fff) 85%, transparent);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            border: 1px solid var(--color-border, #e2e8f0);
+            border-radius: var(--radius-sm);
+            background: color-mix(in srgb, var(--bg-surface) 85%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
+            border: 1px solid var(--border-default);
             font-size: 11px;
             font-variant-numeric: tabular-nums;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             z-index: 5;
         }
         .pm-status-zoom {
-            color: var(--color-text, #0f172a);
-            font-weight: 600;
+            color: var(--text-primary);
+            font-weight: var(--font-semibold);
         }
         .pm-minimap {
             position: absolute;
-            left: 12px;
-            bottom: 12px;
+            left: var(--space-3);
+            bottom: var(--space-3);
             width: 150px;
             height: 105px;
-            border-radius: 12px;
+            border-radius: var(--radius-md);
             overflow: hidden;
-            border: 1px solid var(--color-border, #e2e8f0);
+            border: 1px solid var(--border-default);
             box-shadow: 0 8px 28px rgba(15, 23, 42, 0.2);
             z-index: 6;
             cursor: pointer;
@@ -3267,18 +3267,18 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-balloon .maplibregl-popup-content {
             font-family: inherit;
-            font-size: 13px;
-            font-weight: 600;
+            font-size: var(--text-sm);
+            font-weight: var(--font-semibold);
             padding: 8px 28px 8px 12px;
         }
         .pm-menu {
             position: absolute;
             min-width: 180px;
-            border-radius: 12px;
-            border: 1px solid var(--color-border, #e2e8f0);
-            background: color-mix(in srgb, var(--color-surface, #fff) 96%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-default);
+            background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             box-shadow: 0 8px 28px rgba(15, 23, 42, 0.2);
             overflow: hidden;
             z-index: 20;
@@ -3290,16 +3290,16 @@ export class PlatformMapEl extends PlatformElement {
             border: 0;
             background: transparent;
             text-align: left;
-            font-size: 13px;
-            color: var(--color-text, #0f172a);
+            font-size: var(--text-sm);
+            color: var(--text-primary);
             cursor: pointer;
             transition: background 0.12s ease;
         }
         .pm-menu button:hover {
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
         }
         .pm-menu button + button {
-            border-top: 1px solid color-mix(in srgb, var(--color-border, #e2e8f0) 60%, transparent);
+            border-top: 1px solid color-mix(in srgb, var(--border-default) 60%, transparent);
         }
         .pm-route-chip {
             position: absolute;
@@ -3311,20 +3311,20 @@ export class PlatformMapEl extends PlatformElement {
             gap: 10px;
             padding: 7px 8px 7px 12px;
             border-radius: 14px;
-            border: 1px solid var(--color-border, #e2e8f0);
-            background: color-mix(in srgb, var(--color-surface, #fff) 90%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-default);
+            background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             box-shadow: 0 4px 18px rgba(15, 23, 42, 0.16);
-            font-size: 13px;
-            color: var(--color-text, #0f172a);
+            font-size: var(--text-sm);
+            color: var(--text-primary);
             z-index: 15;
             white-space: nowrap;
         }
         .pm-route-modes {
             display: flex;
             border-radius: 9px;
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
             overflow: hidden;
         }
         .pm-route-modes button {
@@ -3342,20 +3342,20 @@ export class PlatformMapEl extends PlatformElement {
             opacity: 0.9;
         }
         .pm-route-modes button.active {
-            background: var(--color-primary, #155dfc);
+            background: var(--accent);
             opacity: 1;
         }
         .pm-route-text {
-            font-weight: 600;
+            font-weight: var(--font-semibold);
         }
         .pm-route-hint {
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
         }
         .pm-route-busy {
             width: 16px;
             height: 16px;
-            border: 2px solid var(--color-border, #e2e8f0);
-            border-top-color: var(--color-primary, #155dfc);
+            border: 2px solid var(--border-default);
+            border-top-color: var(--accent);
             border-radius: 50%;
             animation: pm-spin 0.8s linear infinite;
         }
@@ -3364,14 +3364,14 @@ export class PlatformMapEl extends PlatformElement {
             background: transparent;
             font-size: 17px;
             line-height: 1;
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
             cursor: pointer;
             padding: 3px 6px;
             border-radius: 7px;
         }
         .pm-route-clear:hover {
-            background: var(--color-surface-muted, #f1f5f9);
-            color: var(--color-text, #0f172a);
+            background: var(--bg-secondary);
+            color: var(--text-primary);
         }
         .pm-route-legs {
             position: absolute;
@@ -3382,14 +3382,14 @@ export class PlatformMapEl extends PlatformElement {
             flex-direction: column;
             gap: 2px;
             padding: 8px 10px;
-            border-radius: 12px;
-            border: 1px solid var(--color-border, #e2e8f0);
-            background: color-mix(in srgb, var(--color-surface, #fff) 92%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-default);
+            background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             box-shadow: 0 4px 18px rgba(15, 23, 42, 0.14);
-            font-size: 12px;
-            color: var(--color-text, #0f172a);
+            font-size: var(--text-xs);
+            color: var(--text-primary);
             z-index: 15;
             min-width: 180px;
         }
@@ -3401,10 +3401,10 @@ export class PlatformMapEl extends PlatformElement {
             border-radius: 6px;
         }
         .pm-route-leg-pts {
-            font-weight: 600;
+            font-weight: var(--font-semibold);
         }
         .pm-route-leg-m {
-            color: var(--color-text-muted, #64748b);
+            color: var(--text-secondary);
         }
         .pm-toast {
             position: absolute;
@@ -3416,7 +3416,7 @@ export class PlatformMapEl extends PlatformElement {
             background: rgba(15, 23, 42, 0.88);
             color: #f8fafc;
             font-size: 12.5px;
-            font-weight: 500;
+            font-weight: var(--font-medium);
             box-shadow: 0 6px 20px rgba(15, 23, 42, 0.3);
             z-index: 25;
             pointer-events: none;
@@ -3447,7 +3447,7 @@ export class PlatformMapEl extends PlatformElement {
             padding: 7px 10px;
             font-size: 12.5px;
             font-family: inherit;
-            color: var(--color-text, #0f172a);
+            color: var(--text-primary);
             cursor: pointer;
             border-radius: 7px;
             white-space: nowrap;
@@ -3455,16 +3455,16 @@ export class PlatformMapEl extends PlatformElement {
             text-overflow: ellipsis;
         }
         .pm-cluster-item:hover {
-            background: var(--color-surface-muted, #f1f5f9);
+            background: var(--bg-secondary);
         }
         .pm-cluster-popup .maplibregl-popup-content {
             padding: 6px;
-            border-radius: 12px;
+            border-radius: var(--radius-md);
         }
         .pm-compass-arrow {
             display: inline-block;
-            font-size: 13px;
-            color: var(--color-danger, #dc2626);
+            font-size: var(--text-sm);
+            color: var(--error);
             transition: transform 0.15s ease;
         }
         .pm-overlay {
@@ -3472,41 +3472,41 @@ export class PlatformMapEl extends PlatformElement {
             inset: 0;
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: var(--space-3);
             align-items: center;
             justify-content: center;
-            background: color-mix(in srgb, var(--bg-surface, var(--color-surface, #fff)) 78%, transparent);
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
+            background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+            backdrop-filter: blur(var(--glass-blur-subtle));
+            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             font-family: inherit;
-            font-size: var(--text-sm, 13px);
-            font-weight: var(--font-medium, 500);
+            font-size: var(--text-sm);
+            font-weight: var(--font-medium);
             letter-spacing: var(--tracking-wide, 0.02em);
-            color: var(--text-secondary, var(--color-text-muted, #64748b));
+            color: var(--text-secondary);
             z-index: 8;
         }
         .pm-spinner {
             width: 22px;
             height: 22px;
-            border: 3px solid var(--glass-border-subtle, var(--color-border, #e2e8f0));
-            border-top-color: var(--accent, var(--color-primary, #2563eb));
+            border: 3px solid var(--glass-border-subtle);
+            border-top-color: var(--accent);
             border-radius: 50%;
             animation: pm-spin 0.8s linear infinite;
         }
         .pm-error-title {
-            font-size: var(--text-base, 14px);
-            font-weight: var(--font-semibold, 600);
-            color: var(--text-primary, var(--color-text, #0f172a));
+            font-size: var(--text-base);
+            font-weight: var(--font-semibold);
+            color: var(--text-primary);
         }
         .pm-retry {
             padding: 8px 18px;
             border: 0;
             border-radius: 10px;
-            background: var(--accent, var(--color-primary, #2563eb));
-            color: var(--text-on-accent, #fff);
+            background: var(--accent);
+            color: var(--text-on-accent);
             font-family: inherit;
-            font-size: var(--text-sm, 13px);
-            font-weight: var(--font-medium, 500);
+            font-size: var(--text-sm);
+            font-weight: var(--font-medium);
             cursor: pointer;
         }
         @keyframes pm-spin {

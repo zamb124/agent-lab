@@ -19,6 +19,11 @@ export interface PlatformServiceEntry {
     productKey?: string;
     /** Hero-плитка во всю ширину витрины — сервис уровня «над продуктами». */
     featured?: boolean;
+    /**
+     * Явный путь входа для продуктов без backend-сервиса с UI (десктопный
+     * Linnex Agent): карточка ведёт на него вместо service-entry URL.
+     */
+    entryPath?: string;
 }
 
 export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze([
@@ -30,6 +35,16 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         brandTo: '#0ea5e9',
         healthName: 'flows',
         productKey: 'agents',
+    }),
+    Object.freeze({
+        id: 'linnex-agent',
+        nameKey: 'apps.linnex_agent.name',
+        logoSrc: `${SERVICE_LOGO_BASE}/linnex_agent_logo.svg`,
+        brandFrom: '#22d3ee',
+        brandTo: '#7c3aed',
+        healthName: 'linnex-agent',
+        productKey: 'linnex-agent',
+        entryPath: '/products/linnex-agent',
     }),
     Object.freeze({
         id: 'crm',
