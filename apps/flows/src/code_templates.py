@@ -8175,6 +8175,665 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_CRM_CREATE_CONTACT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Создание контакта в CRM из входящих данных: вебхук формы или письмо
+# превращается в карточку с тегами и атрибутами — без ручного ввода.
+async def run(args, state):
+    contact = args.get("contact") or {
+        "name": "Анна Смирнова",
+        "email": "ann@example.com",
+        "phone": "+79001234567",
+        "company": "ООО Вектор",
+        "source": "форма на сайте",
+    }
+    if not str(contact.get("name") or "").strip():
+        raise ValueError("contact.name обязателен")
+    created = await crm.create_entity(
+        entity_type="contact",
+        name=str(contact["name"]),
+        description="Создано flow из источника: " + str(contact.get("source") or "не указан"),
+        attributes={
+            "email": contact.get("email"),
+            "phone": contact.get("phone"),
+            "company": contact.get("company"),
+        },
+        tags=["flow-auto", "inbound"],
+    )
+    entity_obj = created.get("entity") or {}
+    entity_id = entity_obj.get("entity_id") or created.get("entity_id") or created.get("id")
+    state["crm_contact_id"] = entity_id
+    return {
+        "entity_id": entity_id,
+        "name": contact["name"],
+        "created": entity_id is not None,
+        "raw_keys": sorted(created.keys()) if isinstance(created, dict) else [],
+    }
+""",
+    "javascript": """// Создание контакта в CRM из входящих данных: вебхук формы или письмо
+// превращается в карточку с тегами и атрибутами — без ручного ввода.
+async function run(args, state) {
+  const contact = args.contact || {
+    name: "Анна Смирнова",
+    email: "ann@example.com",
+    phone: "+79001234567",
+    company: "ООО Вектор",
+    source: "форма на сайте",
+  };
+  if (!String(contact.name || "").trim()) throw new Error("contact.name обязателен");
+  const created = await crm.create_entity({
+    entity_type: "contact",
+    name: String(contact.name),
+    description: "Создано flow из источника: " + String(contact.source || "не указан"),
+    attributes: {
+      email: contact.email,
+      phone: contact.phone,
+      company: contact.company,
+    },
+    tags: ["flow-auto", "inbound"],
+  });
+  const entityObj = created.entity || {};
+  const entityId = entityObj.entity_id || created.entity_id || created.id;
+  state.crm_contact_id = entityId;
+  return {
+    entity_id: entityId,
+    name: contact.name,
+    created: entityId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "typescript": """// Создание контакта в CRM из входящих данных: вебхук формы или письмо
+// превращается в карточку с тегами и атрибутами — без ручного ввода.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const contact = (args.contact as Record<string, string>) || {
+    name: "Анна Смирнова",
+    email: "ann@example.com",
+    phone: "+79001234567",
+    company: "ООО Вектор",
+    source: "форма на сайте",
+  };
+  if (!String(contact.name || "").trim()) throw new Error("contact.name обязателен");
+  const created = await crm.create_entity({
+    entity_type: "contact",
+    name: String(contact.name),
+    description: "Создано flow из источника: " + String(contact.source || "не указан"),
+    attributes: {
+      email: contact.email,
+      phone: contact.phone,
+      company: contact.company,
+    },
+    tags: ["flow-auto", "inbound"],
+  }) as Record<string, unknown>;
+  const entityObj = created.entity || {};
+  const entityId = entityObj.entity_id || created.entity_id || created.id;
+  state.crm_contact_id = entityId;
+  return {
+    entity_id: entityId,
+    name: contact.name,
+    created: entityId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "sort"
+    "strings"
+)
+
+// Создание контакта в CRM из входящих данных — без ручного ввода.
+func run(args map[string]any, state map[string]any) (any, error) {
+    contact, ok := args["contact"].(map[string]any)
+    if !ok || len(contact) == 0 {
+        contact = map[string]any{
+            "name":    "Анна Смирнова",
+            "email":   "ann@example.com",
+            "phone":   "+79001234567",
+            "company": "ООО Вектор",
+            "source":  "форма на сайте",
+        }
+    }
+    name, _ := contact["name"].(string)
+    if strings.TrimSpace(name) == "" {
+        return nil, fmt.Errorf("contact.name обязателен")
+    }
+    source, _ := contact["source"].(string)
+    if source == "" {
+        source = "не указан"
+    }
+    created, err := crm.CreateEntity(map[string]any{
+        "entity_type": "contact",
+        "name":        name,
+        "description": "Создано flow из источника: " + source,
+        "attributes": map[string]any{
+            "email":   contact["email"],
+            "phone":   contact["phone"],
+            "company": contact["company"],
+        },
+        "tags": []any{"flow-auto", "inbound"},
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    entityObj, _ := createdObj["entity"].(map[string]any)
+    entityID, _ := entityObj["entity_id"].(string)
+    if entityID == "" {
+        entityID, _ = createdObj["entity_id"].(string)
+    }
+    if entityID == "" {
+        entityID, _ = createdObj["id"].(string)
+    }
+    keys := []string{}
+    for key := range createdObj {
+        keys = append(keys, key)
+    }
+    sort.Strings(keys)
+    state["crm_contact_id"] = entityID
+    return map[string]any{
+        "entity_id": entityID,
+        "name":      name,
+        "created":   entityID != "",
+        "raw_keys":  keys,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Создание контакта в CRM из входящих данных — без ручного ввода.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    Dictionary<string, object?> contact;
+    if (args.TryGetValue("contact", out var raw) && raw is Dictionary<string, object?> typed && typed.Count > 0)
+    {
+        contact = typed;
+    }
+    else
+    {
+        contact = new Dictionary<string, object?>
+        {
+            ["name"] = "Анна Смирнова",
+            ["email"] = "ann@example.com",
+            ["phone"] = "+79001234567",
+            ["company"] = "ООО Вектор",
+            ["source"] = "форма на сайте",
+        };
+    }
+    var name = contact.TryGetValue("name", out var n) ? n?.ToString() ?? "" : "";
+    if (name.Trim().Length == 0) throw new InvalidOperationException("contact.name обязателен");
+    var source = contact.TryGetValue("source", out var s) ? s?.ToString() ?? "" : "";
+    if (source.Length == 0) source = "не указан";
+    var created = (Dictionary<string, object?>)(await crm.CreateEntity(new Dictionary<string, object?>
+    {
+        ["entity_type"] = "contact",
+        ["name"] = name,
+        ["description"] = "Создано flow из источника: " + source,
+        ["attributes"] = new Dictionary<string, object?>
+        {
+            ["email"] = contact.TryGetValue("email", out var e) ? e : null,
+            ["phone"] = contact.TryGetValue("phone", out var p) ? p : null,
+            ["company"] = contact.TryGetValue("company", out var c) ? c : null,
+        },
+        ["tags"] = new List<object?> { "flow-auto", "inbound" },
+    }))!;
+    string? entityId = null;
+    if (created.TryGetValue("entity", out var entRaw) && entRaw is Dictionary<string, object?> entObj
+        && entObj.TryGetValue("entity_id", out var nestedId) && nestedId is string nestedStr && nestedStr.Length > 0)
+    {
+        entityId = nestedStr;
+    }
+    if (entityId is null)
+    {
+        entityId = created.TryGetValue("entity_id", out var eid) ? eid?.ToString() : created.TryGetValue("id", out var id2) ? id2?.ToString() : null;
+    }
+    state["crm_contact_id"] = entityId;
+    return new Dictionary<string, object?>
+    {
+        ["entity_id"] = entityId,
+        ["name"] = name,
+        ["created"] = entityId is not null,
+        ["raw_keys"] = created.Keys.OrderBy(k => k).ToList(),
+    };
+}
+""",
+}
+
+_WORKTRACKER_TASK_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Постановка задачи человеку из flow: автоматика доводит до точки,
+# где нужен человек, — и создаёт WorkItem с контекстом вместо молчаливого стопа.
+async def run(args, state):
+    task = args.get("task") or {
+        "title": "Проверить контрагента ООО Вектор",
+        "description": "Flow собрал заявку: 500 единиц, 12 400 руб. Нужна проверка перед отгрузкой.",
+        "priority": "high",
+        "labels": ["flow-auto", "verification"],
+    }
+    if not str(task.get("title") or "").strip():
+        raise ValueError("task.title обязателен")
+    created = await worktracker.create_manual_task(
+        title=str(task["title"]),
+        description=str(task.get("description") or ""),
+        priority=str(task.get("priority") or "normal"),
+        labels=list(task.get("labels") or []),
+    )
+    item_id = (
+        created.get("work_item_id")
+        or created.get("item_id")
+        or created.get("id")
+        or (created.get("item") or {}).get("work_item_id") if isinstance(created, dict) else None
+    )
+    state["work_item_id"] = item_id
+    return {
+        "work_item_id": item_id,
+        "title": task["title"],
+        "created": item_id is not None,
+        "raw_keys": sorted(created.keys()) if isinstance(created, dict) else [],
+    }
+""",
+    "javascript": """// Постановка задачи человеку из flow: автоматика доводит до точки,
+// где нужен человек, — и создаёт WorkItem с контекстом вместо молчаливого стопа.
+async function run(args, state) {
+  const task = args.task || {
+    title: "Проверить контрагента ООО Вектор",
+    description: "Flow собрал заявку: 500 единиц, 12 400 руб. Нужна проверка перед отгрузкой.",
+    priority: "high",
+    labels: ["flow-auto", "verification"],
+  };
+  if (!String(task.title || "").trim()) throw new Error("task.title обязателен");
+  const created = await worktracker.create_manual_task({
+    title: String(task.title),
+    description: String(task.description || ""),
+    priority: String(task.priority || "normal"),
+    labels: task.labels || [],
+  });
+  const entityId = created.work_item_id || created.item_id || created.id
+    || (created.item && created.item.work_item_id) || null;
+  state.work_item_id = entityId;
+  return {
+    work_item_id: entityId,
+    title: task.title,
+    created: entityId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "typescript": """// Постановка задачи человеку из flow: автоматика доводит до точки,
+// где нужен человек, — и создаёт WorkItem с контекстом вместо молчаливого стопа.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const task = (args.task as Record<string, unknown>) || {
+    title: "Проверить контрагент ООО Вектор",
+    description: "Flow собрал заявку: 500 единиц, 12 400 руб. Нужна проверка перед отгрузкой.",
+    priority: "high",
+    labels: ["flow-auto", "verification"],
+  };
+  if (!String(task.title || "").trim()) throw new Error("task.title обязателен");
+  const created = await worktracker.create_manual_task({
+    title: String(task.title),
+    description: String(task.description || ""),
+    priority: String(task.priority || "normal"),
+    labels: (task.labels as string[]) || [],
+  }) as Record<string, unknown>;
+  const item = created.item as Record<string, unknown> | undefined;
+  const entityId = created.work_item_id || created.item_id || created.id || item?.work_item_id || null;
+  state.work_item_id = entityId;
+  return {
+    work_item_id: entityId,
+    title: task.title,
+    created: entityId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "sort"
+    "strings"
+)
+
+// Постановка задачи человеку из flow — WorkItem с контекстом вместо молчаливого стопа.
+func run(args map[string]any, state map[string]any) (any, error) {
+    task, ok := args["task"].(map[string]any)
+    if !ok || len(task) == 0 {
+        task = map[string]any{
+            "title":       "Проверить контрагент ООО Вектор",
+            "description": "Flow собрал заявку: 500 единиц, 12 400 руб. Нужна проверка перед отгрузкой.",
+            "priority":    "high",
+            "labels":      []any{"flow-auto", "verification"},
+        }
+    }
+    title, _ := task["title"].(string)
+    if strings.TrimSpace(title) == "" {
+        return nil, fmt.Errorf("task.title обязателен")
+    }
+    description, _ := task["description"].(string)
+    priority, _ := task["priority"].(string)
+    if priority == "" {
+        priority = "normal"
+    }
+    labels, _ := task["labels"].([]any)
+    created, err := worktracker.CreateManualTask(map[string]any{
+        "title":       title,
+        "description": description,
+        "priority":    priority,
+        "labels":      labels,
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    itemID, _ := createdObj["work_item_id"].(string)
+    if itemID == "" {
+        itemID, _ = createdObj["item_id"].(string)
+    }
+    if itemID == "" {
+        itemID, _ = createdObj["id"].(string)
+    }
+    keys := []string{}
+    for key := range createdObj {
+        keys = append(keys, key)
+    }
+    sort.Strings(keys)
+    state["work_item_id"] = itemID
+    return map[string]any{
+        "work_item_id": itemID,
+        "title":        title,
+        "created":      itemID != "",
+        "raw_keys":     keys,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Постановка задачи человеку из flow — WorkItem с контекстом вместо молчаливого стопа.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    Dictionary<string, object?> task;
+    if (args.TryGetValue("task", out var raw) && raw is Dictionary<string, object?> typed && typed.Count > 0)
+    {
+        task = typed;
+    }
+    else
+    {
+        task = new Dictionary<string, object?>
+        {
+            ["title"] = "Проверить контрагент ООО Вектор",
+            ["description"] = "Flow собрал заявку: 500 единиц, 12 400 руб. Нужна проверка перед отгрузкой.",
+            ["priority"] = "high",
+            ["labels"] = new List<object?> { "flow-auto", "verification" },
+        };
+    }
+    var title = task.TryGetValue("title", out var t) ? t?.ToString() ?? "" : "";
+    if (title.Trim().Length == 0) throw new InvalidOperationException("task.title обязателен");
+    var created = (Dictionary<string, object?>)(await worktracker.CreateManualTask(new Dictionary<string, object?>
+    {
+        ["title"] = title,
+        ["description"] = task.TryGetValue("description", out var d) ? d?.ToString() ?? "" : "",
+        ["priority"] = task.TryGetValue("priority", out var p) ? p?.ToString() ?? "normal" : "normal",
+        ["labels"] = task.TryGetValue("labels", out var l) ? l : new List<object?>(),
+    }))!;
+    string? itemId = null;
+    foreach (var key in new[] { "work_item_id", "item_id", "id" })
+    {
+        if (created.TryGetValue(key, out var v) && v is string s && s.Length > 0) { itemId = s; break; }
+    }
+    state["work_item_id"] = itemId;
+    return new Dictionary<string, object?>
+    {
+        ["work_item_id"] = itemId,
+        ["title"] = title,
+        ["created"] = itemId is not null,
+        ["raw_keys"] = created.Keys.OrderBy(k => k).ToList(),
+    };
+}
+""",
+}
+
+_WIKI_PUBLISH_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Публикация отчёта в wiki: flow собирает данные, рендерит markdown
+# и создаёт страницу в базе знаний — регламенты, отчёты, протоколы
+# перестают теряться в чатах.
+async def run(args, state):
+    report = args.get("report") or {
+        "title": "Еженедельный отчёт по продажам",
+        "sections": [
+            {"heading": "Итоги недели", "body": "Продажи выросли на 12% к прошлой неделе."},
+            {"heading": "Топ регион", "body": "Москва — 45% оборота, рост третью неделю подряд."},
+        ],
+    }
+    lines = ["# " + str(report["title"]), ""]
+    for section in report.get("sections") or []:
+        lines.append("## " + str(section.get("heading") or ""))
+        lines.append("")
+        lines.append(str(section.get("body") or ""))
+        lines.append("")
+    markdown = "\\n".join(lines)
+    created = await wiki.create_page(
+        title=str(report["title"]),
+        markdown=markdown,
+    )
+    page_id = created.get("wiki_page_id") or created.get("page_id") or created.get("id")
+    state["wiki_page_id"] = page_id
+    return {
+        "wiki_page_id": page_id,
+        "title": report["title"],
+        "sections": len(report.get("sections") or []),
+        "markdown_chars": len(markdown),
+        "created": page_id is not None,
+        "raw_keys": sorted(created.keys()) if isinstance(created, dict) else [],
+    }
+""",
+    "javascript": """// Публикация отчёта в wiki: flow собирает данные, рендерит markdown
+// и создаёт страницу в базе знаний — регламенты и отчёты не теряются в чатах.
+async function run(args, state) {
+  const report = args.report || {
+    title: "Еженедельный отчёт по продажам",
+    sections: [
+      { heading: "Итоги недели", body: "Продажи выросли на 12% к прошлой неделе." },
+      { heading: "Топ регион", body: "Москва — 45% оборота, рост третью неделю подряд." },
+    ],
+  };
+  const lines = ["# " + String(report.title), ""];
+  for (const section of report.sections || []) {
+    lines.push("## " + String(section.heading || ""));
+    lines.push("");
+    lines.push(String(section.body || ""));
+    lines.push("");
+  }
+  const markdown = lines.join("\\n");
+  const created = await wiki.create_page({
+    title: String(report.title),
+    markdown,
+  });
+  const pageId = created.wiki_page_id || created.page_id || created.id;
+  state.wiki_page_id = pageId;
+  return {
+    wiki_page_id: pageId,
+    title: report.title,
+    sections: (report.sections || []).length,
+    markdown_chars: markdown.length,
+    created: pageId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "typescript": """// Публикация отчёта в wiki: flow собирает данные, рендерит markdown
+// и создаёт страницу в базе знаний — регламенты и отчёты не теряются в чатах.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const report = (args.report as {
+    title: string;
+    sections?: Array<{ heading?: string; body?: string }>;
+  }) || {
+    title: "Еженедельный отчёт по продажам",
+    sections: [
+      { heading: "Итоги недели", body: "Продажи выросли на 12% к прошлой неделе." },
+      { heading: "Топ регион", body: "Москва — 45% оборота, рост третью неделю подряд." },
+    ],
+  };
+  const lines = ["# " + String(report.title), ""];
+  for (const section of report.sections || []) {
+    lines.push("## " + String(section.heading || ""));
+    lines.push("");
+    lines.push(String(section.body || ""));
+    lines.push("");
+  }
+  const markdown = lines.join("\\n");
+  const created = await wiki.create_page({
+    title: String(report.title),
+    markdown,
+  }) as Record<string, unknown>;
+  const pageId = created.wiki_page_id || created.page_id || created.id;
+  state.wiki_page_id = pageId;
+  return {
+    wiki_page_id: pageId,
+    title: report.title,
+    sections: (report.sections || []).length,
+    markdown_chars: markdown.length,
+    created: pageId != null,
+    raw_keys: Object.keys(created).sort(),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+    "strings"
+)
+
+// Публикация отчёта в wiki — регламенты и отчёты не теряются в чатах.
+func run(args map[string]any, state map[string]any) (any, error) {
+    report, ok := args["report"].(map[string]any)
+    if !ok || len(report) == 0 {
+        report = map[string]any{
+            "title": "Еженедельный отчёт по продажам",
+            "sections": []any{
+                map[string]any{"heading": "Итоги недели", "body": "Продажи выросли на 12% к прошлой неделе."},
+                map[string]any{"heading": "Топ регион", "body": "Москва — 45% оборота, рост третью неделю подряд."},
+            },
+        }
+    }
+    title, _ := report["title"].(string)
+    lines := []string{"# " + title, ""}
+    sections, _ := report["sections"].([]any)
+    for _, raw := range sections {
+        section, _ := raw.(map[string]any)
+        if section == nil {
+            continue
+        }
+        heading, _ := section["heading"].(string)
+        body, _ := section["body"].(string)
+        lines = append(lines, "## "+heading, "", body, "")
+    }
+    markdown := strings.Join(lines, "\\n")
+    created, err := wiki.CreatePage(map[string]any{
+        "title":    title,
+        "markdown": markdown,
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    pageID, _ := createdObj["wiki_page_id"].(string)
+    if pageID == "" {
+        pageID, _ = createdObj["page_id"].(string)
+    }
+    if pageID == "" {
+        pageID, _ = createdObj["id"].(string)
+    }
+    keys := []string{}
+    for key := range createdObj {
+        keys = append(keys, key)
+    }
+    sort.Strings(keys)
+    state["wiki_page_id"] = pageID
+    return map[string]any{
+        "wiki_page_id":  pageID,
+        "title":         title,
+        "sections":      len(sections),
+        "markdown_chars": len([]rune(markdown)),
+        "created":       pageID != "",
+        "raw_keys":      keys,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Публикация отчёта в wiki — регламенты и отчёты не теряются в чатах.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    Dictionary<string, object?> report;
+    if (args.TryGetValue("report", out var raw) && raw is Dictionary<string, object?> typed && typed.Count > 0)
+    {
+        report = typed;
+    }
+    else
+    {
+        report = new Dictionary<string, object?>
+        {
+            ["title"] = "Еженедельный отчёт по продажам",
+            ["sections"] = new List<object?>
+            {
+                new Dictionary<string, object?> { ["heading"] = "Итоги недели", ["body"] = "Продажи выросли на 12% к прошлой неделе." },
+                new Dictionary<string, object?> { ["heading"] = "Топ регион", ["body"] = "Москва — 45% оборота, рост третью неделю подряд." },
+            },
+        };
+    }
+    var title = report.TryGetValue("title", out var t) ? t?.ToString() ?? "" : "";
+    var lines = new List<string> { "# " + title, "" };
+    var sectionCount = 0;
+    if (report.TryGetValue("sections", out var secs) && secs is List<object?> secList)
+    {
+        foreach (var item in secList)
+        {
+            if (item is not Dictionary<string, object?> section) continue;
+            var heading = section.TryGetValue("heading", out var h) ? h?.ToString() ?? "" : "";
+            var body = section.TryGetValue("body", out var b) ? b?.ToString() ?? "" : "";
+            lines.Add("## " + heading);
+            lines.Add("");
+            lines.Add(body);
+            lines.Add("");
+            sectionCount++;
+        }
+    }
+    var markdown = string.Join("\\n", lines);
+    var created = (Dictionary<string, object?>)(await wiki.CreatePage(new Dictionary<string, object?>
+    {
+        ["title"] = title,
+        ["markdown"] = markdown,
+    }))!;
+    string? pageId = null;
+    foreach (var key in new[] { "wiki_page_id", "page_id", "id" })
+    {
+        if (created.TryGetValue(key, out var v) && v is string s && s.Length > 0) { pageId = s; break; }
+    }
+    state["wiki_page_id"] = pageId;
+    return new Dictionary<string, object?>
+    {
+        ["wiki_page_id"] = pageId,
+        ["title"] = title,
+        ["sections"] = sectionCount,
+        ["markdown_chars"] = markdown.Length,
+        ["created"] = pageId is not null,
+        ["raw_keys"] = created.Keys.OrderBy(k => k).ToList(),
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -9113,6 +9772,78 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "array",
                         "title": "Строки",
                         "description": "Объекты для инференса; без входа демо-каталог.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-crm-create-contact",
+            name="Создание контакта в CRM",
+            description=(
+                "Вебхук формы или письмо превращается в карточку контакта "
+                "с тегами и атрибутами — CRM наполняется без ручного ввода."
+            ),
+            code=_CRM_CREATE_CONTACT_CODE[language],
+            category="crm",
+            node_type="code",
+            tags=["crm", "contact", "create", "integration", "automation"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "contact": {
+                        "type": "object",
+                        "title": "Контакт",
+                        "description": "name/email/phone/company/source; без входа демо-контакт.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-worktracker-create-task",
+            name="Постановка задачи человеку",
+            description=(
+                "Flow доводит автоматику до точки, где нужен человек, "
+                "и создаёт WorkItem с полным контекстом вместо молчаливого стопа."
+            ),
+            code=_WORKTRACKER_TASK_CODE[language],
+            category="worktracker",
+            node_type="code",
+            tags=["worktracker", "task", "hitl", "create", "integration"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "task": {
+                        "type": "object",
+                        "title": "Задача",
+                        "description": "title/description/priority/labels; без входа демо-задача.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-wiki-publish-report",
+            name="Публикация отчёта в wiki",
+            description=(
+                "Flow рендерит markdown из данных и создаёт страницу "
+                "в базе знаний — отчёты и регламенты не теряются в чатах."
+            ),
+            code=_WIKI_PUBLISH_CODE[language],
+            category="wiki",
+            node_type="code",
+            tags=["wiki", "page", "markdown", "report", "integration"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "report": {
+                        "type": "object",
+                        "title": "Отчёт",
+                        "description": "title + sections[{heading, body}]; без входа демо-отчёт.",
                     }
                 },
                 "required": [],

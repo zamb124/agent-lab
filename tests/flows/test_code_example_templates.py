@@ -1341,3 +1341,69 @@ async def test_data_schema_infer_example_executes(
     assert by_name.get("qty") == "integer" and by_name.get("price") == "number", (
         f"{language}: qty integer, price number — {str(by_name)[:200]}"
     )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_crm_create_contact_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """CRM-create: контакт создаётся в реальной CRM тестовой компании, entity_id возвращается."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "crm-create-contact"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("created") is True, (
+        f"{language}: контакт создан — {str(output_state)[:400]}"
+    )
+    entity_id = output_state.get("entity_id")
+    assert isinstance(entity_id, str) and len(entity_id) > 0, (
+        f"{language}: entity_id непустой — {str(output_state)[:300]}"
+    )
+    assert output_state.get("name") == "Анна Смирнова", (
+        f"{language}: имя контакта из демо-входа — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_worktracker_create_task_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Worktracker-create: WorkItem создаётся в реальном трекере, id возвращается."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "worktracker-create-task"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("created") is True, (
+        f"{language}: задача создана — {str(output_state)[:400]}"
+    )
+    item_id = output_state.get("work_item_id")
+    assert isinstance(item_id, str) and len(item_id) > 0, (
+        f"{language}: work_item_id непустой — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_wiki_publish_report_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Wiki-publish: markdown-отчёт становится страницей wiki, секции посчитаны."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "wiki-publish-report"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("created") is True, (
+        f"{language}: страница создана — {str(output_state)[:400]}"
+    )
+    assert output_state.get("sections") == 2, (
+        f"{language}: 2 секции — {str(output_state)[:200]}"
+    )
+    markdown_chars = output_state.get("markdown_chars")
+    assert isinstance(markdown_chars, (int, float)) and markdown_chars > 100, (
+        f"{language}: markdown собран — {str(output_state)[:200]}"
+    )
