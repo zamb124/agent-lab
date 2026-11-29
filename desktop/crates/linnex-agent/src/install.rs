@@ -175,12 +175,21 @@ pub fn ensure_stable_binary() -> Result<PathBuf, InstallError> {
     if let Some(dir) = stable.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::copy(&current, &stable)?;
+    // macOS убивает (Killed: 9) исполняемый файл, перезаписанный на том же inode:
+    // ядро кэширует проверку подписи по inode и in-place overwrite инвалидирует
+    // проверку. Копия атомарна: temp в той же директории + rename — новый inode.
+    // rename поверх существующего атомарен на unix; на Windows цель удаляем заранее.
+    let tmp = stable.with_extension("linnex-tmp");
+    std::fs::copy(&current, &tmp)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&stable, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
     }
+    if stable.exists() {
+        std::fs::remove_file(&stable)?;
+    }
+    std::fs::rename(&tmp, &stable)?;
     Ok(stable)
 }
 
