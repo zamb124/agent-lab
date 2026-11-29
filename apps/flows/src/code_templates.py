@@ -9658,6 +9658,737 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_DATA_MOVING_AVERAGE_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Скользящее среднее сглаживает шум ряда: тренд продаж, нагрузки,
+# метрик виден без случайных выбросов отдельных точек.
+async def run(args, state):
+    values = args.get("values") or [10, 12, 15, 14, 18, 22, 25]
+    window = int(args.get("window") or 3)
+    numbers = [float(value) for value in values]
+    smoothed = []
+    for index in range(len(numbers) - window + 1):
+        chunk = numbers[index:index + window]
+        smoothed.append({
+            "index": index + window - 1,
+            "average": round(sum(chunk) / window, 2),
+        })
+    return {
+        "smoothed": smoothed,
+        "points": len(smoothed),
+        "first_average": smoothed[0]["average"] if smoothed else None,
+        "last_average": smoothed[-1]["average"] if smoothed else None,
+        "source_points": len(numbers),
+    }
+""",
+    "javascript": """// Скользящее среднее сглаживает шум ряда: тренд виден без выбросов.
+async function run(args, state) {
+  const values = args.values || [10, 12, 15, 14, 18, 22, 25];
+  const window = Number(args.window || 3);
+  const numbers = values.map(Number);
+  const smoothed = [];
+  for (let index = 0; index <= numbers.length - window; index++) {
+    const chunk = numbers.slice(index, index + window);
+    const average = Math.round((chunk.reduce((sum, value) => sum + value, 0) / window) * 100) / 100;
+    smoothed.push({ index: index + window - 1, average });
+  }
+  return {
+    smoothed,
+    points: smoothed.length,
+    first_average: smoothed.length > 0 ? smoothed[0].average : null,
+    last_average: smoothed.length > 0 ? smoothed[smoothed.length - 1].average : null,
+    source_points: numbers.length,
+  };
+}
+""",
+    "typescript": """// Скользящее среднее сглаживает шум ряда: тренд виден без выбросов.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const values = (args.values as number[]) || [10, 12, 15, 14, 18, 22, 25];
+  const window = Number(args.window || 3);
+  const numbers = values.map(Number);
+  const smoothed: Array<{ index: number; average: number }> = [];
+  for (let index = 0; index <= numbers.length - window; index++) {
+    const chunk = numbers.slice(index, index + window);
+    const average = Math.round((chunk.reduce((sum, value) => sum + value, 0) / window) * 100) / 100;
+    smoothed.push({ index: index + window - 1, average });
+  }
+  return {
+    smoothed,
+    points: smoothed.length,
+    first_average: smoothed.length > 0 ? smoothed[0].average : null,
+    last_average: smoothed.length > 0 ? smoothed[smoothed.length - 1].average : null,
+    source_points: numbers.length,
+  };
+}
+""",
+    "go": """package main
+
+import "math"
+
+// Скользящее среднее сглаживает шум ряда: тренд виден без выбросов.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rawValues, ok := args["values"].([]any)
+    if !ok || len(rawValues) == 0 {
+        rawValues = []any{10.0, 12.0, 15.0, 14.0, 18.0, 22.0, 25.0}
+    }
+    numbers := []float64{}
+    for _, raw := range rawValues {
+        if number, ok := raw.(float64); ok {
+            numbers = append(numbers, number)
+        }
+    }
+    window := 3
+    smoothed := []any{}
+    for index := 0; index+window <= len(numbers); index++ {
+        sum := 0.0
+        for offset := 0; offset < window; offset++ {
+            sum += numbers[index+offset]
+        }
+        average := math.Round(sum/float64(window)*100) / 100
+        smoothed = append(smoothed, map[string]any{"index": index + window - 1, "average": average})
+    }
+    var firstAverage any
+    var lastAverage any
+    if len(smoothed) > 0 {
+        firstAverage = smoothed[0].(map[string]any)["average"]
+        lastAverage = smoothed[len(smoothed)-1].(map[string]any)["average"]
+    }
+    return map[string]any{
+        "smoothed":       smoothed,
+        "points":         len(smoothed),
+        "first_average":  firstAverage,
+        "last_average":   lastAverage,
+        "source_points":  len(numbers),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Скользящее среднее сглаживает шум ряда: тренд виден без выбросов.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    var rawValues = args.TryGetValue("values", out var raw) && raw is List<object?> typed && typed.Count > 0
+        ? typed
+        : new List<object?> { 10.0, 12.0, 15.0, 14.0, 18.0, 22.0, 25.0 };
+    var numbers = rawValues.Select(Convert.ToDouble).ToList();
+    var window = 3;
+    var smoothed = new List<object?>();
+    for (var index = 0; index + window <= numbers.Count; index++)
+    {
+        var sum = 0.0;
+        for (var offset = 0; offset < window; offset++)
+        {
+            sum += numbers[index + offset];
+        }
+        var average = Math.Round(sum / window * 100) / 100;
+        smoothed.Add(new Dictionary<string, object?> { ["index"] = index + window - 1, ["average"] = average });
+    }
+    object? firstAverage = null;
+    object? lastAverage = null;
+    if (smoothed.Count > 0)
+    {
+        firstAverage = ((Dictionary<string, object?>)smoothed[0]!)["average"];
+        lastAverage = ((Dictionary<string, object?>)smoothed[^1]!)["average"];
+    }
+    return new Dictionary<string, object?>
+    {
+        ["smoothed"] = smoothed,
+        ["points"] = smoothed.Count,
+        ["first_average"] = firstAverage,
+        ["last_average"] = lastAverage,
+        ["source_points"] = numbers.Count,
+    };
+}
+""",
+}
+
+_TEXT_TEMPLATE_RENDER_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Рендеринг шаблонов с подстановкой значений: письма, уведомления,
+# документы из данных flow. Отсутствующие ключи собираются в отчёт —
+# письмо не уходит с пустым именем или битым плейсхолдером.
+async def run(args, state):
+    template = args.get("template") or "Здравствуйте, {{name}}! Ваш заказ {{order}} на сумму {{total}} руб. готов к выдаче."
+    values = args.get("values") or {"name": "Анна", "order": "A-100", "total": "12400"}
+    rendered = str(template)
+    used = []
+    missing = []
+    cursor = 0
+    while cursor < len(rendered):
+        start = rendered.find("{{", cursor)
+        if start == -1:
+            break
+        end = rendered.find("}}", start)
+        if end == -1:
+            break
+        key = rendered[start + 2:end].strip()
+        if key in values:
+            rendered = rendered[:start] + str(values[key]) + rendered[end + 2:]
+            if key not in used:
+                used.append(key)
+            cursor = start + len(str(values[key]))
+        else:
+            if key not in missing:
+                missing.append(key)
+            cursor = end + 2
+    return {
+        "rendered": rendered,
+        "used": sorted(used),
+        "missing": sorted(missing),
+        "complete": len(missing) == 0,
+        "placeholders_resolved": len(used),
+    }
+""",
+    "javascript": """// Рендеринг шаблонов: отсутствующие ключи в отчёте — письмо не уйдёт битым.
+async function run(args, state) {
+  const template = args.template || "Здравствуйте, {{name}}! Ваш заказ {{order}} на сумму {{total}} руб. готов к выдаче.";
+  const values = args.values || { name: "Анна", order: "A-100", total: "12400" };
+  let rendered = String(template);
+  const used = new Set();
+  const missing = new Set();
+  const pattern = /\\{\\{\\s*([^{}]+?)\\s*\\}\\}/g;
+  rendered = rendered.replace(pattern, (match, key) => {
+    const cleanKey = key.trim();
+    if (cleanKey in values) {
+      used.add(cleanKey);
+      return String(values[cleanKey]);
+    }
+    missing.add(cleanKey);
+    return match;
+  });
+  return {
+    rendered,
+    used: [...used].sort(),
+    missing: [...missing].sort(),
+    complete: missing.size === 0,
+    placeholders_resolved: used.size,
+  };
+}
+""",
+    "typescript": """// Рендеринг шаблонов: отсутствующие ключи в отчёте — письмо не уйдёт битым.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const template = (args.template as string) || "Здравствуйте, {{name}}! Ваш заказ {{order}} на сумму {{total}} руб. готов к выдаче.";
+  const values = (args.values as Record<string, unknown>) || { name: "Анна", order: "A-100", total: "12400" };
+  let rendered = String(template);
+  const used = new Set<string>();
+  const missing = new Set<string>();
+  const pattern = /\\{\\{\\s*([^{}]+?)\\s*\\}\\}/g;
+  rendered = rendered.replace(pattern, (match, key) => {
+    const cleanKey = String(key).trim();
+    if (cleanKey in values) {
+      used.add(cleanKey);
+      return String(values[cleanKey]);
+    }
+    missing.add(cleanKey);
+    return match;
+  });
+  return {
+    rendered,
+    used: [...used].sort(),
+    missing: [...missing].sort(),
+    complete: missing.size === 0,
+    placeholders_resolved: used.size,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "regexp"
+    "sort"
+    "strings"
+)
+
+// Рендеринг шаблонов: отсутствующие ключи в отчёте — письмо не уйдёт битым.
+func run(args map[string]any, state map[string]any) (any, error) {
+    template, ok := args["template"].(string)
+    if !ok || template == "" {
+        template = "Здравствуйте, {{name}}! Ваш заказ {{order}} на сумму {{total}} руб. готов к выдаче."
+    }
+    values, ok := args["values"].(map[string]any)
+    if !ok || len(values) == 0 {
+        values = map[string]any{"name": "Анна", "order": "A-100", "total": "12400"}
+    }
+    pattern := regexp.MustCompile(`\\{\\{\\s*([^{}]+?)\\s*\\}\\}`)
+    usedSet := map[string]bool{}
+    missingSet := map[string]bool{}
+    rendered := pattern.ReplaceAllStringFunc(template, func(match string) string {
+        inner := pattern.FindStringSubmatch(match)
+        if len(inner) < 2 {
+            return match
+        }
+        key := strings.TrimSpace(inner[1])
+        if value, exists := values[key]; exists {
+            usedSet[key] = true
+            if text, ok := value.(string); ok {
+                return text
+            }
+            return ""
+        }
+        missingSet[key] = true
+        return match
+    })
+    used := []string{}
+    for key := range usedSet {
+        used = append(used, key)
+    }
+    missing := []string{}
+    for key := range missingSet {
+        missing = append(missing, key)
+    }
+    sort.Strings(used)
+    sort.Strings(missing)
+    return map[string]any{
+        "rendered":              rendered,
+        "used":                  used,
+        "missing":               missing,
+        "complete":              len(missing) == 0,
+        "placeholders_resolved": len(used),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+// Рендеринг шаблонов: отсутствующие ключи в отчёте — письмо не уйдёт битым.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    var template = args.TryGetValue("template", out var templateRaw) && templateRaw is string typedTemplate && typedTemplate.Length > 0
+        ? typedTemplate
+        : "Здравствуйте, {{name}}! Ваш заказ {{order}} на сумму {{total}} руб. готов к выдаче.";
+    var values = args.TryGetValue("values", out var valuesRaw) && valuesRaw is Dictionary<string, object?> typedValues && typedValues.Count > 0
+        ? typedValues
+        : new Dictionary<string, object?> { ["name"] = "Анна", ["order"] = "A-100", ["total"] = "12400" };
+    var used = new HashSet<string>();
+    var missing = new HashSet<string>();
+    var rendered = Regex.Replace(template, @"\\{\\{\\s*([^{}]+?)\\s*\\}\\}", match =>
+    {
+        var key = match.Groups[1].Value.Trim();
+        if (values.TryGetValue(key, out var value))
+        {
+            used.Add(key);
+            return value?.ToString() ?? "";
+        }
+        missing.Add(key);
+        return match.Value;
+    });
+    return new Dictionary<string, object?>
+    {
+        ["rendered"] = rendered,
+        ["used"] = used.OrderBy(item => item).ToList(),
+        ["missing"] = missing.OrderBy(item => item).ToList(),
+        ["complete"] = missing.Count == 0,
+        ["placeholders_resolved"] = used.Count,
+    };
+}
+""",
+}
+
+_DATA_TOP_N_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Парето-анализ топ-N: какие позиции дают основную долю суммы.
+# Накопленная доля показывает, где проходит граница 80% — классика
+# ассортиментного и клиентского анализа.
+async def run(args, state):
+    items = args.get("items") or [
+        {"name": "Товар A", "revenue": 5000},
+        {"name": "Товар B", "revenue": 3200},
+        {"name": "Товар C", "revenue": 1800},
+        {"name": "Товар D", "revenue": 900},
+        {"name": "Товар E", "revenue": 400},
+    ]
+    top_n = int(args.get("top") or 3)
+    rows = sorted(items, key=lambda row: -float(row.get("revenue") or 0))
+    total = sum(float(row.get("revenue") or 0) for row in rows)
+    cumulative = 0.0
+    top = []
+    for row in rows[:top_n]:
+        share = float(row.get("revenue") or 0) / total if total else 0.0
+        cumulative += share
+        top.append({
+            "name": row.get("name"),
+            "revenue": row.get("revenue"),
+            "share": round(share, 4),
+        })
+    rest_revenue = total - sum(float(row.get("revenue") or 0) for row in rows[:top_n])
+    return {
+        "top": top,
+        "total": total,
+        "top_cumulative_share": round(cumulative, 4),
+        "rest_revenue": rest_revenue,
+        "positions": len(rows),
+    }
+""",
+    "javascript": """// Парето-анализ топ-N: накопленная доля показывает границу 80%.
+async function run(args, state) {
+  const items = args.items || [
+    { name: "Товар A", revenue: 5000 },
+    { name: "Товар B", revenue: 3200 },
+    { name: "Товар C", revenue: 1800 },
+    { name: "Товар D", revenue: 900 },
+    { name: "Товар E", revenue: 400 },
+  ];
+  const topN = Number(args.top || 3);
+  const rows = [...items].sort((a, b) => Number(b.revenue || 0) - Number(a.revenue || 0));
+  const total = rows.reduce((sum, row) => sum + Number(row.revenue || 0), 0);
+  let cumulative = 0;
+  const top = rows.slice(0, topN).map((row) => {
+    const share = total ? Number(row.revenue || 0) / total : 0;
+    cumulative += share;
+    return { name: row.name, revenue: row.revenue, share: Math.round(share * 10000) / 10000 };
+  });
+  const restRevenue = total - rows.slice(0, topN).reduce((sum, row) => sum + Number(row.revenue || 0), 0);
+  return {
+    top,
+    total,
+    top_cumulative_share: Math.round(cumulative * 10000) / 10000,
+    rest_revenue: restRevenue,
+    positions: rows.length,
+  };
+}
+""",
+    "typescript": """// Парето-анализ топ-N: накопленная доля показывает границу 80%.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const items = (args.items as Array<{ name: string; revenue: number }>) || [
+    { name: "Товар A", revenue: 5000 },
+    { name: "Товар B", revenue: 3200 },
+    { name: "Товар C", revenue: 1800 },
+    { name: "Товар D", revenue: 900 },
+    { name: "Товар E", revenue: 400 },
+  ];
+  const topN = Number(args.top || 3);
+  const rows = [...items].sort((a, b) => Number(b.revenue || 0) - Number(a.revenue || 0));
+  const total = rows.reduce((sum, row) => sum + Number(row.revenue || 0), 0);
+  let cumulative = 0;
+  const top = rows.slice(0, topN).map((row) => {
+    const share = total ? Number(row.revenue || 0) / total : 0;
+    cumulative += share;
+    return { name: row.name, revenue: row.revenue, share: Math.round(share * 10000) / 10000 };
+  });
+  const restRevenue = total - rows.slice(0, topN).reduce((sum, row) => sum + Number(row.revenue || 0), 0);
+  return {
+    top,
+    total,
+    top_cumulative_share: Math.round(cumulative * 10000) / 10000,
+    rest_revenue: restRevenue,
+    positions: rows.length,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "math"
+    "sort"
+)
+
+// Парето-анализ топ-N: накопленная доля показывает границу 80%.
+func run(args map[string]any, state map[string]any) (any, error) {
+    items, ok := args["items"].([]any)
+    if !ok || len(items) == 0 {
+        items = []any{
+            map[string]any{"name": "Товар A", "revenue": 5000.0},
+            map[string]any{"name": "Товар B", "revenue": 3200.0},
+            map[string]any{"name": "Товар C", "revenue": 1800.0},
+            map[string]any{"name": "Товар D", "revenue": 900.0},
+            map[string]any{"name": "Товар E", "revenue": 400.0},
+        }
+    }
+    topN := 3
+    rows := []map[string]any{}
+    for _, raw := range items {
+        if row, ok := raw.(map[string]any); ok {
+            rows = append(rows, row)
+        }
+    }
+    sort.Slice(rows, func(i, j int) bool {
+        left, _ := rows[i]["revenue"].(float64)
+        right, _ := rows[j]["revenue"].(float64)
+        return left > right
+    })
+    total := 0.0
+    for _, row := range rows {
+        revenue, _ := row["revenue"].(float64)
+        total += revenue
+    }
+    cumulative := 0.0
+    top := []any{}
+    topRevenue := 0.0
+    for index, row := range rows {
+        if index >= topN {
+            break
+        }
+        revenue, _ := row["revenue"].(float64)
+        share := 0.0
+        if total > 0 {
+            share = revenue / total
+        }
+        cumulative += share
+        topRevenue += revenue
+        top = append(top, map[string]any{
+            "name":    row["name"],
+            "revenue": row["revenue"],
+            "share":   math.Round(share*10000) / 10000,
+        })
+    }
+    return map[string]any{
+        "top":                  top,
+        "total":                total,
+        "top_cumulative_share": math.Round(cumulative*10000) / 10000,
+        "rest_revenue":         total - topRevenue,
+        "positions":            len(rows),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Парето-анализ топ-N: накопленная доля показывает границу 80%.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    var items = args.TryGetValue("items", out var raw) && raw is List<object?> typed && typed.Count > 0
+        ? typed
+        : new List<object?>
+        {
+            new Dictionary<string, object?> { ["name"] = "Товар A", ["revenue"] = 5000.0 },
+            new Dictionary<string, object?> { ["name"] = "Товар B", ["revenue"] = 3200.0 },
+            new Dictionary<string, object?> { ["name"] = "Товар C", ["revenue"] = 1800.0 },
+            new Dictionary<string, object?> { ["name"] = "Товар D", ["revenue"] = 900.0 },
+            new Dictionary<string, object?> { ["name"] = "Товар E", ["revenue"] = 400.0 },
+        };
+    var topN = 3;
+    var rows = items
+        .OfType<Dictionary<string, object?>>()
+        .OrderByDescending(row => row.TryGetValue("revenue", out var revenue) ? Convert.ToDouble(revenue) : 0.0)
+        .ToList();
+    var total = rows.Sum(row => row.TryGetValue("revenue", out var revenue) ? Convert.ToDouble(revenue) : 0.0);
+    var cumulative = 0.0;
+    var topRevenue = 0.0;
+    var top = new List<object?>();
+    foreach (var row in rows.Take(topN))
+    {
+        var revenue = row.TryGetValue("revenue", out var value) ? Convert.ToDouble(value) : 0.0;
+        var share = total > 0 ? revenue / total : 0.0;
+        cumulative += share;
+        topRevenue += revenue;
+        top.Add(new Dictionary<string, object?>
+        {
+            ["name"] = row.TryGetValue("name", out var name) ? name : null,
+            ["revenue"] = row.TryGetValue("revenue", out var rev) ? rev : null,
+            ["share"] = Math.Round(share, 4),
+        });
+    }
+    return new Dictionary<string, object?>
+    {
+        ["top"] = top,
+        ["total"] = total,
+        ["top_cumulative_share"] = Math.Round(cumulative, 4),
+        ["rest_revenue"] = total - topRevenue,
+        ["positions"] = rows.Count,
+    };
+}
+""",
+}
+
+_DATA_COMPARE_PERIODS_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Сравнение периодов: текущий против предыдущего с дельтой и ростом
+# в процентах — неделя к неделе, месяц к месяцу. Деление на ноль
+# предыдущего периода обработано честно, а не молчаливым сбоем.
+async def run(args, state):
+    metrics = args.get("metrics") or {
+        "revenue": {"current": 12400, "previous": 10000},
+        "orders": {"current": 45, "previous": 50},
+        "refunds": {"current": 2, "previous": 0},
+    }
+    report = []
+    growing = 0
+    for name in sorted(metrics.keys()):
+        pair = metrics[name]
+        current = float(pair.get("current") or 0)
+        previous = float(pair.get("previous") or 0)
+        delta = current - previous
+        growth = round(delta / previous * 100, 1) if previous != 0 else None
+        if delta > 0:
+            growing += 1
+        report.append({
+            "metric": name,
+            "current": current,
+            "previous": previous,
+            "delta": delta,
+            "growth_percent": growth,
+        })
+    return {
+        "report": report,
+        "metrics_count": len(report),
+        "growing": growing,
+        "has_zero_base": any(row["growth_percent"] is None for row in report),
+    }
+""",
+    "javascript": """// Сравнение периодов: дельта и рост % — деление на ноль обработано честно.
+async function run(args, state) {
+  const metrics = args.metrics || {
+    revenue: { current: 12400, previous: 10000 },
+    orders: { current: 45, previous: 50 },
+    refunds: { current: 2, previous: 0 },
+  };
+  const report = [];
+  let growing = 0;
+  for (const name of Object.keys(metrics).sort()) {
+    const pair = metrics[name];
+    const current = Number(pair.current || 0);
+    const previous = Number(pair.previous || 0);
+    const delta = current - previous;
+    const growth = previous !== 0 ? Math.round((delta / previous) * 1000) / 10 : null;
+    if (delta > 0) growing++;
+    report.push({ metric: name, current, previous, delta, growth_percent: growth });
+  }
+  return {
+    report,
+    metrics_count: report.length,
+    growing,
+    has_zero_base: report.some((row) => row.growth_percent === null),
+  };
+}
+""",
+    "typescript": """// Сравнение периодов: дельта и рост % — деление на ноль обработано честно.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const metrics = (args.metrics as Record<string, { current: number; previous: number }>) || {
+    revenue: { current: 12400, previous: 10000 },
+    orders: { current: 45, previous: 50 },
+    refunds: { current: 2, previous: 0 },
+  };
+  const report: Array<Record<string, unknown>> = [];
+  let growing = 0;
+  for (const name of Object.keys(metrics).sort()) {
+    const pair = metrics[name];
+    const current = Number(pair.current || 0);
+    const previous = Number(pair.previous || 0);
+    const delta = current - previous;
+    const growth = previous !== 0 ? Math.round((delta / previous) * 1000) / 10 : null;
+    if (delta > 0) growing++;
+    report.push({ metric: name, current, previous, delta, growth_percent: growth });
+  }
+  return {
+    report,
+    metrics_count: report.length,
+    growing,
+    has_zero_base: report.some((row) => row.growth_percent === null),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "math"
+    "sort"
+)
+
+// Сравнение периодов: дельта и рост % — деление на ноль обработано честно.
+func run(args map[string]any, state map[string]any) (any, error) {
+    metrics, ok := args["metrics"].(map[string]any)
+    if !ok || len(metrics) == 0 {
+        metrics = map[string]any{
+            "revenue": map[string]any{"current": 12400.0, "previous": 10000.0},
+            "orders":  map[string]any{"current": 45.0, "previous": 50.0},
+            "refunds": map[string]any{"current": 2.0, "previous": 0.0},
+        }
+    }
+    names := []string{}
+    for name := range metrics {
+        names = append(names, name)
+    }
+    sort.Strings(names)
+    report := []any{}
+    growing := 0
+    hasZeroBase := false
+    for _, name := range names {
+        pair, _ := metrics[name].(map[string]any)
+        current, _ := pair["current"].(float64)
+        previous, _ := pair["previous"].(float64)
+        delta := current - previous
+        var growth any
+        if previous != 0 {
+            growth = math.Round(delta/previous*1000) / 10
+        } else {
+            hasZeroBase = true
+        }
+        if delta > 0 {
+            growing++
+        }
+        report = append(report, map[string]any{
+            "metric":         name,
+            "current":        current,
+            "previous":       previous,
+            "delta":          delta,
+            "growth_percent": growth,
+        })
+    }
+    return map[string]any{
+        "report":         report,
+        "metrics_count":  len(report),
+        "growing":        growing,
+        "has_zero_base":  hasZeroBase,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Сравнение периодов: дельта и рост % — деление на ноль обработано честно.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    var metrics = args.TryGetValue("metrics", out var raw) && raw is Dictionary<string, object?> typed && typed.Count > 0
+        ? typed
+        : new Dictionary<string, object?>
+        {
+            ["revenue"] = new Dictionary<string, object?> { ["current"] = 12400.0, ["previous"] = 10000.0 },
+            ["orders"] = new Dictionary<string, object?> { ["current"] = 45.0, ["previous"] = 50.0 },
+            ["refunds"] = new Dictionary<string, object?> { ["current"] = 2.0, ["previous"] = 0.0 },
+        };
+    var report = new List<object?>();
+    var growing = 0;
+    var hasZeroBase = false;
+    foreach (var name in metrics.Keys.OrderBy(key => key))
+    {
+        if (metrics[name] is not Dictionary<string, object?> pair) continue;
+        var current = pair.TryGetValue("current", out var cur) ? Convert.ToDouble(cur) : 0.0;
+        var previous = pair.TryGetValue("previous", out var prev) ? Convert.ToDouble(prev) : 0.0;
+        var delta = current - previous;
+        double? growth = previous != 0 ? Math.Round(delta / previous * 1000) / 10 : null;
+        if (growth is null) hasZeroBase = true;
+        if (delta > 0) growing++;
+        report.Add(new Dictionary<string, object?>
+        {
+            ["metric"] = name,
+            ["current"] = current,
+            ["previous"] = previous,
+            ["delta"] = delta,
+            ["growth_percent"] = growth,
+        });
+    }
+    return new Dictionary<string, object?>
+    {
+        ["report"] = report,
+        ["metrics_count"] = report.Count,
+        ["growing"] = growing,
+        ["has_zero_base"] = hasZeroBase,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -10764,6 +11495,102 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "number",
                         "title": "Лимит сообщений",
                         "description": "Сколько последних сообщений читать; по умолчанию 50.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-moving-average",
+            name="Скользящее среднее",
+            description=(
+                "Сглаживание шума числового ряда окном — тренд продаж "
+                "и метрик виден без случайных выбросов отдельных точек."
+            ),
+            code=_DATA_MOVING_AVERAGE_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "moving-average", "smoothing", "timeseries", "analytics"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "values": {
+                        "type": "array",
+                        "title": "Числа",
+                        "description": "Числовой ряд; без входа демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-text-template-render",
+            name="Рендеринг шаблона с отчётом",
+            description=(
+                "Подстановка {{плейсхолдеров}} в письма и документы: "
+                "отсутствующие ключи собираются в отчёт — письмо не уходит битым."
+            ),
+            code=_TEXT_TEMPLATE_RENDER_CODE[language],
+            category="text",
+            node_type="code",
+            tags=["text", "template", "render", "placeholders", "mail"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "template": {
+                        "type": "string",
+                        "title": "Шаблон",
+                        "description": "Текст с {{плейсхолдерами}}; без входа демо-письмо.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-top-n-pareto",
+            name="Парето-анализ топ-N",
+            description=(
+                "Какие позиции дают основную долю суммы: накопленная доля "
+                "показывает границу 80% — классика ассортиментного анализа."
+            ),
+            code=_DATA_TOP_N_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "pareto", "top-n", "analytics", "share"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "title": "Позиции",
+                        "description": "Объекты с name и revenue; без входа демо-ассортимент.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-compare-periods",
+            name="Сравнение периодов",
+            description=(
+                "Текущий период против предыдущего: дельта и рост в процентах, "
+                "нулевая база обработана честно, а не молчаливым сбоем."
+            ),
+            code=_DATA_COMPARE_PERIODS_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "compare", "growth", "periods", "analytics"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "metrics": {
+                        "type": "object",
+                        "title": "Метрики",
+                        "description": "metric → {current, previous}; без входа демо-набор.",
                     }
                 },
                 "required": [],

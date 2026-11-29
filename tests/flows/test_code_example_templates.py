@@ -1494,3 +1494,96 @@ async def test_sync_digest_example_executes(
     assert isinstance(read, int) and read >= 0, (
         f"{language}: read — число — {str(output_state)[:200]}"
     )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_moving_average_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Moving-average: 7 точек окном 3 → 5 сглаженных, first 12.33."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-moving-average"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("points") == 5, (
+        f"{language}: 5 сглаженных точек — {str(output_state)[:400]}"
+    )
+    assert output_state.get("first_average") == 12.33, (
+        f"{language}: первая средняя 12.33 — {str(output_state)[:200]}"
+    )
+    assert output_state.get("last_average") == 21.67, (
+        f"{language}: последняя средняя 21.67 — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_text_template_render_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Template-render: все 3 плейсхолдера разрешены, шаблон полный."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "text-template-render"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("complete") is True, (
+        f"{language}: шаблон полный — {str(output_state)[:400]}"
+    )
+    assert output_state.get("placeholders_resolved") == 3, (
+        f"{language}: 3 плейсхолдера — {str(output_state)[:200]}"
+    )
+    rendered = str(output_state.get("rendered") or "")
+    assert "Анна" in rendered and "A-100" in rendered, (
+        f"{language}: значения подставлены — {rendered[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_top_n_pareto_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Top-N pareto: топ-3 из 11300 дают накопленную долю 0.885."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-top-n-pareto"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("positions") == 5, (
+        f"{language}: 5 позиций — {str(output_state)[:400]}"
+    )
+    assert output_state.get("total") == 11300, (
+        f"{language}: сумма 11300 — {str(output_state)[:200]}"
+    )
+    share = output_state.get("top_cumulative_share")
+    assert isinstance(share, (int, float)) and abs(float(share) - 0.885) < 0.001, (
+        f"{language}: доля 0.885 — {str(output_state)[:200]}"
+    )
+    assert output_state.get("rest_revenue") == 1300, (
+        f"{language}: остаток 1300 — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_compare_periods_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Compare-periods: 3 метрики, 2 растут, нулевая база refunds честна."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-compare-periods"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("metrics_count") == 3, (
+        f"{language}: 3 метрики — {str(output_state)[:400]}"
+    )
+    assert output_state.get("growing") == 2, (
+        f"{language}: 2 растущие — {str(output_state)[:200]}"
+    )
+    assert output_state.get("has_zero_base") is True, (
+        f"{language}: нулевая база refunds — {str(output_state)[:200]}"
+    )
