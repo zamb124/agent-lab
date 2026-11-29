@@ -31,7 +31,6 @@ import {
     type DesktopPermissionMode,
     desktopBeginLogin,
     desktopExchangeAuthCode,
-    desktopSetWindowMode,
     isTauriDesktop,
     type DesktopLocalToolCall,
 } from '@platform/lib/utils/tauri-desktop-bridge.js';
@@ -60,7 +59,6 @@ export class CompanionShell extends PlatformElement {
         _agents: { state: true },
         _activeFlowId: { state: true },
         _workspacePath: { state: true },
-        _expanded: { state: true },
         _handoffCode: { state: true },
         _loginError: { state: true },
         _loginBusy: { state: true },
@@ -77,7 +75,6 @@ export class CompanionShell extends PlatformElement {
     declare private _activeFlowId: string;
     declare private _workspacePath: string;
     private _workspaceInfo: DesktopWorkspaceInfo | null = null;
-    declare private _expanded: boolean;
     declare private _handoffCode: string;
     declare private _loginError: string;
     declare private _loginBusy: boolean;
@@ -94,7 +91,6 @@ export class CompanionShell extends PlatformElement {
         this._agents = [];
         this._activeFlowId = '';
         this._workspacePath = '';
-        this._expanded = false;
         this._handoffCode = '';
         this._loginError = '';
         this._loginBusy = false;
@@ -649,11 +645,6 @@ export class CompanionShell extends PlatformElement {
         }
     }
 
-    private async _toggleExpand() {
-        this._expanded = !this._expanded;
-        await desktopSetWindowMode(this._expanded ? 'expanded' : 'compact');
-    }
-
     private _renderLogin(): TemplateResult {
         return html`
             <div class="center">
@@ -742,11 +733,6 @@ export class CompanionShell extends PlatformElement {
     override render(): TemplateResult {
         return html`
             <div class="shell">
-                <div class="dragbar">
-                    <div class="dot"></div>
-                    <div class="title">Linnex · ${this._companyName || 'Desktop'}</div>
-                    <button @click=${() => void this._toggleExpand()} title=${this.tChrome('expand_toggle')}>${this._expanded ? '⊡' : '⊞'}</button>
-                </div>
                 ${this._permissionMode === 'allow_all' ? html`
                 <button class="modebar" title=${this.tChrome('mode_allow_all_hint')} @click=${() => void this._resetPermissionMode()}>
                     ⚡ ${this.tChrome('mode_allow_all_badge')}
