@@ -842,6 +842,7 @@ export class FrontendApp extends PlatformApp {
             case 'product-worktracker': page = html`<product-worktracker-page></product-worktracker-page>`; break;
             case 'product-stock':      page = html`<product-stock-page></product-stock-page>`; break;
             case 'product-agents':     page = html`<product-agents-page></product-agents-page>`; break;
+            case 'product-linnex-agent': page = html`<product-linnex-agent-page></product-linnex-agent-page>`; break;
             case 'product-crm':        page = html`<product-crm-page></product-crm-page>`; break;
             case 'product-sync':       page = html`<product-sync-page></product-sync-page>`; break;
             case 'product-documents':  page = html`<product-documents-page></product-documents-page>`; break;

@@ -34,6 +34,7 @@ COPY core/geoip/NOTICE.md /app/data/geoip/NOTICE.md
 COPY core/ ./core/
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
+COPY install.sh /app/install.sh
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml

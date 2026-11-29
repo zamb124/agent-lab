@@ -14,6 +14,7 @@ import {
     landOfficeDocumentsUrl,
     landShopPizzaStorefrontUrl,
     landWorktrackerBoardUrl,
+    landLinnexAgentLocalUrl,
 } from '../../_helpers/land-product-images.js';
 
 export class LandingAbilities extends PlatformElement {
@@ -464,6 +465,30 @@ export class LandingAbilities extends PlatformElement {
                             <li>${t('features.feature7_li1')}</li>
                             <li>${t('features.feature7_li2')}</li>
                             <li>${t('features.feature7_li3')}</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="ability-item">
+                    <div class="ability-image">
+                        <img
+                            src=${landLinnexAgentLocalUrl}
+                            alt=${t('features.ability_alt_linnex_agent')}
+                            width="1200"
+                            height="714"
+                            loading="lazy"
+                            decoding="async"
+                        />
+                    </div>
+                    <div class="ability-content">
+                        <h3 class="ability-name">${t('features.feature8_title')}</h3>
+                        <p class="ability-description">
+                            ${t('features.feature8_description')}
+                        </p>
+                        <ul class="ability-features">
+                            <li>${t('features.feature8_li1')}</li>
+                            <li>${t('features.feature8_li2')}</li>
+                            <li>${t('features.feature8_li3')}</li>
                         </ul>
                     </div>
                 </div>

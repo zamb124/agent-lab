@@ -146,6 +146,20 @@ async def get_robots_txt() -> PlainTextResponse:
     )
 
 
+@public_router.get("/install.sh")
+async def get_install_sh() -> Response:
+    """Установщик Linnex Agent одной строкой: `curl -fsSL https://linnex.io/install.sh | sh`.
+
+    Браузерные скачивания macOS помечает quarantine — Gatekeeper блокирует
+    ненотаризованный бинарь; curl quarantine не ставит, это канонический путь
+    установки CLI-инструментов (rustup, deno, uv устроены так же).
+    """
+    path = Path("/app/install.sh")
+    if not path.exists():
+        path = Path(__file__).resolve().parents[3] / "install.sh"
+    return Response(content=path.read_bytes(), media_type="text/plain; charset=utf-8")
+
+
 @public_router.get("/sitemap.xml")
 @public_router.get("/frontend/sitemap.xml")
 async def get_sitemap_xml() -> Response:

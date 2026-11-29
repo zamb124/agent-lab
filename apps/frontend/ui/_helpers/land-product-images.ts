@@ -54,6 +54,7 @@ export const landWikiHomeShotUrl = `${LAND_IMAGE_BASE}/wiki-home.png`;
 export const landWikiPageShotUrl = `${LAND_IMAGE_BASE}/wiki-page.png`;
 
 export const landWorktrackerBoardUrl = `${LAND_IMAGE_BASE}/worktracker-board.png`;
+export const landLinnexAgentLocalUrl = `${LAND_IMAGE_BASE}/linnex-agent-local.png`;
 export const landWorktrackerMyUrl = `${LAND_IMAGE_BASE}/worktracker-my.png`;
 export const landStockHomeShotUrl = `${LAND_IMAGE_BASE}/stock-home.png`;
 export const landStockProductsShotUrl = `${LAND_IMAGE_BASE}/stock-products.png`;

@@ -44,6 +44,7 @@ export class ProductLandingPage extends PlatformPage {
     static serviceEntry: ProductLandingServiceEntry = 'flows';
     static productAccent: ProductLandingAccent = 'accent';
     static faqCount: number = 3;
+    static stepCount = 3;
     static heroImage: ProductLandingHeroImage = { kind: 'static', value: '' };
     static galleryImages: ProductLandingGalleryImage[] = [];
     static downloadTargets: ProductLandingDownloadTarget[] = [];
@@ -228,7 +229,7 @@ export class ProductLandingPage extends PlatformPage {
                 <div class="marketing-download-quickstart">
                     <h3 class="marketing-download-quickstart-title">${this._t('dl_quickstart_title')}</h3>
                     <ol class="marketing-download-quickstart-list">
-                        ${Array.from({ length: (this.constructor as typeof ProductLandingPage).faqCount }, (_, i) => i + 1).map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
+                        ${Array.from({ length: (this.constructor as typeof ProductLandingPage).stepCount }, (_, i) => i + 1).map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
                     </ol>
                 </div>
             </section>

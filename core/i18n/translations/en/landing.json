@@ -218,7 +218,13 @@
     "feature7_description": "The platform-wide task tracker: kanban boards, queues, inbox. Tasks are created by people, CRM and AI agents — all in one place, with statuses and due dates.",
     "feature7_li1": "Kanban boards and queues for teams",
     "feature7_li2": "Tasks from CRM and AI agents in one list",
-    "feature7_li3": "Statuses, assignees and due dates built in"
+    "feature7_li3": "Statuses, assignees and due dates built in",
+    "feature8_title": "Linnex Agent — the agent inside your IDE",
+    "feature8_description": "The platform agent lives right in your editor: writes and runs code on your machine, and takes over the routine — tasks, documents, CRM and platform search at hand.",
+    "feature8_li1": "Local execution: files, shell, tests — on your machine",
+    "feature8_li2": "Platform tools: tasks, wiki, CRM — without context switching",
+    "feature8_li3": "One-line install, browser sign-in in a minute",
+    "ability_alt_linnex_agent": "Linnex Agent in Zed: the agent runs code locally and shows its progress"
   },
   "advantages": {
     "title": "We deliver impressive results for your business",
