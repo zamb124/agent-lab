@@ -7421,6 +7421,760 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_DATA_STATS_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Описательная статистика числового ряда: count/sum/min/max/mean/median/p95 —
+# быстрая проверка данных перед решениями, аномалии видны по разрыву mean и median.
+async def run(args, state):
+    values = args.get("values") or [12.0, 18.0, 15.0, 22.0, 9.0, 31.0, 14.0, 17.0, 25.0, 11.0]
+    numbers = sorted(float(value) for value in values)
+    count = len(numbers)
+    if count == 0:
+        raise ValueError("values не должен быть пустым")
+    total = round(sum(numbers), 4)
+    mean = round(total / count, 4)
+
+    def percentile(sorted_values: list[float], fraction: float) -> float:
+        if len(sorted_values) == 1:
+            return sorted_values[0]
+        position = (len(sorted_values) - 1) * fraction
+        lower = int(position)
+        upper = min(lower + 1, len(sorted_values) - 1)
+        weight = position - lower
+        return round(sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight, 4)
+
+    median = percentile(numbers, 0.5)
+    p95 = percentile(numbers, 0.95)
+    state["stats_count"] = count
+    return {
+        "count": count,
+        "sum": total,
+        "min": numbers[0],
+        "max": numbers[-1],
+        "mean": mean,
+        "median": median,
+        "p95": p95,
+        "spread": round(numbers[-1] - numbers[0], 4),
+    }
+""",
+    "javascript": """// Описательная статистика числового ряда: count/sum/min/max/mean/median/p95 —
+// быстрая проверка данных перед решениями, аномалии видны по разрыву mean и median.
+async function run(args, state) {
+  const values = args.values || [12.0, 18.0, 15.0, 22.0, 9.0, 31.0, 14.0, 17.0, 25.0, 11.0];
+  const numbers = values.map((value) => Number(value)).sort((a, b) => a - b);
+  const count = numbers.length;
+  if (count === 0) throw new Error("values не должен быть пустым");
+  const round4 = (x) => Math.round(x * 10000) / 10000;
+  const total = round4(numbers.reduce((sum, value) => sum + value, 0));
+  const percentile = (sorted, fraction) => {
+    if (sorted.length === 1) return sorted[0];
+    const position = (sorted.length - 1) * fraction;
+    const lower = Math.floor(position);
+    const upper = Math.min(lower + 1, sorted.length - 1);
+    const weight = position - lower;
+    return round4(sorted[lower] * (1 - weight) + sorted[upper] * weight);
+  };
+  const median = percentile(numbers, 0.5);
+  const p95 = percentile(numbers, 0.95);
+  state.stats_count = count;
+  return {
+    count,
+    sum: total,
+    min: numbers[0],
+    max: numbers[count - 1],
+    mean: round4(total / count),
+    median,
+    p95,
+    spread: round4(numbers[count - 1] - numbers[0]),
+  };
+}
+""",
+    "typescript": """// Описательная статистика числового ряда: count/sum/min/max/mean/median/p95 —
+// быстрая проверка данных перед решениями, аномалии видны по разрыву mean и median.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const values = (args.values as number[]) || [12.0, 18.0, 15.0, 22.0, 9.0, 31.0, 14.0, 17.0, 25.0, 11.0];
+  const numbers = values.map((value) => Number(value)).sort((a, b) => a - b);
+  const count = numbers.length;
+  if (count === 0) throw new Error("values не должен быть пустым");
+  const round4 = (x: number) => Math.round(x * 10000) / 10000;
+  const total = round4(numbers.reduce((sum, value) => sum + value, 0));
+  const percentile = (sorted: number[], fraction: number) => {
+    if (sorted.length === 1) return sorted[0];
+    const position = (sorted.length - 1) * fraction;
+    const lower = Math.floor(position);
+    const upper = Math.min(lower + 1, sorted.length - 1);
+    const weight = position - lower;
+    return round4(sorted[lower] * (1 - weight) + sorted[upper] * weight);
+  };
+  const median = percentile(numbers, 0.5);
+  const p95 = percentile(numbers, 0.95);
+  state.stats_count = count;
+  return {
+    count,
+    sum: total,
+    min: numbers[0],
+    max: numbers[count - 1],
+    mean: round4(total / count),
+    median,
+    p95,
+    spread: round4(numbers[count - 1] - numbers[0]),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "math"
+    "sort"
+)
+
+// Описательная статистика числового ряда — аномалии видны по разрыву mean и median.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rawValues, ok := args["values"].([]any)
+    if !ok || len(rawValues) == 0 {
+        rawValues = []any{12.0, 18.0, 15.0, 22.0, 9.0, 31.0, 14.0, 17.0, 25.0, 11.0}
+    }
+    numbers := []float64{}
+    for _, raw := range rawValues {
+        if value, ok := raw.(float64); ok {
+            numbers = append(numbers, value)
+        }
+    }
+    sort.Float64s(numbers)
+    count := len(numbers)
+    if count == 0 {
+        return nil, fmt.Errorf("values не должен быть пустым")
+    }
+    round4 := func(x float64) float64 { return math.Round(x*10000) / 10000 }
+    total := 0.0
+    for _, value := range numbers {
+        total += value
+    }
+    total = round4(total)
+    percentile := func(sorted []float64, fraction float64) float64 {
+        if len(sorted) == 1 {
+            return sorted[0]
+        }
+        position := float64(len(sorted)-1) * fraction
+        lower := int(position)
+        upper := lower + 1
+        if upper > len(sorted)-1 {
+            upper = len(sorted) - 1
+        }
+        weight := position - float64(lower)
+        return round4(sorted[lower]*(1-weight) + sorted[upper]*weight)
+    }
+    median := percentile(numbers, 0.5)
+    p95 := percentile(numbers, 0.95)
+    state["stats_count"] = count
+    return map[string]any{
+        "count":   count,
+        "sum":     total,
+        "min":     numbers[0],
+        "max":     numbers[count-1],
+        "mean":    round4(total / float64(count)),
+        "median":  median,
+        "p95":     p95,
+        "spread":  round4(numbers[count-1] - numbers[0]),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Описательная статистика числового ряда — аномалии видны по разрыву mean и median.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rawValues;
+    if (args.TryGetValue("values", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rawValues = typed;
+    }
+    else
+    {
+        rawValues = new List<object?> { 12.0, 18.0, 15.0, 22.0, 9.0, 31.0, 14.0, 17.0, 25.0, 11.0 };
+    }
+    var numbers = rawValues.Select(v => Convert.ToDouble(v)).OrderBy(v => v).ToList();
+    var count = numbers.Count;
+    if (count == 0) throw new InvalidOperationException("values не должен быть пустым");
+    static double Round4(double x) => Math.Round(x * 10000) / 10000;
+    var total = Round4(numbers.Sum());
+    static double Percentile(List<double> sorted, double fraction)
+    {
+        if (sorted.Count == 1) return sorted[0];
+        var position = (sorted.Count - 1) * fraction;
+        var lower = (int)Math.Floor(position);
+        var upper = Math.Min(lower + 1, sorted.Count - 1);
+        var weight = position - lower;
+        return Round4(sorted[lower] * (1 - weight) + sorted[upper] * weight);
+    }
+    var median = Percentile(numbers, 0.5);
+    var p95 = Percentile(numbers, 0.95);
+    state["stats_count"] = count;
+    return new Dictionary<string, object?>
+    {
+        ["count"] = count,
+        ["sum"] = total,
+        ["min"] = numbers[0],
+        ["max"] = numbers[count - 1],
+        ["mean"] = Round4(total / count),
+        ["median"] = median,
+        ["p95"] = p95,
+        ["spread"] = Round4(numbers[count - 1] - numbers[0]),
+    };
+}
+""",
+}
+
+_DATA_JSONL_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Разбор JSONL — построчного формата ML-датасетов и LLM-выгрузок:
+# каждая строка самостоятельный JSON, битые строки собираются в отчёт,
+# а не роняют разбор — потоковый формат терпит частичную порчу.
+import json
+
+
+async def run(args, state):
+    text = args.get("jsonl") or (
+        '{"event": "click", "x": 10}\\n'
+        '{"event": "view", "x": 20}\\n'
+        "битая строка без json\\n"
+        '{"event": "click", "x": 30}\\n'
+        '{"event": "view"}'
+    )
+    records = []
+    errors = []
+    for line_number, line in enumerate(text.split("\\n"), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            parsed = json.loads(stripped)
+        except ValueError as exc:
+            errors.append({"line": line_number, "error": str(exc)[:80], "preview": stripped[:40]})
+            continue
+        records.append(parsed)
+    counts: dict[str, int] = {}
+    for record in records:
+        if isinstance(record, dict):
+            kind = str(record.get("event") or "нет")
+            counts[kind] = counts.get(kind, 0) + 1
+    state["jsonl_records"] = len(records)
+    return {
+        "records": len(records),
+        "errors": errors,
+        "error_count": len(errors),
+        "event_counts": counts,
+    }
+""",
+    "javascript": """// Разбор JSONL — построчного формата ML-датасетов и LLM-выгрузок:
+// каждая строка самостоятельный JSON, битые строки собираются в отчёт.
+async function run(args, state) {
+  const text = args.jsonl || (
+    '{"event": "click", "x": 10}\\n' +
+    '{"event": "view", "x": 20}\\n' +
+    "битая строка без json\\n" +
+    '{"event": "click", "x": 30}\\n' +
+    '{"event": "view"}'
+  );
+  const records = [];
+  const errors = [];
+  const lines = text.split("\\n");
+  for (let index = 0; index < lines.length; index++) {
+    const stripped = lines[index].trim();
+    if (!stripped) continue;
+    try {
+      records.push(JSON.parse(stripped));
+    } catch (exc) {
+      errors.push({ line: index + 1, error: String(exc).slice(0, 80), preview: stripped.slice(0, 40) });
+    }
+  }
+  const counts = {};
+  for (const record of records) {
+    if (record && typeof record === "object" && !Array.isArray(record)) {
+      const kind = String(record.event || "нет");
+      counts[kind] = (counts[kind] || 0) + 1;
+    }
+  }
+  state.jsonl_records = records.length;
+  return {
+    records: records.length,
+    errors,
+    error_count: errors.length,
+    event_counts: counts,
+  };
+}
+""",
+    "typescript": """// Разбор JSONL — построчного формата ML-датасетов и LLM-выгрузок:
+// каждая строка самостоятельный JSON, битые строки собираются в отчёт.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const text = (args.jsonl as string) || (
+    '{"event": "click", "x": 10}\\n' +
+    '{"event": "view", "x": 20}\\n' +
+    "битая строка без json\\n" +
+    '{"event": "click", "x": 30}\\n' +
+    '{"event": "view"}'
+  );
+  const records: unknown[] = [];
+  const errors: Array<{ line: number; error: string; preview: string }> = [];
+  const lines = text.split("\\n");
+  for (let index = 0; index < lines.length; index++) {
+    const stripped = lines[index].trim();
+    if (!stripped) continue;
+    try {
+      records.push(JSON.parse(stripped));
+    } catch (exc) {
+      errors.push({ line: index + 1, error: String(exc).slice(0, 80), preview: stripped.slice(0, 40) });
+    }
+  }
+  const counts: Record<string, number> = {};
+  for (const record of records) {
+    if (record && typeof record === "object" && !Array.isArray(record)) {
+      const kind = String((record as { event?: string }).event || "нет");
+      counts[kind] = (counts[kind] || 0) + 1;
+    }
+  }
+  state.jsonl_records = records.length;
+  return {
+    records: records.length,
+    errors,
+    error_count: errors.length,
+    event_counts: counts,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/json"
+    "strings"
+)
+
+// Разбор JSONL — построчного формата ML-датасетов: битые строки в отчёт, не в падение.
+func run(args map[string]any, state map[string]any) (any, error) {
+    text, _ := args["jsonl"].(string)
+    if text == "" {
+        sampleLines := []string{
+            `{"event": "click", "x": 10}`,
+            `{"event": "view", "x": 20}`,
+            `битая строка без json`,
+            `{"event": "click", "x": 30}`,
+            `{"event": "view"}`,
+        }
+        text = strings.Join(sampleLines, "\\n")
+    }
+    records := 0
+    errors := []any{}
+    counts := map[string]int{}
+    for index, line := range strings.Split(text, "\\n") {
+        stripped := strings.TrimSpace(line)
+        if stripped == "" {
+            continue
+        }
+        var parsed map[string]any
+        if err := json.Unmarshal([]byte(stripped), &parsed); err != nil {
+            preview := []rune(stripped)
+            if len(preview) > 40 {
+                preview = preview[:40]
+            }
+            errors = append(errors, map[string]any{
+                "line":    index + 1,
+                "error":   err.Error(),
+                "preview": string(preview),
+            })
+            continue
+        }
+        records++
+        kind, _ := parsed["event"].(string)
+        if kind == "" {
+            kind = "нет"
+        }
+        counts[kind]++
+    }
+    state["jsonl_records"] = records
+    return map[string]any{
+        "records":      records,
+        "errors":       errors,
+        "error_count":  len(errors),
+        "event_counts": counts,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+// Разбор JSONL — построчного формата ML-датасетов: битые строки в отчёт, не в падение.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var text = args.TryGetValue("jsonl", out var raw) && raw is string s && s.Length > 0
+        ? s
+        : "{\\"event\\": \\"click\\", \\"x\\": 10}\\n{\\"event\\": \\"view\\", \\"x\\": 20}\\nбитая строка без json\\n{\\"event\\": \\"click\\", \\"x\\": 30}\\n{\\"event\\": \\"view\\"}";
+    var records = 0;
+    var errors = new List<Dictionary<string, object?>>();
+    var counts = new Dictionary<string, int>();
+    var lines = text.Split('\\n');
+    for (var index = 0; index < lines.Length; index++)
+    {
+        var stripped = lines[index].Trim();
+        if (stripped.Length == 0) continue;
+        JsonDocument parsed;
+        try
+        {
+            parsed = JsonDocument.Parse(stripped);
+        }
+        catch (JsonException exc)
+        {
+            errors.Add(new Dictionary<string, object?>
+            {
+                ["line"] = index + 1,
+                ["error"] = exc.Message.Length > 80 ? exc.Message.Substring(0, 80) : exc.Message,
+                ["preview"] = stripped.Length > 40 ? stripped.Substring(0, 40) : stripped,
+            });
+            continue;
+        }
+        records++;
+        var kind = "нет";
+        if (parsed.RootElement.ValueKind == JsonValueKind.Object && parsed.RootElement.TryGetProperty("event", out var ev))
+        {
+            kind = ev.GetString() ?? "нет";
+        }
+        counts[kind] = counts.TryGetValue(kind, out var current) ? current + 1 : 1;
+    }
+    state["jsonl_records"] = records;
+    return new Dictionary<string, object?>
+    {
+        ["records"] = records,
+        ["errors"] = errors,
+        ["error_count"] = errors.Count,
+        ["event_counts"] = counts,
+    };
+}
+""",
+}
+
+_DATA_SCHEMA_INFER_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Инференс схемы данных: типы полей выводятся из значений строк —
+# первый шаг динамического ETL, когда структура входа заранее неизвестна.
+async def run(args, state):
+    rows = args.get("rows") or [
+        {"sku": "A-1", "price": 100.5, "qty": 3, "active": True},
+        {"sku": "B-2", "price": 250.5, "qty": 5, "active": False},
+        {"sku": "C-3", "price": 80.5, "qty": 1, "active": True},
+    ]
+
+    def kind_of(value) -> str:
+        if isinstance(value, bool):
+            return "boolean"
+        if isinstance(value, int):
+            return "integer"
+        if isinstance(value, float):
+            return "number"
+        if isinstance(value, str):
+            return "string"
+        if isinstance(value, list):
+            return "array"
+        if isinstance(value, dict):
+            return "object"
+        return "null"
+
+    fields: dict[str, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key, value in row.items():
+            kind = kind_of(value)
+            entry = fields.setdefault(key, {"field": key, "kinds": {}, "present": 0})
+            entry["kinds"][kind] = entry["kinds"].get(kind, 0) + 1
+            entry["present"] += 1
+    schema = []
+    for key in sorted(fields):
+        entry = fields[key]
+        kinds = entry["kinds"]
+        dominant = sorted(kinds, key=lambda kind: (-kinds[kind], kind))[0]
+        schema.append({
+            "field": key,
+            "type": dominant,
+            "present": entry["present"],
+            "consistent": len(kinds) == 1,
+        })
+    state["schema_fields"] = len(schema)
+    return {"fields": schema, "rows_scanned": len(rows), "consistent": all(item["consistent"] for item in schema)}
+""",
+    "javascript": """// Инференс схемы данных: типы полей выводятся из значений строк —
+// первый шаг динамического ETL, когда структура входа заранее неизвестна.
+async function run(args, state) {
+  const rows = args.rows || [
+    { sku: "A-1", price: 100.5, qty: 3, active: true },
+    { sku: "B-2", price: 250.5, qty: 5, active: false },
+    { sku: "C-3", price: 80.5, qty: 1, active: true },
+  ];
+  const kindOf = (value) => {
+    if (value === null || value === undefined) return "null";
+    if (typeof value === "boolean") return "boolean";
+    if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+    if (typeof value === "string") return "string";
+    if (Array.isArray(value)) return "array";
+    return "object";
+  };
+  const fields = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    for (const [key, value] of Object.entries(row)) {
+      const kind = kindOf(value);
+      if (!fields.has(key)) fields.set(key, { field: key, kinds: {}, present: 0 });
+      const entry = fields.get(key);
+      entry.kinds[kind] = (entry.kinds[kind] || 0) + 1;
+      entry.present++;
+    }
+  }
+  const schema = [...fields.values()]
+    .sort((a, b) => a.field.localeCompare(b.field))
+    .map((entry) => {
+      const dominant = Object.entries(entry.kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      return {
+        field: entry.field,
+        type: dominant,
+        present: entry.present,
+        consistent: Object.keys(entry.kinds).length === 1,
+      };
+    });
+  state.schema_fields = schema.length;
+  return { fields: schema, rows_scanned: rows.length, consistent: schema.every((item) => item.consistent) };
+}
+""",
+    "typescript": """// Инференс схемы данных: типы полей выводятся из значений строк —
+// первый шаг динамического ETL, когда структура входа заранее неизвестна.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const rows = (args.rows as Array<Record<string, unknown>>) || [
+    { sku: "A-1", price: 100.5, qty: 3, active: true },
+    { sku: "B-2", price: 250.5, qty: 5, active: false },
+    { sku: "C-3", price: 80.5, qty: 1, active: true },
+  ];
+  const kindOf = (value: unknown): string => {
+    if (value === null || value === undefined) return "null";
+    if (typeof value === "boolean") return "boolean";
+    if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+    if (typeof value === "string") return "string";
+    if (Array.isArray(value)) return "array";
+    return "object";
+  };
+  const fields = new Map<string, { field: string; kinds: Record<string, number>; present: number }>();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    for (const [key, value] of Object.entries(row)) {
+      const kind = kindOf(value);
+      if (!fields.has(key)) fields.set(key, { field: key, kinds: {}, present: 0 });
+      const entry = fields.get(key)!;
+      entry.kinds[kind] = (entry.kinds[kind] || 0) + 1;
+      entry.present++;
+    }
+  }
+  const schema = [...fields.values()]
+    .sort((a, b) => a.field.localeCompare(b.field))
+    .map((entry) => {
+      const dominant = Object.entries(entry.kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      return {
+        field: entry.field,
+        type: dominant,
+        present: entry.present,
+        consistent: Object.keys(entry.kinds).length === 1,
+      };
+    });
+  state.schema_fields = schema.length;
+  return { fields: schema, rows_scanned: rows.length, consistent: schema.every((item) => item.consistent) };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+)
+
+// Инференс схемы данных: типы полей выводятся из значений строк.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rows, ok := args["rows"].([]any)
+    if !ok || len(rows) == 0 {
+        rows = []any{
+            map[string]any{"sku": "A-1", "price": 100.5, "qty": 3.0, "active": true},
+            map[string]any{"sku": "B-2", "price": 250.5, "qty": 5.0, "active": false},
+            map[string]any{"sku": "C-3", "price": 80.5, "qty": 1.0, "active": true},
+        }
+    }
+    kindOf := func(value any) string {
+        switch typed := value.(type) {
+        case bool:
+            return "boolean"
+        case float64:
+            if typed == float64(int64(typed)) {
+                return "integer"
+            }
+            return "number"
+        case string:
+            return "string"
+        case []any:
+            return "array"
+        case map[string]any:
+            return "object"
+        }
+        return "null"
+    }
+    type fieldInfo struct {
+        kinds   map[string]int
+        present int
+    }
+    fields := map[string]*fieldInfo{}
+    for _, raw := range rows {
+        row, _ := raw.(map[string]any)
+        if row == nil {
+            continue
+        }
+        for key, value := range row {
+            kind := kindOf(value)
+            entry, exists := fields[key]
+            if !exists {
+                entry = &fieldInfo{kinds: map[string]int{}}
+                fields[key] = entry
+            }
+            entry.kinds[kind]++
+            entry.present++
+        }
+    }
+    keys := []string{}
+    for key := range fields {
+        keys = append(keys, key)
+    }
+    sort.Strings(keys)
+    schema := []any{}
+    allConsistent := true
+    for _, key := range keys {
+        entry := fields[key]
+        dominant := ""
+        best := -1
+        kindNames := []string{}
+        for kind := range entry.kinds {
+            kindNames = append(kindNames, kind)
+        }
+        sort.Strings(kindNames)
+        for _, kind := range kindNames {
+            if entry.kinds[kind] > best {
+                best = entry.kinds[kind]
+                dominant = kind
+            }
+        }
+        consistent := len(entry.kinds) == 1
+        if !consistent {
+            allConsistent = false
+        }
+        schema = append(schema, map[string]any{
+            "field":      key,
+            "type":       dominant,
+            "present":    entry.present,
+            "consistent": consistent,
+        })
+    }
+    state["schema_fields"] = len(schema)
+    return map[string]any{
+        "fields":       schema,
+        "rows_scanned": len(rows),
+        "consistent":   allConsistent,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Инференс схемы данных: типы полей выводятся из значений строк.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rows;
+    if (args.TryGetValue("rows", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rows = typed;
+    }
+    else
+    {
+        rows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["price"] = 100.5, ["qty"] = 3, ["active"] = true },
+            new Dictionary<string, object?> { ["sku"] = "B-2", ["price"] = 250.5, ["qty"] = 5, ["active"] = false },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["price"] = 80.5, ["qty"] = 1, ["active"] = true },
+        };
+    }
+    static string KindOf(object? value) => value switch
+    {
+        null => "null",
+        bool => "boolean",
+        int or long => "integer",
+        double or float or decimal => "number",
+        string => "string",
+        System.Text.Json.JsonElement el => el.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False => "boolean",
+            System.Text.Json.JsonValueKind.Number => "number",
+            System.Text.Json.JsonValueKind.String => "string",
+            System.Text.Json.JsonValueKind.Array => "array",
+            System.Text.Json.JsonValueKind.Object => "object",
+            _ => "null",
+        },
+        List<object?> => "array",
+        Dictionary<string, object?> => "object",
+        _ => "object",
+    };
+    var fields = new Dictionary<string, Dictionary<string, object?>>();
+    foreach (var item in rows)
+    {
+        if (item is not Dictionary<string, object?> row) continue;
+        foreach (var pair in row)
+        {
+            var kind = KindOf(pair.Value);
+            if (!fields.TryGetValue(pair.Key, out var entry))
+            {
+                entry = new Dictionary<string, object?>
+                {
+                    ["kinds"] = new Dictionary<string, int>(),
+                    ["present"] = 0,
+                };
+                fields[pair.Key] = entry;
+            }
+            var kinds = (Dictionary<string, int>)entry["kinds"]!;
+            kinds[kind] = kinds.TryGetValue(kind, out var current) ? current + 1 : 1;
+            entry["present"] = (int)entry["present"]! + 1;
+        }
+    }
+    var schema = new List<Dictionary<string, object?>>();
+    var allConsistent = true;
+    foreach (var key in fields.Keys.OrderBy(k => k))
+    {
+        var entry = fields[key];
+        var kinds = (Dictionary<string, int>)entry["kinds"]!;
+        var dominant = kinds.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).First().Key;
+        var consistent = kinds.Count == 1;
+        if (!consistent) allConsistent = false;
+        schema.Add(new Dictionary<string, object?>
+        {
+            ["field"] = key,
+            ["type"] = dominant,
+            ["present"] = entry["present"],
+            ["consistent"] = consistent,
+        });
+    }
+    state["schema_fields"] = schema.Count;
+    return new Dictionary<string, object?>
+    {
+        ["fields"] = schema,
+        ["rows_scanned"] = rows.Count,
+        ["consistent"] = allConsistent,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -8288,6 +9042,78 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "title": "Метки",
                         "description": "Разрешённые метки; без входа sales/support/legal/unknown.",
                     },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-stats-percentiles",
+            name="Статистика числового ряда",
+            description=(
+                "count/sum/min/max/mean/median/p95 — быстрая проверка данных "
+                "перед решениями, аномалии видны по разрыву mean и median."
+            ),
+            code=_DATA_STATS_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "stats", "analytics", "percentile", "median"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "values": {
+                        "type": "array",
+                        "title": "Числа",
+                        "description": "Числовой ряд; без входа демо-набор из 10 значений.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-jsonl-parse",
+            name="Разбор JSONL с отчётом ошибок",
+            description=(
+                "Построчный формат ML-датасетов и LLM-выгрузок: битые строки "
+                "собираются в отчёт, а не роняют разбор."
+            ),
+            code=_DATA_JSONL_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "jsonl", "parsing", "etl", "resilient"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "jsonl": {
+                        "type": "string",
+                        "title": "JSONL-текст",
+                        "description": "Построчный JSON; без входа демо-поток с одной битой строкой.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-schema-infer",
+            name="Инференс схемы данных",
+            description=(
+                "Типы полей выводятся из значений строк — первый шаг "
+                "динамического ETL, когда структура входа заранее неизвестна."
+            ),
+            code=_DATA_SCHEMA_INFER_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "schema", "inference", "etl", "types"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "title": "Строки",
+                        "description": "Объекты для инференса; без входа демо-каталог.",
+                    }
                 },
                 "required": [],
             },

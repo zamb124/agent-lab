@@ -1249,3 +1249,95 @@ async def test_llm_classify_example_executes(
     assert isinstance(allowed, list) and "unknown" in [str(item) for item in allowed], (
         f"{language}: allowed_labels содержит unknown — {str(allowed)[:200]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_stats_percentiles_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Stats: 10 значений — mean 17.4, median 16, p95 28.3, spread 22."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-stats-percentiles"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("count") == 10, (
+        f"{language}: count 10 — {str(output_state)[:400]}"
+    )
+    assert abs(float(output_state.get("mean") or 0) - 17.4) < 0.01, (
+        f"{language}: mean 17.4 — {str(output_state)[:300]}"
+    )
+    assert abs(float(output_state.get("median") or 0) - 16.0) < 0.01, (
+        f"{language}: median 16 — {str(output_state)[:300]}"
+    )
+    assert abs(float(output_state.get("p95") or 0) - 28.3) < 0.01, (
+        f"{language}: p95 28.3 — {str(output_state)[:300]}"
+    )
+    assert abs(float(output_state.get("spread") or 0) - 22.0) < 0.01, (
+        f"{language}: spread 22 — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_jsonl_parse_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """JSONL: 4 валидные записи, 1 битая строка на линии 3, click=2 view=2."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-jsonl-parse"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("records") == 4, (
+        f"{language}: 4 записи — {str(output_state)[:400]}"
+    )
+    assert output_state.get("error_count") == 1, (
+        f"{language}: 1 ошибка разбора — {str(output_state)[:300]}"
+    )
+    errors = output_state.get("errors")
+    assert isinstance(errors, list) and len(errors) == 1, (
+        f"{language}: errors из одной — {str(errors)[:200]}"
+    )
+    first_error = require_json_object(errors[0], "errors[0]")
+    assert first_error.get("line") == 3, (
+        f"{language}: битая строка на линии 3 — {str(first_error)[:200]}"
+    )
+    counts = output_state.get("event_counts")
+    assert isinstance(counts, dict) and counts.get("click") == 2 and counts.get("view") == 2, (
+        f"{language}: click=2 view=2 — {str(counts)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_schema_infer_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Schema-infer: sku string, price number, qty integer, active boolean — все consistent."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-schema-infer"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("consistent") is True, (
+        f"{language}: схема consistent — {str(output_state)[:400]}"
+    )
+    fields = output_state.get("fields")
+    assert isinstance(fields, list) and len(fields) == 4, (
+        f"{language}: 4 поля — {str(fields)[:300]}"
+    )
+    by_name = {}
+    for item in fields:
+        entry = require_json_object(item, "field")
+        by_name[str(entry.get("field"))] = str(entry.get("type"))
+    assert by_name.get("sku") == "string" and by_name.get("active") == "boolean", (
+        f"{language}: sku string, active boolean — {str(by_name)[:200]}"
+    )
+    assert by_name.get("qty") == "integer" and by_name.get("price") == "number", (
+        f"{language}: qty integer, price number — {str(by_name)[:200]}"
+    )
