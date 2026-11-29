@@ -380,18 +380,12 @@ jobs:
           if [ "${{ runner.os }}" = "macOS" ]; then
             IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_NAME" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
             echo "подписываю: $IDENTITY"
+            # Tauri подписывает только main-executable; dmg собирается из бандла как есть,
+            # поэтому встроенный CLI обязан быть подписан ДО сборки — иначе Apple сканирует
+            # каждый Mach-O бандла при нотаризации и отклоняет его как Invalid из-за adhoc.
+            codesign --sign "$IDENTITY" --options runtime --timestamp --force resources/linnex-agent
+            echo "встроенный CLI подписан до бандлинга: $(codesign -dvvv resources/linnex-agent 2>&1 | grep Authority | head -1)"
             APPLE_SIGNING_IDENTITY="$IDENTITY" tauri build --target ${{ matrix.target }}
-            # Tauri подписывает только main-executable; встроенный CLI остаётся adhoc,
-            # а нотаризация Apple сканирует каждый Mach-O бандла и отклоняет его как Invalid.
-            # Подписываем CLI с hardened runtime и перезапечатываем бандл поверх.
-            APP=$(ls -d ../target/${{ matrix.target }}/release/bundle/macos/*.app 2>/dev/null | head -1)
-            [ -z "$APP" ] && APP=$(ls -d ../target/release/bundle/macos/*.app | head -1)
-            NESTED="$APP/Contents/Resources/linnex-agent"
-            if [ -f "$NESTED" ]; then
-              codesign --sign "$IDENTITY" --options runtime --timestamp --force "$NESTED"
-              codesign --sign "$IDENTITY" --options runtime --timestamp --force "$APP"
-              echo "вложенный CLI подписан, бандл перезапечатан"
-            fi
             security delete-keychain "$KEYCHAIN_NAME" || true
           else
             tauri build --target ${{ matrix.target }}
