@@ -788,7 +788,7 @@
     "theme_light": "Light theme",
     "user_button_title": "User menu",
     "user_fallback": "Account",
-    "agent_download": "Download IDE agent"
+    "agent_download": "Download Linnex Agent"
   },
   "mobile_nav": {
     "aria": "Primary navigation",
