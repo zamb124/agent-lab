@@ -341,7 +341,7 @@ jobs:
         working-directory: desktop
         run: |
           cargo build --release -p linnex-agent
-          cp target/release/linnex-agent src-tauri/resources/linnex-agent
+          mkdir -p src-tauri/resources && cp target/release/linnex-agent src-tauri/resources/linnex-agent
           chmod 755 src-tauri/resources/linnex-agent
 
       - name: Build + sign desktop app
