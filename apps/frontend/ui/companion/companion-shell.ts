@@ -9,6 +9,7 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
+import { LINNEX_PROD_HOST } from '@platform/lib/utils/linnex-prod-host.js';
 import { storageGet, storageSet } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import '@platform/lib/flow-ui/components/platform-flow-ui.js';
@@ -289,7 +290,7 @@ export class CompanionShell extends PlatformElement {
         if (this._host !== '') return this._host;
         const origin = window.location.origin;
         if (origin.startsWith('http://') || origin.startsWith('https://')) return origin;
-        return 'https://linnex.ru';
+        return LINNEX_PROD_HOST;
     }
 
     private async _loadI18n() {
@@ -377,7 +378,7 @@ export class CompanionShell extends PlatformElement {
         this._loginBusy = true;
         this._loginError = '';
         try {
-            const host = this._host || 'https://linnex.ru';
+            const host = this._host || LINNEX_PROD_HOST;
             this._host = host;
             await desktopBeginLogin(`${host}/desktop-auth`);
         } catch (error) {
