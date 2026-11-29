@@ -1407,3 +1407,90 @@ async def test_wiki_publish_report_example_executes(
     assert isinstance(markdown_chars, (int, float)) and markdown_chars > 100, (
         f"{language}: markdown собран — {str(output_state)[:200]}"
     )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_flatten_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Flatten: демо-заказ даёт 6 dot-path ключей, вложенный email доступен."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-flatten"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("keys") == 6, (
+        f"{language}: 6 плоских ключей — {str(output_state)[:400]}"
+    )
+    assert output_state.get("has_customer_email") is True, (
+        f"{language}: вложенный email найден — {str(output_state)[:200]}"
+    )
+    assert output_state.get("first_item_qty") == 2, (
+        f"{language}: qty первого item — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_histogram_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Histogram: 13 значений в 4 корзинах, сумма counts равна total."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-histogram"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("total") == 13, (
+        f"{language}: 13 значений — {str(output_state)[:400]}"
+    )
+    assert output_state.get("counts_sum") == 13, (
+        f"{language}: каждое значение в ровно одной корзине — {str(output_state)[:300]}"
+    )
+    buckets = output_state.get("buckets")
+    assert isinstance(buckets, list) and len(buckets) == 4, (
+        f"{language}: 4 корзины — {str(buckets)[:200]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_text_regex_extract_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Regex-extract: демо-письмо даёт 2 email, 2 телефона, 1 ссылку."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "text-regex-extract"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("emails_count") == 2, (
+        f"{language}: 2 email — {str(output_state)[:400]}"
+    )
+    assert output_state.get("phones_count") == 2, (
+        f"{language}: 2 телефона — {str(output_state)[:300]}"
+    )
+    assert output_state.get("urls_count") == 1, (
+        f"{language}: 1 ссылка — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_sync_digest_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Sync-digest: лента читается, дайджест собирается даже для пустого inbox."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "sync-digest"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("digest_ready") is True, (
+        f"{language}: дайджест собран — {str(output_state)[:400]}"
+    )
+    read = output_state.get("read")
+    assert isinstance(read, int) and read >= 0, (
+        f"{language}: read — число — {str(output_state)[:200]}"
+    )

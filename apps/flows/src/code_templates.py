@@ -8834,6 +8834,830 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_DATA_FLATTEN_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Плоское представление вложенных структур: API-ответы и JSON-документы
+# превращаются в плоский словарь с dot-path ключами — для таблиц,
+# csv-экспорта и сравнения версий.
+async def run(args, state):
+    document = args.get("document") or {
+        "order": {
+            "id": "A-100",
+            "customer": {"name": "Анна", "contacts": {"email": "ann@example.com"}},
+            "items": [{"sku": "SKU-1", "qty": 2}],
+        },
+        "meta": {"source": "webhook"},
+    }
+
+    def flatten(node, prefix, out):
+        if isinstance(node, dict):
+            if not node:
+                out[prefix] = {}
+            for key, value in node.items():
+                path = prefix + "." + str(key) if prefix else str(key)
+                flatten(value, path, out)
+        elif isinstance(node, list):
+            if not node:
+                out[prefix] = []
+            for index, value in enumerate(node):
+                flatten(value, prefix + "[" + str(index) + "]", out)
+        else:
+            out[prefix] = node
+
+    flat: dict = {}
+    flatten(document, "", flat)
+    return {
+        "flat": dict(sorted(flat.items())),
+        "keys": len(flat),
+        "has_customer_email": "order.customer.contacts.email" in flat,
+        "first_item_qty": flat.get("order.items[0].qty"),
+    }
+""",
+    "javascript": """// Плоское представление вложенных структур: dot-path ключи
+// для таблиц, csv-экспорта и сравнения версий документов.
+async function run(args, state) {
+  const documentData = args.document || {
+    order: {
+      id: "A-100",
+      customer: { name: "Анна", contacts: { email: "ann@example.com" } },
+      items: [{ sku: "SKU-1", qty: 2 }],
+    },
+    meta: { source: "webhook" },
+  };
+  function flatten(node, prefix, out) {
+    if (node !== null && typeof node === "object" && !Array.isArray(node)) {
+      const keys = Object.keys(node);
+      if (keys.length === 0) out[prefix] = {};
+      for (const key of keys) {
+        const path = prefix ? prefix + "." + key : key;
+        flatten(node[key], path, out);
+      }
+    } else if (Array.isArray(node)) {
+      if (node.length === 0) out[prefix] = [];
+      node.forEach((value, index) => flatten(value, prefix + "[" + index + "]", out));
+    } else {
+      out[prefix] = node;
+    }
+  }
+  const flat = {};
+  flatten(documentData, "", flat);
+  const sorted = Object.fromEntries(Object.entries(flat).sort(([a], [b]) => a.localeCompare(b)));
+  return {
+    flat: sorted,
+    keys: Object.keys(flat).length,
+    has_customer_email: "order.customer.contacts.email" in flat,
+    first_item_qty: flat["order.items[0].qty"],
+  };
+}
+""",
+    "typescript": """// Плоское представление вложенных структур: dot-path ключи
+// для таблиц, csv-экспорта и сравнения версий документов.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const documentData = (args.document as Record<string, unknown>) || {
+    order: {
+      id: "A-100",
+      customer: { name: "Анна", contacts: { email: "ann@example.com" } },
+      items: [{ sku: "SKU-1", qty: 2 }],
+    },
+    meta: { source: "webhook" },
+  };
+  function flatten(node: unknown, prefix: string, out: Record<string, unknown>): void {
+    if (node !== null && typeof node === "object" && !Array.isArray(node)) {
+      const keys = Object.keys(node as Record<string, unknown>);
+      if (keys.length === 0) out[prefix] = {};
+      for (const key of keys) {
+        const path = prefix ? prefix + "." + key : key;
+        flatten((node as Record<string, unknown>)[key], path, out);
+      }
+    } else if (Array.isArray(node)) {
+      if (node.length === 0) out[prefix] = [];
+      node.forEach((value, index) => flatten(value, prefix + "[" + index + "]", out));
+    } else {
+      out[prefix] = node;
+    }
+  }
+  const flat: Record<string, unknown> = {};
+  flatten(documentData, "", flat);
+  const sorted = Object.fromEntries(Object.entries(flat).sort(([a], [b]) => a.localeCompare(b)));
+  return {
+    flat: sorted,
+    keys: Object.keys(flat).length,
+    has_customer_email: "order.customer.contacts.email" in flat,
+    first_item_qty: flat["order.items[0].qty"],
+  };
+}
+""",
+    "go": """package main
+
+import "strconv"
+
+func run(args map[string]any, state map[string]any) (any, error) {
+    document, ok := args["document"].(map[string]any)
+    if !ok || len(document) == 0 {
+        document = map[string]any{
+            "order": map[string]any{
+                "id":       "A-100",
+                "customer": map[string]any{"name": "Анна", "contacts": map[string]any{"email": "ann@example.com"}},
+                "items":   []any{map[string]any{"sku": "SKU-1", "qty": 2.0}},
+            },
+            "meta": map[string]any{"source": "webhook"},
+        }
+    }
+    flat := map[string]any{}
+    flattenValue(document, "", flat)
+    _, hasEmail := flat["order.customer.contacts.email"]
+    return map[string]any{
+        "flat":              flat,
+        "keys":              len(flat),
+        "has_customer_email": hasEmail,
+        "first_item_qty":    flat["order.items[0].qty"],
+    }, nil
+}
+
+// Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
+func flattenValue(node any, prefix string, out map[string]any) {
+    switch typed := node.(type) {
+    case map[string]any:
+        if len(typed) == 0 {
+            out[prefix] = map[string]any{}
+        }
+        for key, value := range typed {
+            path := key
+            if prefix != "" {
+                path = prefix + "." + key
+            }
+            flattenValue(value, path, out)
+        }
+    case []any:
+        if len(typed) == 0 {
+            out[prefix] = []any{}
+        }
+        for index, value := range typed {
+            flattenValue(value, prefix+"["+strconv.Itoa(index)+"]", out)
+        }
+    default:
+        out[prefix] = node
+    }
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    Dictionary<string, object?> document;
+    if (args.TryGetValue("document", out var raw) && raw is Dictionary<string, object?> typed && typed.Count > 0)
+    {
+        document = typed;
+    }
+    else
+    {
+        document = new Dictionary<string, object?>
+        {
+            ["order"] = new Dictionary<string, object?>
+            {
+                ["id"] = "A-100",
+                ["customer"] = new Dictionary<string, object?>
+                {
+                    ["name"] = "Анна",
+                    ["contacts"] = new Dictionary<string, object?> { ["email"] = "ann@example.com" },
+                },
+                ["items"] = new List<object?>
+                {
+                    new Dictionary<string, object?> { ["sku"] = "SKU-1", ["qty"] = 2 },
+                },
+            },
+            ["meta"] = new Dictionary<string, object?> { ["source"] = "webhook" },
+        };
+    }
+    var flat = new Dictionary<string, object?>();
+    FlattenValue(document, "", flat);
+    var sorted = flat.OrderBy(pair => pair.Key).ToDictionary(pair => pair.Key, pair => pair.Value);
+    return new Dictionary<string, object?>
+    {
+        ["flat"] = sorted,
+        ["keys"] = flat.Count,
+        ["has_customer_email"] = flat.ContainsKey("order.customer.contacts.email"),
+        ["first_item_qty"] = flat.TryGetValue("order.items[0].qty", out var qty) ? qty : null,
+    };
+}
+
+// Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
+static void FlattenValue(object? node, string prefix, Dictionary<string, object?> output)
+{
+    if (node is Dictionary<string, object?> obj)
+    {
+        if (obj.Count == 0) output[prefix] = new Dictionary<string, object?>();
+        foreach (var pair in obj)
+        {
+            var path = prefix.Length > 0 ? prefix + "." + pair.Key : pair.Key;
+            FlattenValue(pair.Value, path, output);
+        }
+    }
+    else if (node is List<object?> list)
+    {
+        if (list.Count == 0) output[prefix] = new List<object?>();
+        for (var index = 0; index < list.Count; index++)
+        {
+            FlattenValue(list[index], prefix + "[" + index + "]", output);
+        }
+    }
+    else
+    {
+        output[prefix] = node;
+    }
+}
+""",
+}
+
+_DATA_HISTOGRAM_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Гистограмма распределения: числовой ряд раскладывается по корзинам —
+# форма распределения видна без визуализации, выбросы и сгущения очевидны.
+async def run(args, state):
+    values = args.get("values") or [12, 15, 18, 22, 25, 25, 28, 31, 35, 42, 55, 61, 78]
+    bucket_count = int(args.get("buckets") or 4)
+    numbers = [float(value) for value in values]
+    low = min(numbers)
+    high = max(numbers)
+    width = (high - low) / bucket_count if high > low else 1.0
+    buckets = []
+    for index in range(bucket_count):
+        start = low + width * index
+        end = start + width
+        count = 0
+        for number in numbers:
+            in_bucket = start <= number < end or (index == bucket_count - 1 and number == high)
+            if in_bucket:
+                count += 1
+        buckets.append({
+            "range": str(round(start, 1)) + ".." + str(round(end, 1)),
+            "count": count,
+        })
+    top = max(buckets, key=lambda bucket: bucket["count"])
+    return {
+        "buckets": buckets,
+        "total": len(numbers),
+        "top_range": top["range"],
+        "top_count": top["count"],
+        "counts_sum": sum(bucket["count"] for bucket in buckets),
+    }
+""",
+    "javascript": """// Гистограмма распределения: числовой ряд раскладывается по корзинам —
+// форма распределения видна без визуализации.
+async function run(args, state) {
+  const values = args.values || [12, 15, 18, 22, 25, 25, 28, 31, 35, 42, 55, 61, 78];
+  const bucketCount = Number(args.buckets || 4);
+  const numbers = values.map(Number);
+  const low = Math.min(...numbers);
+  const high = Math.max(...numbers);
+  const width = high > low ? (high - low) / bucketCount : 1;
+  const buckets = [];
+  for (let index = 0; index < bucketCount; index++) {
+    const start = low + width * index;
+    const end = start + width;
+    const count = numbers.filter(
+      (number) => (number >= start && number < end) || (index === bucketCount - 1 && number === high)
+    ).length;
+    buckets.push({ range: String(Math.round(start * 10) / 10) + ".." + String(Math.round(end * 10) / 10), count });
+  }
+  const top = buckets.reduce((best, bucket) => (bucket.count > best.count ? bucket : best), buckets[0]);
+  return {
+    buckets,
+    total: numbers.length,
+    top_range: top.range,
+    top_count: top.count,
+    counts_sum: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
+  };
+}
+""",
+    "typescript": """// Гистограмма распределения: числовой ряд раскладывается по корзинам —
+// форма распределения видна без визуализации.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const values = (args.values as number[]) || [12, 15, 18, 22, 25, 25, 28, 31, 35, 42, 55, 61, 78];
+  const bucketCount = Number(args.buckets || 4);
+  const numbers = values.map(Number);
+  const low = Math.min(...numbers);
+  const high = Math.max(...numbers);
+  const width = high > low ? (high - low) / bucketCount : 1;
+  const buckets: Array<{ range: string; count: number }> = [];
+  for (let index = 0; index < bucketCount; index++) {
+    const start = low + width * index;
+    const end = start + width;
+    const count = numbers.filter(
+      (number) => (number >= start && number < end) || (index === bucketCount - 1 && number === high)
+    ).length;
+    buckets.push({ range: String(Math.round(start * 10) / 10) + ".." + String(Math.round(end * 10) / 10), count });
+  }
+  const top = buckets.reduce((best, bucket) => (bucket.count > best.count ? bucket : best), buckets[0]);
+  return {
+    buckets,
+    total: numbers.length,
+    top_range: top.range,
+    top_count: top.count,
+    counts_sum: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "math"
+)
+
+// Гистограмма распределения: форма ряда видна без визуализации.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rawValues, ok := args["values"].([]any)
+    if !ok || len(rawValues) == 0 {
+        rawValues = []any{12.0, 15.0, 18.0, 22.0, 25.0, 25.0, 28.0, 31.0, 35.0, 42.0, 55.0, 61.0, 78.0}
+    }
+    numbers := []float64{}
+    for _, raw := range rawValues {
+        if number, ok := raw.(float64); ok {
+            numbers = append(numbers, number)
+        }
+    }
+    bucketCount := 4
+    low := numbers[0]
+    high := numbers[0]
+    for _, number := range numbers {
+        if number < low {
+            low = number
+        }
+        if number > high {
+            high = number
+        }
+    }
+    width := (high - low) / float64(bucketCount)
+    if high == low {
+        width = 1.0
+    }
+    buckets := []any{}
+    topCount := 0
+    topRange := ""
+    countsSum := 0
+    for index := 0; index < bucketCount; index++ {
+        start := low + width*float64(index)
+        end := start + width
+        count := 0
+        for _, number := range numbers {
+            inBucket := (number >= start && number < end) || (index == bucketCount-1 && number == high)
+            if inBucket {
+                count++
+            }
+        }
+        rangeLabel := fmt.Sprintf("%.1f..%.1f", math.Round(start*10)/10, math.Round(end*10)/10)
+        buckets = append(buckets, map[string]any{"range": rangeLabel, "count": count})
+        countsSum += count
+        if count > topCount {
+            topCount = count
+            topRange = rangeLabel
+        }
+    }
+    return map[string]any{
+        "buckets":    buckets,
+        "total":      len(numbers),
+        "top_range":  topRange,
+        "top_count":  topCount,
+        "counts_sum": countsSum,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Гистограмма распределения: форма ряда видна без визуализации.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    List<object?> rawValues;
+    if (args.TryGetValue("values", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rawValues = typed;
+    }
+    else
+    {
+        rawValues = new List<object?> { 12.0, 15.0, 18.0, 22.0, 25.0, 25.0, 28.0, 31.0, 35.0, 42.0, 55.0, 61.0, 78.0 };
+    }
+    var numbers = rawValues.Select(Convert.ToDouble).ToList();
+    var bucketCount = 4;
+    var low = numbers.Min();
+    var high = numbers.Max();
+    var width = high > low ? (high - low) / bucketCount : 1.0;
+    var buckets = new List<object?>();
+    var topCount = 0;
+    var topRange = "";
+    var countsSum = 0;
+    for (var index = 0; index < bucketCount; index++)
+    {
+        var start = low + width * index;
+        var end = start + width;
+        var count = numbers.Count(number => (number >= start && number < end) || (index == bucketCount - 1 && number == high));
+        var rangeLabel = Math.Round(start, 1).ToString("0.0", CultureInfo.InvariantCulture) + ".."
+            + Math.Round(end, 1).ToString("0.0", CultureInfo.InvariantCulture);
+        buckets.Add(new Dictionary<string, object?> { ["range"] = rangeLabel, ["count"] = count });
+        countsSum += count;
+        if (count > topCount)
+        {
+            topCount = count;
+            topRange = rangeLabel;
+        }
+    }
+    return new Dictionary<string, object?>
+    {
+        ["buckets"] = buckets,
+        ["total"] = numbers.Count,
+        ["top_range"] = topRange,
+        ["top_count"] = topCount,
+        ["counts_sum"] = countsSum,
+    };
+}
+""",
+}
+
+_TEXT_REGEX_EXTRACT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Извлечение структурированных данных из свободного текста: emails,
+# телефоны и ссылки из писем, заявок и веб-страниц — без LLM, детерминированно.
+import re
+
+EMAIL_RE = re.compile(r"[\\w.+-]+@[\\w-]+\\.[\\w.]+")
+PHONE_RE = re.compile(r"\\+?\\d[\\d\\s()\\-]{8,}\\d")
+URL_RE = re.compile(r"https?://[^\\s]+")
+
+
+async def run(args, state):
+    text = args.get("text") or (
+        "Контакты: ann@example.com и sales@company.ru. "
+        "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. "
+        "Сайт https://example.com/catalog"
+    )
+    emails = sorted(set(EMAIL_RE.findall(text)))
+    phones = sorted(set(match.strip() for match in PHONE_RE.findall(text)))
+    urls = sorted(set(URL_RE.findall(text)))
+    return {
+        "emails": emails,
+        "phones": phones,
+        "urls": urls,
+        "emails_count": len(emails),
+        "phones_count": len(phones),
+        "urls_count": len(urls),
+    }
+""",
+    "javascript": """// Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
+async function run(args, state) {
+  const text = args.text ||
+    "Контакты: ann@example.com и sales@company.ru. " +
+    "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. " +
+    "Сайт https://example.com/catalog";
+  const emails = [...new Set(text.match(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g) || [])].sort();
+  const phones = [...new Set((text.match(/\\+?\\d[\\d\\s()\\-]{8,}\\d/g) || []).map((item) => item.trim()))].sort();
+  const urls = [...new Set(text.match(/https?:\\/\\/[^\\s]+/g) || [])].sort();
+  return {
+    emails,
+    phones,
+    urls,
+    emails_count: emails.length,
+    phones_count: phones.length,
+    urls_count: urls.length,
+  };
+}
+""",
+    "typescript": """// Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const text = (args.text as string) ||
+    "Контакты: ann@example.com и sales@company.ru. " +
+    "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. " +
+    "Сайт https://example.com/catalog";
+  const emails = [...new Set(text.match(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g) || [])].sort();
+  const phones = [...new Set((text.match(/\\+?\\d[\\d\\s()\\-]{8,}\\d/g) || []).map((item) => item.trim()))].sort();
+  const urls = [...new Set(text.match(/https?:\\/\\/[^\\s]+/g) || [])].sort();
+  return {
+    emails,
+    phones,
+    urls,
+    emails_count: emails.length,
+    phones_count: phones.length,
+    urls_count: urls.length,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "regexp"
+    "sort"
+    "strings"
+)
+
+func run(args map[string]any, state map[string]any) (any, error) {
+    text, ok := args["text"].(string)
+    if !ok || text == "" {
+        text = "Контакты: ann@example.com и sales@company.ru. " +
+            "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. " +
+            "Сайт https://example.com/catalog"
+    }
+    emailRe := regexp.MustCompile(`[\\w.+-]+@[\\w-]+\\.[\\w.]+`)
+    phoneRe := regexp.MustCompile(`\\+?\\d[\\d\\s()\\-]{8,}\\d`)
+    urlRe := regexp.MustCompile(`https?://[^\\s]+`)
+    emails := uniqueSorted(emailRe.FindAllString(text, -1))
+    phones := uniqueSorted(phoneRe.FindAllString(text, -1))
+    urls := uniqueSorted(urlRe.FindAllString(text, -1))
+    return map[string]any{
+        "emails":       emails,
+        "phones":       phones,
+        "urls":         urls,
+        "emails_count": len(emails),
+        "phones_count": len(phones),
+        "urls_count":   len(urls),
+    }, nil
+}
+
+// Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
+func uniqueSorted(items []string) []string {
+    seen := map[string]bool{}
+    out := []string{}
+    for _, item := range items {
+        cleaned := strings.TrimSpace(item)
+        if !seen[cleaned] {
+            seen[cleaned] = true
+            out = append(out, cleaned)
+        }
+    }
+    sort.Strings(out)
+    return out
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+// Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    await Task.CompletedTask;
+    var text = args.TryGetValue("text", out var raw) && raw is string typed && typed.Length > 0
+        ? typed
+        : "Контакты: ann@example.com и sales@company.ru. "
+            + "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. "
+            + "Сайт https://example.com/catalog";
+    var emails = Regex.Matches(text, @"[\\w.+-]+@[\\w-]+\\.[\\w.]+").Select(match => match.Value).Distinct().OrderBy(item => item).ToList();
+    var phones = Regex.Matches(text, @"\\+?\\d[\\d\\s()\\-]{8,}\\d").Select(match => match.Value.Trim()).Distinct().OrderBy(item => item).ToList();
+    var urls = Regex.Matches(text, @"https?://[^\\s]+").Select(match => match.Value).Distinct().OrderBy(item => item).ToList();
+    return new Dictionary<string, object?>
+    {
+        ["emails"] = emails,
+        ["phones"] = phones,
+        ["urls"] = urls,
+        ["emails_count"] = emails.Count,
+        ["phones_count"] = phones.Count,
+        ["urls_count"] = urls.Count,
+    };
+}
+""",
+}
+
+_SYNC_DIGEST_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Дайджест входящих сообщений sync: flow читает ленту и собирает
+# сводку по каналам — утренний брифинг, контроль неотвеченных,
+# мониторинг активности без ручного пролистывания чатов.
+async def run(args, state):
+    limit = int(args.get("limit") or 50)
+    channels_response = await sync.list_channels()
+    channels = channels_response.get("items") or []
+    messages = []
+    active_channel = None
+    if channels:
+        active_channel = str(channels[0].get("channel_id") or channels[0].get("id") or "")
+    if active_channel:
+        response = await sync.list_messages(channel_id=active_channel, limit=limit)
+        messages = response.get("items") or []
+    else:
+        response = {"total": 0}
+    by_channel: dict = {}
+    for message in messages:
+        channel = str(message.get("channel_id") or "unknown")
+        by_channel[channel] = by_channel.get(channel, 0) + 1
+    summary = [
+        {"channel_id": channel, "messages": count}
+        for channel, count in sorted(by_channel.items(), key=lambda pair: -pair[1])
+    ]
+    state["sync_digest_size"] = len(messages)
+    return {
+        "total": response.get("total"),
+        "read": len(messages),
+        "channels_listed": len(channels),
+        "channels_active": len(by_channel),
+        "by_channel": summary,
+        "digest_ready": True,
+    }
+""",
+    "javascript": """// Дайджест входящих сообщений sync: сводка по каналам —
+// утренний брифинг без ручного пролистывания чатов.
+async function run(args, state) {
+  const limit = Number(args.limit || 50);
+  const channelsResponse = await sync.list_channels();
+  const channels = channelsResponse.items || [];
+  let messages = [];
+  let total = 0;
+  const activeChannel = channels.length > 0
+    ? String(channels[0].channel_id || channels[0].id || "")
+    : "";
+  if (activeChannel) {
+    const response = await sync.list_messages({ channel_id: activeChannel, limit });
+    messages = response.items || [];
+    total = response.total;
+  }
+  const byChannel = {};
+  for (const message of messages) {
+    const channel = String(message.channel_id || "unknown");
+    byChannel[channel] = (byChannel[channel] || 0) + 1;
+  }
+  const summary = Object.entries(byChannel)
+    .map(([channel_id, messagesCount]) => ({ channel_id, messages: messagesCount }))
+    .sort((a, b) => b.messages - a.messages);
+  state.sync_digest_size = messages.length;
+  return {
+    total,
+    read: messages.length,
+    channels_listed: channels.length,
+    channels_active: Object.keys(byChannel).length,
+    by_channel: summary,
+    digest_ready: true,
+  };
+}
+""",
+    "typescript": """// Дайджест входящих сообщений sync: сводка по каналам —
+// утренний брифинг без ручного пролистывания чатов.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const limit = Number(args.limit || 50);
+  const channelsResponse = await sync.list_channels() as {
+    items?: Array<{ channel_id?: string; id?: string }>;
+  };
+  const channels = channelsResponse.items || [];
+  let messages: Array<{ channel_id?: string }> = [];
+  let total: number | undefined = 0;
+  const activeChannel = channels.length > 0
+    ? String(channels[0].channel_id || channels[0].id || "")
+    : "";
+  if (activeChannel) {
+    const response = await sync.list_messages({ channel_id: activeChannel, limit }) as {
+      items?: Array<{ channel_id?: string }>;
+      total?: number;
+    };
+    messages = response.items || [];
+    total = response.total;
+  }
+  const byChannel: Record<string, number> = {};
+  for (const message of messages) {
+    const channel = String(message.channel_id || "unknown");
+    byChannel[channel] = (byChannel[channel] || 0) + 1;
+  }
+  const summary = Object.entries(byChannel)
+    .map(([channel_id, messagesCount]) => ({ channel_id, messages: messagesCount }))
+    .sort((a, b) => b.messages - a.messages);
+  state.sync_digest_size = messages.length;
+  return {
+    total,
+    read: messages.length,
+    channels_listed: channels.length,
+    channels_active: Object.keys(byChannel).length,
+    by_channel: summary,
+    digest_ready: true,
+  };
+}
+""",
+    "go": """package main
+
+import "sort"
+
+// Дайджест входящих сообщений sync: сводка по каналам.
+func run(args map[string]any, state map[string]any) (any, error) {
+    channelsResponse, err := sync.ListChannels(map[string]any{})
+    if err != nil {
+        return nil, err
+    }
+    channelsObj, _ := channelsResponse.(map[string]any)
+    channels, _ := channelsObj["items"].([]any)
+    messages := []any{}
+    total := 0.0
+    activeChannel := ""
+    if len(channels) > 0 {
+        first, _ := channels[0].(map[string]any)
+        activeChannel, _ = first["channel_id"].(string)
+        if activeChannel == "" {
+            activeChannel, _ = first["id"].(string)
+        }
+    }
+    if activeChannel != "" {
+        response, err := sync.ListMessages(map[string]any{"channel_id": activeChannel, "limit": 50.0})
+        if err != nil {
+            return nil, err
+        }
+        responseObj, _ := response.(map[string]any)
+        messages, _ = responseObj["items"].([]any)
+        total, _ = responseObj["total"].(float64)
+    }
+    byChannel := map[string]float64{}
+    for _, raw := range messages {
+        message, _ := raw.(map[string]any)
+        if message == nil {
+            continue
+        }
+        channel, _ := message["channel_id"].(string)
+        if channel == "" {
+            channel = "unknown"
+        }
+        byChannel[channel]++
+    }
+    type channelCount struct {
+        channel  string
+        messages float64
+    }
+    pairs := []channelCount{}
+    for channel, count := range byChannel {
+        pairs = append(pairs, channelCount{channel, count})
+    }
+    sort.Slice(pairs, func(i, j int) bool { return pairs[i].messages > pairs[j].messages })
+    summary := []any{}
+    for _, pair := range pairs {
+        summary = append(summary, map[string]any{"channel_id": pair.channel, "messages": pair.messages})
+    }
+    state["sync_digest_size"] = len(messages)
+    return map[string]any{
+        "total":           total,
+        "read":            len(messages),
+        "channels_listed": len(channels),
+        "channels_active": len(byChannel),
+        "by_channel":      summary,
+        "digest_ready":    true,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Дайджест входящих сообщений sync: сводка по каналам.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var channelsResponse = (Dictionary<string, object?>)(await sync.ListChannels(new Dictionary<string, object?>()))!;
+    var channels = channelsResponse.TryGetValue("items", out var chRaw) && chRaw is List<object?> chItems ? chItems : new List<object?>();
+    var messages = new List<object?>();
+    object? total = 0;
+    var activeChannel = "";
+    if (channels.Count > 0 && channels[0] is Dictionary<string, object?> firstChannel)
+    {
+        activeChannel = firstChannel.TryGetValue("channel_id", out var chId) ? chId?.ToString() ?? "" : "";
+        if (activeChannel.Length == 0)
+        {
+            activeChannel = firstChannel.TryGetValue("id", out var idRaw) ? idRaw?.ToString() ?? "" : "";
+        }
+    }
+    if (activeChannel.Length > 0)
+    {
+        var response = (Dictionary<string, object?>)(await sync.ListMessages(new Dictionary<string, object?>
+        {
+            ["channel_id"] = activeChannel,
+            ["limit"] = 50,
+        }))!;
+        messages = response.TryGetValue("items", out var itemsRaw) && itemsRaw is List<object?> items ? items : new List<object?>();
+        total = response.TryGetValue("total", out var totalRaw) ? totalRaw : 0;
+    }
+    var byChannel = new Dictionary<string, int>();
+    foreach (var raw in messages)
+    {
+        if (raw is not Dictionary<string, object?> message) continue;
+        var channel = message.TryGetValue("channel_id", out var ch) ? ch?.ToString() ?? "unknown" : "unknown";
+        if (channel.Length == 0) channel = "unknown";
+        byChannel[channel] = byChannel.GetValueOrDefault(channel) + 1;
+    }
+    var summary = byChannel
+        .OrderByDescending(pair => pair.Value)
+        .Select(pair => (object?)new Dictionary<string, object?> { ["channel_id"] = pair.Key, ["messages"] = pair.Value })
+        .ToList();
+    state["sync_digest_size"] = messages.Count;
+    return new Dictionary<string, object?>
+    {
+        ["total"] = total,
+        ["read"] = messages.Count,
+        ["channels_listed"] = channels.Count,
+        ["channels_active"] = byChannel.Count,
+        ["by_channel"] = summary,
+        ["digest_ready"] = true,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -9844,6 +10668,102 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "object",
                         "title": "Отчёт",
                         "description": "title + sections[{heading, body}]; без входа демо-отчёт.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-flatten",
+            name="Flatten вложенных структур",
+            description=(
+                "Вложенные API-ответы в плоский словарь с dot-path ключами — "
+                "для таблиц, csv-экспорта и сравнения версий документов."
+            ),
+            code=_DATA_FLATTEN_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "flatten", "transform", "etl", "nested"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "document": {
+                        "type": "object",
+                        "title": "Документ",
+                        "description": "Вложенный объект; без входа демо-заказ.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-histogram",
+            name="Гистограмма распределения",
+            description=(
+                "Числовой ряд раскладывается по корзинам — форма распределения, "
+                "сгущения и выбросы видны без визуализации."
+            ),
+            code=_DATA_HISTOGRAM_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "histogram", "stats", "distribution", "analytics"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "values": {
+                        "type": "array",
+                        "title": "Числа",
+                        "description": "Числовой ряд; без входа демо-набор.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-text-regex-extract",
+            name="Извлечение контактов из текста",
+            description=(
+                "Emails, телефоны и ссылки из свободного текста писем "
+                "и заявок — детерминированно, без расхода токенов LLM."
+            ),
+            code=_TEXT_REGEX_EXTRACT_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["text", "regex", "extract", "parsing", "contacts"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "title": "Текст",
+                        "description": "Свободный текст; без входа демо-письмо с контактами.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-sync-digest",
+            name="Дайджест сообщений sync",
+            description=(
+                "Лента сообщений превращается в сводку по каналам — утренний "
+                "брифинг и контроль активности без пролистывания чатов."
+            ),
+            code=_SYNC_DIGEST_CODE[language],
+            category="messaging",
+            node_type="code",
+            tags=["sync", "messages", "digest", "summary", "integration"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "number",
+                        "title": "Лимит сообщений",
+                        "description": "Сколько последних сообщений читать; по умолчанию 50.",
                     }
                 },
                 "required": [],
