@@ -43,6 +43,6 @@ for REF in ${IMAGE_REF}; do
   echo "airgap-image: save+gzip+ssh → ${SSH_USER}@${MASTER_HOST_IP} (стриминг без локального файла)"
   ARCHIVE="/tmp/airgap-$(printf '%s' "${REF##*/}" | tr ':/' '-').tar.gz"
   docker save "${REF}" | gzip -1 | ssh ${SSH_OPTS} "${SSH_USER}@${MASTER_HOST_IP}" \
-    "cat > ${ARCHIVE} && microk8s ctr -n k8s.io images import ${ARCHIVE} && rm -f ${ARCHIVE}"
+    "cat > ${ARCHIVE} && microk8s ctr images import ${ARCHIVE} && rm -f ${ARCHIVE}"
   echo "airgap-image: OK — ${REF} на ноде"
 done
