@@ -299,6 +299,7 @@ const PUBLIC_ROUTE_KEYS = new Set([
     'digital-workers',
     'blog', 'blog-post', 'about', 'roadmap',
     'login', 'join', 'select-company',
+    'desktop-auth',
 ]);
 
 const LANDING_ROUTE_KEYS = new Set([
@@ -862,6 +863,7 @@ export class FrontendApp extends PlatformApp {
             case 'login':              page = html`<login-page></login-page>`; break;
             case 'join':               page = html`<join-page></join-page>`; break;
             case 'select-company':     page = html`<select-company-page></select-company-page>`; break;
+            case 'desktop-auth':       page = html`<desktop-auth-page></desktop-auth-page>`; break;
             default:                   page = html`<landing-page></landing-page>`; break;
         }
         return html`${page}<cookie-consent-banner></cookie-consent-banner>`;
