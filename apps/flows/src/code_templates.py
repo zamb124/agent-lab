@@ -5848,6 +5848,1520 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
+_FILES_TEMPLATE_FILL_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Генерация документа из шаблона: файл с плейсхолдерами наполняется
+# значениями через files.edit — договоры, письма и отчёты из flow
+# без ручной сборки строк в памяти.
+import base64
+
+
+async def run(args, state):
+    values = args.get("values") or {"name": "Анна Смирнова", "total": "12 400", "date": "2024-06-01"}
+    template_text = args.get("template") or (
+        "Уведомление для {{name}}.\\n"
+        "На дату {{date}} ваш баланс составляет {{total}} руб.\\n"
+        "Сформировано автоматически.\\n"
+    )
+    created = await files.create(
+        original_name="notification-template.txt",
+        content=template_text,
+        content_mode="raw",
+    )
+    file_id = created.get("file_id") or created.get("id")
+    replacements_total = 0
+    for key, value in values.items():
+        edited = await files.edit(
+            file_id=file_id,
+            search_text="{{" + str(key) + "}}",
+            replacement_text=str(value),
+            replace_all=True,
+        )
+        replacements_total += int(edited.get("replacements") or 0)
+    result = await files.get_bytes(file_id=file_id)
+    content_bytes = base64.b64decode(result.get("content_base64") or "")
+    final_text = content_bytes.decode("utf-8")
+    state["template_file_id"] = file_id
+    return {
+        "file_id": file_id,
+        "replacements": replacements_total,
+        "final_text": final_text,
+        "placeholders_left": final_text.count("{{"),
+    }
+""",
+    "javascript": """// Генерация документа из шаблона: файл с плейсхолдерами наполняется
+// значениями через files.edit — договоры, письма и отчёты из flow
+// без ручной сборки строк в памяти.
+async function run(args, state) {
+  const values = args.values || { name: "Анна Смирнова", total: "12 400", date: "2024-06-01" };
+  const templateText = args.template || (
+    "Уведомление для {{name}}.\\n" +
+    "На дату {{date}} ваш баланс составляет {{total}} руб.\\n" +
+    "Сформировано автоматически.\\n"
+  );
+  const created = await files.create({
+    original_name: "notification-template.txt",
+    content: templateText,
+    content_mode: "raw",
+  });
+  const fileId = created.file_id || created.id;
+  let replacementsTotal = 0;
+  for (const [key, value] of Object.entries(values)) {
+    const edited = await files.edit({
+      file_id: fileId,
+      search_text: "{{" + key + "}}",
+      replacement_text: String(value),
+      replace_all: true,
+    });
+    replacementsTotal += Number(edited.replacements || 0);
+  }
+  const result = await files.get_bytes({ file_id: fileId });
+  const finalText = new TextDecoder().decode(Uint8Array.from(atob(result.content_base64), (ch) => ch.charCodeAt(0)));
+  state.template_file_id = fileId;
+  return {
+    file_id: fileId,
+    replacements: replacementsTotal,
+    final_text: finalText,
+    placeholders_left: (finalText.match(/\\{\\{/g) || []).length,
+  };
+}
+""",
+    "typescript": """// Генерация документа из шаблона: файл с плейсхолдерами наполняется
+// значениями через files.edit — договоры, письма и отчёты из flow
+// без ручной сборки строк в памяти.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const values = (args.values as Record<string, string>) || { name: "Анна Смирнова", total: "12 400", date: "2024-06-01" };
+  const templateText = (args.template as string) || (
+    "Уведомление для {{name}}.\\n" +
+    "На дату {{date}} ваш баланс составляет {{total}} руб.\\n" +
+    "Сформировано автоматически.\\n"
+  );
+  const created = await files.create({
+    original_name: "notification-template.txt",
+    content: templateText,
+    content_mode: "raw",
+  }) as { file_id?: string; id?: string };
+  const fileId = created.file_id || created.id;
+  let replacementsTotal = 0;
+  for (const [key, value] of Object.entries(values)) {
+    const edited = await files.edit({
+      file_id: fileId,
+      search_text: "{{" + key + "}}",
+      replacement_text: String(value),
+      replace_all: true,
+    }) as { replacements?: number };
+    replacementsTotal += Number(edited.replacements || 0);
+  }
+  const result = await files.get_bytes({ file_id: fileId }) as { content_base64?: string };
+  const finalText = new TextDecoder().decode(
+    Uint8Array.from(atob(result.content_base64 || ""), (ch) => ch.charCodeAt(0))
+  );
+  state.template_file_id = fileId;
+  return {
+    file_id: fileId,
+    replacements: replacementsTotal,
+    final_text: finalText,
+    placeholders_left: (finalText.match(/\\{\\{/g) || []).length,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "encoding/base64"
+    "fmt"
+    "strings"
+)
+
+// Генерация документа из шаблона: файл с плейсхолдерами наполняется
+// значениями через files.edit — договоры, письма и отчёты из flow.
+func run(args map[string]any, state map[string]any) (any, error) {
+    values, ok := args["values"].(map[string]any)
+    if !ok || len(values) == 0 {
+        values = map[string]any{"name": "Анна Смирнова", "total": "12 400", "date": "2024-06-01"}
+    }
+    templateText, _ := args["template"].(string)
+    if templateText == "" {
+        templateText = "Уведомление для {{name}}.\\n" +
+            "На дату {{date}} ваш баланс составляет {{total}} руб.\\n" +
+            "Сформировано автоматически.\\n"
+    }
+    created, err := files.Create(map[string]any{
+        "original_name": "notification-template.txt",
+        "content":       templateText,
+        "content_mode":  "raw",
+    })
+    if err != nil {
+        return nil, err
+    }
+    createdObj, _ := created.(map[string]any)
+    fileID, _ := createdObj["file_id"].(string)
+    if fileID == "" {
+        fileID, _ = createdObj["id"].(string)
+    }
+    replacementsTotal := 0
+    for key, value := range values {
+        edited, err := files.Edit(map[string]any{
+            "file_id":          fileID,
+            "search_text":      "{{" + key + "}}",
+            "replacement_text": fmt.Sprintf("%v", value),
+            "replace_all":      true,
+        })
+        if err != nil {
+            return nil, err
+        }
+        if editedObj, ok := edited.(map[string]any); ok {
+            if count, ok := editedObj["replacements"].(float64); ok {
+                replacementsTotal += int(count)
+            }
+        }
+    }
+    result, err := files.GetBytes(map[string]any{"file_id": fileID})
+    if err != nil {
+        return nil, err
+    }
+    resultObj, _ := result.(map[string]any)
+    encoded, _ := resultObj["content_base64"].(string)
+    rawBytes, err := base64.StdEncoding.DecodeString(encoded)
+    if err != nil {
+        return nil, err
+    }
+    finalText := string(rawBytes)
+    state["template_file_id"] = fileID
+    return map[string]any{
+        "file_id":           fileID,
+        "replacements":      replacementsTotal,
+        "final_text":        finalText,
+        "placeholders_left": strings.Count(finalText, "{{"),
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading.Tasks;
+
+// Генерация документа из шаблона: файл с плейсхолдерами наполняется
+// значениями через files.edit — договоры, письма и отчёты из flow.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    Dictionary<string, object?> values;
+    if (args.TryGetValue("values", out var rawValues) && rawValues is Dictionary<string, object?> typed && typed.Count > 0)
+    {
+        values = typed;
+    }
+    else
+    {
+        values = new Dictionary<string, object?> { ["name"] = "Анна Смирнова", ["total"] = "12 400", ["date"] = "2024-06-01" };
+    }
+    var templateText = args.TryGetValue("template", out var tpl) && tpl is string ts && ts.Length > 0
+        ? ts
+        : "Уведомление для {{name}}.\\nНа дату {{date}} ваш баланс составляет {{total}} руб.\\nСформировано автоматически.\\n";
+    var created = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+    {
+        ["original_name"] = "notification-template.txt",
+        ["content"] = templateText,
+        ["content_mode"] = "raw",
+    }))!;
+    var fileId = created.TryGetValue("file_id", out var fid) ? fid?.ToString() : created["id"]?.ToString();
+    var replacementsTotal = 0;
+    foreach (var pair in values)
+    {
+        var edited = (Dictionary<string, object?>)(await files.Edit(new Dictionary<string, object?>
+        {
+            ["file_id"] = fileId,
+            ["search_text"] = "{{" + pair.Key + "}}",
+            ["replacement_text"] = pair.Value?.ToString() ?? "",
+            ["replace_all"] = true,
+        }))!;
+        replacementsTotal += Convert.ToInt32(edited["replacements"]);
+    }
+    var result = (Dictionary<string, object?>)(await files.GetBytes(new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+    }))!;
+    var finalText = Encoding.UTF8.GetString(Convert.FromBase64String(result["content_base64"]?.ToString() ?? ""));
+    state["template_file_id"] = fileId;
+    var left = 0;
+    var scan = 0;
+    while (scan < finalText.Length - 1)
+    {
+        if (finalText[scan] == '{' && finalText[scan + 1] == '{') { left++; scan += 2; }
+        else scan++;
+    }
+    return new Dictionary<string, object?>
+    {
+        ["file_id"] = fileId,
+        ["replacements"] = replacementsTotal,
+        ["final_text"] = finalText,
+        ["placeholders_left"] = left,
+    };
+}
+""",
+}
+
+_DATA_TIME_BUCKETS_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Группировка событий по календарным дням: ISO-дата вырезается из строки
+# timestamp — без сюрпризов таймзон и культур, когда нужен именно день UTC.
+async def run(args, state):
+    events = args.get("events") or [
+        {"ts": "2024-06-01T09:15:00Z", "amount": 100.0},
+        {"ts": "2024-06-01T18:40:00Z", "amount": 250.0},
+        {"ts": "2024-06-02T10:05:00Z", "amount": 80.0},
+        {"ts": "2024-06-02T23:59:00Z", "amount": 120.0},
+        {"ts": "2024-06-03T08:00:00Z", "amount": 300.0},
+    ]
+    days: dict[str, dict] = {}
+    skipped = 0
+    for event in events:
+        ts = str(event.get("ts") or "")
+        if len(ts) < 10 or ts[4] != "-" or ts[7] != "-":
+            skipped += 1
+            continue
+        day = ts[:10]
+        bucket = days.setdefault(day, {"date": day, "count": 0, "total": 0.0})
+        bucket["count"] += 1
+        bucket["total"] = round(bucket["total"] + float(event.get("amount") or 0), 2)
+    result = [days[key] for key in sorted(days)]
+    state["time_buckets"] = len(result)
+    return {"days": result, "days_count": len(result), "events_in": len(events), "skipped": skipped}
+""",
+    "javascript": """// Группировка событий по календарным дням: ISO-дата вырезается из строки
+// timestamp — без сюрпризов таймзон и культур, когда нужен именно день UTC.
+async function run(args, state) {
+  const events = args.events || [
+    { ts: "2024-06-01T09:15:00Z", amount: 100.0 },
+    { ts: "2024-06-01T18:40:00Z", amount: 250.0 },
+    { ts: "2024-06-02T10:05:00Z", amount: 80.0 },
+    { ts: "2024-06-02T23:59:00Z", amount: 120.0 },
+    { ts: "2024-06-03T08:00:00Z", amount: 300.0 },
+  ];
+  const days = new Map();
+  let skipped = 0;
+  for (const event of events) {
+    const ts = String(event.ts || "");
+    if (ts.length < 10 || ts[4] !== "-" || ts[7] !== "-") {
+      skipped++;
+      continue;
+    }
+    const day = ts.slice(0, 10);
+    if (!days.has(day)) days.set(day, { date: day, count: 0, total: 0.0 });
+    const bucket = days.get(day);
+    bucket.count++;
+    bucket.total = Math.round((bucket.total + (Number(event.amount) || 0)) * 100) / 100;
+  }
+  const result = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  state.time_buckets = result.length;
+  return { days: result, days_count: result.length, events_in: events.length, skipped };
+}
+""",
+    "typescript": """// Группировка событий по календарным дням: ISO-дата вырезается из строки
+// timestamp — без сюрпризов таймзон и культур, когда нужен именно день UTC.
+interface TimeEvent {
+  ts?: string;
+  amount?: number;
+}
+
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const events = (args.events as TimeEvent[]) || [
+    { ts: "2024-06-01T09:15:00Z", amount: 100.0 },
+    { ts: "2024-06-01T18:40:00Z", amount: 250.0 },
+    { ts: "2024-06-02T10:05:00Z", amount: 80.0 },
+    { ts: "2024-06-02T23:59:00Z", amount: 120.0 },
+    { ts: "2024-06-03T08:00:00Z", amount: 300.0 },
+  ];
+  const days = new Map<string, { date: string; count: number; total: number }>();
+  let skipped = 0;
+  for (const event of events) {
+    const ts = String(event.ts || "");
+    if (ts.length < 10 || ts[4] !== "-" || ts[7] !== "-") {
+      skipped++;
+      continue;
+    }
+    const day = ts.slice(0, 10);
+    if (!days.has(day)) days.set(day, { date: day, count: 0, total: 0.0 });
+    const bucket = days.get(day)!;
+    bucket.count++;
+    bucket.total = Math.round((bucket.total + (Number(event.amount) || 0)) * 100) / 100;
+  }
+  const result = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  state.time_buckets = result.length;
+  return { days: result, days_count: result.length, events_in: events.length, skipped };
+}
+""",
+    "go": """package main
+
+import (
+    "math"
+    "sort"
+)
+
+// Группировка событий по календарным дням: ISO-дата вырезается из строки
+// timestamp — без сюрпризов таймзон, когда нужен именно день UTC.
+func run(args map[string]any, state map[string]any) (any, error) {
+    events, ok := args["events"].([]any)
+    if !ok || len(events) == 0 {
+        events = []any{
+            map[string]any{"ts": "2024-06-01T09:15:00Z", "amount": 100.0},
+            map[string]any{"ts": "2024-06-01T18:40:00Z", "amount": 250.0},
+            map[string]any{"ts": "2024-06-02T10:05:00Z", "amount": 80.0},
+            map[string]any{"ts": "2024-06-02T23:59:00Z", "amount": 120.0},
+            map[string]any{"ts": "2024-06-03T08:00:00Z", "amount": 300.0},
+        }
+    }
+    days := map[string]map[string]any{}
+    keys := []string{}
+    skipped := 0
+    for _, raw := range events {
+        event, _ := raw.(map[string]any)
+        if event == nil {
+            skipped++
+            continue
+        }
+        ts, _ := event["ts"].(string)
+        if len(ts) < 10 || ts[4] != '-' || ts[7] != '-' {
+            skipped++
+            continue
+        }
+        day := ts[:10]
+        bucket, exists := days[day]
+        if !exists {
+            bucket = map[string]any{"date": day, "count": 0, "total": 0.0}
+            days[day] = bucket
+            keys = append(keys, day)
+        }
+        bucket["count"] = bucket["count"].(int) + 1
+        amount, _ := event["amount"].(float64)
+        bucket["total"] = math.Round((bucket["total"].(float64)+amount)*100) / 100
+    }
+    sort.Strings(keys)
+    result := []any{}
+    for _, key := range keys {
+        result = append(result, days[key])
+    }
+    state["time_buckets"] = len(result)
+    return map[string]any{
+        "days":       result,
+        "days_count": len(result),
+        "events_in":  len(events),
+        "skipped":    skipped,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Группировка событий по календарным дням: ISO-дата вырезается из строки
+// timestamp — без сюрпризов таймзон и культур, когда нужен именно день UTC.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> events;
+    if (args.TryGetValue("events", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        events = typed;
+    }
+    else
+    {
+        events = new List<object?>
+        {
+            new Dictionary<string, object?> { ["ts"] = "2024-06-01T09:15:00Z", ["amount"] = 100.0 },
+            new Dictionary<string, object?> { ["ts"] = "2024-06-01T18:40:00Z", ["amount"] = 250.0 },
+            new Dictionary<string, object?> { ["ts"] = "2024-06-02T10:05:00Z", ["amount"] = 80.0 },
+            new Dictionary<string, object?> { ["ts"] = "2024-06-02T23:59:00Z", ["amount"] = 120.0 },
+            new Dictionary<string, object?> { ["ts"] = "2024-06-03T08:00:00Z", ["amount"] = 300.0 },
+        };
+    }
+    var days = new Dictionary<string, Dictionary<string, object?>>();
+    var skipped = 0;
+    foreach (var item in events)
+    {
+        if (item is not Dictionary<string, object?> ev) { skipped++; continue; }
+        var ts = ev.TryGetValue("ts", out var t) ? t?.ToString() ?? "" : "";
+        if (ts.Length < 10 || ts[4] != '-' || ts[7] != '-') { skipped++; continue; }
+        var day = ts.Substring(0, 10);
+        if (!days.TryGetValue(day, out var bucket))
+        {
+            bucket = new Dictionary<string, object?> { ["date"] = day, ["count"] = 0, ["total"] = 0.0 };
+            days[day] = bucket;
+        }
+        bucket["count"] = (int)bucket["count"]! + 1;
+        var amount = ev.TryGetValue("amount", out var a) && a is not null ? Convert.ToDouble(a) : 0.0;
+        bucket["total"] = Math.Round((double)bucket["total"]! + amount, 2);
+    }
+    var result = days.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    state["time_buckets"] = result.Count;
+    return new Dictionary<string, object?>
+    {
+        ["days"] = result,
+        ["days_count"] = result.Count,
+        ["events_in"] = events.Count,
+        ["skipped"] = skipped,
+    };
+}
+""",
+}
+
+_DATA_PIVOT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Pivot-таблица: плоские продажи превращаются в матрицу «регион × квартал»
+# с итогами — формат для Excel-выгрузок и аналитических дашбордов.
+async def run(args, state):
+    rows = args.get("rows") or [
+        {"region": "msk", "quarter": "Q1", "amount": 100.0},
+        {"region": "msk", "quarter": "Q2", "amount": 150.0},
+        {"region": "spb", "quarter": "Q1", "amount": 80.0},
+        {"region": "spb", "quarter": "Q2", "amount": 90.0},
+        {"region": "nsk", "quarter": "Q1", "amount": 60.0},
+    ]
+    row_key = args.get("row_key") or "region"
+    col_key = args.get("col_key") or "quarter"
+    value_key = args.get("value_key") or "amount"
+    columns: list[str] = sorted({str(row.get(col_key) or "") for row in rows} - {""})
+    matrix: dict[str, dict] = {}
+    for row in rows:
+        rk = str(row.get(row_key) or "")
+        ck = str(row.get(col_key) or "")
+        if not rk or not ck:
+            continue
+        cell = matrix.setdefault(rk, {"key": rk, "cells": {column: 0.0 for column in columns}, "total": 0.0})
+        value = float(row.get(value_key) or 0)
+        cell["cells"][ck] = round(cell["cells"].get(ck, 0.0) + value, 2)
+        cell["total"] = round(cell["total"] + value, 2)
+    result_rows = []
+    for rk in sorted(matrix):
+        entry = matrix[rk]
+        result_rows.append({"key": rk, **{column: entry["cells"][column] for column in columns}, "total": entry["total"]})
+    grand_total = round(sum(entry["total"] for entry in result_rows), 2)
+    state["pivot_rows"] = len(result_rows)
+    return {"columns": columns, "rows": result_rows, "grand_total": grand_total}
+""",
+    "javascript": """// Pivot-таблица: плоские продажи превращаются в матрицу «регион × квартал»
+// с итогами — формат для Excel-выгрузок и аналитических дашбордов.
+async function run(args, state) {
+  const rows = args.rows || [
+    { region: "msk", quarter: "Q1", amount: 100.0 },
+    { region: "msk", quarter: "Q2", amount: 150.0 },
+    { region: "spb", quarter: "Q1", amount: 80.0 },
+    { region: "spb", quarter: "Q2", amount: 90.0 },
+    { region: "nsk", quarter: "Q1", amount: 60.0 },
+  ];
+  const rowKey = args.row_key || "region";
+  const colKey = args.col_key || "quarter";
+  const valueKey = args.value_key || "amount";
+  const columns = [...new Set(rows.map((row) => String(row[colKey] || "")))].filter((col) => col.length > 0).sort();
+  const matrix = new Map();
+  for (const row of rows) {
+    const rk = String(row[rowKey] || "");
+    const ck = String(row[colKey] || "");
+    if (!rk || !ck) continue;
+    if (!matrix.has(rk)) {
+      const cells = {};
+      for (const col of columns) cells[col] = 0.0;
+      matrix.set(rk, { key: rk, cells, total: 0.0 });
+    }
+    const entry = matrix.get(rk);
+    const value = Number(row[valueKey]) || 0;
+    entry.cells[ck] = Math.round((entry.cells[ck] + value) * 100) / 100;
+    entry.total = Math.round((entry.total + value) * 100) / 100;
+  }
+  const resultRows = [...matrix.values()]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((entry) => ({ key: entry.key, ...entry.cells, total: entry.total }));
+  const grandTotal = Math.round(resultRows.reduce((sum, entry) => sum + entry.total, 0) * 100) / 100;
+  state.pivot_rows = resultRows.length;
+  return { columns, rows: resultRows, grand_total: grandTotal };
+}
+""",
+    "typescript": """// Pivot-таблица: плоские продажи превращаются в матрицу «регион × квартал»
+// с итогами — формат для Excel-выгрузок и аналитических дашбордов.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const rows = (args.rows as Array<Record<string, unknown>>) || [
+    { region: "msk", quarter: "Q1", amount: 100.0 },
+    { region: "msk", quarter: "Q2", amount: 150.0 },
+    { region: "spb", quarter: "Q1", amount: 80.0 },
+    { region: "spb", quarter: "Q2", amount: 90.0 },
+    { region: "nsk", quarter: "Q1", amount: 60.0 },
+  ];
+  const rowKey = (args.row_key as string) || "region";
+  const colKey = (args.col_key as string) || "quarter";
+  const valueKey = (args.value_key as string) || "amount";
+  const columns = [...new Set(rows.map((row) => String(row[colKey] || "")))].filter((col) => col.length > 0).sort();
+  const matrix = new Map<string, { key: string; cells: Record<string, number>; total: number }>();
+  for (const row of rows) {
+    const rk = String(row[rowKey] || "");
+    const ck = String(row[colKey] || "");
+    if (!rk || !ck) continue;
+    if (!matrix.has(rk)) {
+      const cells: Record<string, number> = {};
+      for (const col of columns) cells[col] = 0.0;
+      matrix.set(rk, { key: rk, cells, total: 0.0 });
+    }
+    const entry = matrix.get(rk)!;
+    const value = Number(row[valueKey]) || 0;
+    entry.cells[ck] = Math.round((entry.cells[ck] + value) * 100) / 100;
+    entry.total = Math.round((entry.total + value) * 100) / 100;
+  }
+  const resultRows = [...matrix.values()]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((entry) => ({ key: entry.key, ...entry.cells, total: entry.total }));
+  const grandTotal = Math.round(resultRows.reduce((sum, entry) => sum + entry.total, 0) * 100) / 100;
+  state.pivot_rows = resultRows.length;
+  return { columns, rows: resultRows, grand_total: grandTotal };
+}
+""",
+    "go": """package main
+
+import (
+    "math"
+    "sort"
+)
+
+// Pivot-таблица: плоские продажи превращаются в матрицу «регион × квартал» с итогами.
+func run(args map[string]any, state map[string]any) (any, error) {
+    rows, ok := args["rows"].([]any)
+    if !ok || len(rows) == 0 {
+        rows = []any{
+            map[string]any{"region": "msk", "quarter": "Q1", "amount": 100.0},
+            map[string]any{"region": "msk", "quarter": "Q2", "amount": 150.0},
+            map[string]any{"region": "spb", "quarter": "Q1", "amount": 80.0},
+            map[string]any{"region": "spb", "quarter": "Q2", "amount": 90.0},
+            map[string]any{"region": "nsk", "quarter": "Q1", "amount": 60.0},
+        }
+    }
+    rowKey, _ := args["row_key"].(string)
+    if rowKey == "" {
+        rowKey = "region"
+    }
+    colKey, _ := args["col_key"].(string)
+    if colKey == "" {
+        colKey = "quarter"
+    }
+    valueKey, _ := args["value_key"].(string)
+    if valueKey == "" {
+        valueKey = "amount"
+    }
+    colSet := map[string]bool{}
+    for _, raw := range rows {
+        if row, ok := raw.(map[string]any); ok {
+            if col, _ := row[colKey].(string); col != "" {
+                colSet[col] = true
+            }
+        }
+    }
+    columns := []string{}
+    for col := range colSet {
+        columns = append(columns, col)
+    }
+    sort.Strings(columns)
+    matrix := map[string]map[string]any{}
+    keyOrder := []string{}
+    for _, raw := range rows {
+        row, _ := raw.(map[string]any)
+        if row == nil {
+            continue
+        }
+        rk, _ := row[rowKey].(string)
+        ck, _ := row[colKey].(string)
+        if rk == "" || ck == "" {
+            continue
+        }
+        entry, exists := matrix[rk]
+        if !exists {
+            cells := map[string]float64{}
+            for _, col := range columns {
+                cells[col] = 0.0
+            }
+            entry = map[string]any{"key": rk, "cells": cells, "total": 0.0}
+            matrix[rk] = entry
+            keyOrder = append(keyOrder, rk)
+        }
+        value, _ := row[valueKey].(float64)
+        cells := entry["cells"].(map[string]float64)
+        cells[ck] = math.Round((cells[ck]+value)*100) / 100
+        entry["total"] = math.Round((entry["total"].(float64)+value)*100) / 100
+    }
+    sort.Strings(keyOrder)
+    resultRows := []any{}
+    grandTotal := 0.0
+    for _, rk := range keyOrder {
+        entry := matrix[rk]
+        out := map[string]any{"key": rk, "total": entry["total"]}
+        for col, val := range entry["cells"].(map[string]float64) {
+            out[col] = val
+        }
+        grandTotal = math.Round((grandTotal+entry["total"].(float64))*100) / 100
+        resultRows = append(resultRows, out)
+    }
+    state["pivot_rows"] = len(resultRows)
+    return map[string]any{
+        "columns":     columns,
+        "rows":        resultRows,
+        "grand_total": grandTotal,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Pivot-таблица: плоские продажи превращаются в матрицу «регион × квартал» с итогами.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    List<object?> rows;
+    if (args.TryGetValue("rows", out var raw) && raw is List<object?> typed && typed.Count > 0)
+    {
+        rows = typed;
+    }
+    else
+    {
+        rows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["region"] = "msk", ["quarter"] = "Q1", ["amount"] = 100.0 },
+            new Dictionary<string, object?> { ["region"] = "msk", ["quarter"] = "Q2", ["amount"] = 150.0 },
+            new Dictionary<string, object?> { ["region"] = "spb", ["quarter"] = "Q1", ["amount"] = 80.0 },
+            new Dictionary<string, object?> { ["region"] = "spb", ["quarter"] = "Q2", ["amount"] = 90.0 },
+            new Dictionary<string, object?> { ["region"] = "nsk", ["quarter"] = "Q1", ["amount"] = 60.0 },
+        };
+    }
+    var rowKey = args.TryGetValue("row_key", out var rk) && rk is string srk && srk.Length > 0 ? srk : "region";
+    var colKey = args.TryGetValue("col_key", out var ck) && ck is string sck && sck.Length > 0 ? sck : "quarter";
+    var valueKey = args.TryGetValue("value_key", out var vk) && vk is string svk && svk.Length > 0 ? svk : "amount";
+    var columns = rows
+        .Select(r => r is Dictionary<string, object?> row && row.TryGetValue(colKey, out var c) ? c?.ToString() ?? "" : "")
+        .Where(c => c.Length > 0)
+        .Distinct()
+        .OrderBy(c => c)
+        .ToList();
+    var matrix = new Dictionary<string, Dictionary<string, object?>>();
+    foreach (var item in rows)
+    {
+        if (item is not Dictionary<string, object?> row) continue;
+        var rk2 = row.TryGetValue(rowKey, out var rv) ? rv?.ToString() ?? "" : "";
+        var ck2 = row.TryGetValue(colKey, out var cv) ? cv?.ToString() ?? "" : "";
+        if (rk2.Length == 0 || ck2.Length == 0) continue;
+        if (!matrix.TryGetValue(rk2, out var entry))
+        {
+            entry = new Dictionary<string, object?> { ["key"] = rk2, ["total"] = 0.0 };
+            foreach (var col in columns) entry[col] = 0.0;
+            matrix[rk2] = entry;
+        }
+        var value = row.TryGetValue(valueKey, out var vv) && vv is not null ? Convert.ToDouble(vv) : 0.0;
+        entry[ck2] = Math.Round((double)entry[ck2]! + value, 2);
+        entry["total"] = Math.Round((double)entry["total"]! + value, 2);
+    }
+    var resultRows = matrix.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    var grandTotal = Math.Round(resultRows.Sum(e => (double)e["total"]!), 2);
+    state["pivot_rows"] = resultRows.Count;
+    return new Dictionary<string, object?>
+    {
+        ["columns"] = columns,
+        ["rows"] = resultRows,
+        ["grand_total"] = grandTotal,
+    };
+}
+""",
+}
+
+
+_FILES_INVENTORY_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Инвентаризация файлов компании: создание образцов, листинг видимых файлов
+# и сводка по расширениям — аудит хранилища перед миграциями и чисткой.
+async def run(args, state):
+    samples = [
+        ("inventory-report.csv", "region,total\\nmsk,100\\n"),
+        ("inventory-notes.txt", "заметки инвентаризации\\n"),
+    ]
+    created_ids = []
+    for name, text in samples:
+        created = await files.create(
+            original_name=name, content=text, content_mode="raw",
+        )
+        created_ids.append(created.get("file_id") or created.get("id"))
+    listing = await files.list(name="inventory", limit=50)
+    items = listing.get("items") or []
+    by_extension: dict[str, dict] = {}
+    total_bytes = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("original_name") or "")
+        extension = name.rsplit(".", 1)[-1].lower() if "." in name else "нет"
+        size = int(item.get("file_size") or 0)
+        bucket = by_extension.setdefault(extension, {"extension": extension, "count": 0, "bytes": 0})
+        bucket["count"] += 1
+        bucket["bytes"] += size
+        total_bytes += size
+    state["inventory_files"] = len(items)
+    return {
+        "matched": len(items),
+        "total_bytes": total_bytes,
+        "by_extension": sorted(by_extension.values(), key=lambda b: str(b["extension"])),
+        "created_ids": created_ids,
+    }
+""",
+    "javascript": """// Инвентаризация файлов компании: создание образцов, листинг видимых файлов
+// и сводка по расширениям — аудит хранилища перед миграциями и чисткой.
+async function run(args, state) {
+  const samples = [
+    ["inventory-report.csv", "region,total\\nmsk,100\\n"],
+    ["inventory-notes.txt", "заметки инвентаризации\\n"],
+  ];
+  const createdIds = [];
+  for (const [name, text] of samples) {
+    const created = await files.create({
+      original_name: name, content: text, content_mode: "raw",
+    });
+    createdIds.push(created.file_id || created.id);
+  }
+  const listing = await files.list({ name: "inventory", limit: 50 });
+  const items = listing.items || [];
+  const byExtension = new Map();
+  let totalBytes = 0;
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const name = String(item.original_name || "");
+    const extension = name.includes(".") ? name.split(".").pop().toLowerCase() : "нет";
+    const size = Number(item.file_size) || 0;
+    if (!byExtension.has(extension)) byExtension.set(extension, { extension, count: 0, bytes: 0 });
+    const bucket = byExtension.get(extension);
+    bucket.count++;
+    bucket.bytes += size;
+    totalBytes += size;
+  }
+  state.inventory_files = items.length;
+  return {
+    matched: items.length,
+    total_bytes: totalBytes,
+    by_extension: [...byExtension.values()].sort((a, b) => a.extension.localeCompare(b.extension)),
+    created_ids: createdIds,
+  };
+}
+""",
+    "typescript": """// Инвентаризация файлов компании: создание образцов, листинг видимых файлов
+// и сводка по расширениям — аудит хранилища перед миграциями и чисткой.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const samples: Array<[string, string]> = [
+    ["inventory-report.csv", "region,total\\nmsk,100\\n"],
+    ["inventory-notes.txt", "заметки инвентаризации\\n"],
+  ];
+  const createdIds: Array<string | undefined> = [];
+  for (const [name, text] of samples) {
+    const created = await files.create({
+      original_name: name, content: text, content_mode: "raw",
+    }) as { file_id?: string; id?: string };
+    createdIds.push(created.file_id || created.id);
+  }
+  const listing = await files.list({ name: "inventory", limit: 50 }) as {
+    items?: Array<{ original_name?: string; file_size?: number }>;
+  };
+  const items = listing.items || [];
+  const byExtension = new Map<string, { extension: string; count: number; bytes: number }>();
+  let totalBytes = 0;
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const name = String(item.original_name || "");
+    const extension = name.includes(".") ? (name.split(".").pop() || "").toLowerCase() : "нет";
+    const size = Number(item.file_size) || 0;
+    if (!byExtension.has(extension)) byExtension.set(extension, { extension, count: 0, bytes: 0 });
+    const bucket = byExtension.get(extension)!;
+    bucket.count++;
+    bucket.bytes += size;
+    totalBytes += size;
+  }
+  state.inventory_files = items.length;
+  return {
+    matched: items.length,
+    total_bytes: totalBytes,
+    by_extension: [...byExtension.values()].sort((a, b) => a.extension.localeCompare(b.extension)),
+    created_ids: createdIds,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "sort"
+    "strings"
+)
+
+// Инвентаризация файлов компании: создание образцов, листинг и сводка по расширениям.
+func run(args map[string]any, state map[string]any) (any, error) {
+    samples := [][2]string{
+        {"inventory-report.csv", "region,total\\nmsk,100\\n"},
+        {"inventory-notes.txt", "заметки инвентаризации\\n"},
+    }
+    createdIDs := []any{}
+    for _, sample := range samples {
+        created, err := files.Create(map[string]any{
+            "original_name": sample[0],
+            "content":       sample[1],
+            "content_mode":  "raw",
+        })
+        if err != nil {
+            return nil, err
+        }
+        if createdObj, ok := created.(map[string]any); ok {
+            id, _ := createdObj["file_id"].(string)
+            if id == "" {
+                id, _ = createdObj["id"].(string)
+            }
+            createdIDs = append(createdIDs, id)
+        }
+    }
+    listing, err := files.List(map[string]any{"name": "inventory", "limit": 50})
+    if err != nil {
+        return nil, err
+    }
+    listingObj, _ := listing.(map[string]any)
+    rawItems, _ := listingObj["items"].([]any)
+    byExtension := map[string]map[string]any{}
+    totalBytes := 0
+    for _, raw := range rawItems {
+        item, _ := raw.(map[string]any)
+        if item == nil {
+            continue
+        }
+        name, _ := item["original_name"].(string)
+        extension := "нет"
+        if idx := strings.LastIndex(name, "."); idx >= 0 {
+            extension = strings.ToLower(name[idx+1:])
+        }
+        size, _ := item["file_size"].(float64)
+        bucket, exists := byExtension[extension]
+        if !exists {
+            bucket = map[string]any{"extension": extension, "count": 0, "bytes": 0}
+            byExtension[extension] = bucket
+        }
+        bucket["count"] = bucket["count"].(int) + 1
+        bucket["bytes"] = bucket["bytes"].(int) + int(size)
+        totalBytes += int(size)
+    }
+    extensions := []string{}
+    for ext := range byExtension {
+        extensions = append(extensions, ext)
+    }
+    sort.Strings(extensions)
+    summary := []any{}
+    for _, ext := range extensions {
+        summary = append(summary, byExtension[ext])
+    }
+    state["inventory_files"] = len(rawItems)
+    return map[string]any{
+        "matched":      len(rawItems),
+        "total_bytes":  totalBytes,
+        "by_extension": summary,
+        "created_ids":  createdIDs,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Инвентаризация файлов компании: создание образцов, листинг и сводка по расширениям.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var samples = new (string Name, string Text)[]
+    {
+        ("inventory-report.csv", "region,total\\nmsk,100\\n"),
+        ("inventory-notes.txt", "заметки инвентаризации\\n"),
+    };
+    var createdIds = new List<object?>();
+    foreach (var (name, text) in samples)
+    {
+        var created = (Dictionary<string, object?>)(await files.Create(new Dictionary<string, object?>
+        {
+            ["original_name"] = name,
+            ["content"] = text,
+            ["content_mode"] = "raw",
+        }))!;
+        createdIds.Add(created.TryGetValue("file_id", out var fid) ? fid : created["id"]);
+    }
+    var listing = (Dictionary<string, object?>)(await files.List(new Dictionary<string, object?>
+    {
+        ["name"] = "inventory",
+        ["limit"] = 50,
+    }))!;
+    var items = listing.TryGetValue("items", out var rawItems) && rawItems is List<object?> list ? list : new List<object?>();
+    var byExtension = new Dictionary<string, Dictionary<string, object?>>();
+    var totalBytes = 0;
+    foreach (var raw in items)
+    {
+        if (raw is not Dictionary<string, object?> item) continue;
+        var name = item.TryGetValue("original_name", out var n) ? n?.ToString() ?? "" : "";
+        var dotIndex = name.LastIndexOf('.');
+        var extension = dotIndex >= 0 ? name.Substring(dotIndex + 1).ToLowerInvariant() : "нет";
+        var size = item.TryGetValue("file_size", out var fs) && fs is not null ? Convert.ToInt32(fs) : 0;
+        if (!byExtension.TryGetValue(extension, out var bucket))
+        {
+            bucket = new Dictionary<string, object?> { ["extension"] = extension, ["count"] = 0, ["bytes"] = 0 };
+            byExtension[extension] = bucket;
+        }
+        bucket["count"] = (int)bucket["count"]! + 1;
+        bucket["bytes"] = (int)bucket["bytes"]! + size;
+        totalBytes += size;
+    }
+    var summary = byExtension.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    state["inventory_files"] = items.Count;
+    return new Dictionary<string, object?>
+    {
+        ["matched"] = items.Count,
+        ["total_bytes"] = totalBytes,
+        ["by_extension"] = summary,
+        ["created_ids"] = createdIds,
+    };
+}
+""",
+}
+
+_DATA_DIFF_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Сравнение двух версий набора данных по ключу: добавленные, удалённые
+# и изменённые записи — синхронизация каталогов, аудит изменений,
+# дельта-выгрузки без полного сравнения «глазами».
+async def run(args, state):
+    key = args.get("key") or "sku"
+    old_rows = args.get("old_rows") or [
+        {"sku": "A-1", "price": 100.0, "stock": 5},
+        {"sku": "B-2", "price": 250.0, "stock": 0},
+        {"sku": "C-3", "price": 80.0, "stock": 12},
+    ]
+    new_rows = args.get("new_rows") or [
+        {"sku": "A-1", "price": 120.0, "stock": 5},
+        {"sku": "C-3", "price": 80.0, "stock": 12},
+        {"sku": "D-4", "price": 300.0, "stock": 3},
+    ]
+    old_by_key = {str(row.get(key) or ""): row for row in old_rows if row.get(key)}
+    new_by_key = {str(row.get(key) or ""): row for row in new_rows if row.get(key)}
+    added = sorted(key for key in new_by_key if key not in old_by_key)
+    removed = sorted(key for key in old_by_key if key not in new_by_key)
+    changed = []
+    unchanged = 0
+    for shared_key in sorted(set(old_by_key) & set(new_by_key)):
+        old_row = old_by_key[shared_key]
+        new_row = new_by_key[shared_key]
+        diff_fields = sorted(
+            field for field in set(old_row) | set(new_row) if old_row.get(field) != new_row.get(field)
+        )
+        if diff_fields:
+            changed.append({"key": shared_key, "fields": diff_fields})
+        else:
+            unchanged += 1
+    state["diff_changed"] = len(changed)
+    return {
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "unchanged": unchanged,
+        "summary": {"added": len(added), "removed": len(removed), "changed": len(changed), "unchanged": unchanged},
+    }
+""",
+    "javascript": """// Сравнение двух версий набора данных по ключу: добавленные, удалённые
+// и изменённые записи — синхронизация каталогов, аудит изменений.
+async function run(args, state) {
+  const key = args.key || "sku";
+  const oldRows = args.old_rows || [
+    { sku: "A-1", price: 100.0, stock: 5 },
+    { sku: "B-2", price: 250.0, stock: 0 },
+    { sku: "C-3", price: 80.0, stock: 12 },
+  ];
+  const newRows = args.new_rows || [
+    { sku: "A-1", price: 120.0, stock: 5 },
+    { sku: "C-3", price: 80.0, stock: 12 },
+    { sku: "D-4", price: 300.0, stock: 3 },
+  ];
+  const indexBy = (rows) => {
+    const map = new Map();
+    for (const row of rows) {
+      const k = String(row[key] || "");
+      if (k) map.set(k, row);
+    }
+    return map;
+  };
+  const oldByKey = indexBy(oldRows);
+  const newByKey = indexBy(newRows);
+  const added = [...newByKey.keys()].filter((k) => !oldByKey.has(k)).sort();
+  const removed = [...oldByKey.keys()].filter((k) => !newByKey.has(k)).sort();
+  const changed = [];
+  let unchanged = 0;
+  const shared = [...oldByKey.keys()].filter((k) => newByKey.has(k)).sort();
+  for (const sharedKey of shared) {
+    const oldRow = oldByKey.get(sharedKey);
+    const newRow = newByKey.get(sharedKey);
+    const fields = [...new Set([...Object.keys(oldRow), ...Object.keys(newRow)])]
+      .filter((field) => JSON.stringify(oldRow[field]) !== JSON.stringify(newRow[field]))
+      .sort();
+    if (fields.length > 0) {
+      changed.push({ key: sharedKey, fields });
+    } else {
+      unchanged++;
+    }
+  }
+  state.diff_changed = changed.length;
+  return {
+    added,
+    removed,
+    changed,
+    unchanged,
+    summary: { added: added.length, removed: removed.length, changed: changed.length, unchanged },
+  };
+}
+""",
+    "typescript": """// Сравнение двух версий набора данных по ключу: добавленные, удалённые
+// и изменённые записи — синхронизация каталогов, аудит изменений.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const key = (args.key as string) || "sku";
+  const oldRows = (args.old_rows as Array<Record<string, unknown>>) || [
+    { sku: "A-1", price: 100.0, stock: 5 },
+    { sku: "B-2", price: 250.0, stock: 0 },
+    { sku: "C-3", price: 80.0, stock: 12 },
+  ];
+  const newRows = (args.new_rows as Array<Record<string, unknown>>) || [
+    { sku: "A-1", price: 120.0, stock: 5 },
+    { sku: "C-3", price: 80.0, stock: 12 },
+    { sku: "D-4", price: 300.0, stock: 3 },
+  ];
+  const indexBy = (rows: Array<Record<string, unknown>>) => {
+    const map = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
+      const k = String(row[key] || "");
+      if (k) map.set(k, row);
+    }
+    return map;
+  };
+  const oldByKey = indexBy(oldRows);
+  const newByKey = indexBy(newRows);
+  const added = [...newByKey.keys()].filter((k) => !oldByKey.has(k)).sort();
+  const removed = [...oldByKey.keys()].filter((k) => !newByKey.has(k)).sort();
+  const changed: Array<{ key: string; fields: string[] }> = [];
+  let unchanged = 0;
+  const shared = [...oldByKey.keys()].filter((k) => newByKey.has(k)).sort();
+  for (const sharedKey of shared) {
+    const oldRow = oldByKey.get(sharedKey)!;
+    const newRow = newByKey.get(sharedKey)!;
+    const fields = [...new Set([...Object.keys(oldRow), ...Object.keys(newRow)])]
+      .filter((field) => JSON.stringify(oldRow[field]) !== JSON.stringify(newRow[field]))
+      .sort();
+    if (fields.length > 0) {
+      changed.push({ key: sharedKey, fields });
+    } else {
+      unchanged++;
+    }
+  }
+  state.diff_changed = changed.length;
+  return {
+    added,
+    removed,
+    changed,
+    unchanged,
+    summary: { added: added.length, removed: removed.length, changed: changed.length, unchanged },
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "fmt"
+    "sort"
+)
+
+// Сравнение двух версий набора данных по ключу — синхронизация каталогов и аудит.
+func run(args map[string]any, state map[string]any) (any, error) {
+    key, _ := args["key"].(string)
+    if key == "" {
+        key = "sku"
+    }
+    oldRows, ok := args["old_rows"].([]any)
+    if !ok || len(oldRows) == 0 {
+        oldRows = []any{
+            map[string]any{"sku": "A-1", "price": 100.0, "stock": 5.0},
+            map[string]any{"sku": "B-2", "price": 250.0, "stock": 0.0},
+            map[string]any{"sku": "C-3", "price": 80.0, "stock": 12.0},
+        }
+    }
+    newRows, ok := args["new_rows"].([]any)
+    if !ok || len(newRows) == 0 {
+        newRows = []any{
+            map[string]any{"sku": "A-1", "price": 120.0, "stock": 5.0},
+            map[string]any{"sku": "C-3", "price": 80.0, "stock": 12.0},
+            map[string]any{"sku": "D-4", "price": 300.0, "stock": 3.0},
+        }
+    }
+    indexBy := func(rows []any) map[string]map[string]any {
+        out := map[string]map[string]any{}
+        for _, raw := range rows {
+            if row, ok := raw.(map[string]any); ok {
+                if k, _ := row[key].(string); k != "" {
+                    out[k] = row
+                }
+            }
+        }
+        return out
+    }
+    oldByKey := indexBy(oldRows)
+    newByKey := indexBy(newRows)
+    added := []string{}
+    for k := range newByKey {
+        if _, exists := oldByKey[k]; !exists {
+            added = append(added, k)
+        }
+    }
+    removed := []string{}
+    for k := range oldByKey {
+        if _, exists := newByKey[k]; !exists {
+            removed = append(removed, k)
+        }
+    }
+    changed := []any{}
+    unchanged := 0
+    sharedKeys := []string{}
+    for k := range oldByKey {
+        if _, exists := newByKey[k]; exists {
+            sharedKeys = append(sharedKeys, k)
+        }
+    }
+    sort.Strings(sharedKeys)
+    for _, sharedKey := range sharedKeys {
+        oldRow := oldByKey[sharedKey]
+        newRow := newByKey[sharedKey]
+        fieldSet := map[string]bool{}
+        for field := range oldRow {
+            fieldSet[field] = true
+        }
+        for field := range newRow {
+            fieldSet[field] = true
+        }
+        fields := []string{}
+        for field := range fieldSet {
+            if fmt.Sprintf("%v", oldRow[field]) != fmt.Sprintf("%v", newRow[field]) {
+                fields = append(fields, field)
+            }
+        }
+        if len(fields) > 0 {
+            sort.Strings(fields)
+            changed = append(changed, map[string]any{"key": sharedKey, "fields": fields})
+        } else {
+            unchanged++
+        }
+    }
+    sort.Strings(added)
+    sort.Strings(removed)
+    state["diff_changed"] = len(changed)
+    return map[string]any{
+        "added":     added,
+        "removed":   removed,
+        "changed":   changed,
+        "unchanged": unchanged,
+        "summary": map[string]any{
+            "added": len(added), "removed": len(removed), "changed": len(changed), "unchanged": unchanged,
+        },
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Сравнение двух версий набора данных по ключу — синхронизация каталогов и аудит.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var key = args.TryGetValue("key", out var k) && k is string ks && ks.Length > 0 ? ks : "sku";
+    List<object?> oldRows;
+    if (args.TryGetValue("old_rows", out var ro) && ro is List<object?> to && to.Count > 0)
+    {
+        oldRows = to;
+    }
+    else
+    {
+        oldRows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["price"] = 100.0, ["stock"] = 5.0 },
+            new Dictionary<string, object?> { ["sku"] = "B-2", ["price"] = 250.0, ["stock"] = 0.0 },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["price"] = 80.0, ["stock"] = 12.0 },
+        };
+    }
+    List<object?> newRows;
+    if (args.TryGetValue("new_rows", out var rn) && rn is List<object?> tn && tn.Count > 0)
+    {
+        newRows = tn;
+    }
+    else
+    {
+        newRows = new List<object?>
+        {
+            new Dictionary<string, object?> { ["sku"] = "A-1", ["price"] = 120.0, ["stock"] = 5.0 },
+            new Dictionary<string, object?> { ["sku"] = "C-3", ["price"] = 80.0, ["stock"] = 12.0 },
+            new Dictionary<string, object?> { ["sku"] = "D-4", ["price"] = 300.0, ["stock"] = 3.0 },
+        };
+    }
+    static Dictionary<string, Dictionary<string, object?>> IndexBy(List<object?> rows, string keyField)
+    {
+        var map = new Dictionary<string, Dictionary<string, object?>>();
+        foreach (var item in rows)
+        {
+            if (item is not Dictionary<string, object?> row) continue;
+            var rowKey = row.TryGetValue(keyField, out var rv) ? rv?.ToString() ?? "" : "";
+            if (rowKey.Length > 0) map[rowKey] = row;
+        }
+        return map;
+    }
+    var oldByKey = IndexBy(oldRows, key);
+    var newByKey = IndexBy(newRows, key);
+    var added = newByKey.Keys.Where(kk => !oldByKey.ContainsKey(kk)).OrderBy(kk => kk).ToList();
+    var removed = oldByKey.Keys.Where(kk => !newByKey.ContainsKey(kk)).OrderBy(kk => kk).ToList();
+    var changed = new List<Dictionary<string, object?>>();
+    var unchanged = 0;
+    foreach (var sharedKey in oldByKey.Keys.Where(kk => newByKey.ContainsKey(kk)).OrderBy(kk => kk))
+    {
+        var oldRow = oldByKey[sharedKey];
+        var newRow = newByKey[sharedKey];
+        var fields = oldRow.Keys.Union(newRow.Keys)
+            .Where(field => (oldRow.TryGetValue(field, out var ov) ? ov?.ToString() : null) != (newRow.TryGetValue(field, out var nv) ? nv?.ToString() : null))
+            .OrderBy(field => field)
+            .ToList();
+        if (fields.Count > 0)
+        {
+            changed.Add(new Dictionary<string, object?> { ["key"] = sharedKey, ["fields"] = fields });
+        }
+        else
+        {
+            unchanged++;
+        }
+    }
+    state["diff_changed"] = changed.Count;
+    return new Dictionary<string, object?>
+    {
+        ["added"] = added,
+        ["removed"] = removed,
+        ["changed"] = changed,
+        ["unchanged"] = unchanged,
+        ["summary"] = new Dictionary<string, object?>
+        {
+            ["added"] = added.Count,
+            ["removed"] = removed.Count,
+            ["changed"] = changed.Count,
+            ["unchanged"] = unchanged,
+        },
+    };
+}
+""",
+}
+
+_LLM_CLASSIFY_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Классификация текста по фиксированному набору меток: ответ модели
+# признаётся только если он точно совпал с меткой; любой другой ответ —
+# fallback «unknown». Никогда не подсовывайте свободный текст модели в enum.
+async def run(args, state):
+    labels = args.get("labels") or ["sales", "support", "legal", "unknown"]
+    text = args.get("text") or "Здравствуйте! Хотим заказать 500 единиц товара с доставкой."
+    response = await llm.complete(
+        prompt=(
+            "Определи категорию обращения. Ответь строго одним словом из списка: "
+            + ", ".join(str(label) for label in labels)
+            + ". Текст: " + str(text)
+        ),
+        system="Ты классификатор обращений. Отвечай только меткой из списка, без пояснений.",
+    )
+    answer = str(response.get("text") or "").strip().lower()
+    normalized = [str(label).lower() for label in labels]
+    if answer in normalized:
+        label = normalized[normalized.index(answer)]
+        method = "model"
+    else:
+        label = "unknown" if "unknown" in normalized else normalized[-1]
+        method = "fallback"
+    state["classified_label"] = label
+    return {
+        "label": label,
+        "method": method,
+        "raw_answer": answer[:120],
+        "allowed_labels": normalized,
+    }
+""",
+    "javascript": """// Классификация текста по фиксированному набору меток: ответ модели
+// признаётся только при точном совпадении с меткой; иначе — fallback «unknown».
+async function run(args, state) {
+  const labels = args.labels || ["sales", "support", "legal", "unknown"];
+  const text = args.text || "Здравствуйте! Хотим заказать 500 единиц товара с доставкой.";
+  const response = await llm.complete({
+    prompt:
+      "Определи категорию обращения. Ответь строго одним словом из списка: " +
+      labels.join(", ") +
+      ". Текст: " + String(text),
+    system: "Ты классификатор обращений. Отвечай только меткой из списка, без пояснений.",
+  });
+  const answer = String(response.text || "").trim().toLowerCase();
+  const normalized = labels.map((label) => String(label).toLowerCase());
+  let label;
+  let method;
+  if (normalized.includes(answer)) {
+    label = answer;
+    method = "model";
+  } else {
+    label = normalized.includes("unknown") ? "unknown" : normalized[normalized.length - 1];
+    method = "fallback";
+  }
+  state.classified_label = label;
+  return {
+    label,
+    method,
+    raw_answer: answer.slice(0, 120),
+    allowed_labels: normalized,
+  };
+}
+""",
+    "typescript": """// Классификация текста по фиксированному набору меток: ответ модели
+// признаётся только при точном совпадении с меткой; иначе — fallback «unknown».
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const labels = (args.labels as string[]) || ["sales", "support", "legal", "unknown"];
+  const text = (args.text as string) || "Здравствуйте! Хотим заказать 500 единиц товара с доставкой.";
+  const response = await llm.complete({
+    prompt:
+      "Определи категорию обращения. Ответь строго одним словом из списка: " +
+      labels.join(", ") +
+      ". Текст: " + String(text),
+    system: "Ты классификатор обращений. Отвечай только меткой из списка, без пояснений.",
+  }) as { text?: string };
+  const answer = String(response.text || "").trim().toLowerCase();
+  const normalized = labels.map((label) => String(label).toLowerCase());
+  let label: string;
+  let method: string;
+  if (normalized.includes(answer)) {
+    label = answer;
+    method = "model";
+  } else {
+    label = normalized.includes("unknown") ? "unknown" : normalized[normalized.length - 1];
+    method = "fallback";
+  }
+  state.classified_label = label;
+  return {
+    label,
+    method,
+    raw_answer: answer.slice(0, 120),
+    allowed_labels: normalized,
+  };
+}
+""",
+    "go": """package main
+
+import (
+    "strings"
+)
+
+// Классификация текста по фиксированному набору меток — свободный текст модели
+// никогда не попадает в enum: только точное совпадение или fallback.
+func run(args map[string]any, state map[string]any) (any, error) {
+    labels := []string{"sales", "support", "legal", "unknown"}
+    if raw, ok := args["labels"].([]any); ok && len(raw) > 0 {
+        labels = []string{}
+        for _, item := range raw {
+            if s, ok := item.(string); ok {
+                labels = append(labels, s)
+            }
+        }
+    }
+    text, _ := args["text"].(string)
+    if text == "" {
+        text = "Здравствуйте! Хотим заказать 500 единиц товара с доставкой."
+    }
+    response, err := llm.Complete(map[string]any{
+        "prompt": "Определи категорию обращения. Ответь строго одним словом из списка: " +
+            strings.Join(labels, ", ") + ". Текст: " + text,
+        "system": "Ты классификатор обращений. Отвечай только меткой из списка, без пояснений.",
+    })
+    if err != nil {
+        return nil, err
+    }
+    responseObj, _ := response.(map[string]any)
+    answerRaw, _ := responseObj["text"].(string)
+    answer := strings.ToLower(strings.TrimSpace(answerRaw))
+    normalized := []string{}
+    for _, label := range labels {
+        normalized = append(normalized, strings.ToLower(label))
+    }
+    label := ""
+    method := "model"
+    for _, candidate := range normalized {
+        if candidate == answer {
+            label = candidate
+            break
+        }
+    }
+    if label == "" {
+        method = "fallback"
+        label = normalized[len(normalized)-1]
+        for _, candidate := range normalized {
+            if candidate == "unknown" {
+                label = candidate
+                break
+            }
+        }
+    }
+    runes := []rune(answer)
+    if len(runes) > 120 {
+        answer = string(runes[:120])
+    }
+    state["classified_label"] = label
+    return map[string]any{
+        "label":          label,
+        "method":         method,
+        "raw_answer":     answer,
+        "allowed_labels": normalized,
+    }, nil
+}
+""",
+    "csharp": """using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+// Классификация текста по фиксированному набору меток — свободный текст модели
+// никогда не попадает в enum: только точное совпадение или fallback.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var labels = new List<string> { "sales", "support", "legal", "unknown" };
+    if (args.TryGetValue("labels", out var rl) && rl is List<object?> tl && tl.Count > 0)
+    {
+        labels = tl.Select(item => item?.ToString() ?? "").Where(s => s.Length > 0).ToList();
+    }
+    var text = args.TryGetValue("text", out var tx) && tx is string stx && stx.Length > 0
+        ? stx
+        : "Здравствуйте! Хотим заказать 500 единиц товара с доставкой.";
+    var response = (Dictionary<string, object?>)(await llm.Complete(new Dictionary<string, object?>
+    {
+        ["prompt"] = "Определи категорию обращения. Ответь строго одним словом из списка: " +
+            string.Join(", ", labels) + ". Текст: " + text,
+        ["system"] = "Ты классификатор обращений. Отвечай только меткой из списка, без пояснений.",
+    }))!;
+    var answer = (response.TryGetValue("text", out var at) ? at?.ToString() ?? "" : "").Trim().ToLowerInvariant();
+    var normalized = labels.Select(l => l.ToLowerInvariant()).ToList();
+    string label;
+    string method;
+    if (normalized.Contains(answer))
+    {
+        label = answer;
+        method = "model";
+    }
+    else
+    {
+        label = normalized.Contains("unknown") ? "unknown" : normalized[normalized.Count - 1];
+        method = "fallback";
+    }
+    state["classified_label"] = label;
+    return new Dictionary<string, object?>
+    {
+        ["label"] = label,
+        ["method"] = method,
+        ["raw_answer"] = answer.Length > 120 ? answer.Substring(0, 120) : answer,
+        ["allowed_labels"] = normalized,
+    };
+}
+""",
+}
+
+
 def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     """Curated-примеры библиотеки «Примеры»: проверены живым исполнением на всех языках."""
     return [
@@ -6545,6 +8059,175 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
                         "type": "integer",
                         "title": "Перекрытие",
                         "description": "Перекрытие соседних чанков, по умолчанию 30.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-files-template-fill",
+            name="Документ из шаблона",
+            description=(
+                "Генерация документа из файла-шаблона: плейсхолдеры заменяются "
+                "значениями через files.edit — договоры, письма, отчёты из flow."
+            ),
+            code=_FILES_TEMPLATE_FILL_CODE[language],
+            category="files",
+            node_type="code",
+            tags=["files", "template", "edit", "document", "generation"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "template": {
+                        "type": "string",
+                        "title": "Шаблон",
+                        "description": "Текст с плейсхолдерами {{key}}; без входа демо-уведомление.",
+                    },
+                    "values": {
+                        "type": "object",
+                        "title": "Значения",
+                        "description": "Словарь подстановок {key: value}; без входа демо-набор.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-time-buckets",
+            name="События по календарным дням",
+            description=(
+                "Группировка событий по дням через вырезание ISO-даты из строки — "
+                "без сюрпризов таймзон, когда нужен именно день UTC."
+            ),
+            code=_DATA_TIME_BUCKETS_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "time", "aggregation", "analytics", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "events": {
+                        "type": "array",
+                        "title": "События",
+                        "description": "Список {ts, amount}; без входа демо-набор на 3 дня.",
+                    }
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-data-pivot-table",
+            name="Pivot-таблица с итогами",
+            description=(
+                "Плоские строки превращаются в матрицу «строка × колонка» с итогами — "
+                "формат для Excel-выгрузок и аналитических дашбордов."
+            ),
+            code=_DATA_PIVOT_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "pivot", "analytics", "report", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "title": "Строки",
+                        "description": "Список {region, quarter, amount}; без входа демо-продажи.",
+                    },
+                    "row_key": {
+                        "type": "string",
+                        "title": "Ключ строк",
+                        "description": "Поле строк матрицы, по умолчанию region.",
+                    },
+                    "col_key": {
+                        "type": "string",
+                        "title": "Ключ колонок",
+                        "description": "Поле колонок матрицы, по умолчанию quarter.",
+                    },
+                    "value_key": {
+                        "type": "string",
+                        "title": "Поле значения",
+                        "description": "Суммируемое поле, по умолчанию amount.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-files-list-inventory",
+            name="Инвентаризация файлов",
+            description=(
+                "Аудит хранилища: листинг видимых файлов компании и сводка "
+                "по расширениям — перед миграциями и чисткой."
+            ),
+            code=_FILES_INVENTORY_CODE[language],
+            category="files",
+            node_type="code",
+            tags=["files", "list", "audit", "inventory", "report"],
+            language=language,
+            parameters_schema={"type": "object", "properties": {}, "required": []},
+        ),
+        CodeTemplate(
+            id=f"{language}-data-diff-compare",
+            name="Дельта двух наборов данных",
+            description=(
+                "Сравнение версий по ключу: добавленные, удалённые и изменённые "
+                "записи с полями — синхронизация каталогов и аудит."
+            ),
+            code=_DATA_DIFF_CODE[language],
+            category="data",
+            node_type="code",
+            tags=["data", "diff", "sync", "audit", "etl"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "old_rows": {
+                        "type": "array",
+                        "title": "Старая версия",
+                        "description": "Строки прежнего набора; без входа демо-каталог.",
+                    },
+                    "new_rows": {
+                        "type": "array",
+                        "title": "Новая версия",
+                        "description": "Строки нового набора; без входа демо-каталог.",
+                    },
+                    "key": {
+                        "type": "string",
+                        "title": "Ключ",
+                        "description": "Поле-ключ сравнения, по умолчанию sku.",
+                    },
+                },
+                "required": [],
+            },
+        ),
+        CodeTemplate(
+            id=f"{language}-llm-classify",
+            name="Классификация с fallback",
+            description=(
+                "Классификация по фиксированным меткам: свободный текст модели "
+                "никогда не попадает в enum — точное совпадение или unknown."
+            ),
+            code=_LLM_CLASSIFY_CODE[language],
+            category="llm",
+            node_type="code",
+            tags=["llm", "classification", "fallback", "enum", "validation"],
+            language=language,
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "title": "Текст обращения",
+                        "description": "Что классифицировать; без входа демо-обращение.",
+                    },
+                    "labels": {
+                        "type": "array",
+                        "title": "Метки",
+                        "description": "Разрешённые метки; без входа sales/support/legal/unknown.",
                     },
                 },
                 "required": [],

@@ -1061,3 +1061,191 @@ async def test_text_chunk_overlap_example_executes(
     assert isinstance(total_chars, int) and total_chars > 120, (
         f"{language}: total_chars длиннее одного чанка — {str(output_state)[:300]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_files_template_fill_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Template-fill: 3 плейсхолдера заменены, в тексте не осталось «{{», имя подставлено."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "files-template-fill"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    replacements = output_state.get("replacements")
+    assert isinstance(replacements, int) and replacements == 3, (
+        f"{language}: ожидались 3 замены — {str(output_state)[:400]}"
+    )
+    left = output_state.get("placeholders_left")
+    assert left == 0, (
+        f"{language}: плейсхолдеры остались ({left}) — {str(output_state)[:300]}"
+    )
+    final_text = output_state.get("final_text")
+    assert isinstance(final_text, str) and "Анна Смирнова" in final_text, (
+        f"{language}: имя не подставлено — {str(final_text)[:300]}"
+    )
+    assert "12 400" in final_text and "{{" not in final_text, (
+        f"{language}: текст не наполнен — {str(final_text)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_time_buckets_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Time-buckets: 5 событий сворачиваются в 3 дня, 01 число — 350 за 2 события."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-time-buckets"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    assert output_state.get("days_count") == 3, (
+        f"{language}: ожидались 3 дня — {str(output_state)[:400]}"
+    )
+    days = output_state.get("days")
+    assert isinstance(days, list) and len(days) == 3, (
+        f"{language}: days не список из 3 — {str(days)[:300]}"
+    )
+    first = require_json_object(days[0], "days[0]")
+    assert first.get("date") == "2024-06-01", (
+        f"{language}: первый день 2024-06-01 — {str(first)[:200]}"
+    )
+    assert first.get("count") == 2 and abs(float(first.get("total") or 0) - 350.0) < 0.01, (
+        f"{language}: 01 число — 2 события на 350 — {str(first)[:200]}"
+    )
+    assert output_state.get("skipped") == 0, (
+        f"{language}: события не должны быть пропущены — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_pivot_table_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Pivot: 3 региона × 2 квартала, msk total 250, grand_total 480."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-pivot-table"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    columns = output_state.get("columns")
+    assert isinstance(columns, list) and list(columns) == ["Q1", "Q2"], (
+        f"{language}: колонки [Q1, Q2] — {str(columns)[:200]}"
+    )
+    rows = output_state.get("rows")
+    assert isinstance(rows, list) and len(rows) == 3, (
+        f"{language}: ожидались 3 строки матрицы — {str(rows)[:300]}"
+    )
+    msk = next((require_json_object(row, "row") for row in rows if require_json_object(row, "row").get("key") == "msk"), None)
+    assert msk is not None, f"{language}: нет строки msk — {str(rows)[:300]}"
+    assert abs(float(msk.get("Q1") or 0) - 100.0) < 0.01 and abs(float(msk.get("total") or 0) - 250.0) < 0.01, (
+        f"{language}: msk Q1=100 total=250 — {str(msk)[:200]}"
+    )
+    assert abs(float(output_state.get("grand_total") or 0) - 480.0) < 0.01, (
+        f"{language}: grand_total 480 — {str(output_state)[:300]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_files_list_inventory_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Inventory: минимум 2 созданных файла найдены, сводка содержит csv и txt."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "files-list-inventory"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    matched = output_state.get("matched")
+    assert isinstance(matched, int) and matched >= 2, (
+        f"{language}: ожидались минимум 2 файла — {str(output_state)[:400]}"
+    )
+    by_ext = output_state.get("by_extension")
+    assert isinstance(by_ext, list) and len(by_ext) >= 2, (
+        f"{language}: by_extension минимум из 2 — {str(by_ext)[:300]}"
+    )
+    extensions = {require_json_object(bucket, "bucket").get("extension") for bucket in by_ext}
+    assert "csv" in extensions and "txt" in extensions, (
+        f"{language}: расширения csv/txt — {str(extensions)[:200]}"
+    )
+    total = output_state.get("total_bytes")
+    assert isinstance(total, int) and total > 0, (
+        f"{language}: total_bytes положительный — {str(output_state)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_data_diff_compare_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Diff: D-4 добавлен, B-2 удалён, A-1 изменён в поле price, C-3 без изменений."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "data-diff-compare"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    summary = output_state.get("summary")
+    assert isinstance(summary, dict), f"{language}: нет summary — {str(output_state)[:300]}"
+    assert summary.get("added") == 1 and summary.get("removed") == 1, (
+        f"{language}: added=1 removed=1 — {str(summary)[:200]}"
+    )
+    assert summary.get("changed") == 1 and summary.get("unchanged") == 1, (
+        f"{language}: changed=1 unchanged=1 — {str(summary)[:200]}"
+    )
+    added = output_state.get("added")
+    removed = output_state.get("removed")
+    assert isinstance(added, list) and "D-4" in [str(item) for item in added], (
+        f"{language}: D-4 добавлен — {str(added)[:200]}"
+    )
+    assert isinstance(removed, list) and "B-2" in [str(item) for item in removed], (
+        f"{language}: B-2 удалён — {str(removed)[:200]}"
+    )
+    changed = output_state.get("changed")
+    assert isinstance(changed, list) and len(changed) == 1, (
+        f"{language}: одна изменённая запись — {str(changed)[:200]}"
+    )
+    entry = require_json_object(changed[0], "changed[0]")
+    assert entry.get("key") == "A-1" and "price" in [str(f) for f in (entry.get("fields") or [])], (
+        f"{language}: A-1 изменён в price — {str(entry)[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_llm_classify_example_executes(
+    flows_client_http: AsyncClient,
+    auth_headers_system: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> None:
+    """Classify: MockLLM отвечает не-меткой — срабатывает fallback в unknown."""
+    template = await _fetch_template(
+        flows_client_http, auth_headers_system, language, "llm-classify"
+    )
+    output_state = await _execute_example(flows_client_http, auth_headers_system, template)
+    label = output_state.get("label")
+    assert isinstance(label, str) and label in {"sales", "support", "legal", "unknown"}, (
+        f"{language}: метка из разрешённого набора — {str(output_state)[:400]}"
+    )
+    method = output_state.get("method")
+    assert method in {"model", "fallback"}, (
+        f"{language}: метод model/fallback — {str(output_state)[:300]}"
+    )
+    # MockLLM отвечает «Mock LLM ответ» — не метка: fallback обязан сработать
+    assert method == "fallback" and label == "unknown", (
+        f"{language}: на не-метке MockLLM fallback в unknown — {str(output_state)[:300]}"
+    )
+    allowed = output_state.get("allowed_labels")
+    assert isinstance(allowed, list) and "unknown" in [str(item) for item in allowed], (
+        f"{language}: allowed_labels содержит unknown — {str(allowed)[:200]}"
+    )
