@@ -154,9 +154,24 @@ async def get_install_sh() -> Response:
     ненотаризованный бинарь; curl quarantine не ставит, это канонический путь
     установки CLI-инструментов (rustup, deno, uv устроены так же).
     """
-    path = Path("/app/install.sh")
+    return _serve_installer("install.sh")
+
+
+@public_router.get("/install.ps1")
+async def get_install_ps1() -> Response:
+    """Windows-установщик Linnex Agent: `irm https://linnex.io/install.ps1 | iex`.
+
+    Браузер ставит Mark-of-the-Web и SmartScreen пугает пользователя любым
+    бинарём без EV-подписи; Invoke-RestMethod MOTW не ставит — канонический
+    путь scoop/chocolatey. Бинарь тот же, байт в байт.
+    """
+    return _serve_installer("install.ps1")
+
+
+def _serve_installer(name: str) -> Response:
+    path = Path(f"/app/{name}")
     if not path.exists():
-        path = Path(__file__).resolve().parents[3] / "install.sh"
+        path = Path(__file__).resolve().parents[3] / name
     return Response(content=path.read_bytes(), media_type="text/plain; charset=utf-8")
 
 

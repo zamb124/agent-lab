@@ -120,6 +120,56 @@ jobs:
         working-directory: desktop
         run: cargo build --release -p linnex-agent --target ${{ matrix.target }}
 
+      - name: Sign + notarize macOS binary
+        # Активируется секретами репозитория: MACOS_CERTIFICATE_P12 (base64 p12),
+        # MACOS_CERTIFICATE_PASSWORD, NOTARY_KEY_ID/NOTARY_ISSUER/NOTARY_KEY_P8
+        # (App Store Connect API key). Без секретов — пропуск: бинарь остаётся
+        # adhoc, а каноническим путём установки остаётся install.sh.
+        if: contains(matrix.target, 'apple-darwin')
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_CERTIFICATE_P12:-}" ]; then
+            echo "::warning::секреты подписи macOS не настроены — пропуск (install.sh остаётся каноническим путём)"
+            exit 0
+          fi
+          BIN="target/${{ matrix.target }}/release/linnex-agent"
+
+          KEYCHAIN="linnex-sign-$RUNNER_OS-$RANDOM.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > cert.p12
+          security import cert.p12 -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+          echo "подписываю: $IDENTITY"
+          codesign --sign "$IDENTITY" --timestamp --options runtime --force "$BIN"
+          codesign --verify --verbose=2 "$BIN"
+          rm cert.p12
+
+          if [ -n "${APPLE_ID_PASSWORD:-}" ]; then
+            # notarytool принимает zip/dmg/pkg — голый бинарь заворачиваем в zip,
+            # билет привязывается к cdhash бинаря внутри.
+            ditto -c -k --keepParent "$BIN" notarize.zip
+            xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            rm notarize.zip
+            echo "нотаризация пройдена — Gatekeeper пропустит бинарь при любом способе скачивания"
+          else
+            echo "::warning::APPLE_ID_PASSWORD не настроен — бинарь подписан, но не нотаризован"
+          fi
+          security delete-keychain "$KEYCHAIN" || true
+
       - name: Package unix (tar.gz + sha256)
         if: matrix.ext == 'tar.gz'
         shell: bash
