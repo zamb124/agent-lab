@@ -176,6 +176,88 @@ jobs:
           fi
           security delete-keychain "$KEYCHAIN" || true
 
+      - name: Build + sign + notarize macOS installer (.pkg)
+        # .pkg — единственный путь, где двойной клик по скачанному из браузера
+        # открывается чисто: голые CLI-бинари LaunchServices/Gatekeeper не ассессит
+        # в принципе (эталонный deno получает тот же диалог «в корзину» — проверено
+        # опытом), поэтому tar.gz + install.sh остаются терминальным путём, а pkg —
+        # графическим. Секреты: MACOS_INSTALLER_CERTIFICATE_P12/_PASSWORD
+        # (Developer ID Installer) плюс те же нотаризационные APPLE_*.
+        # Без нотаризации pkg не выкладывается вовсе: битое окно хуже отсутствия.
+        if: contains(matrix.target, 'apple-darwin')
+        env:
+          MACOS_INSTALLER_CERTIFICATE_P12: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_P12 }}
+          MACOS_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_INSTALLER_CERTIFICATE_P12:-}" ]; then
+            echo "::warning::нет MACOS_INSTALLER_CERTIFICATE_P12 — пропуск pkg"
+            exit 0
+          fi
+          BIN="target/${{ matrix.target }}/release/linnex-agent"
+          VERSION="${GITHUB_REF_NAME#agent-v}"
+          PKGNAME="linnex-agent-${{ matrix.target }}.pkg"
+
+          KEYCHAIN="linnex-installer-$RANDOM.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$MACOS_INSTALLER_CERTIFICATE_P12" | base64 --decode > installer-cert.p12
+          security import installer-cert.p12 -k "$KEYCHAIN" -P "$MACOS_INSTALLER_CERTIFICATE_PASSWORD" -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
+          rm installer-cert.p12
+          IDENTITY=$(security find-identity -v "$KEYCHAIN" | grep "Developer ID Installer" | head -1 | sed -E 's/.*"(.*)"/\1/')
+          echo "installer identity: $IDENTITY"
+
+          rm -rf pkgroot pkgscripts
+          mkdir -p pkgroot/usr/local/bin pkgscripts
+          cp "$BIN" pkgroot/usr/local/bin/linnex-agent
+          chmod 755 pkgroot/usr/local/bin/linnex-agent
+          # postinstall собирается printf-построчно: heredoc внутри yaml-отступа
+          # ломает и shebang (ведущие пробелы), и терминатор.
+          printf '%s\n' \
+            '#!/bin/bash' \
+            '# Регистрирует Linnex Agent в IDE от имени вошедшего пользователя:' \
+            '# installer исполняет скрипты от root, регистрация пишет в домашние' \
+            '# конфиги IDE. Без консольного пользователя — пропуск, пользователь' \
+            '# добирает `linnex-agent install` вручную.' \
+            'CONSOLE_USER=$(stat -f%Su /dev/console 2>/dev/null)' \
+            'if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "_mbsetupuser" ]; then' \
+            '  su "$CONSOLE_USER" -c "/usr/local/bin/linnex-agent install" >/dev/null 2>&1 || true' \
+            'fi' \
+            'exit 0' \
+            > pkgscripts/postinstall
+          chmod 755 pkgscripts/postinstall
+
+          pkgbuild --root pkgroot --scripts pkgscripts --identifier io.linnex.agent --version "$VERSION" --install-location / unsigned.pkg
+          productsign --sign "$IDENTITY" unsigned.pkg "$PKGNAME"
+          pkgutil --check-signature "$PKGNAME"
+
+          STAPLED=0
+          if [ -n "${APPLE_ID_PASSWORD:-}" ]; then
+            if xcrun notarytool submit "$PKGNAME" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
+              xcrun stapler staple "$PKGNAME" && STAPLED=1
+            else
+              echo "::warning::нотаризация pkg не прошла — pkg не выкладывается"
+            fi
+          fi
+          if [ "$STAPLED" = "1" ]; then
+            mkdir -p dist
+            cp "$PKGNAME" "dist/$PKGNAME"
+            (cd dist && shasum -a 256 "$PKGNAME" > "$PKGNAME.sha256")
+            echo "pkg нотаризован и stapled — двойной клик открывается чисто"
+          else
+            echo "::warning::pkg без билета нотаризации — пропускаем выкладку"
+          fi
+          security delete-keychain "$KEYCHAIN" || true
+
       - name: Package unix (tar.gz + sha256)
         if: matrix.ext == 'tar.gz'
         shell: bash
