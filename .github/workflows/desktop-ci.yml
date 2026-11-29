@@ -307,7 +307,9 @@ jobs:
     # секретами, что и CLI. dmga можно staple-ить — офлайн-проверка Gatekeeper.
     name: desktop app (macOS aarch64)
     if: startsWith(github.ref, 'refs/tags/agent-v')
-    runs-on: macos-14
+    # macos-latest: на macos-14 джоба трижды подряд отменялась до старта (0 шагов) —
+    # раннер не провижинился; на macos-latest cargo test провижинится стабильно.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
