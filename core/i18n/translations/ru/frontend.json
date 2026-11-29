@@ -2,7 +2,7 @@
   "routes": {
     "landing": "Главная",
     "search": "Поиск",
-    "product-agents": "Агенты",
+    "product-agents": "AI Studio",
     "product-crm": "NetWorkle",
     "product-sync": "Sync",
     "product-documents": "Документы",
@@ -39,7 +39,8 @@
     "product-wiki": "Wiki",
     "product-shop": "Shop",
     "product-worktracker": "Задачи",
-    "product-stock": "Склад"
+    "product-stock": "Склад",
+    "product-linnex-agent": "Linnex Agent"
   },
   "bottom_nav": {
     "dashboard": "Панель",

@@ -199,6 +199,7 @@ import '../pages/search-page.js';
 import '../pages/products/product-worktracker-page.js';
 import '../pages/products/product-stock-page.js';
 import '../pages/products/product-agents-page.js';
+import '../pages/products/product-linnex-agent-page.js';
 import '../pages/products/product-crm-page.js';
 import '../pages/products/product-sync-page.js';
 import '../pages/products/product-documents-page.js';
@@ -243,6 +244,7 @@ const FRONTEND_ROUTES = [
     { key: 'search',                  path: 'search',                   parent: 'landing',     titleKey: 'routes.search' },
     { key: 'product-worktracker',     path: 'products/worktracker',     parent: 'landing',     titleKey: 'routes.product-worktracker', ownsDocumentMeta: true },
     { key: 'product-stock',           path: 'products/stock',           parent: 'landing',     titleKey: 'routes.product-stock',     ownsDocumentMeta: true },
+    { key: 'product-linnex-agent',    path: 'products/linnex-agent',    parent: 'landing',     titleKey: 'routes.product-linnex-agent', ownsDocumentMeta: true },
     { key: 'product-agents',          path: 'products/agents',          parent: 'landing',     titleKey: 'routes.product-agents',    ownsDocumentMeta: true },
     { key: 'product-crm',             path: 'products/crm',             parent: 'landing',     titleKey: 'routes.product-crm',       ownsDocumentMeta: true },
     { key: 'product-sync',            path: 'products/sync',            parent: 'landing',     titleKey: 'routes.product-sync',      ownsDocumentMeta: true },
@@ -291,7 +293,7 @@ function _seoBaseUrlPrefix(): string {
 const PUBLIC_ROUTE_KEYS = new Set([
     'landing',
     'search',
-    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
+    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
@@ -302,7 +304,7 @@ const PUBLIC_ROUTE_KEYS = new Set([
 const LANDING_ROUTE_KEYS = new Set([
     'landing',
     'search',
-    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
+    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
@@ -332,7 +334,7 @@ const FRONTEND_BOTTOM_NAV_ITEMS = [
 const FRONTEND_BOTTOM_NAV_HIDE_ON_ROUTES = [
     'landing',
     'search',
-    'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
+    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',

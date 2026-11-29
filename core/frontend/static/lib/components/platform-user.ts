@@ -240,7 +240,7 @@ export class PlatformUser extends PlatformElement {
 
     _openAgentDownload(): void {
         this._closeMenu();
-        window.location.href = '/products/agents';
+        window.location.href = '/products/linnex-agent';
     }
 
     _openServicesHub(e: Event): void {

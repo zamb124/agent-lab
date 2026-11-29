@@ -12,6 +12,7 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 
 const INTERNAL_HREF_TO_ROUTE = Object.freeze({
     '/': 'landing',
+    '/products/linnex-agent': 'product-linnex-agent',
     '/products/worktracker': 'product-worktracker',
     '/products/stock':      'product-stock',
     '/products/agents':    'product-agents',
@@ -909,6 +910,15 @@ export class LandingHeader extends PlatformElement {
                             <platform-icon name="arrow-down" size="12"></platform-icon>
                         </button>
                         <div class="nav-dropdown-menu" @pointermove=${this._onDropdownPointerMove}>
+                            <a href="/products/linnex-agent" class="nav-dropdown-item" @click=${this._handleNavClick}>
+                                <div class="nav-dropdown-item-icon">
+                                    <img src="/static/core/assets/service_logos/linnex_agent_logo.svg" alt=${h('product_linnex_agent_title')} />
+                                </div>
+                                <div class="nav-dropdown-item-content">
+                                    <span class="nav-dropdown-item-title">${h('product_linnex_agent_title')}</span>
+                                    <span class="nav-dropdown-item-desc">${h('product_linnex_agent_desc')}</span>
+                                </div>
+                            </a>
                             <a href="/products/agents" class="nav-dropdown-item" @click=${this._handleNavClick}>
                                 <div class="nav-dropdown-item-icon">
                                     <img src="/static/core/assets/service_logos/agents_logo.svg" alt=${h('product_agents_title')} />
@@ -1050,6 +1060,12 @@ export class LandingHeader extends PlatformElement {
                 
                 <div class="mobile-products-group">
                     <span class="mobile-products-title">${h('solutions')}</span>
+                    <a href="/products/linnex-agent" class="mobile-product-link" @click=${this._handleNavClick}>
+                        <div class="mobile-product-icon">
+                            <img src="/static/core/assets/service_logos/linnex_agent_logo.svg" alt=${h('product_linnex_agent_title')} />
+                        </div>
+                        ${h('product_linnex_agent_title')}
+                    </a>
                     <a href="/products/agents" class="mobile-product-link" @click=${this._handleNavClick}>
                         <div class="mobile-product-icon">
                             <img src="/static/core/assets/service_logos/agents_logo.svg" alt=${h('product_agents_title')} />

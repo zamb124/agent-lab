@@ -12,6 +12,8 @@
     "builder": "Конструктор",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "Конструктор AI-агентов",
+    "product_linnex_agent_title": "Linnex Agent",
+    "product_linnex_agent_desc": "Агент программирования в вашей IDE",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Умная записная книжка",
     "product_sync_title": "Sync",
@@ -219,6 +221,7 @@
   },
   "advantages": {
     "title": "Обеспечим впечатляющие результаты вашему бизнесу",
+    "badge_linnex_agent": "Linnex Agent — агент программирования в IDE",
     "badge_agents": "AI Studio — конструктор агентов без кода",
     "badge_crm": "NetWorkle — граф связей вашего бизнеса",
     "badge_sync": "Sync — чат и видеозвонки для команды",

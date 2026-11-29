@@ -248,6 +248,10 @@ export class LandingAdvantages extends PlatformElement {
                 </h2>
                 
                 <div class="advantages-grid">
+                    <a href="/products/linnex-agent" class="advantage-badge advantage-link">
+                        ${t('advantages.badge_linnex_agent')}
+                    </a>
+                    
                     <a href="/products/agents" class="advantage-badge advantage-link">
                         ${t('advantages.badge_agents')}
                     </a>

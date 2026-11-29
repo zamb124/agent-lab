@@ -2,7 +2,7 @@
   "routes": {
     "landing": "Home",
     "search": "Search",
-    "product-agents": "Agents",
+    "product-agents": "AI Studio",
     "product-crm": "NetWorkle",
     "product-sync": "Sync",
     "product-documents": "Documents",
@@ -39,7 +39,8 @@
     "product-wiki": "Wiki",
     "product-shop": "Shop",
     "product-worktracker": "Tasks",
-    "product-stock": "Stock"
+    "product-stock": "Stock",
+    "product-linnex-agent": "Linnex Agent"
   },
   "bottom_nav": {
     "dashboard": "Dashboard",

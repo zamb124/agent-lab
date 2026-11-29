@@ -12,6 +12,8 @@
     "builder": "Agent Builder",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "AI agent builder",
+    "product_linnex_agent_title": "Linnex Agent",
+    "product_linnex_agent_desc": "Coding agent in your IDE",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Smart contact notebook",
     "product_sync_title": "Sync",
@@ -219,6 +221,7 @@
   },
   "advantages": {
     "title": "We deliver impressive results for your business",
+    "badge_linnex_agent": "Linnex Agent — coding agent in your IDE",
     "badge_agents": "AI Studio — no-code agent builder",
     "badge_crm": "NetWorkle — your business relationship graph",
     "badge_sync": "Sync — team chat and video calls",

@@ -61,6 +61,10 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         ("software_app", "breadcrumb"), route_key="product-stock",
     ),
     PublicPage(
+        "products/linnex-agent", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-linnex-agent",
+    ),
+    PublicPage(
         "products/agents", "product", "0.90", "weekly", True,
         ("software_app", "breadcrumb"), route_key="product-agents",
     ),
@@ -126,6 +130,7 @@ PUBLIC_PRODUCT_KEYS: tuple[str, ...] = tuple(
 class ProductKey(StrEnum):
     """Ключи публичных продуктов платформы — pydantic-контракт и OpenAPI-enum."""
 
+    LINNEX_AGENT = "linnex-agent"
     AGENTS = "agents"
     CRM = "crm"
     SYNC = "sync"
