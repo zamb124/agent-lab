@@ -195,10 +195,29 @@ jobs:
           "$hash  $pkg.zip" | Out-File -FilePath "dist/$pkg.zip.sha256" -Encoding ascii
 
       - name: Upload to GitHub Release
+        # draft: релиз не становится latest, пока все 6 ног матрицы не доложат
+        # ассеты — иначе releases/latest/download/* отдаёт 404 в окне сборки,
+        # а install.sh ходит именно туда. Публикует release-publish после матрицы.
         uses: softprops/action-gh-release@v2
         with:
           files: desktop/dist/*
           fail_on_unmatched_files: true
+          draft: true
+
+  release-publish:
+    # Снимает draft после успеха всех ног матрицы: окно, когда latest указывает
+    # на недособранный релиз и скачивания 404, закрыто полностью.
+    name: publish release
+    if: startsWith(github.ref, 'refs/tags/agent-v')
+    needs: release-cli
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release
+        run: gh release edit "${{ github.ref_name }}" --draft=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   backend-contract:
     name: backend client-tools contract (ubuntu)
