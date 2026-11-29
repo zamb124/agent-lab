@@ -41,7 +41,18 @@
         "local_delete",
         "local_shell",
         "local_upload_file",
-        "local_download_file"
+        "local_download_file",
+        "work_item_create",
+        "work_item_list_mine",
+        "rag_search",
+        "rag_add_text",
+        "documents_find",
+        "documents_read",
+        "documents_create_empty",
+        "documents_append_text",
+        "web_search",
+        "wiki_search",
+        "wiki_get_markdown"
       ],
       "exception_as_response": true,
       "agent_skills": [
