@@ -25,6 +25,7 @@ from apps.flows.src.code_templates import (
     CATEGORY_META,
     category_meta,
     curated_example_templates,
+    platform_tool_category,
     starter_templates,
 )
 from apps.flows.src.durable_execution import (
@@ -299,7 +300,7 @@ def _platform_tool_templates(
                 name=tool.name,
                 description=tool.description,
                 code=_tool_call_code(language, tool_id, parameters_schema),
-                category="platform_tools",
+                category=platform_tool_category(tool_id),
                 node_type="code",
                 tags=["tool", *tags],
                 language=language,

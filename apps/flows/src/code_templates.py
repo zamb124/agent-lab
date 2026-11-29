@@ -175,6 +175,30 @@ CATEGORY_META: dict[str, JsonObject] = {
         "title": "Вызов capability",
         "description": "Обращение к платформенным capability из isolated code runner.",
     },
+    "wiki": {
+        "title": "Wiki и знания",
+        "description": "Страницы wiki: дерево знаний компании, markdown-контент, поиск.",
+    },
+    "documents": {
+        "title": "Документы",
+        "description": "Офисные документы и электронные таблицы: ячейки, текст, структура.",
+    },
+    "crm": {
+        "title": "CRM",
+        "description": "Сущности и связи CRM: контакты, сделки, активности, анализ заметок.",
+    },
+    "worktracker": {
+        "title": "Задачи и трекер",
+        "description": "WorkItem — задачи платформы: создание, назначение, статусы, очереди.",
+    },
+    "mail": {
+        "title": "Почта",
+        "description": "Почтовые ящики и сообщения: чтение входящих, отправка писем.",
+    },
+    "stock": {
+        "title": "Склад и WMS",
+        "description": "Складской учёт: остатки, товары, движения, документы склада.",
+    },
     "platform_tools": {
         "title": "Платформенные tools",
         "description": "Вызовы builtin tools платформы из кода ноды.",
@@ -188,6 +212,41 @@ def category_meta(category: str) -> JsonObject:
     if meta is None:
         raise KeyError(f"code template category meta missing: {category}")
     return meta
+
+_TOOL_CATEGORY_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("wiki_", "wiki"),
+    ("documents_", "documents"),
+    ("gdocs_", "documents"),
+    ("sheets_", "documents"),
+    ("crm_", "crm"),
+    ("work_", "worktracker"),
+    ("mail_", "mail"),
+    ("stock_", "stock"),
+    ("sync_", "messaging"),
+    ("tables_", "tables"),
+    ("rag_", "rag"),
+    ("files_", "files"),
+)
+_TOOL_CATEGORY_EXACT: dict[str, str] = {
+    "create_file": "files",
+    "read_file": "files",
+}
+
+
+def platform_tool_category(tool_id: str) -> str:
+    """Доменная категория generated platform-tool примера по префиксу tool_id.
+
+    Большие namespace (wiki, crm, mail…) получают свои категории витрины,
+    domain-инструменты files/tables/sync/rag попадают в curated-категории
+    после hand-crafted примеров, остальное остаётся в platform_tools.
+    """
+    exact = _TOOL_CATEGORY_EXACT.get(tool_id)
+    if exact is not None:
+        return exact
+    for prefix, category in _TOOL_CATEGORY_PREFIXES:
+        if tool_id.startswith(prefix):
+            return category
+    return "platform_tools"
 
 
 STARTER_TEMPLATE_ID = "starter-http-json"
