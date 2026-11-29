@@ -315,7 +315,7 @@ jobs:
       matrix:
         include:
           - { name: macOS aarch64, os: macos-latest, target: aarch64-apple-darwin, suffix: macos-arm64 }
-          - { name: macOS x86_64, os: macos-13, target: x86_64-apple-darwin, suffix: macos-x64 }
+          - { name: macOS x86_64, os: macos-15-intel, target: x86_64-apple-darwin, suffix: macos-x64 }
           - { name: Windows x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, suffix: windows-x64 }
           - { name: Linux x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: linux-x64 }
     steps:
@@ -381,6 +381,17 @@ jobs:
             IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_NAME" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
             echo "подписываю: $IDENTITY"
             APPLE_SIGNING_IDENTITY="$IDENTITY" tauri build --target ${{ matrix.target }}
+            # Tauri подписывает только main-executable; встроенный CLI остаётся adhoc,
+            # а нотаризация Apple сканирует каждый Mach-O бандла и отклоняет его как Invalid.
+            # Подписываем CLI с hardened runtime и перезапечатываем бандл поверх.
+            APP=$(ls -d ../target/${{ matrix.target }}/release/bundle/macos/*.app 2>/dev/null | head -1)
+            [ -z "$APP" ] && APP=$(ls -d ../target/release/bundle/macos/*.app | head -1)
+            NESTED="$APP/Contents/Resources/linnex-agent"
+            if [ -f "$NESTED" ]; then
+              codesign --sign "$IDENTITY" --options runtime --timestamp --force "$NESTED"
+              codesign --sign "$IDENTITY" --options runtime --timestamp --force "$APP"
+              echo "вложенный CLI подписан, бандл перезапечатан"
+            fi
             security delete-keychain "$KEYCHAIN_NAME" || true
           else
             tauri build --target ${{ matrix.target }}
@@ -399,24 +410,29 @@ jobs:
           DMG=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
           [ -z "$DMG" ] && DMG=$(ls target/release/bundle/dmg/*.dmg | head -1)
           echo "нотаризую: $DMG"
-          if xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
-            STAPLED=0
-            for attempt in 1 2 3 4 5 6 7 8; do
-              xcrun stapler staple "$DMG" && STAPLED=1 && break
-              echo "staple попытка $attempt — жду propagation ticket"
-              sleep 25
-            done
-            # нотаризация обязана доказываться: без stapled ticket dmg не продукт
-            if xcrun stapler validate "$DMG"; then STAPLED=1; fi
-            if [ "$STAPLED" != "1" ]; then
-              echo "::error::staple не удался после всех попыток — ticket не прикреплён"
-              exit 1
-            fi
-            echo "dmg нотаризован, stapled и проверен"
-          else
-            echo "::error::нотаризация dmg не прошла"
+          SUBMIT_JSON=$(mktemp)
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json > "$SUBMIT_JSON" || true
+          cat "$SUBMIT_JSON"
+          STATUS=$(python3 -c "import json; print(json.load(open('$SUBMIT_JSON')).get('status',''))" 2>/dev/null)
+          SUBID=$(python3 -c "import json; print(json.load(open('$SUBMIT_JSON')).get('id',''))" 2>/dev/null)
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "::error::нотаризация отклонена Apple: статус '$STATUS'"
+            [ -n "$SUBID" ] && xcrun notarytool log "$SUBID" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" 2>&1 | head -80 || true
             exit 1
           fi
+          STAPLED=0
+          for attempt in 1 2 3 4 5 6 7 8; do
+            xcrun stapler staple "$DMG" && STAPLED=1 && break
+            echo "staple попытка $attempt — жду propagation ticket"
+            sleep 25
+          done
+          # нотаризация обязана доказываться: без stapled ticket dmg не продукт
+          if xcrun stapler validate "$DMG"; then STAPLED=1; fi
+          if [ "$STAPLED" != "1" ]; then
+            echo "::error::staple не удался после всех попыток — ticket не прикреплён"
+            exit 1
+          fi
+          echo "dmg нотаризован, stapled и проверен"
 
       - name: Collect artifacts
         working-directory: desktop
