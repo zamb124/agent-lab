@@ -510,6 +510,7 @@ pub fn run() {
         .setup(|app| {
             setup_tray(app)?;
             setup_deep_link(app)?;
+            setup_cli_install(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -532,6 +533,48 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linnex Desktop");
+}
+
+/// Единая установка продукта: .app несёт CLI `linnex-agent` ресурсом бандла.
+/// При старте он исполняет `linnex-agent install` — тот сам копирует себя в
+/// стабильный путь (~/.local/bin или платформенный аналог) и регистрирует IDE.
+/// Команда идемпотентна, поэтому запуск при каждом старте дёшев и чинит
+/// регистрацию после обновлений. Сбой не блокирует приложение: компаньон
+/// работает и без IDE-интеграции, пользователь добирает установку вручную.
+fn setup_cli_install(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    let resource_dir = app.path().resource_dir()?;
+    std::thread::spawn(move || {
+        let cli = resource_dir.join("linnex-agent");
+        if !cli.exists() {
+            tracing::warn!("linnex-agent не найден в ресурсах бандла — CLI не установлен");
+            return;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(&cli) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(&cli, perms);
+            }
+        }
+        match std::process::Command::new(&cli).arg("install").output() {
+            Ok(output) if output.status.success() => {
+                tracing::info!("linnex-agent CLI установлен и зарегистрирован в IDE");
+            }
+            Ok(output) => {
+                tracing::warn!(
+                    stderr = %String::from_utf8_lossy(&output.stderr),
+                    "linnex-agent install завершился с ошибкой"
+                );
+            }
+            Err(err) => {
+                tracing::warn!(%err, "не удалось запустить linnex-agent install");
+            }
+        }
+    });
+    Ok(())
 }
 
 fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {

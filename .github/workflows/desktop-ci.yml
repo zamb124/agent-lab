@@ -292,12 +292,106 @@ jobs:
           fail_on_unmatched_files: true
           draft: true
 
+  release-desktop-app:
+    # Linnex Desktop — единое приложение продукта: GUI-компаньон + встроенный CLI
+    # (ресурс бандла, авто-установка при первом старте). Подпись Developer ID
+    # Application внутри tauri build, нотаризация dmg через notarytool — теми же
+    # секретами, что и CLI. dmga можно staple-ить — офлайн-проверка Gatekeeper.
+    name: desktop app (macOS aarch64)
+    if: startsWith(github.ref, 'refs/tags/agent-v')
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm ci (esbuild для ui-dist)
+        run: npm ci --no-audit --no-fund
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/
+            ~/.cargo/git/
+            desktop/target/
+          key: desktop-app-cargo-${{ github.ref_name }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-app-cargo-
+
+      - name: Build ui-dist
+        run: node scripts/build/ui.ts
+
+      - name: Build CLI для встраивания
+        working-directory: desktop
+        run: |
+          cargo build --release -p linnex-agent
+          cp target/release/linnex-agent src-tauri/resources/linnex-agent
+          chmod 755 src-tauri/resources/linnex-agent
+
+      - name: Build + sign desktop app
+        working-directory: desktop/src-tauri
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # tauri ищет identity в keychain — импортируем Developer ID Application,
+          # как в CLI-ноге. Без секрета сборка падает: неподписанный .app не продукт.
+          KEYCHAIN="linnex-desktop-$RANDOM.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > cert.p12
+          security import cert.p12 -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
+          rm cert.p12
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+          echo "подписываю приложение: $IDENTITY"
+          npm install -g @tauri-apps/cli@2
+          APPLE_SIGNING_IDENTITY="$IDENTITY" tauri build
+          security delete-keychain "$KEYCHAIN" || true
+
+      - name: Notarize + staple dmg
+        working-directory: desktop
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          DMG=$(ls target/release/bundle/dmg/*.dmg | head -1)
+          echo "нотаризую: $DMG"
+          if xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
+            xcrun stapler staple "$DMG"
+            VERSION="${GITHUB_REF_NAME#agent-v}"
+            mkdir -p dist
+            cp "$DMG" "dist/linnex-desktop-${VERSION}-macos-arm64.dmg"
+            (cd dist && shasum -a 256 "linnex-desktop-${VERSION}-macos-arm64.dmg" > "linnex-desktop-${VERSION}-macos-arm64.dmg.sha256")
+            echo "dmg нотаризован и stapled"
+          else
+            echo "::warning::нотаризация dmg не прошла — dmg не выкладывается"
+          fi
+
+      - name: Upload dmg to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/dist/*
+          draft: true
+
   release-publish:
     # Снимает draft после успеха всех ног матрицы: окно, когда latest указывает
     # на недособранный релиз и скачивания 404, закрыто полностью.
     name: publish release
     if: startsWith(github.ref, 'refs/tags/agent-v')
-    needs: release-cli
+    needs: [release-cli, release-desktop-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
