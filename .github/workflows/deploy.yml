@@ -323,6 +323,8 @@ jobs:
     name: Deploy to Kubernetes
     runs-on: ubuntu-latest
     needs: build
+    # при ручном image_tag build намеренно пропущен — deploy всё равно обязан идти
+    if: ${{ always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.image_tag != '')) }}
     # Helm --wait на большом чарте (много Deployment/StatefulSet + pull образов) может занимать >30m;
     # job timeout должен быть выше, чем helm --timeout.
     timeout-minutes: 120
