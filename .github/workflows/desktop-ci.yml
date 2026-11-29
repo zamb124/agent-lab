@@ -400,12 +400,19 @@ jobs:
           [ -z "$DMG" ] && DMG=$(ls target/release/bundle/dmg/*.dmg | head -1)
           echo "нотаризую: $DMG"
           if xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
-            for attempt in 1 2 3 4 5 6; do
-              xcrun stapler staple "$DMG" && break
+            STAPLED=0
+            for attempt in 1 2 3 4 5 6 7 8; do
+              xcrun stapler staple "$DMG" && STAPLED=1 && break
               echo "staple попытка $attempt — жду propagation ticket"
-              sleep 20
+              sleep 25
             done
-            echo "dmg нотаризован и stapled"
+            # нотаризация обязана доказываться: без stapled ticket dmg не продукт
+            if xcrun stapler validate "$DMG"; then STAPLED=1; fi
+            if [ "$STAPLED" != "1" ]; then
+              echo "::error::staple не удался после всех попыток — ticket не прикреплён"
+              exit 1
+            fi
+            echo "dmg нотаризован, stapled и проверен"
           else
             echo "::error::нотаризация dmg не прошла"
             exit 1
