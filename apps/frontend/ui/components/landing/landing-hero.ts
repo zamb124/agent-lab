@@ -397,6 +397,20 @@ export class LandingHero extends PlatformElement {
                 border-color: var(--marketing-cosmic-text);
                 transform: translateY(-2px);
             }
+
+            .hero-cta-secondary {
+                background: transparent;
+                color: var(--marketing-cosmic-cyan);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            .hero-cta-secondary:hover {
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
+                border-color: var(--marketing-cosmic-cyan);
+                color: var(--marketing-cosmic-text);
+            }
             
             @media (max-width: 768px) {
                 .hero-subtitle {
@@ -862,6 +876,9 @@ export class LandingHero extends PlatformElement {
                             <button type="button" class="hero-cta" @click=${this._handleCTA}>
                                 ${t('hero.start_button')}
                             </button>
+                            <a href="/products/linnex-agent" class="hero-cta hero-cta-secondary">
+                                ${t('hero.download_agent')}
+                            </a>
                         </div>
 
                 <p class="hero-text-right">

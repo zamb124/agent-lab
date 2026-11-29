@@ -12,6 +12,7 @@ export class ProductLinnexAgentPage extends ProductLandingPage {
     static override productKey: string = 'linnex-agent';
     static override serviceEntry: ProductLandingServiceEntry = 'flows';
     static override productAccent: ProductLandingAccent = 'accent';
+    static override faqCount: number = 4;
     static override sections: ProductLandingSection[] = ['hero', 'download', 'gallery', 'features', 'steps', 'benefits', 'use-cases', 'faq', 'cta'];
     static override heroImage: ProductLandingHeroImage = { kind: 'static', value: `${LAND_IMAGE_BASE}/linnex-agent-local.png` };
     static override galleryImages: ProductLandingGalleryImage[] = [

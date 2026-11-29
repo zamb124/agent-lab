@@ -73,7 +73,8 @@
     "selected_files": "Attached files",
     "remove_file": "Remove file",
     "file_upload_error": "Could not attach file: {message}",
-    "file_query_required": "Enter a question for the attached file"
+    "file_query_required": "Enter a question for the attached file",
+    "download_agent": "Download Linnex Agent"
   },
   "search_page": {
     "title": "{platformName} Search",

@@ -43,6 +43,7 @@ export class ProductLandingPage extends PlatformPage {
     static sections: ProductLandingSection[] = [];
     static serviceEntry: ProductLandingServiceEntry = 'flows';
     static productAccent: ProductLandingAccent = 'accent';
+    static faqCount: number = 3;
     static heroImage: ProductLandingHeroImage = { kind: 'static', value: '' };
     static galleryImages: ProductLandingGalleryImage[] = [];
     static downloadTargets: ProductLandingDownloadTarget[] = [];
@@ -227,7 +228,7 @@ export class ProductLandingPage extends PlatformPage {
                 <div class="marketing-download-quickstart">
                     <h3 class="marketing-download-quickstart-title">${this._t('dl_quickstart_title')}</h3>
                     <ol class="marketing-download-quickstart-list">
-                        ${[1, 2, 3].map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
+                        ${Array.from({ length: (this.constructor as typeof ProductLandingPage).faqCount }, (_, i) => i + 1).map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
                     </ol>
                 </div>
             </section>
@@ -342,7 +343,7 @@ export class ProductLandingPage extends PlatformPage {
             <section class="marketing-faq" data-cosmic-chapter data-cosmic-hue="198" data-cosmic-label=${this._t('faq_title')}>
                 <h2 class="marketing-faq-title">${this._t('faq_title')}</h2>
                 <div class="marketing-faq-list">
-                    ${[1, 2, 3].map((index) => html`
+                    ${Array.from({ length: (this.constructor as typeof ProductLandingPage).faqCount }, (_, i) => i + 1).map((index) => html`
                             <details class="marketing-faq-item">
                                 <summary>${this._t(`faq${index}_q`)}</summary>
                                 <p class="marketing-faq-answer">${this._t(`faq${index}_a`)}</p>

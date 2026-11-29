@@ -73,7 +73,8 @@
     "selected_files": "Прикрепленные файлы",
     "remove_file": "Удалить файл",
     "file_upload_error": "Не удалось прикрепить файл: {message}",
-    "file_query_required": "Введите вопрос к прикрепленному файлу"
+    "file_query_required": "Введите вопрос к прикрепленному файлу",
+    "download_agent": "Скачать Linnex Agent"
   },
   "search_page": {
     "title": "{platformName} Search",
