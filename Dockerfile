@@ -82,8 +82,8 @@ RUN npm run typecheck:ui \
 # Docs-builder отдельный, GIL-build cp314: статический HTML, free-threading не нужен,
 # а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
 FROM python:3.14-slim AS docs-builder
-# markdown + pyyaml — сборка seo-dist блога (scripts.seo.blog_build)
-RUN pip install --no-cache-dir "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0"
+# markdown + pyyaml + pydantic — сборка seo-dist блога (scripts.seo.blog_build)
+RUN pip install --no-cache-dir "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
 WORKDIR /app
 ENV PYTHONPATH=/app
 # esbuild — статические Go-бинари из ui-builder стейджа (без node-рантайма)
@@ -92,6 +92,10 @@ COPY zensical.ru.toml zensical.en.toml ./
 # conf.json — канонический домен/имя бренда для SEO-скриптов (seo_config.py)
 COPY conf.json ./
 COPY docs ./docs
+COPY core/__init__.py ./core/__init__.py
+COPY core/types.py ./core/types.py
+COPY core/i18n/translations/ru/landing.json ./core/i18n/translations/ru/landing.json
+COPY core/i18n/translations/en/landing.json ./core/i18n/translations/en/landing.json
 COPY core/frontend/static/assets/service_logos ./core/frontend/static/assets/service_logos
 COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/docs ./scripts/docs
