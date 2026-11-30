@@ -387,25 +387,6 @@ export class LandingHeader extends PlatformElement {
                 color: var(--text-disabled);
             }
 
-            .theme-toggle {
-                width: 34px;
-                height: 34px;
-                border: 1px solid var(--glass-border-medium);
-                border-radius: 50%;
-                display: grid;
-                place-items: center;
-                color: var(--text-secondary);
-                background: var(--glass-bg-subtle);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
-
-            .theme-toggle:hover {
-                color: var(--accent);
-                border-color: var(--accent);
-                transform: translateY(-1px);
-            }
-            
             .login-btn {
                 display: flex;
                 padding: 8px 20px;
@@ -784,14 +765,6 @@ export class LandingHeader extends PlatformElement {
                 }
             }
 
-            /* Шапка: CTA только в нижней части выезжающего меню, без дубля рядом с бургером */
-            @media (max-width: 1099px) {
-                .header-actions > .login-btn,
-                .header-actions > .dashboard-btn {
-                    display: none;
-                }
-            }
-            
             @media (max-width: 480px) {
                 .header-container {
                     gap: 8px;
@@ -911,11 +884,9 @@ export class LandingHeader extends PlatformElement {
         this.productsDropdownOpen = false;
         this._authSel = this.select((s) => ({ status: s.auth.status, user: s.auth.user }));
         this._localeSel = this.select((s) => s.i18n.locale);
-        this._themeSel = this.select((s) => s.theme.mode);
     }
     private _authSel: SelectController<any>;
     private _localeSel: SelectController<any>;
-    private _themeSel: SelectController<any>;
 
 
     get isAuthenticated() {
@@ -1004,14 +975,6 @@ export class LandingHeader extends PlatformElement {
         } else if (lang === 'ru' && (path === '/en' || path.startsWith('/en/'))) {
             history.pushState({}, '', path === '/en' ? '/' : path.slice('/en'.length));
         }
-    }
-
-    _toggleTheme() {
-        const mode = this._themeSel.value;
-        if (mode !== 'dark' && mode !== 'light') {
-            throw new Error(`LandingHeader._toggleTheme: invalid theme "${mode}"`);
-        }
-        this.setTheme(mode === 'dark' ? 'light' : 'dark');
     }
 
     _navigateRoute(routeKey: string) {
@@ -1154,10 +1117,6 @@ export class LandingHeader extends PlatformElement {
 
     override render(): TemplateResult {
         const uiLocale = this._localeSel.value;
-        const themeMode = this._themeSel.value;
-        if (themeMode !== 'dark' && themeMode !== 'light') {
-            throw new Error(`LandingHeader.render: invalid theme "${themeMode}"`);
-        }
         const h = (sub: string) => this._lt(`header.${sub}`);
         const brand = getPlatformBrandBootstrap();
         if (!brand) {
@@ -1278,16 +1237,6 @@ export class LandingHeader extends PlatformElement {
                         >ru</button>
                     </div>
 
-                    <button
-                        class="theme-toggle"
-                        type="button"
-                        title=${themeMode === 'dark' ? h('theme_light') : h('theme_dark')}
-                        aria-label=${themeMode === 'dark' ? h('theme_light') : h('theme_dark')}
-                        @click=${this._toggleTheme}
-                    >
-                        <platform-icon name=${themeMode === 'dark' ? 'sun' : 'moon'} size="17"></platform-icon>
-                    </button>
-                    
                     ${this.isAuthenticated
                         ? html`<a href="/dashboard" class="dashboard-btn" @click=${this._handleNavClick}>${h('dashboard')}</a>`
                         : html`<button class="login-btn" @click=${this._handleLoginClick}>${h('login')}</button>`
@@ -1311,8 +1260,10 @@ export class LandingHeader extends PlatformElement {
                 id="landing-mobile-menu"
                 class=${classMap({ 'mobile-menu': true, active: this.mobileMenuOpen })}
                 role="dialog"
-                aria-modal="true"
+                aria-modal=${this.mobileMenuOpen ? 'true' : 'false'}
+                aria-hidden=${this.mobileMenuOpen ? 'false' : 'true'}
                 aria-label=${h('mobile_nav_aria')}
+                ?inert=${!this.mobileMenuOpen}
                 @click=${this._onMobileMenuShellClick}
             >
                 <div class="mobile-menu-panel">

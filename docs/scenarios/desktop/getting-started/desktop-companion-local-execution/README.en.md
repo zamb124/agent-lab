@@ -12,8 +12,20 @@ When the agent needs your data, it reads it straight from the workspace folder �
 
 ![Agent reads your files](desktop-companion-local-execution--01-01-agent-reads-files.png)
 
-## Step 2. Changes land in real files
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](desktop-companion-local-execution--02-02-file-changed-on-disk.png)
+
+## Step 3. Approval before editing
+
+Before modifying a file, the companion shows a card with the exact diff: what was and what will be. Execution pauses until you decide. Allow permits one action; Always allow in this session lets the agent work without interruptions — the mode stays visible in the header and lifts with one click; Reject sends the refusal back and the agent adjusts its plan.
+
+## Step 4. Changes land in real files
 
 Agent edits apply to real files on disk — the report, spreadsheet or code changes in place. Before a sensitive change you see the diff in the approval card, and every result goes back to the agent with the exact description of the change.
 
-![Changes land in real files](desktop-companion-local-execution--02-02-file-changed-on-disk.png)
+**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+
+**Summary.** You can repeat the route and verify its result in the interface.

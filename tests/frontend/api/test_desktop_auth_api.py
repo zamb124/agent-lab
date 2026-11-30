@@ -1,11 +1,29 @@
-"""Integration тесты desktop auth: PKCE-handoff, одноразовость, выпуск hum_ ключа. Без моков."""
+"""Integration тесты входа устройства через браузер: PKCE-handoff, loopback redirect, одноразовость, ключ устройства. Без моков."""
 
 import base64
 import hashlib
 import secrets
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, Response
+
+from apps.frontend.di import FrontendDi
+from core.models.api_key import ApiKeyRecord
+from core.models.identity_models import Company, User
+from core.types import (
+    JsonObject,
+    JsonValue,
+    parse_json_object,
+    require_json_array,
+    require_json_object,
+)
+from core.utils.tokens import get_token_service
+from tests.fixtures.auth import set_test_company_member_roles
+
+_APPROVE = "/frontend/api/desktop-auth/approve"
+_EXCHANGE = "/frontend/api/desktop-auth/exchange"
+_CALLBACK_PORT = 18432
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -15,130 +33,217 @@ def _pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
+def _approve_body(challenge: str, *, device_name: str) -> JsonObject:
+    return {
+        "handoff_state": secrets.token_urlsafe(24),
+        "code_challenge": challenge,
+        "device_name": device_name,
+        "callback_port": _CALLBACK_PORT,
+    }
+
+
+def _body(response: Response) -> JsonObject:
+    return parse_json_object(response.text, f"{response.request.url.path} body")
+
+
+def _str_field(body: JsonObject, field: str) -> str:
+    value = body[field]
+    assert isinstance(value, str), f"{field} must be a string: {body}"
+    return value
+
+
+def _error_locations(response: Response) -> list[JsonValue]:
+    errors = require_json_array(_body(response)["detail"], "validation detail")
+    return [require_json_object(error, "validation error")["loc"] for error in errors]
+
+
+async def _approve(client: AsyncClient, headers: dict[str, str], body: JsonObject) -> str:
+    approved = await client.post(_APPROVE, headers=headers, json=body)
+    assert approved.status_code == 200, approved.text
+    return _str_field(_body(approved), "handoff_code")
+
+
 @pytest.mark.asyncio
 class TestDesktopAuthApi:
-    async def test_full_pkce_roundtrip_issues_hum_key(
-        self, frontend_client: AsyncClient, auth_headers
-    ):
+    async def test_approve_then_exchange_issues_device_key_named_by_client(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], auth_token: str, unique_id: str
+    ) -> None:
+        """approve отдаёт loopback redirect с кодом и state; exchange выдаёт hum_ ключ с именем устройства клиента."""
+        token_data = get_token_service().validate_token(auth_token)
+        assert token_data is not None
         verifier, challenge = _pkce_pair()
-        state = secrets.token_urlsafe(24)
+        body = _approve_body(challenge, device_name=f"pytest-device-{unique_id}")
 
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={"handoff_state": state, "code_challenge": challenge, "device_name": "pytest-mac"},
-        )
+        approved = await frontend_client.post(_APPROVE, headers=auth_headers, json=body)
         assert approved.status_code == 200, approved.text
-        body = approved.json()
-        assert body["handoff_code"]
-        assert body["redirect_url"].startswith("linnex://auth/callback")
-        assert body["expires_in_seconds"] == 60
+        approved_body = _body(approved)
+        handoff_code = _str_field(approved_body, "handoff_code")
+        redirect = urlsplit(_str_field(approved_body, "redirect_url"))
+        assert (redirect.scheme, redirect.netloc, redirect.path) == (
+            "http",
+            f"127.0.0.1:{_CALLBACK_PORT}",
+            "/auth/callback",
+        )
+        assert parse_qs(redirect.query) == {"code": [handoff_code], "state": [_str_field(body, "handoff_state")]}
+        assert approved_body["expires_in_seconds"] == 60
 
         exchanged = await frontend_client.post(
-            "/frontend/api/desktop-auth/exchange",
-            json={"handoff_code": body["handoff_code"], "code_verifier": verifier},
+            _EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": verifier}
         )
         assert exchanged.status_code == 200, exchanged.text
-        key_body = exchanged.json()
-        assert key_body["api_key"].startswith("hum_")
-        assert key_body["company_id"]
-        assert key_body["user_id"]
+        key_body = _body(exchanged)
+        api_key = _str_field(key_body, "api_key")
+        assert api_key.startswith("hum_")
+        company = await Company.get(token_data.company_id)
+        user = await User.get(token_data.user_id)
+        assert company is not None
+        assert user is not None
+        assert {field: value for field, value in key_body.items() if field != "api_key"} == {
+            "company_id": company.company_id,
+            "company_name": company.name,
+            "company_subdomain": company.subdomain,
+            "user_id": user.user_id,
+            "user_name": user.name,
+        }
+        record = await ApiKeyRecord.active_by_hash(hashlib.sha256(api_key.encode()).hexdigest())
+        assert record is not None
+        assert (record.name, record.company_id, record.created_by, record.scopes) == (
+            body["device_name"],
+            company.company_id,
+            user.user_id,
+            ["agents:read", "agents:write"],
+        )
 
-    async def test_exchange_is_one_time(self, frontend_client: AsyncClient, auth_headers):
+    async def test_exchange_when_company_has_no_subdomain_then_fields_are_returned_as_stored(
+        self, frontend_client: AsyncClient, frontend_di: FrontendDi, unique_id: str
+    ) -> None:
+        """Компания без поддомена и пользователь без имени: ответ несёт null и пустое имя, без подстановок."""
+        company_id = f"desktop-auth-co-{unique_id}"
+        user_id = f"desktop-auth-user-{unique_id}"
+        _ = await Company.set(
+            Company(company_id=company_id, name=f"Desktop auth {unique_id}", members={user_id: ["owner"]})
+        )
+        _ = await User.set(
+            User(user_id=user_id, name="", companies={company_id: ["owner"]}, active_company_id=company_id)
+        )
+        await set_test_company_member_roles(
+            frontend_di.authz_service, company_id=company_id, user_id=user_id, roles=["owner"]
+        )
+        token = get_token_service().create_token(user_id, company_id=company_id)
         verifier, challenge = _pkce_pair()
-        state = secrets.token_urlsafe(24)
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={"handoff_state": state, "code_challenge": challenge, "device_name": ""},
+        handoff_code = await _approve(
+            frontend_client,
+            {"Authorization": f"Bearer {token}"},
+            _approve_body(challenge, device_name=f"pytest-device-{unique_id}"),
         )
-        code = approved.json()["handoff_code"]
-
-        first = await frontend_client.post(
-            "/frontend/api/desktop-auth/exchange",
-            json={"handoff_code": code, "code_verifier": verifier},
-        )
-        assert first.status_code == 200
-
-        second = await frontend_client.post(
-            "/frontend/api/desktop-auth/exchange",
-            json={"handoff_code": code, "code_verifier": verifier},
-        )
-        assert second.status_code in (401, 403, 404, 410), second.text
-
-    async def test_exchange_rejects_wrong_verifier(self, frontend_client: AsyncClient, auth_headers):
-        _verifier, challenge = _pkce_pair()
-        wrong_verifier, _other = _pkce_pair()
-        state = secrets.token_urlsafe(24)
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={"handoff_state": state, "code_challenge": challenge, "device_name": ""},
-        )
-        code = approved.json()["handoff_code"]
 
         exchanged = await frontend_client.post(
-            "/frontend/api/desktop-auth/exchange",
-            json={"handoff_code": code, "code_verifier": wrong_verifier},
+            _EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": verifier}
         )
-        assert exchanged.status_code in (401, 403), exchanged.text
 
-    async def test_exchange_rejects_unknown_code(self, frontend_client: AsyncClient):
+        assert exchanged.status_code == 200, exchanged.text
+        key_body = _body(exchanged)
+        assert (key_body["company_id"], key_body["company_subdomain"], key_body["user_id"], key_body["user_name"]) == (
+            company_id,
+            None,
+            user_id,
+            "",
+        )
+
+    async def test_exchange_when_code_reused_then_forbidden(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str
+    ) -> None:
+        """Код одноразовый: второй обмен того же кода отклоняется."""
+        verifier, challenge = _pkce_pair()
+        handoff_code = await _approve(
+            frontend_client, auth_headers, _approve_body(challenge, device_name=f"pytest-device-{unique_id}")
+        )
+        first = await frontend_client.post(_EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": verifier})
+        assert first.status_code == 200, first.text
+
+        second = await frontend_client.post(_EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": verifier})
+
+        assert second.status_code == 403, second.text
+        assert _body(second)["error_code"] == "forbidden"
+
+    async def test_exchange_when_verifier_mismatch_then_forbidden_and_code_burned(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str
+    ) -> None:
+        """Чужой verifier не проходит PKCE, а неудачная попытка сжигает код и для верного verifier."""
+        verifier, challenge = _pkce_pair()
+        wrong_verifier, _ = _pkce_pair()
+        handoff_code = await _approve(
+            frontend_client, auth_headers, _approve_body(challenge, device_name=f"pytest-device-{unique_id}")
+        )
+
+        wrong = await frontend_client.post(
+            _EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": wrong_verifier}
+        )
+        retry = await frontend_client.post(_EXCHANGE, json={"handoff_code": handoff_code, "code_verifier": verifier})
+
+        assert wrong.status_code == 403, wrong.text
+        assert _body(wrong)["error_code"] == "forbidden"
+        assert retry.status_code == 403, retry.text
+
+    async def test_exchange_when_code_unknown_then_forbidden(self, frontend_client: AsyncClient) -> None:
+        """Неизвестный код — тот же отказ, что и истёкший: наличие кода наружу не раскрывается."""
         verifier, _ = _pkce_pair()
+
         exchanged = await frontend_client.post(
-            "/frontend/api/desktop-auth/exchange",
-            json={"handoff_code": secrets.token_urlsafe(32), "code_verifier": verifier},
+            _EXCHANGE, json={"handoff_code": secrets.token_urlsafe(32), "code_verifier": verifier}
         )
-        assert exchanged.status_code in (401, 403, 404), exchanged.text
 
-    async def test_approve_requires_auth(self, frontend_client: AsyncClient):
-        _verifier, challenge = _pkce_pair()
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            json={"handoff_state": secrets.token_urlsafe(24), "code_challenge": challenge, "device_name": ""},
-        )
-        assert approved.status_code == 401
+        assert exchanged.status_code == 403, exchanged.text
+        assert _body(exchanged)["error_code"] == "forbidden"
 
-    async def test_approve_with_callback_port_redirects_to_loopback(
-        self, frontend_client: AsyncClient, auth_headers
-    ):
-        """Terminal login headless CLI: redirect идёт на loopback вместо deep-link."""
-        _verifier, challenge = _pkce_pair()
-        state = secrets.token_urlsafe(24)
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={
-                "handoff_state": state,
-                "code_challenge": challenge,
-                "device_name": "pytest-cli",
-                "callback_port": 18432,
-            },
-        )
-        assert approved.status_code == 200, approved.text
-        body = approved.json()
-        assert body["redirect_url"].startswith("http://127.0.0.1:18432/auth/callback"), body["redirect_url"]
-        assert f"state={state}" in body["redirect_url"]
-        assert "linnex://" not in body["redirect_url"]
+    async def test_approve_when_anonymous_then_unauthorized(self, frontend_client: AsyncClient, unique_id: str) -> None:
+        """Подтверждать вход может только залогиненный сотрудник."""
+        _, challenge = _pkce_pair()
 
-    async def test_approve_rejects_invalid_callback_port(self, frontend_client: AsyncClient, auth_headers):
-        _verifier, challenge = _pkce_pair()
         approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={
-                "handoff_state": secrets.token_urlsafe(24),
-                "code_challenge": challenge,
-                "device_name": "",
-                "callback_port": 0,
-            },
+            _APPROVE, json=_approve_body(challenge, device_name=f"pytest-device-{unique_id}")
         )
-        assert approved.status_code in (400, 422)
 
-    async def test_approve_validates_challenge_shape(self, frontend_client: AsyncClient, auth_headers):
-        approved = await frontend_client.post(
-            "/frontend/api/desktop-auth/approve",
-            headers=auth_headers,
-            json={"handoff_state": secrets.token_urlsafe(24), "code_challenge": "short", "device_name": ""},
+        assert approved.status_code == 401, approved.text
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("callback_port", None),
+            ("callback_port", 0),
+            ("callback_port", 65536),
+            ("device_name", None),
+            ("device_name", ""),
+            ("device_name", "x" * 121),
+            ("code_challenge", "short"),
+        ],
+    )
+    async def test_approve_when_field_missing_or_invalid_then_rejected(
+        self,
+        frontend_client: AsyncClient,
+        auth_headers: dict[str, str],
+        unique_id: str,
+        field: str,
+        value: str | int | None,
+    ) -> None:
+        """callback_port и device_name обязательны, порт в 1..65535, challenge — base64url S256 (None — поля нет)."""
+        _, challenge = _pkce_pair()
+        body = _approve_body(challenge, device_name=f"pytest-device-{unique_id}")
+        if value is None:
+            del body[field]
+        else:
+            body[field] = value
+
+        approved = await frontend_client.post(_APPROVE, headers=auth_headers, json=body)
+
+        assert approved.status_code == 422, approved.text
+        assert _error_locations(approved) == [["body", field]]
+
+    async def test_exchange_when_verifier_not_rfc7636_then_rejected(self, frontend_client: AsyncClient) -> None:
+        """verifier вне алфавита RFC 7636 отклоняется валидацией, а не падает внутри PKCE."""
+        exchanged = await frontend_client.post(
+            _EXCHANGE, json={"handoff_code": secrets.token_urlsafe(32), "code_verifier": "ж" * 43}
         )
-        assert approved.status_code in (400, 422)
+
+        assert exchanged.status_code == 422, exchanged.text
+        assert _error_locations(exchanged) == [["body", "code_verifier"]]

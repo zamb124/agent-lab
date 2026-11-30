@@ -1,12 +1,59 @@
 # Switch
 
-Platform component `platform-switch`.
+`platform-switch` is imported from `@platform/lib/components/platform-switch.js`. Contract sources: `core/frontend/static/lib/components/platform-switch.ts`, `manifest.yaml`, and `contract.spec.ts`.
 
-The hit area covers both the toggle and its `label`: clicking the label flips the
-state, like a native `<label>`. There is a single `change` event with
-`detail.value`.
+## Purpose
 
-Documentation status: **backfill**.
+The component provides the shared platform interface for switch. Its contract test verifies: переключается по нажатию и отдаёт новое значение.
+
+## When to use
+
+- Use `platform-switch` for the switch interface; it is the canonical implementation shared by all SPAs.
+- Import `@platform/lib/components/platform-switch.js` and select a variant declared in `manifest.yaml`.
+
+## When not to use
+
+- Do not use `platform-switch` for data that cannot be expressed by the listed public properties.
+- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
+- Do not duplicate its template in an application-local component.
+
+## Public contract
+
+- Public reactive properties: `checked`, `disabled`, `label`, `size`.
+- Public methods: `toggle`.
+- DOM events emitted by the implementation: `change`.
+- Significant rendered elements: `button`.
+
+## Variants and states
+
+- `default` — the manifest passes no properties; scenarios: `render`.
+
+Contract checks:
+
+- переключается по нажатию и отдаёт новое значение.
+- клик по подписи переключает так же, как по самому тумблеру.
+- выключенный тумблер не реагирует ни на тумблер, ни на подпись.
+
+## Keyboard and accessibility
+
+There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `role`, `aria-checked`, role `switch`.
+
+## Mobile
+
+The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+
+## Short example
+
+```js
+const element = document.createElement('platform-switch');
+container.append(element);
+```
+
+The example uses only properties of the `default` variant from `manifest.yaml`.
+
+## Visual demonstration
+
+`playwright.spec.py` loads the `default` variant through the UIKDS playground, waits for a visible root, and records two named RU/EN steps through `ComponentDocRecorder`.
 
 ## Run tests
 

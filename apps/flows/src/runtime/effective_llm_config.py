@@ -12,9 +12,10 @@ from core.ai.company_settings import (
     LINNEX_LLM_PROVIDER,
 )
 from core.ai.llm_config import LLMCallConfig
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability, split_linnex_llms_model_ref
-from core.ai.requirements import AISelection
+from core.ai.requirements import AISelection, LLMSelection
 from core.ai.resolver import (
     COST_ORIGIN_COMPANY,
     COST_ORIGIN_PLATFORM,
@@ -248,21 +249,62 @@ def _resolve_image_effective(
     )
 
 
-def resolve_effective_llm_config_for_node(
+async def _resolve_user_selection(
+    base: NodeLLMConfig,
+    capability: AICapability,
+    llm_selection: LLMSelection,
+    llm_models_service: LLMModelsService,
+) -> EffectiveLLMConfig:
+    await llm_models_service.require_company_catalog_model(
+        capability,
+        llm_selection.provider,
+        llm_selection.model,
+    )
+    resolved = resolve_ai_model(
+        capability,
+        selection=AISelection(provider=llm_selection.provider, model=llm_selection.model),
+        include_platform_default=False,
+    )
+    if resolved is None:
+        raise ValueError(
+            f"capability {capability.value}: selected model "
+            + f"{llm_selection.provider}:{llm_selection.model} could not be resolved"
+        )
+    return EffectiveLLMConfig(
+        config=_apply_resolved_company_llm(base, resolved),
+        capability=capability,
+        cost_origin=resolved.cost_origin,
+        billing_resource_name=(
+            resolved.billing_resource_name if resolved.cost_origin == COST_ORIGIN_COMPANY else None
+        ),
+        source="user_selection",
+    )
+
+
+async def resolve_effective_llm_config_for_node(
     node_config: NodeConfig | None,
+    llm_selection: LLMSelection | None,
+    *,
+    llm_models_service: LLMModelsService,
 ) -> EffectiveLLMConfig:
     """Разрешает единственный LLM config, который flows runtime может исполнять.
 
-    Chat и соседние LLM-capability: company override побеждает, поля ноды его не
-    перекрывают. Без company override provider и model ноды обязательны.
+    Chat и соседние LLM-capability: модель, выбранная пользователем в чате, побеждает
+    company override и ноду; пара обязана быть в каталоге компании для capability
+    ноды. Без выбора company override побеждает, поля ноды его не перекрывают;
+    без company override provider и model ноды обязательны.
 
-    image_gen и image_edit: явные provider и model ноды перекрывают консоль.
-    Пустая нода берёт company override, затем платформенный image_gen.model.
+    image_gen и image_edit выбор пользователя не читают: явные provider и model ноды
+    перекрывают консоль, пустая нода берёт company override, затем платформенный
+    image_gen.model.
     """
     capability = llm_capability_from_node_config(node_config)
     base = _base_config(node_config)
     if capability in _IMAGE_CAPABILITIES:
         return _resolve_image_effective(node_config, base, capability)
+
+    if llm_selection is not None:
+        return await _resolve_user_selection(base, capability, llm_selection, llm_models_service)
 
     resolved_company = resolve_ai_model(capability, include_platform_default=False)
     if resolved_company is not None:

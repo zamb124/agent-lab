@@ -13,7 +13,6 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_STORE,
-    GREEN_GARDEN_STORE_EN,
     flows_add_sticky_note,
     flows_api_create_flow,
     flows_api_get_flow,
@@ -106,6 +105,7 @@ async def test_flows_configure_agent_answers(
             "the agent talks to the customer. A single-LLM agent also has Studio mode — "
             "covered in a separate guide."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, "agent")
@@ -123,6 +123,7 @@ async def test_flows_configure_agent_answers(
             "Type the instruction (prompt). You can insert variables such as the "
             "customer name in curly braces; the agent uses them in its reply."
         ),
+        focus=None,
     )
 
     await flows_set_selected_llm_config(
@@ -147,6 +148,7 @@ async def test_flows_configure_agent_answers(
             "In the model block set the provider, model, temperature, and reply length "
             "limit. This controls tone and length without changing the graph."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -163,6 +165,7 @@ async def test_flows_configure_agent_answers(
             "Click Publish. The draft becomes the live version, so the agent answers "
             "using the new instruction and model."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, "agent")
@@ -181,6 +184,7 @@ async def test_flows_configure_agent_answers(
             "Extend the instruction (for example, always clarify delivery) and publish "
             "again. This is how you refine behavior over time."
         ),
+        focus=None,
     )
 
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
@@ -214,6 +218,7 @@ async def test_flows_configure_agent_answers(
             "model settings are still there, so the configuration was saved.\n\n"
             "**Summary.** You can set the agent prompt and model and publish changes."
         ),
+        focus=None,
     )
 
 
@@ -277,6 +282,7 @@ async def test_flows_branch_by_condition(
             "branches: a regular order path and the Returns Agent. This shows where "
             "different request types can go."
         ),
+        focus=None,
     )
 
     await flows_set_edge_condition_simple(
@@ -300,6 +306,7 @@ async def test_flows_branch_by_condition(
             "Click the label on the link to the Returns Agent block and set a condition: "
             "variable intent equals returns. The branch runs only for return requests."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -316,6 +323,7 @@ async def test_flows_branch_by_condition(
             "Click Publish so the link condition becomes the live agent version. Without "
             "publishing, a test run would still use the old rules."
         ),
+        focus=None,
     )
 
     await flows_switch_editor_mode(page, "run")
@@ -332,6 +340,7 @@ async def test_flows_branch_by_condition(
             "In the editor header, choose Run mode. A chat panel opens on the right "
             "where you can test the agent without leaving the editor."
         ),
+        focus=None,
     )
 
     await flows_execution_send_message(page, "нужен возврат")
@@ -347,7 +356,9 @@ async def test_flows_branch_by_condition(
         "passed",
         timeout=15_000,
     )
-    returns_reply = page.locator("flows-execution-panel").get_by_text("returns-path", exact=False).first
+    returns_reply = (
+        page.locator("flows-execution-panel").get_by_text("returns-path", exact=False).first
+    )
     if await returns_reply.count() > 0:
         await expect(returns_reply).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -359,16 +370,17 @@ async def test_flows_branch_by_condition(
             "**Демонстрация результата.** Отправьте «нужен возврат» и дождитесь ответа "
             "returns-path в чате запуска — значит сработала ветка «Агент возвратов». "
             "На канве подсвечивается пройденный путь.\n\n"
-            f"**Итог.** Теперь вы умеете направлять покупателей «{GREEN_GARDEN_STORE}» "
-            f"по разным веткам с помощью условий на связях."
+            "**Итог.** Теперь вы умеете направлять покупателей «Зелёного сада» "
+            "по разным веткам с помощью условий на связях."
         ),
         details_en=(
             "**Result demonstration.** Send «нужен возврат» and wait for a returns-path "
             "reply in the run chat — the Returns Agent branch ran. The canvas highlights "
             "the path that executed.\n\n"
-            f"**Summary.** You can now route {GREEN_GARDEN_STORE_EN} customers down "
+            "**Summary.** You can now route Green Garden customers down "
             "different branches using link conditions."
         ),
+        focus=None,
     )
 
 
@@ -432,6 +444,7 @@ async def test_flows_organize_large_graph(
             "On the bottom toolbar, click Fit view so all Green Garden Assistant blocks "
             "fit on screen. This makes a large graph easier to navigate."
         ),
+        focus=None,
     )
 
     await flows_add_sticky_note(
@@ -453,6 +466,7 @@ async def test_flows_organize_large_graph(
             "example, that delivery is clarified here. Notes help teammates understand "
             "a large graph without extra questions."
         ),
+        focus=None,
     )
 
     await flows_toggle_data_wires(page)
@@ -471,6 +485,7 @@ async def test_flows_organize_large_graph(
             "can see which variables pass between blocks and where a link is still "
             "missing."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, "llm_1")
@@ -487,6 +502,7 @@ async def test_flows_organize_large_graph(
             "Open the LLM block whose prompt references the missing_topic variable. "
             "With data links enabled, such blocks are highlighted as problematic."
         ),
+        focus=None,
     )
 
     await flows_set_selected_llm_prompt(page, _ORGANIZE_GRAPH_PROMPT_FIXED, node_id="llm_1")
@@ -503,6 +519,7 @@ async def test_flows_organize_large_graph(
             "Replace the prompt with an unknown variable by a clear instruction without "
             "curly braces that the agent can follow."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -514,21 +531,20 @@ async def test_flows_organize_large_graph(
         details=(
             "**Демонстрация результата.** Опубликуйте черновик — промпт больше не ссылается "
             "на несуществующую переменную.\n\n"
-            f"**Итог.** Теперь вы умеете размечать граф заметками, включать связи данных "
-            f"и исправлять проблемные блоки «{GREEN_GARDEN_STORE}»."
+            "**Итог.** Теперь вы умеете размечать граф заметками, включать связи данных "
+            "и исправлять проблемные блоки «Зелёного сада»."
         ),
         details_en=(
             "**Result demonstration.** Publish the draft — the prompt no longer references "
             "a missing variable.\n\n"
-            f"**Summary.** You can now annotate the graph with notes, show data links, "
-            f"and fix problematic blocks for {GREEN_GARDEN_STORE_EN}."
+            "**Summary.** You can now annotate the graph with notes, show data links, "
+            "and fix problematic blocks for Green Garden."
         ),
+        focus=None,
     )
 
 
-_STUDIO_PROMPT = (
-    "Ты — помощник «Зелёного сада». Кратко подскажи по выбору комнатных растений."
-)
+_STUDIO_PROMPT = "Ты — помощник «Зелёного сада». Кратко подскажи по выбору комнатных растений."
 
 
 @pytest.mark.scenario(
@@ -577,9 +593,7 @@ async def test_flows_agent_focus_vs_canvas(
     await flows_open_editor(page, flows_ui, flow_id, layout="agent")
     studio = page.locator("flows-agent-focus-studio").first
     await expect(studio).to_be_visible(timeout=5_000)
-    await expect(studio.locator("platform-segmented-control").first).to_be_visible(
-        timeout=5_000
-    )
+    await expect(studio.locator("platform-segmented-control").first).to_be_visible(timeout=5_000)
     await scenario.step(
         "Откройте агента в режиме студии",
         page,
@@ -594,6 +608,7 @@ async def test_flows_agent_focus_vs_canvas(
             "For a single answer-node agent, switch to Studio: prompt, model, "
             "Skills and tools, advanced. A focused screen without the graph canvas."
         ),
+        focus=studio.locator("platform-segmented-control").first,
     )
 
     await flows_set_selected_llm_prompt(page, _STUDIO_PROMPT)
@@ -611,6 +626,7 @@ async def test_flows_agent_focus_vs_canvas(
             "In the prompt section set the Green Garden instruction. The change goes "
             "into the agent draft immediately."
         ),
+        focus=studio,
     )
 
     await flows_e2e_switch_editor_layout(page, "canvas")
@@ -629,6 +645,7 @@ async def test_flows_agent_focus_vs_canvas(
             "Click the canvas switch (graph icon). The canvas opens with the same node — "
             "useful when you add branches and more blocks."
         ),
+        focus=canvas.locator("g.node"),
     )
 
     await expect(canvas.locator("g.node")).to_be_visible(timeout=5_000)
@@ -637,12 +654,11 @@ async def test_flows_agent_focus_vs_canvas(
         page,
         screenshot_name="canvas-node-visible",
         label_en="Confirm the node is on the canvas",
-        details=(
-            "На канве видна та же нода ответа. Это один агент — другой экран редактора."
-        ),
+        details=("На канве видна та же нода ответа. Это один агент — другой экран редактора."),
         details_en=(
             "The same answer node is on the canvas. One agent — a different editor screen."
         ),
+        focus=canvas.locator("g.node"),
     )
 
     await flows_e2e_switch_editor_layout(page, "agent")
@@ -663,4 +679,5 @@ async def test_flows_agent_focus_vs_canvas(
             "there. Switching modes does not lose settings.\n\n"
             "**Summary.** You can work in Studio and on the canvas and switch between them."
         ),
+        focus=None,
     )

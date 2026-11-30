@@ -11,7 +11,10 @@ Hop как у SPA: SESSION JWT → Centrifugo :19000 `platform.event` → bus :9
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import re
+import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -307,6 +310,36 @@ async def _setup_api_key_update(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_api_key_remove(ctx: LiveCtx) -> JsonObject:
     return {"key_id": await _create_api_key(ctx)}
+
+
+def _pkce_pair() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _desktop_auth_approve_body(ctx: LiveCtx, challenge: str) -> JsonObject:
+    return {
+        "handoff_state": f"live-state-{ctx.token()}",
+        "code_challenge": challenge,
+        "device_name": f"Live device {ctx.token()}",
+        "callback_port": 18432,
+    }
+
+
+async def _setup_desktop_auth_approve(ctx: LiveCtx) -> JsonObject:
+    _, challenge = _pkce_pair()
+    return _desktop_auth_approve_body(ctx, challenge)
+
+
+async def _setup_desktop_auth_exchange(ctx: LiveCtx) -> JsonObject:
+    """Каждому транспорту — свой одноразовый код: обмен сжигает handoff."""
+    verifier, challenge = _pkce_pair()
+    response = await ctx.frontend.post(
+        f"{_API}/desktop-auth/approve", headers=ctx.headers, json=_desktop_auth_approve_body(ctx, challenge)
+    )
+    approved = await _expect_json(response, ok=(200,), label="desktop_auth_approve")
+    return {"handoff_code": approved["handoff_code"], "code_verifier": verifier}
 
 
 async def _setup_namespaces_list(ctx: LiveCtx) -> JsonObject:
@@ -688,6 +721,20 @@ _CASES: dict[str, OpCase] = {
         False,
         principal="throwaway",
         volatile=frozenset({"key_id"}),
+    ),
+    "frontend/desktop_auth/approve_requested": OpCase(
+        RestMirror("POST", f"{_API}/desktop-auth/approve", "body"),
+        _setup_desktop_auth_approve,
+        True,
+        principal="throwaway",
+        volatile=frozenset({"handoff_code", "redirect_url"}),
+    ),
+    "frontend/desktop_auth/exchange_requested": OpCase(
+        RestMirror("POST", f"{_API}/desktop-auth/exchange", "body"),
+        _setup_desktop_auth_exchange,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"api_key"}),
     ),
     "frontend/namespaces/list_requested": OpCase(
         RestMirror("GET", f"{_API}/namespaces", "query"), _setup_namespaces_list, True, "marker_row"

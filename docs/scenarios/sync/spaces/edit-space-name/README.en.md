@@ -1,15 +1,39 @@
 # Sync: transcription defaults
 
-The user opens company Sync defaults (workspace default) and enables voice message transcription.
+**Purpose:** this guide helps you enable automatic transcription for voice messages in Sync.
 
-## Step 1. Sync opened
+**Problems it solves:** members can understand voice messages without listening to each recording because Sync prepares the text.
 
-![Sync opened](edit-space-name--01-sync-opened.png)
+**Result:** the setting is saved and remains enabled when the window is opened again.
 
-## Step 2. Company Sync defaults opened
+## Step 1. Open Sync
 
-![Company Sync defaults opened](edit-space-name--02-company-sync-defaults-opened.png)
+Open Sync and wait for the chat list to appear. The workspace settings button is located at the top of the sidebar.
 
-## Step 3. Sync defaults saved
+![Open Sync](edit-space-name--01-sync-opened.png)
 
-![Sync defaults saved](edit-space-name--03-sync-defaults-saved.png)
+## Step 2. Open the workspace settings
+
+Select the gear button above the chat list. It opens the shared Sync settings for the current company workspace.
+
+![Open the workspace settings](edit-space-name--01-sync-opened.png)
+
+## Step 3. Enable automatic transcription
+
+Enable the Auto-transcribe voice messages switch. Its checked state shows that new voice messages will receive a text transcription.
+
+![Enable automatic transcription](edit-space-name--02-company-sync-defaults-opened.png)
+
+## Step 4. Save the setting
+
+Select Save at the bottom of the window. The dialog closes after the setting is stored for the company workspace.
+
+![Save the setting](edit-space-name--02-company-sync-defaults-opened.png)
+
+## Step 5. Verify the saved setting
+
+**Result demonstration.** After reopening the settings, the automatic transcription switch remains enabled, confirming that the choice was saved.
+
+**Summary.** You can now enable and verify automatic voice-message transcription in a Sync workspace.
+
+![Verify the saved setting](edit-space-name--03-sync-defaults-saved.png)

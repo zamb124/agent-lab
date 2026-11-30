@@ -9,8 +9,6 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.e2e.flows_api_doc_constants import (
-    ASYNC_DETAILS_EN,
-    ASYNC_DETAILS_RU,
     START_DETAILS_EN,
     START_DETAILS_RU,
     SYNC_DETAILS_EN,
@@ -105,6 +103,7 @@ async def test_flows_api_first_request(
             "guide tabs, and a run workbench — the main integration entry point without a "
             "separate Postman collection."
         ),
+        focus=None,
     )
 
     await expect(modal.get_by_text(re.compile(r"flow_id|branch_id", re.I)).first).to_be_visible(
@@ -117,6 +116,7 @@ async def test_flows_api_first_request(
         label_en="Review the Start tab",
         details=START_DETAILS_RU,
         details_en=START_DETAILS_EN,
+        focus=modal.get_by_text(re.compile(r"flow_id|branch_id", re.I)).first,
     )
 
     await flows_api_console_click_nav(modal, r"Запуск|Run")
@@ -136,6 +136,7 @@ async def test_flows_api_first_request(
             "Open the Run tab. Here you set the message text, variables, and call mode "
             "before sending a request to the agent."
         ),
+        focus=modal.get_by_text(re.compile(r"Запуск|Run", re.I)).first,
     )
 
     await flows_api_console_set_run_variables(
@@ -167,6 +168,7 @@ async def test_flows_api_first_request(
             "**Summary.** You now know where to open API Console, what to read on the Start "
             "tab, and how to run your first streaming request."
         ),
+        focus=None,
     )
 
 
@@ -234,6 +236,7 @@ async def test_flows_api_sync_async(
             "Switch to the Run tab. Here you can change mode, message text, and variables, "
             "then send a real request to the current agent."
         ),
+        focus=None,
     )
 
     await flows_api_console_click_mode(modal, r"Sync")
@@ -242,9 +245,9 @@ async def test_flows_api_sync_async(
         {"customer_name": "Anna", "extra": "sync-mode"},
     )
     await flows_api_console_run_and_wait(modal)
-    await expect(modal.get_by_text(re.compile(r"API_DOC_OK|completed|заверш", re.I)).first).to_be_visible(
-        timeout=120_000
-    )
+    await expect(
+        modal.get_by_text(re.compile(r"API_DOC_OK|completed|заверш", re.I)).first
+    ).to_be_visible(timeout=120_000)
     await scenario.step(
         "Проверьте синхронный режим",
         page,
@@ -252,6 +255,7 @@ async def test_flows_api_sync_async(
         label_en="Test sync mode",
         details=SYNC_DETAILS_RU,
         details_en=SYNC_DETAILS_EN,
+        focus=modal.get_by_text(re.compile(r"API_DOC_OK|completed|заверш", re.I)).first,
     )
 
     await expect(modal).to_be_visible(timeout=15_000)
@@ -272,15 +276,18 @@ async def test_flows_api_sync_async(
             "Choose Async mode. The API returns a task immediately and you fetch the final "
             "reply with a separate status poll."
         ),
+        focus=modal.get_by_text(re.compile(r"Async|Асинх", re.I)).first,
     )
     if not await modal.is_visible():
         modal = await flows_open_api_console_modal(page, flows_ui, flow_id)
         await flows_api_console_click_nav(modal, r"Запуск|Run")
         await flows_api_console_click_mode(modal, r"Async")
     await flows_api_console_run_and_wait(modal)
-    polls_tab = modal.locator(".response-tabs button").filter(
-        has_text=re.compile(r"Async опросы|Async polls")
-    ).first
+    polls_tab = (
+        modal.locator(".response-tabs button")
+        .filter(has_text=re.compile(r"Async опросы|Async polls"))
+        .first
+    )
     if await polls_tab.count() > 0:
         await polls_tab.click()
     await scenario.step(
@@ -289,19 +296,18 @@ async def test_flows_api_sync_async(
         screenshot_name="api-async-result",
         label_en="Test async mode",
         details=(
-            f"{ASYNC_DETAILS_RU}\n\n"
             "**Демонстрация результата.** В режиме Async виден быстрый ответ с задачей и "
             "итоговый результат после опроса статуса — значит, оба способа вызова работают.\n\n"
             "**Итог.** Теперь вы умеете переключать Sync и Async в API Console и понимаете, "
             "когда использовать каждый режим."
         ),
         details_en=(
-            f"{ASYNC_DETAILS_EN}\n\n"
             "**Result demonstration.** In Async mode you see a quick task response and the "
             "final result after status polling — both call styles work.\n\n"
             "**Summary.** You can now switch Sync and Async in API Console and understand "
             "when to use each mode."
         ),
+        focus=None,
     )
 
 
@@ -356,9 +362,9 @@ async def test_flows_share_demo_link(
             "графа и настроек."
         ),
         details_en=(
-            "Publish the agent first so the guest link points to the current graph and "
-            "settings."
+            "Publish the agent first so the guest link points to the current graph and settings."
         ),
+        focus=None,
     )
 
     modal = await flows_open_preview_share_modal(page)
@@ -375,6 +381,7 @@ async def test_flows_share_demo_link(
             "In the editor menu, choose Guest preview. Here you set a guest message limit "
             "and create a one-time chat link."
         ),
+        focus=None,
     )
 
     guest_limit = modal.locator("platform-field").first
@@ -405,6 +412,7 @@ async def test_flows_share_demo_link(
             "Set how many messages a guest may send via the link — for example 5. "
             "This limits the demo chat without granting full account access."
         ),
+        focus=None,
     )
 
     await flows_click_platform_button(modal, "Create link", "Создать ссылку")
@@ -427,4 +435,5 @@ async def test_flows_share_demo_link(
             "**Summary.** You can now issue a guest demo link with a message limit directly "
             "from the editor."
         ),
+        focus=None,
     )

@@ -112,6 +112,7 @@ async def test_flows_experiment_with_branches(
             "The editor header shows branch tabs. The base branch is the live agent version "
             "users get by default."
         ),
+        focus=None,
     )
 
     await flows_api_create_branch(
@@ -146,6 +147,7 @@ async def test_flows_experiment_with_branches(
             "Click + next to branch tabs, set an identifier and promotion name. After "
             "creation, switch to the new tab — changes stay in this branch only."
         ),
+        focus=page.get_by_text(GREEN_GARDEN_BRANCH, exact=True).first,
     )
 
     await flows_open_node_editor(page, "agent")
@@ -164,6 +166,7 @@ async def test_flows_experiment_with_branches(
             "Some settings inherit from the base branch, while the prompt text can be "
             "changed locally."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -180,11 +183,12 @@ async def test_flows_experiment_with_branches(
     # Merge-override: в ветке только diff; пустой dict = полное наследование базы.
     if not isinstance(branch_nodes, dict):
         raise AssertionError(f"branch nodes must be object: {branch_nodes!r}")
-    agent_override = branch_nodes.get("agent") if isinstance(branch_nodes.get("agent"), dict) else None
+    agent_override = (
+        branch_nodes.get("agent") if isinstance(branch_nodes.get("agent"), dict) else None
+    )
     if agent_override is None or "скид" not in str(agent_override.get("prompt", "")).lower():
         raise AssertionError(
-            f"branch agent prompt override missing скид after publish: "
-            f"nodes={branch_nodes!r}"
+            f"branch agent prompt override missing скид after publish: nodes={branch_nodes!r}"
         )
 
     await flows_open_editor(
@@ -217,6 +221,7 @@ async def test_flows_experiment_with_branches(
             "**Summary.** You can now create a branch, change agent behavior there, and "
             "publish experiments without risking the main version."
         ),
+        focus=None,
     )
 
 
@@ -279,11 +284,10 @@ async def test_flows_publish_and_operate(
             "Click Publish in the editor header. After that, user chat, API, and guest links "
             "use the saved version."
         ),
+        focus=None,
     )
 
-    await flows_e2e_set_show_skill_loads(
-        flows_ui.origin, auth_token_system, flow_id, enabled=True
-    )
+    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=True)
     await flows_open_flow_edit_modal(page)
     await scenario.step(
         "Включите показ активации Skills в чате",
@@ -300,6 +304,7 @@ async def test_flows_publish_and_operate(
             "Then the dialog shows chips for loaded procedures. Full chat setup is in a "
             "separate guide."
         ),
+        focus=None,
     )
     modal = page.locator("flows-flow-edit-modal").first
     fields = modal.locator("platform-field")
@@ -323,6 +328,7 @@ async def test_flows_publish_and_operate(
             "In the same settings window change the name and description. These fields "
             "appear in the catalog and chat."
         ),
+        focus=modal,
     )
 
     sessions = await flows_open_sessions_modal(page, flows_ui)
@@ -342,6 +348,7 @@ async def test_flows_publish_and_operate(
             "From the editor menu, open Sessions. Here you can find past conversations and "
             "return to problematic requests."
         ),
+        focus=sessions.locator("flows-sessions-modal, table, .sessions"),
     )
 
     await page.keyboard.press("Escape")
@@ -366,6 +373,7 @@ async def test_flows_publish_and_operate(
             "**Summary.** You can now release an agent, manage its card, and use the editor's "
             "operational tools."
         ),
+        focus=None,
     )
 
 
@@ -413,9 +421,9 @@ async def test_flows_voice_and_limits(
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
     panel = await flows_open_flow_property_panel(page)
-    timeout_field = panel.locator("platform-field").filter(
-        has_text=re.compile(r"Таймаут|Timeout", re.I)
-    ).first
+    timeout_field = (
+        panel.locator("platform-field").filter(has_text=re.compile(r"Таймаут|Timeout", re.I)).first
+    )
     await timeout_field.evaluate(
         """
         (el, value) => {
@@ -443,13 +451,16 @@ async def test_flows_voice_and_limits(
             "In the editor left column, open Limits and speech. Here you set the maximum "
             "runtime and STT/TTS/VAD profile."
         ),
+        focus=None,
     )
 
     speech_title = panel.get_by_text(re.compile(r"Речь|Speech", re.I)).first
     await expect(speech_title).to_be_visible(timeout=30_000)
-    tts_provider = panel.locator("platform-field").filter(
-        has_text=re.compile(r"Провайдер|Provider", re.I)
-    ).nth(1)
+    tts_provider = (
+        panel.locator("platform-field")
+        .filter(has_text=re.compile(r"Провайдер|Provider", re.I))
+        .nth(1)
+    )
     if await tts_provider.count() > 0:
         await tts_provider.scroll_into_view_if_needed()
     await scenario.step(
@@ -465,6 +476,7 @@ async def test_flows_voice_and_limits(
             "Scroll the panel to the speech section. Here you choose TTS provider, voice, "
             "and language — profile setup only, without a real voice call."
         ),
+        focus=speech_title,
     )
 
     await flows_create_branch(page, branch_id, GREEN_GARDEN_BRANCH)
@@ -487,6 +499,7 @@ async def test_flows_voice_and_limits(
             "Add the Summer sale branch and switch to it. Different scenarios can have "
             "their own limits and speech profile on top of agent-wide settings."
         ),
+        focus=branch_tab,
     )
 
     branch_panel = await flows_open_flow_property_panel(page)
@@ -509,6 +522,7 @@ async def test_flows_voice_and_limits(
             "**Summary.** You now know where to set the agent timeout and how to override "
             "the speech profile at branch level."
         ),
+        focus=None,
     )
 
 
@@ -573,9 +587,7 @@ async def test_flows_chat_settings_for_customers(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_set_show_skill_loads(
-        flows_ui.origin, auth_token_system, flow_id, enabled=True
-    )
+    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=True)
     await scenario.step(
         "Включите показ активаций Skills",
         page,
@@ -589,6 +601,7 @@ async def test_flows_chat_settings_for_customers(
             "In agent settings open chat options and enable Skill activation chips. "
             "Customers will see chips for loaded procedures."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -598,13 +611,12 @@ async def test_flows_chat_settings_for_customers(
         screenshot_name="chat-settings-published",
         label_en="Save and publish the agent",
         details=(
-            "Сохраните карточку и опубликуйте черновик — настройка чата попадёт в "
-            "рабочую версию."
+            "Сохраните карточку и опубликуйте черновик — настройка чата попадёт в рабочую версию."
         ),
         details_en=(
-            "Save the card and publish the draft so the chat setting applies to the live "
-            "version."
+            "Save the card and publish the draft so the chat setting applies to the live version."
         ),
+        focus=None,
     )
 
     await flows_open_chat_page(page, flows_ui, flow_id)
@@ -636,12 +648,11 @@ async def test_flows_chat_settings_for_customers(
             "Ask about a return — a Skill activation chip appears in the feed so the "
             "customer sees which procedure ran."
         ),
+        focus=chip,
     )
 
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_set_show_skill_loads(
-        flows_ui.origin, auth_token_system, flow_id, enabled=False
-    )
+    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=False)
     await flows_publish_editor(page)
     await scenario.step(
         "Выключите показ чипов и опубликуйте снова",
@@ -659,4 +670,5 @@ async def test_flows_chat_settings_for_customers(
             "customer chat hides procedure chips.\n\n"
             "**Summary.** You can toggle Skill activation visibility in chat settings."
         ),
+        focus=None,
     )

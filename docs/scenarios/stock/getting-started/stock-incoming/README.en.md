@@ -34,6 +34,8 @@ Once the goods are physically received, click «Validate». The state becomes «
 
 **Result demonstration.** Open «Valuation» in the left menu: the journal now shows an «inbound» entry for the product — 12 units at the document price. That entry is the accepted stock.
 
+**Result demonstration.** The screen shows the completed action.
+
 **Summary.** Now you can find a receipt in the transfers journal, process it through the states, and verify the result in stock valuation.
 
 ![Check the entry in stock valuation](stock-incoming--05-valuation-inbound-layer.png)

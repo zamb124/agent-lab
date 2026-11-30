@@ -76,7 +76,7 @@ def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
         tool_registry=di.tool_registry,
         workflow_runtime=di.node_constructor.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime,
+        emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
 
@@ -350,7 +350,7 @@ async def run(args, state):
             tools=[t_a, t_b],
             llm=None,
             prompt="Call tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)
@@ -419,7 +419,7 @@ async def run(args, state):
             tools=[t_ok, t_evil],
             llm=None,
             prompt="Tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime,
+            workflow_runtime=di.node_constructor.workflow_runtime, memory_store=di.node_constructor.llm_context_memory_store, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)

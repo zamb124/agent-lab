@@ -1,31 +1,44 @@
-//! linnex-core — единое незыблемое Rust-ядро исполнения и интеграций с машиной пользователя.
+//! linnex-core — ядро Linnex Agent: вся логика клиента для окна (Tauri) и IDE-агента (ACP).
 //!
-//! Потребители — тонкие поверхности без своей логики: компаньон (Tauri GUI),
-//! linnex-agent (headless CLI, ACP для IDE), тесты. Исправление в ядре действует
-//! сразу на все поверхности; parity-тесты в CI это гарантируют.
-//!
-//! Ядро НЕ содержит мозга агента: LLM ReAct-цикл, skills, durable-сессии и платформенные
-//! тулы живут на сервере платформы — ядро ходит в него через platform_client.
+//! Поверхности не содержат своей логики: вход, платформенный клиент, волна `local_*`,
+//! подтверждения, песочница и настройки живут здесь. Мозг агента (LLM, skills, durable-сессии)
+//! — на платформе; ядро ходит туда через `platform_client`.
 
 pub mod auth_store;
-pub mod terminal_login;
+pub mod brand;
+#[path = "contract.gen.rs"]
+pub mod contract;
+pub mod device;
 pub mod dispatch;
 pub mod file_transfer;
+pub mod http;
 pub mod local_tools;
+pub mod login;
 pub mod os_sandbox;
+pub mod paths;
 pub mod permission;
 pub mod platform_client;
+pub mod prefs;
+pub mod routing;
 pub mod session_registry;
+pub mod wave;
 pub mod workspace;
 pub mod workspace_jail;
 
-pub use dispatch::{
-    execute_one, preview_diff, ApprovalRequestWire, LocalToolCallWire, LocalToolResultWire,
-    CLIENT_TOOL_USER_REJECTED_CONTENT,
-};
-pub use permission::{
-    await_approval_decision, settle_approval_decision, tool_requires_confirmation,
-    ApprovalRegistry, PermissionMode,
-};
-pub use workspace::{workspace_info, WorkspaceInfo};
 pub use workspace_jail::WorkspaceJail;
+
+/// Изоляция тестов: хранилище ключей и каталог конфигурации уходят во временную папку.
+#[cfg(test)]
+pub(crate) mod test_env {
+    pub(crate) fn guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let guard = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("linnex-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("LINNEX_CREDENTIALS_FILE", dir.join("credentials.json"));
+        std::env::set_var("LINNEX_CONFIG_DIR", dir.join("config"));
+        guard
+    }
+}

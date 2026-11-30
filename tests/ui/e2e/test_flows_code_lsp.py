@@ -138,6 +138,7 @@ async def test_flows_code_editor_completions_scenario(
             "On the canvas select the Code node and open its editor. This is where you "
             "write the function that transforms data between agent steps."
         ),
+        focus=None,
     )
     _ = await flows_open_node_editor(page, "echo")
     await expect(
@@ -168,6 +169,7 @@ async def test_flows_code_editor_completions_scenario(
             "In the function body type `json.` and trigger completion (Ctrl+Space). "
             "Standard methods such as loads and dumps appear, so you do not look them up."
         ),
+        focus=page.locator("flows-floating-panel[show-backdrop] flows-code-workbench").first,
     )
 
     await page.keyboard.press("Escape")
@@ -189,6 +191,7 @@ async def test_flows_code_editor_completions_scenario(
             "On a new line type `files.` and press Ctrl+Space again. The list includes the "
             "platform file-create method — node code calls capabilities instead of forbidden open()."
         ),
+        focus=None,
     )
 
     await page.keyboard.press("Escape")
@@ -202,7 +205,9 @@ async def test_flows_code_editor_completions_scenario(
         screenshot_name="hover-docs",
         label_en="Hover a name to see its hint",
         details=(
-            "**Итог.** Редактор кода агента работает как IDE: после точки видны методы "
+            "**Демонстрация результата.** После наведения редактор показывает справку "
+            "по выбранному методу, а после точки предлагает методы json и files.\n\n"
+            "**Итог.** Редактор кода агента работает как IDE: видны методы "
             "json и files, а наведение показывает краткую справку. Так быстрее писать "
             "обработку данных и меньше опечаток в именах."
         ),
@@ -211,6 +216,7 @@ async def test_flows_code_editor_completions_scenario(
             "lists json and files methods, and hover shows a short hint.\n\n"
             "**Summary.** You can write data transforms faster and with fewer name typos."
         ),
+        focus=None,
     )
 
 

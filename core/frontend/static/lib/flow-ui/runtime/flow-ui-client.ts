@@ -15,10 +15,12 @@ import {
     buildSubscribeTaskBody,
     buildUserMessage,
     createProtocolId,
+    flowsRegistryUrl,
     flowUIShareCollectionUrl,
     interfaceUrl,
     normalizeFlowUIBranchId,
 } from '../../a2a/a2a-codec.js';
+import type { ClientToolCallSpec, ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
     consumeA2AStream,
     flowUIIsAbortError,
@@ -36,21 +38,37 @@ import { taskInterrupt } from './operator-handoff-from-task.js';
 
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
 
-export interface ClientToolCallSpecWire {
-    tool_call_id: string;
-    name: string;
-    arguments: Record<string, unknown>;
-    node_id: string;
-}
-
 export interface ClientToolsInterruptWire {
     kind: 'client_tools';
     question: string;
-    calls: ClientToolCallSpecWire[];
+    calls: ClientToolCallSpec[];
 }
 
-export interface ClientToolExecutionOutcome {
-    results: { tool_call_id: string; content: string; is_error?: boolean; files?: { file_id?: string | null; url?: string; original_name?: string; content_type?: string }[] }[];
+/** Исполнитель локальных инструментов внутри сессии (окно Linnex Agent). */
+export interface ClientToolsHandler {
+    /** Уходит в `metadata.device_name` хода: волну этого хода не подхватывает другое устройство. */
+    deviceName: string;
+    execute(interrupt: ClientToolsInterruptWire): Promise<ClientToolResultItem[]>;
+}
+
+/** Модель каталога компании для пикера композера. */
+export interface FlowUiModelOption {
+    selection: LLMSelection;
+    label: string;
+}
+
+interface RegistryOption {
+    value: string;
+    label: string;
+}
+
+/** Элемент каталога `registry/providers/values` и `registry/models/values`: строка или `{value, label, ...}`. */
+function registryOption(item: unknown, kind: string): RegistryOption {
+    if (typeof item === 'string' && item !== '') return { value: item, label: item };
+    if (isPlainRecord(item) && typeof item.value === 'string' && item.value !== '' && typeof item.label === 'string') {
+        return { value: item.value, label: item.label === '' ? item.value : item.label };
+    }
+    throw new Error(`flow-ui: registry ${kind} item must be a string or {value, label}`);
 }
 
 export interface FlowUIClientOptions {
@@ -63,8 +81,10 @@ export interface FlowUIClientOptions {
     getVariables?: () => Record<string, unknown> | null;
     getBreakpoints?: () => Record<string, boolean> | null;
     store?: FlowUIStore;
-    /** Мост локальных инструментов (Tauri desktop); в браузере не задаётся. */
-    onClientTools?: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
+    /** Исполнитель локальных инструментов (окно Linnex Agent); в браузере не задаётся. */
+    clientTools?: ClientToolsHandler | null;
+    /** Модель, выбранная пользователем в композере; `null` — модель компании по умолчанию. */
+    getLlmSelection?: () => LLMSelection | null;
     /** Потолок раундов «прерывание → исполнение → результаты» подряд (защита от циклов). */
     maxClientToolRounds?: number;
 }
@@ -125,7 +145,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export class FlowUIClient {
-    private readonly _onClientTools: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
+    private readonly _clientTools: ClientToolsHandler | null;
+    private readonly _getLlmSelection: () => LLMSelection | null;
     private readonly _maxClientToolRounds: number;
     /**
      * @param {{
@@ -167,7 +188,8 @@ export class FlowUIClient {
         this._getVariables = typeof options.getVariables === 'function' ? options.getVariables : () => null;
         this._getBreakpoints = typeof options.getBreakpoints === 'function' ? options.getBreakpoints : () => null;
         this.store = options.store instanceof FlowUIStore ? options.store : new FlowUIStore();
-        this._onClientTools = typeof options.onClientTools === 'function' ? options.onClientTools : null;
+        this._clientTools = options.clientTools === undefined ? null : options.clientTools;
+        this._getLlmSelection = typeof options.getLlmSelection === 'function' ? options.getLlmSelection : () => null;
         this._maxClientToolRounds = typeof options.maxClientToolRounds === 'number' && options.maxClientToolRounds > 0
             ? Math.floor(options.maxClientToolRounds)
             : 50;
@@ -308,12 +330,7 @@ export class FlowUIClient {
     async send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
         if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
         const message = buildUserMessage({ contextId: this.store.contextId, taskId, text, files, action });
-        const body = buildSendMessageBody(message, {
-            streaming: true,
-            branchId: this.target.branchId,
-            variables: this._getVariables(),
-            breakpoints: this._getBreakpoints(),
-        });
+        const body = buildSendMessageBody(message, this._turnOptions());
         const abort = new AbortController();
         this._streamAbort = abort;
         this.store.setStreaming(true);
@@ -350,11 +367,54 @@ export class FlowUIClient {
             if (this.store.pending !== null) this.store.setPending(null);
         }
         let task = this.store.task(this.store.activeTaskId);
-        if (task && this._onClientTools !== null && this._clientToolsInterruptOf(task) !== null) {
-            task = await this._drainClientToolRounds(task);
+        if (task && this._clientTools !== null && this._clientToolsInterruptOf(task) !== null) {
+            task = await this._drainClientToolRounds(task, this._clientTools);
         }
         if (task) this._tailIfOpen(task);
         return task;
+    }
+
+    /** Метаданные хода: ветка, переменные хоста, выбор модели и исполнитель локальных инструментов. */
+    private _turnOptions() {
+        return {
+            streaming: true,
+            branchId: this.target.branchId,
+            variables: this._getVariables(),
+            breakpoints: this._getBreakpoints(),
+            llmSelection: this._getLlmSelection(),
+            deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
+        };
+    }
+
+    /** Модели чата, доступные компании: провайдеры каталога и модели каждого провайдера. */
+    async listChatModels(): Promise<FlowUiModelOption[]> {
+        const providers = await this._registryValues('providers', {});
+        const options: FlowUiModelOption[] = [];
+        for (const provider of providers) {
+            const models = await this._registryValues('models', { provider: provider.value });
+            for (const model of models) {
+                options.push({
+                    selection: { provider: provider.value, model: model.value },
+                    label: providers.length > 1 ? `${provider.label} · ${model.label}` : model.label,
+                });
+            }
+        }
+        return options;
+    }
+
+    private async _registryValues(kind: 'providers' | 'models', query: Record<string, string>): Promise<RegistryOption[]> {
+        const params = new URLSearchParams({ capability: 'llm_chat', ...query });
+        const response = await fetch(`${flowsRegistryUrl(this.target)}/${kind}/values?${params.toString()}`, {
+            method: 'GET',
+            headers: { Accept: 'application/json', ...(await this._headers()) },
+            credentials: this.credentials,
+        });
+        if (!response.ok) throw new Error(`flow-ui: registry ${kind} HTTP ${response.status}`);
+        const body: unknown = await response.json();
+        if (!isPlainRecord(body) || !Array.isArray(body.items)) {
+            throw new Error(`flow-ui: registry ${kind} items must be an array`);
+        }
+        return body.items.map((item: unknown) => registryOption(item, kind));
     }
 
     /**
@@ -429,17 +489,18 @@ export class FlowUIClient {
         if (!Array.isArray(body.calls) || body.calls.length === 0) {
             throw new Error('flow-ui: client_tools interrupt requires non-empty calls');
         }
-        const calls: ClientToolCallSpecWire[] = body.calls.map((raw: unknown, index: number) => {
+        const calls: ClientToolCallSpec[] = body.calls.map((raw: unknown, index: number) => {
             const spec = frameRecord(raw, `calls[${index}]`);
             if (spec === undefined || typeof spec.tool_call_id !== 'string' || spec.tool_call_id === ''
                 || typeof spec.name !== 'string' || spec.name === ''
                 || typeof spec.node_id !== 'string' || spec.node_id === '') {
                 throw new Error('flow-ui: client_tools call spec requires tool_call_id, name and node_id');
             }
+            const args = frameRecord(spec.arguments, `calls[${index}].arguments`);
             return {
                 tool_call_id: spec.tool_call_id,
                 name: spec.name,
-                arguments: isPlainRecord(spec.arguments) ? spec.arguments : {},
+                arguments: args === undefined ? {} : args,
                 node_id: spec.node_id,
             };
         });
@@ -452,8 +513,8 @@ export class FlowUIClient {
 
     /**
      * Припаркованный client_tools interrupt активной задачи — публично для waiting-чипа
-     * ленты: браузер без clientToolsHandler показывает, что волна ждёт исполнения
-     * на компьютере пользователя (companion подхватывает через dispatch).
+     * ленты: браузер без исполнителя показывает, что волна ждёт компьютера пользователя
+     * (её подхватывает приложение Linnex Agent).
      */
     parkedClientToolsInterrupt(): ClientToolsInterruptWire | null {
         return this._clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
@@ -463,35 +524,31 @@ export class FlowUIClient {
      * Цикл «прерывание client_tools → исполнение в мосте → отправка результатов».
      * Каждый раунд — отдельный streaming-ход в ту же durable-сессию.
      */
-    private async _drainClientToolRounds(task: A2aAccumulatedTask | null): Promise<A2aAccumulatedTask | null> {
+    private async _drainClientToolRounds(
+        task: A2aAccumulatedTask | null,
+        clientTools: ClientToolsHandler,
+    ): Promise<A2aAccumulatedTask | null> {
         let current = task;
         for (let round = 0; round < this._maxClientToolRounds; round += 1) {
             const interrupt = this._clientToolsInterruptOf(current);
-            if (interrupt === null || this._onClientTools === null) return current;
-            const outcome = await this._onClientTools(interrupt);
-            if (!isPlainRecord(outcome) || !Array.isArray(outcome.results) || outcome.results.length === 0) {
-                throw new Error('flow-ui: onClientTools must resolve with non-empty results');
+            if (interrupt === null) return current;
+            const results = await clientTools.execute(interrupt);
+            if (results.length === 0) {
+                throw new Error('flow-ui: client tools handler must resolve with non-empty results');
             }
-            current = await this._sendClientToolResults(outcome.results);
+            current = await this._sendClientToolResults(results);
         }
         throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
     }
 
-    private async _sendClientToolResults(
-        results: ClientToolExecutionOutcome['results'],
-    ): Promise<A2aAccumulatedTask | null> {
+    private async _sendClientToolResults(results: ClientToolResultItem[]): Promise<A2aAccumulatedTask | null> {
         if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
         const message = buildClientToolResultsMessage({
             contextId: this.store.contextId,
             taskId: this.store.activeTaskId,
             results,
         });
-        const body = buildSendMessageBody(message, {
-            streaming: true,
-            branchId: this.target.branchId,
-            variables: this._getVariables(),
-            breakpoints: this._getBreakpoints(),
-        });
+        const body = buildSendMessageBody(message, this._turnOptions());
         const abort = new AbortController();
         this._streamAbort = abort;
         this.store.setStreaming(true);

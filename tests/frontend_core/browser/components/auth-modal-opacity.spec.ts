@@ -104,7 +104,7 @@ async function shoot(root: HTMLElement, path: string): Promise<void> {
     });
 }
 
-function readStart(payload: unknown): { provider: string; return_path: string; plan: string } {
+function readStart(payload: unknown): { provider: string; return_path: string } {
     if (typeof payload !== 'object' || payload === null) throw new Error('oauth payload required');
     if (!('provider' in payload) || typeof payload.provider !== 'string' || payload.provider.length === 0) {
         throw new Error('oauth provider required');
@@ -112,10 +112,7 @@ function readStart(payload: unknown): { provider: string; return_path: string; p
     if (!('return_path' in payload) || typeof payload.return_path !== 'string' || payload.return_path.length === 0) {
         throw new Error('oauth return path required');
     }
-    if (!('plan' in payload) || typeof payload.plan !== 'string' || payload.plan.length === 0) {
-        throw new Error('oauth plan required');
-    }
-    return { provider: payload.provider, return_path: payload.return_path, plan: payload.plan };
+    return { provider: payload.provider, return_path: payload.return_path };
 }
 
 describe('auth modal disabled opacity', function () {
@@ -146,28 +143,28 @@ describe('auth modal disabled opacity', function () {
 
     it('кнопки входа в процессе берут общую непрозрачность', async () => {
         seedSession();
-        const starts: Array<{ provider: string; return_path: string; plan: string }> = [];
+        const starts: Array<{ provider: string; return_path: string }> = [];
         getPlatformBus().subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => {
             starts.push(readStart(event.payload));
         });
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
             kind: 'auth.login',
-            props: { skipEnterMotion: true, returnPath: '/crm', plan: 'pro' },
+            props: { skipEnterMotion: true, returnPath: '/crm' },
         });
         await elementUpdated(stack);
         const root = modal();
         await waitUntil(
             () => {
                 const title = titleOf(root);
-                return title === 'Авторизация' || title === 'Authorization' || title === 'auth.title';
+                return title === 'Войти или создать аккаунт' || title === 'Sign in or create an account' || title === 'auth.title';
             },
             'auth copy',
             { timeout: 5000 },
         );
         seedAuthCopy();
-        await waitUntil(() => titleOf(root) === 'Авторизация', 'auth ru', { timeout: 3000 });
-        await waitUntil(() => buttonByText(root, 'Войти через Яндекс').textContent !== null, 'yandex button', { timeout: 3000 });
+        await waitUntil(() => titleOf(root) === 'Войти или создать аккаунт', 'auth ru', { timeout: 3000 });
+        await waitUntil(() => buttonByText(root, 'Продолжить с Яндексом').textContent !== null, 'yandex button', { timeout: 3000 });
 
         const muted = document.createElement('span');
         muted.id = 'muted';
@@ -180,19 +177,19 @@ describe('auth modal disabled opacity', function () {
         if (!(content instanceof HTMLElement)) throw new Error('auth content required');
         expect(getComputedStyle(content).paddingTop).to.equal('16px');
         expect(getComputedStyle(content).paddingLeft).to.equal('16px');
-        expect(titleOf(root)).to.equal('Авторизация');
-        expect(shadow(root).querySelector('.modal-subtitle')?.textContent?.trim()).to.equal('Платформа для агентов');
+        expect(titleOf(root)).to.equal('Войти или создать аккаунт');
+        expect(shadow(root).querySelector('.modal-subtitle')?.textContent?.trim()).to.equal('Вход и создание аккаунта бесплатны');
         expect(providerButtons(root).map((button) => button.textContent?.trim())).to.deep.equal([
-            'Войти через Яндекс',
-            'Войти через Google',
-            'Войти через GitHub',
-            'Войти через Apple',
+            'Продолжить с Яндексом',
+            'Продолжить с Google',
+            'Продолжить с GitHub',
+            'Продолжить с Apple',
         ]);
-        const yandex = buttonByText(root, 'Войти через Яндекс');
+        const yandex = buttonByText(root, 'Продолжить с Яндексом');
         const yandexIcon = yandex.querySelector('platform-icon');
         if (!(yandexIcon instanceof HTMLElement)) throw new Error('yandex icon required');
         expect(yandexIcon.hasAttribute('colored')).to.equal(true);
-        const githubIcon = buttonByText(root, 'Войти через GitHub').querySelector('platform-icon');
+        const githubIcon = buttonByText(root, 'Продолжить с GitHub').querySelector('platform-icon');
         if (!(githubIcon instanceof HTMLElement)) throw new Error('github icon required');
         expect(githubIcon.hasAttribute('colored')).to.equal(false);
         for (const button of providerButtons(root)) {
@@ -229,7 +226,7 @@ describe('auth modal disabled opacity', function () {
 
         yandex.click();
         await elementUpdated(root);
-        expect(starts).to.deep.equal([{ provider: 'yandex', return_path: '/crm', plan: 'pro' }]);
+        expect(starts).to.deep.equal([{ provider: 'yandex', return_path: '/crm' }]);
         expect(shadow(root).querySelector('.error')).to.equal(null);
         const submit = buttonByText(root, 'Войти в демо');
         await waitUntil(
@@ -250,7 +247,7 @@ describe('auth modal disabled opacity', function () {
         getPlatformBus().dispatch(CoreAuthEvents.OAUTH_FAILED, { message: 'Сервис входа недоступен' });
         await elementUpdated(root);
         await waitUntil(
-            () => getComputedStyle(buttonByText(root, 'Войти через Яндекс')).opacity === '1',
+            () => getComputedStyle(buttonByText(root, 'Продолжить с Яндексом')).opacity === '1',
             'auth buttons restored',
             { timeout: 1000 },
         );

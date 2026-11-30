@@ -20,7 +20,7 @@ from apps.flows.src.services.browser_preview import (
 )
 from apps.flows.src.services.client_tool_dispatch import (
     ClientToolDispatchRedisClient,
-    ClientToolDispatchStore,
+    ClientToolDispatchService,
 )
 from apps.flows.src.services.code_agent_source_service import CodeAgentSourceService
 from apps.flows.src.services.code_lsp_service import CodeLspService
@@ -257,8 +257,7 @@ class FlowsDi(
     database: DatabaseConfig
     datasource_executors: DatasourceExecutors
     datasource_service: DatasourceService
-    client_tool_dispatch_store: ClientToolDispatchStore
-    datasource_service: DatasourceService
+    client_tool_dispatch_service: ClientToolDispatchService
     workflow_runtime: DurableWorkflowRuntime
     flow_factory: FlowFactory
     flow_access_service: FlowAccessService

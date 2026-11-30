@@ -42,13 +42,19 @@ async def _search(page: Page, q: str) -> None:
     timeout_seconds=90,
     title="Geo: правка адреса администратором",
     description=(
-        "Администратор находит адрес поиском, правит номер дома в модалке "
-        "редактора, видит правку в аудите и откатывает её."
+        "**Для чего:** исправить неточный адрес в справочнике компании.\n\n"
+        "**Какие проблемы решает:** администратор может найти запись, внести "
+        "обоснованную правку, проверить аудит и безопасно отменить изменение.\n\n"
+        "**Результат:** адрес исправлен, изменение видно в аудите, затем исходное "
+        "значение восстановлено."
     ),
     title_en="Geo: admin edits an address",
     description_en=(
-        "The administrator searches for an address, edits the house number "
-        "in the editor modal, sees the patch in the audit tab and reverts it."
+        "**Purpose:** correct an inaccurate address in the company directory.\n\n"
+        "**Problems solved:** an administrator can find a record, make a reasoned "
+        "edit, inspect the audit trail, and safely undo the change.\n\n"
+        "**Result:** the address is corrected, the change appears in the audit "
+        "trail, and the original value is restored."
     ),
 )
 @pytest.mark.asyncio
@@ -59,23 +65,43 @@ async def test_admin_edit_audit_and_revert_address(
     ui_page_system: Page,
 ) -> None:
     page = ui_page_system
-    await page.add_init_script(
+    _ = await page.add_init_script(
         "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
     )
     await _open_addresses(page)
     await scenario.step(
-        "Страница «Адреса» открыта: поиск, вкладки, пустая таблица",
+        "Откройте справочник адресов",
         page,
-        label_en="Addresses page opened: search, tabs, empty table",
+        screenshot_name="addresses-directory",
+        label_en="Open the address directory",
+        details=(
+            "Откройте раздел «Адреса». Вверху находятся строка поиска и вкладки "
+            "справочника и аудита; таблица заполнится после поискового запроса."
+        ),
+        details_en=(
+            "Open the «Addresses» section. The search field and directory and "
+            "audit tabs are at the top; the table fills after a search."
+        ),
+        focus=None,
     )
 
     await _search(page, "Тверская")
     rows = page.locator("geo-addresses-page tbody tr")
     await expect(rows.first).to_contain_text("Тверская", timeout=10_000)
     await scenario.step(
-        "Поиск «Тверская»: найдены адреса активного поколения",
+        "Найдите адрес на Тверской улице",
         page,
-        label_en="Search 'Tverskaya': addresses of the active generation found",
+        screenshot_name="address-search-results",
+        label_en="Find an address on Tverskaya Street",
+        details=(
+            "Введите «Тверская» в строку поиска. В таблице появятся подходящие "
+            "адреса; выберите первую строку для исправления."
+        ),
+        details_en=(
+            "Enter «Tverskaya» in the search field. Matching addresses appear "
+            "in the table; choose the first row to correct."
+        ),
+        focus=page.locator("geo-addresses-page .search-box platform-field"),
     )
 
     await rows.first.locator(".actions platform-button").first.click()
@@ -83,9 +109,19 @@ async def test_admin_edit_audit_and_revert_address(
     await expect(modal).to_be_visible(timeout=10_000)
     await expect(modal.locator("platform-map")).to_be_visible(timeout=15_000)
     await scenario.step(
-        "Модалка редактора: поля адреса и мини-карта с маркером",
+        "Откройте редактор адреса",
         page,
-        label_en="Editor modal: address fields and mini-map with marker",
+        screenshot_name="address-editor",
+        label_en="Open the address editor",
+        details=(
+            "Нажмите кнопку редактирования в строке адреса. В окне показаны поля "
+            "адреса и мини-карта с маркером, чтобы сверить выбранную точку."
+        ),
+        details_en=(
+            "Click the edit button in the address row. The dialog shows address "
+            "fields and a mini-map marker so you can verify the selected point."
+        ),
+        focus=modal,
     )
 
     await ui_set_platform_field(modal.locator("platform-field").nth(3), "1Е2А")
@@ -100,9 +136,19 @@ async def test_admin_edit_audit_and_revert_address(
     audit_rows = page.locator("geo-addresses-page tbody tr")
     await expect(audit_rows.first).to_contain_text("e2e уточнение", timeout=10_000)
     await scenario.step(
-        "Вкладка «Аудит правок»: патч записан с причиной и автором",
+        "Проверьте запись в аудите",
         page,
-        label_en="Audit tab: patch recorded with reason and actor",
+        screenshot_name="address-audit-entry",
+        label_en="Check the audit entry",
+        details=(
+            "После сохранения откройте вкладку «Аудит правок». Новая строка "
+            "показывает исправление, указанную причину и автора изменения."
+        ),
+        details_en=(
+            "After saving, open the «Edit audit» tab. The new row shows the "
+            "correction, the supplied reason, and the change author."
+        ),
+        focus=audit_rows.first,
     )
 
     await audit_rows.first.locator(".actions platform-button").first.click()
@@ -112,9 +158,25 @@ async def test_admin_edit_audit_and_revert_address(
         page.locator("geo-addresses-page tbody tr").first
     ).to_contain_text("Тверская улица, 1", timeout=10_000)
     await scenario.step(
-        "Откат правки: адрес вернулся к исходному значению",
+        "Отмените правку и проверьте адрес",
         page,
-        label_en="Revert: address restored to the source value",
+        screenshot_name="address-restored",
+        label_en="Revert the edit and verify the address",
+        details=(
+            "**Демонстрация результата.** Нажмите отмену у записи аудита, "
+            "вернитесь в справочник и повторите поиск. В строке снова показан "
+            "исходный номер дома «1».\n\n"
+            "**Итог.** Теперь вы умеете исправлять адреса, проверять историю "
+            "изменений и восстанавливать исходные данные."
+        ),
+        details_en=(
+            "**Result demonstration.** Click revert on the audit entry, return "
+            "to the directory, and repeat the search. The row shows the original "
+            "house number «1» again.\n\n"
+            "**Summary.** You can now correct addresses, inspect their change "
+            "history, and restore source data."
+        ),
+        focus=page.locator("geo-addresses-page tbody tr").first,
     )
 
 
@@ -124,7 +186,7 @@ async def test_admin_edit_audit_and_revert_address(
 async def test_admin_creates_and_hides_manual_address(ui_page_system: Page) -> None:
     """Ручной адрес: create → виден в поиске → hide → пропал из выдачи."""
     page = ui_page_system
-    await page.add_init_script(
+    _ = await page.add_init_script(
         "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
     )
     await _open_addresses(page)

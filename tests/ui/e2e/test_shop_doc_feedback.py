@@ -16,11 +16,13 @@ from tests.ui.e2e.test_shop_customer_auth_e2e import (
     _page_url,
     _phone,
 )
+from tests.ui.e2e.test_shop_feed_e2e import _PHONE
 from tests.ui.e2e.test_shop_feedback_e2e import (
     _mark_done,
-    feedback_storefront,  # noqa: F401 — фикстура
 )
-from tests.ui.e2e.test_shop_feed_e2e import _PHONE
+from tests.ui.e2e.test_shop_feedback_e2e import (
+    feedback_storefront as _feedback_storefront_fixture,  # noqa: F401
+)
 from tests.ui.e2e.test_shop_storefront_desktop import Storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -96,6 +98,22 @@ async def test_customer_feedback(
     await page.locator(".acctnav [data-tab='orders']").click()
     card = page.locator(".acard", has_text=code)
     await expect(card).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте выполненный заказ",
+        page,
+        focus=card,
+        screenshot_name="completed-order",
+        label_en="Open the completed order",
+        details=(
+            "Перейдите во вкладку «Заказы» и найдите выполненный заказ по "
+            "номеру. Откройте карточку, чтобы увидеть доступное действие "
+            "оценки."
+        ),
+        details_en=(
+            "Open the Orders tab and find the completed order by number. "
+            "Open its card to see the available rating action."
+        ),
+    )
     await card.click()
     fb = page.locator(".acard.fb")
     await expect(fb).to_be_visible()
@@ -107,6 +125,7 @@ async def test_customer_feedback(
     await scenario.step(
         "Оценка заказа",
         page,
+        focus=fb,
         screenshot_name="feedback-form",
         label_en="Rating the order",
         details=(
@@ -123,6 +142,21 @@ async def test_customer_feedback(
 
     await fb.locator("[data-role='send']").click()
     await expect(fb.locator(".fbt")).to_have_text("Ваша оценка", timeout=10_000)
+    await scenario.step(
+        "Отправьте оценку",
+        page,
+        focus=fb,
+        screenshot_name="feedback-sent",
+        label_en="Send the rating",
+        details=(
+            "Нажмите кнопку отправки после выбора звёзд, чипа и комментария. "
+            "Заголовок «Ваша оценка» подтверждает, что отзыв принят."
+        ),
+        details_en=(
+            "Press send after selecting stars, a chip and a comment. The "
+            "Your rating heading confirms that the review was accepted."
+        ),
+    )
 
     await page.locator(".acctnav [data-tab='reviews']").click()
     await expect(page.locator(".rsum .rnum")).to_be_visible(timeout=15_000)
@@ -133,16 +167,21 @@ async def test_customer_feedback(
     await scenario.step(
         "Лента отзывов",
         page,
+        focus=None,
         screenshot_name="reviews-feed",
         label_en="Reviews feed",
         details=(
-            "Вкладка «Отзывы» открыта всем посетителям витрины: сводный "
+            "**Демонстрация результата.** Вкладка «Отзывы» открыта всем посетителям витрины: сводный "
             "рейтинг и карточки отзывов с комментариями. Честные "
-            "оценки продают лучше любого текста."
+            "оценки продают лучше любого текста.\n\n"
+            "**Итог.** Теперь вы умеете оценить выполненный заказ и "
+            "проверить публикацию комментария в общей ленте."
         ),
         details_en=(
-            "The Reviews tab is open to every storefront visitor: an "
+            "**Result demonstration.** The Reviews tab is open to every storefront visitor: an "
             "aggregate score and review cards with comments. Honest "
-            "ratings sell better than any copy."
+            "ratings sell better than any copy.\n\n"
+            "**Summary.** You can now rate a completed order and verify "
+            "that the comment appears in the public feed."
         ),
     )

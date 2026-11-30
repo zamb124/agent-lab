@@ -52,6 +52,16 @@ describe('platform-field dispatcher', () => {
         const inp = qs(shadow(inner), 'input.field-pill-input');
         expect(inp).to.exist;
         expect(inp.getAttribute('type')).to.equal('text');
+        expect(inp.getAttribute('aria-label')).to.equal('TestLabel');
+    });
+
+    it('передаёт label в aria-label многострочного поля', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-field type="text" mode="edit" label="Сообщение" value=""></platform-field>
+        `);
+        const inner = qs(shadow(el), 'platform-field-text');
+        const textarea = qs(shadow(inner), 'textarea.field-pill-textarea');
+        expect(textarea.getAttribute('aria-label')).to.equal('Сообщение');
     });
 
     it('pill-density="compact" добавляет field-pill--compact', async () => {

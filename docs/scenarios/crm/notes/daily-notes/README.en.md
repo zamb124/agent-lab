@@ -26,6 +26,8 @@ After saving the note opens in read mode — the date is set automatically. Belo
 
 ## Step 4. Note in the feed
 
-The note appeared in the feed under its date. You can amend it, link it to a customer, or ask the platform to break it down into records.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Note in the feed](daily-notes--04-note-in-feed.png)

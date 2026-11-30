@@ -260,6 +260,7 @@ export class PlatformField extends PlatformElement {
                 .value=${this.value != null ? String(this.value) : ''}
                 .mode=${this.mode}
                 .placeholder=${ph}
+                .ariaLabel=${this.label}
                 .inputType=${this.inputType}
                 .suggestions=${this.suggestions}
                 ?disabled=${this.disabled}
@@ -273,6 +274,7 @@ export class PlatformField extends PlatformElement {
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .placeholder=${ph}
+                    .ariaLabel=${this.label}
                     .inputType=${this.inputType}
                     .suggestions=${this.suggestions}
                     ?disabled=${this.disabled}
@@ -284,6 +286,7 @@ export class PlatformField extends PlatformElement {
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .placeholder=${ph}
+                    .ariaLabel=${this.label}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
                 ></platform-field-text>`;
@@ -374,6 +377,7 @@ export class PlatformField extends PlatformElement {
                     .value=${this.value != null ? String(this.value) : ''}
                     .mode=${this.mode}
                     .placeholder=${ph}
+                    .ariaLabel=${this.label}
                     .inputType=${this.inputType}
                     .suggestions=${this.suggestions}
                     ?disabled=${this.disabled}

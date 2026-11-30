@@ -97,11 +97,14 @@ async def test_flows_manage_agent_skills(
             "In Flows open the Skills section. Procedures live here that the agent can "
             "load when needed — not a graph branch and not a standing Tools chip."
         ),
+        focus=None,
     )
 
-    create_btn = page.locator("flows-agent-skills-page page-header platform-button").filter(
-        has_text=re.compile(r"Создать skill|Create skill", re.I)
-    ).first
+    create_btn = (
+        page.locator("flows-agent-skills-page page-header platform-button")
+        .filter(has_text=re.compile(r"Создать skill|Create skill", re.I))
+        .first
+    )
     await expect(create_btn).to_be_visible(timeout=30_000)
     await create_btn.locator("button").first.click()
     modal = page.locator("flows-agent-skill-create-modal").first
@@ -128,6 +131,7 @@ async def test_flows_manage_agent_skills(
             "value as the name, and a description about Green Garden returns so the Skill "
             "is easy to find."
         ),
+        focus=modal,
     )
 
     await flows_click_platform_button(modal, "Создать", "Create")
@@ -148,6 +152,7 @@ async def test_flows_manage_agent_skills(
             "Click Create. The procedure editor opens — write the steps the agent reads "
             "after the Skill is loaded."
         ),
+        focus=editor,
     )
 
     await flows_e2e_set_skill_body(page, _RETURN_SKILL_BODY)
@@ -165,6 +170,7 @@ async def test_flows_manage_agent_skills(
             "Describe the Green Garden return steps and save. Procedure text is guidance "
             "for the agent, not graph code."
         ),
+        focus=None,
     )
 
     skill_row = page.locator("flows-agent-skills-list").get_by_text(skill_id, exact=False).first
@@ -186,6 +192,7 @@ async def test_flows_manage_agent_skills(
             "**Summary.** You can open the Skills library, create a procedure, and save "
             "its text."
         ),
+        focus=None,
     )
 
 
@@ -251,9 +258,11 @@ async def test_flows_attach_skills_to_agent(
     await flows_open_editor(page, flows_ui, flow_id, layout="agent")
     studio = page.locator("flows-agent-focus-studio").first
     await expect(studio).to_be_visible(timeout=8_000)
-    skills_tab = studio.locator("platform-segmented-control").get_by_role(
-        "button", name=re.compile(r"Skills|Tools|Инструмент", re.I)
-    ).first
+    skills_tab = (
+        studio.locator("platform-segmented-control")
+        .get_by_role("button", name=re.compile(r"Skills|Tools|Инструмент", re.I))
+        .first
+    )
     await expect(skills_tab).to_be_visible(timeout=15_000)
     await skills_tab.click()
     await flows_e2e_set_llm_output_mode(page, "tools")
@@ -273,12 +282,15 @@ async def test_flows_attach_skills_to_agent(
             "The Skills section appears only here — not in Structured. Skill load "
             "meta-tools appear after attach and are not standing Tools chips."
         ),
+        focus=skills_tab,
     )
 
     await flows_e2e_attach_skill_to_llm_node(page, skill_name)
-    skill_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(re.escape(skill_name), re.I)
-    ).first
+    skill_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(re.escape(skill_name), re.I))
+        .first
+    )
     await expect(skill_chip).to_be_visible(timeout=30_000)
     await scenario.step(
         "Добавьте Skill из библиотеки",
@@ -290,9 +302,9 @@ async def test_flows_attach_skills_to_agent(
             "появится чип Skill."
         ),
         details_en=(
-            "Click Add skill, pick the return Skill, and confirm. A Skill chip appears "
-            "on the node."
+            "Click Add skill, pick the return Skill, and confirm. A Skill chip appears on the node."
         ),
+        focus=skill_chip,
     )
 
     await skill_chip.click()
@@ -312,6 +324,7 @@ async def test_flows_attach_skills_to_agent(
             "Clicking the chip opens the procedure editor so you can fix steps without "
             "leaving the node."
         ),
+        focus=edit_modal,
     )
     await page.keyboard.press("Escape")
     await expect(edit_modal).to_be_hidden(timeout=15_000)
@@ -335,6 +348,7 @@ async def test_flows_attach_skills_to_agent(
             "In Structured mode the Skills section is hidden: the agent returns JSON, "
             "not loaded procedures. The attach stays in the config."
         ),
+        focus=skills_heading,
     )
 
     await flows_e2e_set_llm_output_mode(page, "tools")
@@ -361,6 +375,7 @@ async def test_flows_attach_skills_to_agent(
             "**Summary.** You can attach a Skill in Tools mode and know Structured hides "
             "the Skills section."
         ),
+        focus=None,
     )
 
 
@@ -455,6 +470,7 @@ async def test_flows_skills_unlock_in_chat(
             "Open the Green Garden Assistant chat. The Skill is already attached — the "
             "customer just asks about a return."
         ),
+        focus=chat,
     )
 
     await flows_seed_mock_llm(
@@ -488,6 +504,7 @@ async def test_flows_skills_unlock_in_chat(
             "The agent loads the procedure first, then calculates. Skill load chips can "
             "be hidden in chat settings (a separate guide)."
         ),
+        focus=None,
     )
 
     await flows_chat_send_message(page, "Оформите возврат: 1500 минус скидка 300")
@@ -505,6 +522,7 @@ async def test_flows_skills_unlock_in_chat(
             "Ask about a return with amounts. The feed shows a chip that the agent "
             "loaded the Order return Skill."
         ),
+        focus=None,
     )
 
     reply = chat.get_by_text(re.compile(r"1200"), exact=False).first
@@ -525,6 +543,7 @@ async def test_flows_skills_unlock_in_chat(
             "**Summary.** You can see Skill activation in chat and the unlocked tool "
             "result."
         ),
+        focus=None,
     )
 
 
@@ -596,6 +615,7 @@ async def test_flows_duplicate_and_edit_skill(
             "In the library pick Order return. The editor opens on the right — from here "
             "you can duplicate without changing the original."
         ),
+        focus=editor,
     )
 
     await flows_click_platform_button(editor, "Скопировать", "Duplicate", "Дублировать")
@@ -606,18 +626,17 @@ async def test_flows_duplicate_and_edit_skill(
         page,
         screenshot_name="duplicate-panel-opened",
         label_en="Open the duplicate form",
-        details=(
-            "Нажмите «Дублировать». Появятся поля нового идентификатора и имени копии."
-        ),
-        details_en=(
-            "Click Duplicate. Fields for the new id and copy name appear."
-        ),
+        details=("Нажмите «Дублировать». Появятся поля нового идентификатора и имени копии."),
+        details_en=("Click Duplicate. Fields for the new id and copy name appear."),
+        focus=panel,
     )
 
     dup_fields = panel.locator("platform-field")
     await flows_set_platform_field(dup_fields.nth(0), copy_id)
     await flows_set_platform_field(dup_fields.nth(1), copy_name)
-    await flows_click_platform_button(panel, "Создать копию", "Create copy", "Дублировать", "Duplicate")
+    await flows_click_platform_button(
+        panel, "Создать копию", "Create copy", "Дублировать", "Duplicate"
+    )
     await expect(editor).to_contain_text(copy_id, timeout=30_000)
     await scenario.step(
         "Задайте id и имя копии",
@@ -632,6 +651,7 @@ async def test_flows_duplicate_and_edit_skill(
             "Enter a new id and a name such as Order return (summer) and confirm. The "
             "editor switches to the copy."
         ),
+        focus=editor,
     )
 
     summer_body = _RETURN_SKILL_BODY + "\n\nУчитывайте летнюю акцию на доставку.\n"
@@ -656,4 +676,5 @@ async def test_flows_duplicate_and_edit_skill(
             "**Summary.** You can duplicate a Skill and edit the copy without changing "
             "the original."
         ),
+        focus=None,
     )

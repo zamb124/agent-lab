@@ -21,6 +21,7 @@ alwaysApply: false
 - Каталог — `AIModelRecord` (`core/ai/models/model_record.py`, таблица `ai_models` в `platform_shared`, PK `ai_model_id` = `{provider}:{model_id}`): modalities, pricing/`is_free`, typed AA indices, размерности embedding; score и editorial в каталоге нет.
 - Overlay оценок — `LLMModelScore` (`core/ai/models/model_score.py`, таблица `llm_model_scores`, только компания `system`: `enabled`, `editorial_prior`, `note`); ключ строки — `provider`, `model_id`, `capability`.
 - Вызов — `LLMCallConfig` (`core/ai/llm_config.py`); выбор — `AIRequestRequirements`, `AISelection` (`core.ai.requirements`).
+- Выбор пользователя в чате — `LLMSelection` (`core/ai/requirements.py`): `provider` и `model` из A2A `metadata.llm_selection`, ход хранит его в `ExecutionState`.
 - Модель — не строка: строка допустима только как выбор пользователя и сразу резолвится в typed record.
 
 ## Инварианты
@@ -38,6 +39,7 @@ alwaysApply: false
 11. Медиа из ответа LLM сохраняются через `FilesService`; входящие аудио-вложения транскрибируются (`transcribe_incoming_audio_files`, `apps/flows/src/files/audio_input.py`).
 12. Биллинг вызова — `LLMClient.prepare_billing()` + `record_llm_client_response` → `billing.mdc`; LLM во flows — только `.stream()` → `a2a.mdc`.
 13. OpenAI-compatible LLM proxy — `apps/flows/src/llm_proxy/` и `POST/GET /flows/api/v1/llm/v1` (`models`, `chat/completions`, `images/generations`, OnlyOffice `/proxy`). Auth — execution token гостя или editor JWT с claim `platformAi` (`apps/flows/src/llm_proxy/auth.py`); компания только из токена. `auto` и `<provider>:<model>` идут в `LLMClient`, `lara:<branch_id>` — A2A bridge `lara_bridge.py`, `image-auto` — `ImageGenClient`. Codec — `core/clients/llm/openai_api_codec.py`. Ошибки пути `/flows/api/v1/llm/` — OpenAI envelope. `llm_proxy_use_mock_auto` (`FlowSettings`) включает mock для `auto` только в тестовом стеке.
+14. Модель chat-capability ноды (`resolve_effective_llm_config_for_node`, `apps/flows/src/runtime/effective_llm_config.py`): `LLMSelection` хода → company override → явные `llm.provider` и `llm.model` ноды. Выбор пользователя — только пара из каталога компании для capability ноды (`LLMModelsService.require_company_catalog_model`), иначе `ValueError`; стоимость — как у явного выбора резолвера → `billing.mdc`. `image_gen` и `image_edit` выбор пользователя не читают.
 
 ### Контекстный слой
 

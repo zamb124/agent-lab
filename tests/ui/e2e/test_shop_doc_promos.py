@@ -82,6 +82,7 @@ async def test_promo_create(
     await scenario.step(
         "Раздел «Акции» магазина",
         page,
+        focus=create_button,
         screenshot_name="promos-empty",
         label_en="Shop Promotions section",
         details=(
@@ -111,6 +112,7 @@ async def test_promo_create(
     await scenario.step(
         "Редактор акции",
         page,
+        focus=editor,
         screenshot_name="promo-editor",
         label_en="Promo editor",
         details=(
@@ -134,6 +136,7 @@ async def test_promo_create(
     await scenario.step(
         "Акция создана и активна",
         page,
+        focus=promo_card,
         screenshot_name="promo-created",
         label_en="Promo created and active",
         details=(
@@ -163,16 +166,21 @@ async def test_promo_create(
     await scenario.step(
         "Скидка видна покупателю",
         page,
+        focus=None,
         screenshot_name="storefront-savings",
         label_en="Discount visible to the customer",
         details=(
-            "Покупатель добавляет позицию — в корзине строкой "
+            "**Демонстрация результата.** Покупатель добавляет позицию — в корзине строкой "
             "«Выгода» видна скидка с названием акции и новая сумма. "
-            "Ничего настраивать на витрине не нужно."
+            "Ничего настраивать на витрине не нужно.\n\n"
+            "**Итог.** Теперь вы умеете создать процентную акцию и "
+            "проверить её применение в корзине покупателя."
         ),
         details_en=(
-            "The customer adds an item — the cart shows a Savings "
+            "**Result demonstration.** The customer adds an item — the cart shows a Savings "
             "line with the promo name and the new total. Nothing to "
-            "configure on the storefront."
+            "configure on the storefront.\n\n"
+            "**Summary.** You can now create a percentage promo and "
+            "verify its application in the customer's cart."
         ),
     )

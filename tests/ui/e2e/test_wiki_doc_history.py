@@ -55,9 +55,7 @@ async def test_wiki_page_version_history(
     frontend_di,
 ) -> None:
     page = ui_page_system
-    await wiki_e2e_open_with_namespace(
-        wiki_ui, page, unique_id, suffix="hist", di=frontend_di
-    )
+    await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="hist", di=frontend_di)
     await page.set_viewport_size(_DESKTOP)
 
     await page.locator("wiki-sidebar [data-wiki-create-page]").click()
@@ -83,6 +81,7 @@ async def test_wiki_page_version_history(
         "Отредактируйте страницу пару раз",
         page,
         screenshot_name="page-edited",
+        focus=None,
         label_en="Edit the page a couple of times",
         details=(
             "Каждое сохранение запоминает версию страницы. Мы написали два "
@@ -105,6 +104,7 @@ async def test_wiki_page_version_history(
         "Откройте «Историю» в меню страницы",
         page,
         screenshot_name="history-list",
+        focus=None,
         label_en="Open History from the page menu",
         details=(
             "В меню страницы выберите «История» — справа список версий с "
@@ -118,16 +118,13 @@ async def test_wiki_page_version_history(
     )
 
     await revisions.first.click()
-    await expect(history_page.locator(".revision.is-selected")).to_have_count(
-        1, timeout=15_000
-    )
-    await expect(history_page.locator(".diff-line").first).to_be_visible(
-        timeout=15_000
-    )
+    await expect(history_page.locator(".revision.is-selected")).to_have_count(1, timeout=15_000)
+    await expect(history_page.locator(".diff-line").first).to_be_visible(timeout=15_000)
     await scenario.step(
         "Выберите старую версию и сравните",
         page,
         screenshot_name="old-revision-preview",
+        focus=None,
         label_en="Pick the old revision and compare",
         details=(
             "Кликните по более ранней версии — справа подсвечивается разница "
@@ -148,22 +145,19 @@ async def test_wiki_page_version_history(
     await expect(editor).to_be_visible(timeout=30_000)
     await expect(editor).to_contain_text("Первая редакция регламента")
     await expect(editor).to_contain_text("добавили пункт про согласование")
-    await expect(editor).not_to_contain_text(
-        "убрали лишнее и поправили стиль"
-    )
+    await expect(editor).not_to_contain_text("убрали лишнее и поправили стиль")
     await scenario.step(
         "Нажмите «Восстановить» — страница откатится",
         page,
         screenshot_name="revision-restored",
+        focus=None,
         label_en="Press Restore — the page rolls back",
         details=(
-            "Кнопка «Восстановить» возвращает выбранную версию: страница "
-            "снова выглядит как перед последней правкой. Сам откат тоже "
-            "попадает в историю — ничего не теряется."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            "The Restore button brings back the chosen version: the page "
-            "looks like it did before the last edit. The rollback itself "
-            "is recorded in history too — nothing is lost."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

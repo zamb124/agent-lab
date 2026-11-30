@@ -33,12 +33,12 @@ def _set(pattern: str | re.Pattern[str], html: str, value: str) -> str:
 def _brand_description(brand: PlatformBrandConfig, locale: SeoLocale) -> str:
     if locale == "en":
         return (
-            f"{brand.platform_name} — five products in one platform: AI Studio, Knowledge Base, "
-            "NetWorkle, Sync and Documents."
+            f"{brand.platform_name} — ten products in one platform: AI Studio, NetWorkle, Sync, "
+            "Documents, Wiki, Shop, Tasks, Stock, Geo, and Linnex Agent."
         )
     return (
-        f"{brand.platform_name} — пять продуктов в одном контуре: AI Studio, Knowledge Base, "
-        "NetWorkle, Sync и Документы."
+        f"{brand.platform_name} — десять продуктов в одном контуре: AI Studio, NetWorkle, Sync, "
+        "Документы, Wiki, Shop, Задачи, Склад, Geo и Linnex Agent."
     )
 
 

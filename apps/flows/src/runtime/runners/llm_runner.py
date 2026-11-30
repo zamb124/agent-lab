@@ -13,6 +13,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Sequence
 from datetime import datetime, timezone
+from functools import partial
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -94,13 +95,16 @@ from core.a2a import (
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
     ClientToolCallSpec,
     ClientToolResultItem,
+    client_tool_result_content,
     get_part_text,
     mapping_from_struct,
     message_from_json_dict,
     message_to_json_dict,
     part_has_text,
 )
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import AICapability
+from core.ai.requirements import LLMSelection
 from core.ai.runtime import LLMRuntime
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
@@ -331,6 +335,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         memory_store: LLMContextMemoryStore,
         text_transform_service: TextTransformService,
         llm_runtime: LLMRuntime,
+        llm_models_service: LLMModelsService,
         image_gen: ImageGenConfig,
         emitter_factory: EmitterFactory,
         redis_client: RedisClient,
@@ -350,6 +355,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         self.memory_store: LLMContextMemoryStore = memory_store
         self.text_transform_service: TextTransformService = text_transform_service
         self.llm_runtime: LLMRuntime = llm_runtime
+        self.llm_models_service: LLMModelsService = llm_models_service
         self.image_gen: ImageGenConfig = image_gen
         self.emitter_factory: EmitterFactory = emitter_factory
         self.redis_client: RedisClient = redis_client
@@ -481,7 +487,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 result = await write_runtime_memory_episode(
                     store=self.memory_store,
                     command=command,
-                    summarize_episode=self._summarize_context_memory_episode,
+                    summarize_episode=partial(
+                        self._summarize_context_memory_episode,
+                        llm_selection=state.llm_selection,
+                    ),
                 )
                 apply_runtime_memory_write_result(state, result)
         except Exception as exc:
@@ -560,8 +569,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return True
         return self.llm_node.messages_filter == "all"
 
-    async def _summarize_context_memory_episode(self, text: str) -> str:
-        effective = resolve_effective_llm_config_for_node(self.node_config)
+    async def _summarize_context_memory_episode(
+        self,
+        text: str,
+        *,
+        llm_selection: LLMSelection | None,
+    ) -> str:
+        effective = await resolve_effective_llm_config_for_node(
+            self.node_config,
+            llm_selection,
+            llm_models_service=self.llm_models_service,
+        )
         llm_config = effective.config
         summarize_start = time.perf_counter()
         async with traced_operation(
@@ -697,7 +715,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 )
                 await self._checkpoint_state(state)
 
-        effective_llm = resolve_effective_llm_config_for_node(self.node_config)
+        effective_llm = await resolve_effective_llm_config_for_node(
+            self.node_config,
+            state.llm_selection,
+            llm_models_service=self.llm_models_service,
+        )
         if effective_llm.capability in {AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT}:
             await self._run_image_gen(
                 state,
@@ -883,12 +905,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         """
         sid = self._source_node_id()
         results_by_id: dict[str, ClientToolResultItem] = {}
-        for raw in state.client_tool_results or []:
-            item = (
-                raw
-                if isinstance(raw, ClientToolResultItem)
-                else ClientToolResultItem.model_validate(raw)
-            )
+        for item in state.client_tool_results or []:
             if item.tool_call_id not in results_by_id:
                 results_by_id[item.tool_call_id] = item
 
@@ -904,7 +921,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 continue
             item = results_by_id.get(spec.tool_call_id)
             if item is not None:
-                content = item.content
+                content = client_tool_result_content(item)
                 for file_ref in item.files:
                     upsert_state_file(state, file_ref)
             else:
@@ -1056,7 +1073,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         system_prompt = await self._render_prompt(state)
         trace_ctx = _get_trace_ctx_from_state()
         tracer = get_tracer()
-        effective_llm = resolve_effective_llm_config_for_node(self.node_config)
+        effective_llm = await resolve_effective_llm_config_for_node(
+            self.node_config,
+            state.llm_selection,
+            llm_models_service=self.llm_models_service,
+        )
         llm_config = effective_llm.config
         model = llm_config.model or "unknown"
 

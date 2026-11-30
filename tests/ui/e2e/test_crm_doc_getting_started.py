@@ -62,6 +62,7 @@ async def test_crm_first_entity(
         "Список пространств компании",
         page,
         screenshot_name="namespaces-list",
+        focus=None,
         label_en="Company spaces list",
         details=(
             "Откройте NetWorkle — раздел «Пространства» показывает все "
@@ -90,6 +91,7 @@ async def test_crm_first_entity(
         "Выбираем шаблон и имя",
         page,
         screenshot_name="namespace-template",
+        focus=None,
         label_en="Pick a template and a name",
         details=(
             "Шаблон — это готовый набор типов записей. «B2B-продажи» уже "
@@ -109,14 +111,13 @@ async def test_crm_first_entity(
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
     await expect(modal).to_be_hidden(timeout=30_000)
-    ns_card = page.locator("crm-namespaces-page article.card").filter(
-        has_text=space_name
-    )
+    ns_card = page.locator("crm-namespaces-page article.card").filter(has_text=space_name)
     await expect(ns_card).to_be_visible(timeout=30_000)
     await scenario.step(
         "Пространство создано",
         page,
         screenshot_name="namespace-created",
+        focus=None,
         label_en="Space created",
         details=(
             f"Пространство «{space_name}» появилось в списке — внутри "
@@ -140,6 +141,7 @@ async def test_crm_first_entity(
         "Картотека пространства",
         page,
         screenshot_name="entities-empty",
+        focus=None,
         label_en="Space records",
         details=(
             "Раздел «Записи» — сама картотека. Пока она пустая: нажмите "
@@ -165,6 +167,7 @@ async def test_crm_first_entity(
         "Выбираем тип записи",
         page,
         screenshot_name="entity-type-pick",
+        focus=None,
         label_en="Pick a record type",
         details=(
             "Сначала выберите, что за записью стоит: контакт, компания, "
@@ -179,14 +182,13 @@ async def test_crm_first_entity(
     )
     await contact_type.first.click()
 
-    entity_name_field = create_page.locator(
-        "crm-entity-card platform-field"
-    ).first
+    entity_name_field = create_page.locator("crm-entity-card platform-field").first
     await ui_set_platform_field(entity_name_field, entity_name)
     await scenario.step(
         "Заполняем карточку",
         page,
         screenshot_name="entity-form",
+        focus=None,
         label_en="Fill in the card",
         details=(
             "Введите имя — этого достаточно для первой записи. Остальные "
@@ -202,23 +204,20 @@ async def test_crm_first_entity(
     save_entity = create_page.locator(".toolbar-pill-primary")
     await expect(save_entity).to_be_enabled(timeout=10_000)
     await save_entity.click()
-    await expect(page.locator("crm-entity-detail-page")).to_be_visible(
-        timeout=30_000
-    )
+    await expect(page.locator("crm-entity-detail-page")).to_be_visible(timeout=30_000)
     await scenario.step(
         "Первая запись готова",
         page,
         screenshot_name="entity-detail",
+        focus=None,
         label_en="First record is ready",
         details=(
-            f"Карточка «{entity_name}» создана и открыта. Сюда можно "
-            "добавлять заметки, связи с другими записями и задачи — вся "
-            "история клиента в одном месте."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            f"The record {entity_name} is created and open. You can add "
-            "notes, links to other records and tasks here — the whole "
-            "customer history in one place."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )
 
@@ -267,6 +266,7 @@ async def test_crm_namespaces_tour(
         "Заметки дня",
         page,
         screenshot_name="daily-notes",
+        focus=None,
         label_en="Daily notes",
         details=(
             "Раздел «Заметки» — рабочий дневник: короткие записи по "
@@ -286,6 +286,7 @@ async def test_crm_namespaces_tour(
         "Записи картотеки",
         page,
         screenshot_name="entities",
+        focus=None,
         label_en="Records",
         details=(
             "Раздел «Записи» — картотека: клиенты, сделки, лиды. Записи "
@@ -305,6 +306,7 @@ async def test_crm_namespaces_tour(
         "Граф связей",
         page,
         screenshot_name="graph",
+        focus=None,
         label_en="Relation graph",
         details=(
             "«Граф» рисует связи между записями: кто в какой компании "
@@ -324,15 +326,14 @@ async def test_crm_namespaces_tour(
         "AI-предложения",
         page,
         screenshot_name="suggests",
+        focus=None,
         label_en="AI suggestions",
         details=(
-            "«Предложения» — место, где платформа сама подсказывает, что "
-            "нашла в заметках: новые контакты, встречи, задачи. Остаётся "
-            "только подтвердить — и они станут записями."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            "Suggestions is where the platform hints at what it found in "
-            "your notes: new contacts, meetings, tasks. Just confirm — "
-            "and they become records."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

@@ -86,6 +86,7 @@ async def test_shop_settings(
     await scenario.step(
         "Адрес витрины",
         page,
+        focus=hero,
         screenshot_name="settings-storefront-link",
         label_en="Storefront link",
         details=(
@@ -115,6 +116,7 @@ async def test_shop_settings(
     await scenario.step(
         "Часы работы пресетом",
         page,
+        focus=editor,
         screenshot_name="settings-hours-editor",
         label_en="Working hours preset",
         details=(
@@ -138,6 +140,21 @@ async def test_shop_settings(
     await expect(
         page.locator("shop-settings-page .savebar")
     ).to_have_count(0, timeout=30_000)
+    await scenario.step(
+        "Сохраните расписание",
+        page,
+        focus=None,
+        screenshot_name="settings-hours-saved",
+        label_en="Save the schedule",
+        details=(
+            "Нажмите основную кнопку сохранения. Исчезнувшая панель сохранения "
+            "подтверждает, что расписание записано и будет применяться на витрине."
+        ),
+        details_en=(
+            "Press the primary save button. The disappearing save bar confirms "
+            "the schedule is stored and will be applied on the storefront."
+        ),
+    )
 
     _ = await page.goto(
         f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
@@ -148,18 +165,23 @@ async def test_shop_settings(
     await scenario.step(
         "Часы работы на витрине",
         page,
+        focus=None,
         screenshot_name="storefront-hours-badge",
         label_en="Working hours on the storefront",
         details=(
-            "Витрина показывает часы рядом с названием: «Открыто» "
+            "**Демонстрация результата.** Витрина показывает часы рядом с названием: «Открыто» "
             "когда магазин работает, «Откроемся» с ближайшим "
             "временем — когда нет. Покупатель сразу понимает, "
-            "примут ли заказ."
+            "примут ли заказ.\n\n"
+            "**Итог.** Теперь вы умеете найти публичную ссылку, настроить "
+            "часы работы и проверить их глазами покупателя."
         ),
         details_en=(
-            "The storefront shows hours next to the name: Open while "
+            "**Result demonstration.** The storefront shows hours next to the name: Open while "
             "the shop works, Opens later with the nearest time "
             "otherwise. The customer knows at once whether an order "
-            "will be accepted."
+            "will be accepted.\n\n"
+            "**Summary.** You can now find the public link, configure "
+            "working hours and verify them as a customer."
         ),
     )

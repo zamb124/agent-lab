@@ -1,26 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Возможности основного окна Linnex Agent",
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "core:default",
-    "core:window:default",
-    "core:window:allow-set-position",
-    "core:window:allow-set-size",
-    "core:window:allow-show",
-    "core:window:allow-hide",
-    "core:window:allow-set-focus",
-    "core:window:allow-set-always-on-top",
-    "core:window:allow-start-dragging",
-    "core:tray:default",
-    "dialog:default",
-    "dialog:allow-open",
-    "notification:default",
-    "global-shortcut:default",
-    "deep-link:default",
-    "http:default"
-  ]
+  "description": "Окно Linnex Agent: события и команды приложения; диалоги, обновления и файлы вызывает Rust",
+  "windows": ["main"],
+  "permissions": ["core:default"]
 }

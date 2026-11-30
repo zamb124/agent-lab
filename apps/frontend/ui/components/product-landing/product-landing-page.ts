@@ -18,9 +18,9 @@ import type { AuthStatus } from '@platform/lib/events/reducers/auth.js';
 
 export type ProductLandingSection = 'hero' | 'download' | 'gallery' | 'features' | 'steps' | 'benefits' | 'use-cases' | 'faq' | 'cta';
 
-/** Таргет скачивания десктопного продукта: ОС + архитектура, URL ассета релиза. */
+/** Таргет скачивания десктопного продукта: ОС и архитектура (macOS — универсальный), URL ассета релиза. */
 export interface ProductLandingDownloadTarget {
-    os: 'macos-arm64' | 'macos-x64' | 'windows-x64' | 'windows-arm64' | 'linux-x64' | 'linux-arm64';
+    os: 'macos' | 'windows-x64' | 'windows-arm64' | 'linux-x64' | 'linux-arm64' | 'linux-x64-deb' | 'linux-arm64-deb';
     url: string;
 }
 
@@ -149,8 +149,7 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     /** ОС пользователя из userAgent: для подсветки рекомендуемого таргета.
-     * macOS — архитектура не определяется из UA; современный парк — arm64 (Apple Silicon с 2020),
-     * поэтому macos-arm64 первичен, Intel остаётся видимым рядом. */
+     * macOS-установщик универсальный, поэтому архитектура нужна только Windows и Linux. */
     private _osDetection?: Promise<string>;
     private _detectedOs: string = '';
 
@@ -172,6 +171,7 @@ export class ProductLandingPage extends PlatformPage {
     async _detectUserOs(): Promise<string> {
         const family = this._osFamily();
         if (!family) return '';
+        if (family === 'macos') return 'macos';
         const uaData = (navigator as { userAgentData?: { getHighEntropyValues?: (h: string[]) => Promise<{ architecture?: string }> } }).userAgentData;
         if (!uaData?.getHighEntropyValues) {
             // Windows x64 — единственный безопасный вывод из UA: ARM-Windows

@@ -6,7 +6,13 @@
  * ``application/vnd.platform.ui-action+json`` для действия блока интерфейса.
  */
 
-import { A2A_PROTOCOL_VERSION, CLIENT_TOOL_RESULTS_MEDIA_TYPE, FLOW_UI_ACTION_MEDIA_TYPE } from './constants.js';
+import { A2A_PROTOCOL_VERSION, FLOW_UI_ACTION_MEDIA_TYPE } from './constants.js';
+import {
+    CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    type ClientToolResultItem,
+    type ClientToolResultsMessage,
+    type LLMSelection,
+} from './contract.gen.js';
 
 export interface A2aEndpointTarget {
     baseUrl?: string;
@@ -62,6 +68,10 @@ export interface BuildSendMessageOptions {
     branchId?: string;
     variables?: Record<string, unknown> | null;
     breakpoints?: Record<string, boolean> | null;
+    /** Модель, выбранная пользователем в чате (`metadata.llm_selection`). */
+    llmSelection?: LLMSelection | null;
+    /** Клиент сессии, который сам исполняет локальные инструменты (`metadata.device_name`). */
+    deviceName?: string | null;
 }
 
 export interface BuildListTasksOptions {
@@ -133,6 +143,13 @@ export function flowUIShareCollectionUrl({ baseUrl = '' }: { baseUrl?: string } 
     return `${root}/api/v1/flow-ui/shares`;
 }
 
+/** Каталог LLM компании (`flows/registry/*_list_requested`, REST-зеркало `/api/v1/registry`). */
+export function flowsRegistryUrl({ baseUrl = '' }: { baseUrl?: string } = {}): string {
+    const root = String(baseUrl).trim().replace(/\/$/, '');
+    if (!root) throw new Error('flow-ui: baseUrl is required for registry');
+    return `${root}/api/v1/registry`;
+}
+
 export function buildA2aFileParts(files?: A2aFileSource[] | null): A2aFilePart[] {
     const list = Array.isArray(files) ? files : [];
     return list.map((file) => {
@@ -197,53 +214,44 @@ export function buildUserMessage({ contextId = null, taskId = null, text = '', f
     return message;
 }
 
-export interface ClientToolResultItemInput {
-    tool_call_id: string;
-    content: string;
-    is_error?: boolean;
-    files?: { file_id?: string | null; url?: string; original_name?: string; content_type?: string }[];
-}
-
-/** Message с единственным data Part client-tool-results: батч результатов локальных инструментов. */
-export function buildClientToolResultsMessage({ contextId = null, taskId = null, results = [] }: {
+/**
+ * Message с единственным data Part client-tool-results: батч результатов локальных инструментов.
+ * Текст для модели по исходу (`outcome`) рендерит сервер.
+ */
+export function buildClientToolResultsMessage({ contextId = null, taskId = null, results }: {
     contextId?: string | null;
     taskId?: string | null;
-    results?: ClientToolResultItemInput[];
-} = {}): A2aUserMessage {
-    if (!Array.isArray(results) || results.length === 0) {
+    results: ClientToolResultItem[];
+}): A2aUserMessage {
+    if (results.length === 0) {
         throw new Error('flow-ui: client tool results require at least one item');
     }
     const seen = new Set<string>();
     for (const item of results) {
-        if (typeof item.tool_call_id !== 'string' || item.tool_call_id === '') {
+        if (item.tool_call_id === '') {
             throw new Error('flow-ui: client tool result requires tool_call_id');
         }
         if (seen.has(item.tool_call_id)) {
             throw new Error(`flow-ui: duplicate client tool result for ${item.tool_call_id}`);
         }
         seen.add(item.tool_call_id);
-        if (typeof item.content !== 'string') {
-            throw new Error('flow-ui: client tool result content must be a string');
-        }
     }
+    const payload: ClientToolResultsMessage = { results };
     const message: A2aUserMessage = { messageId: createProtocolId('message'), role: 'ROLE_USER', parts: [] };
-    message.parts.push({
-        data: {
-            results: results.map((item) => ({
-                tool_call_id: item.tool_call_id,
-                content: item.content,
-                is_error: item.is_error === true,
-                files: Array.isArray(item.files) ? item.files : [],
-            })),
-        },
-        mediaType: CLIENT_TOOL_RESULTS_MEDIA_TYPE,
-    });
+    message.parts.push({ data: payload, mediaType: CLIENT_TOOL_RESULTS_MEDIA_TYPE });
     if (typeof contextId === 'string' && contextId !== '') message.contextId = contextId;
     if (typeof taskId === 'string' && taskId !== '') message.taskId = taskId;
     return message;
 }
 
-export function buildSendMessageBody(message: A2aUserMessage, { streaming = true, branchId = 'default', variables = null, breakpoints = null }: BuildSendMessageOptions = {}): A2aRpcBody {
+export function buildSendMessageBody(message: A2aUserMessage, {
+    streaming = true,
+    branchId = 'default',
+    variables = null,
+    breakpoints = null,
+    llmSelection = null,
+    deviceName = null,
+}: BuildSendMessageOptions = {}): A2aRpcBody {
     const params: { message: A2aUserMessage; metadata?: Record<string, unknown> } = { message };
     const metadata: Record<string, unknown> = {};
     const branch = normalizeFlowUIBranchId(branchId);
@@ -264,6 +272,11 @@ export function buildSendMessageBody(message: A2aUserMessage, { streaming = true
             }
         }
         if (Object.keys(breakpoints).length > 0) metadata.breakpoints = breakpoints;
+    }
+    if (llmSelection !== null) metadata.llm_selection = llmSelection;
+    if (deviceName !== null) {
+        if (deviceName.trim() === '') throw new Error('flow-ui: metadata.device_name must be non-empty');
+        metadata.device_name = deviceName;
     }
     if (Object.keys(metadata).length > 0) params.metadata = metadata;
     return rpc(streaming ? 'SendStreamingMessage' : 'SendMessage', params);

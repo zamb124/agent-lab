@@ -139,8 +139,24 @@ async def test_stock_by_location_report(
     group_row = page.locator("stock-stock-report-page tr.group").first
     await expect(group_row).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Найдите группу нужной локации",
+        page,
+        focus=group_row,
+        screenshot_name="location-group-found",
+        label_en="Find the required location group",
+        details=(
+            "Найдите строку группы с нужным адресом. Субсумма сразу показывает "
+            "количество, резерв и свободный остаток этой локации."
+        ),
+        details_en=(
+            "Find the group row for the required address. Its subtotal immediately "
+            "shows quantity, reserved stock and available stock at that location."
+        ),
+    )
+    await scenario.step(
         "Откройте «Остатки по локациям»",
         page,
+        focus=None,
         screenshot_name="stock-report-groups",
         label_en="Open Stock by location",
         details=(
@@ -167,10 +183,26 @@ async def test_stock_by_location_report(
     await expect(
         page.locator("stock-stock-report-page tr.total")
     ).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Раскройте товары внутри группы",
+        page,
+        focus=product_row,
+        screenshot_name="location-products-expanded",
+        label_en="Expand products inside the group",
+        details=(
+            "Нажмите строку локации, чтобы увидеть товары внутри. Это нужно для "
+            "сверки конкретной позиции с количеством в выбранной ячейке."
+        ),
+        details_en=(
+            "Click the location row to reveal its products. This lets you verify "
+            "a specific item and its quantity in the selected bin."
+        ),
+    )
 
     await scenario.step(
         "Раскройте группу и сверьте итог",
         page,
+        focus=None,
         screenshot_name="stock-report-total",
         label_en="Expand a group and check the total",
         details=(
@@ -180,6 +212,7 @@ async def test_stock_by_location_report(
             "Переключатель «по локациям / по товарам» над таблицей "
             "меняет разрез: та же выборка группируется по товарам — "
             "удобно ответить «в каких ячейках лежит эта позиция».\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Один отчёт отвечает на оба вопроса — «что "
             "лежит в ячейке» и «где лежит товар»."
         ),
@@ -190,6 +223,7 @@ async def test_stock_by_location_report(
             "The «by location / by product» switch above the table "
             "pivots the same selection by product — handy to answer "
             "«which bins hold this item».\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** One report answers both questions — «what "
             "sits in this bin» and «where does this product sit»."
         ),

@@ -4,6 +4,11 @@ import asyncio
 from datetime import datetime, timezone
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
+from core.ai.company_settings import (
+    CUSTOM_PROVIDER_REF_PREFIX,
+    CompanyAIProviders,
+    CompanyCustomOpenAICompatibleProvider,
+)
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
@@ -18,6 +23,7 @@ from core.ai.providers import (
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
 from core.clients.scheduler_client import SchedulerClient
 from core.config.base import BaseSettings
+from core.context import require_active_company
 from core.logging import get_logger
 from core.scheduler.models import (
     PlatformScheduleCreateRequest,
@@ -34,6 +40,16 @@ _LLM_SYNC_TARGET_SERVICE = "flows"
 _LLM_SYNC_QUEUE_NAME = TASK_SYNC_LLM_MODELS.queue
 _LLM_SYNC_PAYLOAD_MARKER = "llm_models_background_sync"
 _PLATFORM_FREE_MODELS_PAYLOAD_MARKER = "platform_free_models_background_sync"
+
+
+def _catalog_model_value(entry: str | JsonObject) -> str:
+    """Id модели элемента каталога: строка провайдера или ``value`` опции ``linnex_llm``."""
+    if isinstance(entry, str):
+        return entry
+    value = entry.get("value")
+    if not isinstance(value, str) or not value:
+        raise ValueError("LLM catalog entry must carry a non-empty string value")
+    return value
 
 
 class LLMModelsService:
@@ -239,6 +255,74 @@ class LLMModelsService:
             if registry.has(provider) and registry.get(provider).is_configured():
                 providers.append(provider)
         return providers
+
+    def get_company_custom_providers_by_capability(
+        self,
+        capability: AICapability,
+    ) -> list[CompanyCustomOpenAICompatibleProvider]:
+        """Custom-провайдеры активной компании, которые обслуживают capability."""
+        company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)
+        return [
+            provider
+            for provider in company_ai.custom_providers
+            if capability.value in provider.capabilities
+        ]
+
+    async def get_company_model_ids_by_capability(
+        self,
+        capability: AICapability,
+        provider: str | None,
+    ) -> list[str | JsonObject]:
+        """Модели каталога активной компании для capability.
+
+        ``custom:<id>`` — модель custom-провайдера компании, другой провайдер — каталог
+        платформы, без провайдера — провайдер платформы по умолчанию.
+        """
+        if not provider:
+            return await self.get_default_model_ids_by_capability(capability)
+        if not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+            return await self.get_model_ids_by_provider_capability(provider, capability)
+        custom_id = provider.removeprefix(CUSTOM_PROVIDER_REF_PREFIX).strip()
+        company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)
+        try:
+            custom = company_ai.find_custom(custom_id)
+        except KeyError as exc:
+            raise ValueError(f"Unknown custom provider: {custom_id!r}") from exc
+        model = custom.model_by_capability.get(capability.value)
+        return [model] if model else []
+
+    async def require_company_catalog_model(
+        self,
+        capability: AICapability,
+        provider: str,
+        model: str,
+    ) -> None:
+        """Пара provider/model есть в каталоге активной компании для capability, иначе ValueError.
+
+        Каталог — тот же, что видит пользователь: настроенные провайдеры платформы и
+        custom-провайдеры компании, модели каждого — ``get_company_model_ids_by_capability``.
+        """
+        provider_refs = [
+            *self.get_configured_providers_by_capability(capability),
+            *(
+                f"{CUSTOM_PROVIDER_REF_PREFIX}{custom.id}"
+                for custom in self.get_company_custom_providers_by_capability(capability)
+            ),
+        ]
+        if provider not in provider_refs:
+            raise ValueError(
+                f"LLM provider {provider!r} is not in the company catalog "
+                + f"for capability {capability.value}"
+            )
+        model_ids = [
+            _catalog_model_value(entry)
+            for entry in await self.get_company_model_ids_by_capability(capability, provider)
+        ]
+        if model not in model_ids:
+            raise ValueError(
+                f"LLM model {model!r} of provider {provider!r} is not in the company catalog "
+                + f"for capability {capability.value}"
+            )
 
     @staticmethod
     def _is_compatible_background_schedule(task: PlatformScheduledTask, interval: int) -> bool:

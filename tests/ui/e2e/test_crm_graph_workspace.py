@@ -89,35 +89,56 @@ async def test_crm_graph_explore_scenario(
     )
 
     org_id = await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="organization", name=org_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="organization",
+        name=org_name,
+        namespace=namespace,
     )
     contact_id = await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="contact", name=contact_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="contact",
+        name=contact_name,
+        namespace=namespace,
     )
     project_id = await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="project", name=project_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="project",
+        name=project_name,
+        namespace=namespace,
     )
     await crm_api_create_relationship(
-        crm_ui.origin, auth_token_system,
-        source_entity_id=contact_id, target_entity_id=org_id,
-        relationship_type="works_at", namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        source_entity_id=contact_id,
+        target_entity_id=org_id,
+        relationship_type="works_at",
+        namespace=namespace,
     )
     note_id = await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="note", name=note_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="note",
+        name=note_name,
+        namespace=namespace,
     )
     await crm_api_create_relationship(
-        crm_ui.origin, auth_token_system,
-        source_entity_id=project_id, target_entity_id=org_id,
-        relationship_type="related_to", namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        source_entity_id=project_id,
+        target_entity_id=org_id,
+        relationship_type="related_to",
+        namespace=namespace,
     )
     await crm_api_create_relationship(
-        crm_ui.origin, auth_token_system,
-        source_entity_id=note_id, target_entity_id=contact_id,
-        relationship_type="related_to", namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        source_entity_id=note_id,
+        target_entity_id=contact_id,
+        relationship_type="related_to",
+        namespace=namespace,
     )
 
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
@@ -149,6 +170,7 @@ async def test_crm_graph_explore_scenario(
         "Граф связей пространства",
         page,
         screenshot_name="graph-3d-overview",
+        focus=None,
         label_en="Space relation graph",
         details=(
             "Откройте раздел «Граф» — записи пространства рисуются "
@@ -167,13 +189,12 @@ async def test_crm_graph_explore_scenario(
     await toolbar.get_by_role("button", name="Mind map", exact=True).click()
     mindmap = page.locator("crm-mindmap-canvas")
     await expect(mindmap).to_be_visible(timeout=60_000)
-    await expect(
-        mindmap.get_by_text(org_name, exact=False)
-    ).to_be_visible(timeout=60_000)
+    await expect(mindmap.get_by_text(org_name, exact=False)).to_be_visible(timeout=60_000)
     await scenario.step(
         "Режим «mind map»",
         page,
         screenshot_name="graph-mindmap",
+        focus=None,
         label_en="Mind map mode",
         details=(
             "Кнопка «Mind map» на панели справа переключает граф в "
@@ -196,6 +217,7 @@ async def test_crm_graph_explore_scenario(
         "Меню действий узла",
         page,
         screenshot_name="graph-node-menu",
+        focus=None,
         label_en="Node action menu",
         details=(
             "Правая кнопка по узлу открывает меню: «Открыть карточку», "
@@ -212,23 +234,24 @@ async def test_crm_graph_explore_scenario(
     await context_menu.get_by_role("button", name=re.compile("Открыть карточку|Open card")).click()
     entity_page = page.locator("crm-entity-detail-page")
     await expect(entity_page).to_be_visible(timeout=60_000)
-    await expect(
-        entity_page.get_by_text(org_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(entity_page.get_by_text(org_name, exact=False).first).to_be_visible(timeout=60_000)
     await scenario.step(
         "Карточка записи из графа",
         page,
         screenshot_name="graph-entity-card",
+        focus=None,
         label_en="Record card from the graph",
         details=(
             "«Открыть карточку» ведёт на страницу записи: поля, связи, "
             "заметки и задачи клиента.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Граф — это живая карта картотеки: нашли узел — "
             "и сразу в карточке."
         ),
         details_en=(
             "Open card takes you to the record page: fields, links, "
             "notes and customer tasks.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** The graph is a live map of the card index: "
             "find a node — and you are already in the card."
         ),
@@ -252,7 +275,7 @@ async def test_crm_graph_workspace_switch_3d_to_mindmap_updates_url(
     await expect(toolbar).to_be_visible(timeout=30_000)
     await toolbar.get_by_role("button", name="Mind map", exact=True).click()
     await expect(ui_page_system).to_have_url(
-        re.compile(r'/crm/graph\?.*view=mindmap'),
+        re.compile(r"/crm/graph\?.*view=mindmap"),
         timeout=60_000,
     )
     await expect(ui_page_system.locator("crm-mindmap-canvas")).to_be_visible(timeout=30_000)

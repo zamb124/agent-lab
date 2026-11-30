@@ -5,6 +5,8 @@
 | [`deploy.yml`](deploy.yml) | `workflow_dispatch` | Build → push GHCR → `helm upgrade --install` в MicroK8s; input **`replace_orphan_platform_secret`** |
 | [`mobile-android-build.yml`](mobile-android-build.yml) | manual / по тегу | Сборка Android-приложения |
 | [`mobile-pwa-lighthouse.yml`](mobile-pwa-lighthouse.yml) | по расписанию / manual | Lighthouse аудит PWA (`PWA_LIGHTHOUSE_URL`) |
+| [`desktop-ci.yml`](desktop-ci.yml) | push/PR по путям Linnex Agent | `cargo fmt`, `clippy`, `test` workspace `desktop/` на macOS, Windows и Linux; свежесть клиентского контракта |
+| [`desktop-release.yml`](desktop-release.yml) | manual | Установщики Linnex Agent: universal DMG, NSIS x64/arm64, AppImage и deb x64/arm64, `latest.json`; тег `linnex-agent-v<версия>` из `desktop/Cargo.toml` |
 
 ## Deploy: схема
 

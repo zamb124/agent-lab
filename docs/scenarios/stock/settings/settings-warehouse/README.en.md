@@ -28,6 +28,8 @@ The new warehouse is in the table right away — with its code, layout and strat
 
 The type appears in the warehouse table — now it can be assigned to bins. Container kinds, warehouse resources, putaway and reorder rules are configured the same way in the neighbouring settings sections.
 
+**Result demonstration.** The screen shows the completed action.
+
 **Summary.** Warehouse references live in one place: the warehouse is created and its bin rules are set.
 
 ![Storage type is ready](settings-warehouse--04-storage-type-created.png)

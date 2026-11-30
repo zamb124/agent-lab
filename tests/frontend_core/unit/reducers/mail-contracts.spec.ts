@@ -30,7 +30,7 @@ describe('mailReducer: валидация записей', () => {
     it.each([
         [{ mailbox_binding_id: 1 }, /mailbox_binding_id must be a string/],
         [{ mailbox_binding_id: 'a', is_default: 'x' }, /is_default must be a boolean/],
-        [{ mailbox_binding_id: 'a', user_id: 1 }, /user_id must be a string/],
+        [{ mailbox_binding_id: 'a', user_id: 1 }, /user_id must be a string or null/],
         ['text', /binding must be an object/],
     ])('BINDINGS_LOADED отклоняет binding %j', (binding, error) => {
         expect(() => reduce(initialMailState, MAIL_EVENTS.BINDINGS_LOADED, { items: [binding], can_admin: true })).toThrow(error);
@@ -40,6 +40,19 @@ describe('mailReducer: валидация записей', () => {
         expect(() => reduce(initialMailState, MAIL_EVENTS.BINDINGS_LOADED, { items: [] })).toThrow(/can_admin/);
         expect(() => reduce(initialMailState, MAIL_EVENTS.BINDINGS_LOADED, { items: 'x', can_admin: true })).toThrow(/items/);
         expect(() => reduce(initialMailState, MAIL_EVENTS.BINDINGS_LOADED, null)).toThrow(/items/);
+    });
+
+    it('BINDINGS_LOADED принимает role-ящик с пустым user_id и выбирает default', () => {
+        const next = reduce(initialMailState, MAIL_EVENTS.BINDINGS_LOADED, {
+            items: [
+                { mailbox_binding_id: 'role-hr', kind: 'role', user_id: null, is_default: false },
+                { mailbox_binding_id: 'user-me', kind: 'user', user_id: 'user_1', is_default: true },
+            ],
+            can_admin: true,
+        });
+        expect(next.bindings.map((item) => item.user_id)).toEqual([null, 'user_1']);
+        expect(next.activeMailboxBindingId).toBe('user-me');
+        expect(next.errorMessage).toBeNull();
     });
 
     it('BINDINGS_LOADED без default выбирает первый binding, пустой список даёт null', () => {

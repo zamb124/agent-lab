@@ -1,49 +1,31 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Linnex Agent",
-  "version": "0.1.5",
   "identifier": "com.linnex.agent",
   "build": {
-    "frontendDist": "../../apps/frontend/ui-dist",
-    "devUrl": "http://localhost:8002",
-    "beforeDevCommand": ""
+    "frontendDist": "../ui-dist"
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "Linnex",
-        "url": "companion.html",
-        "width": 1100,
-        "height": 760,
-        "resizable": true,
-        "decorations": true,
-        "transparent": false,
-        "alwaysOnTop": false,
-        "skipTaskbar": false,
-        "visible": false,
-        "focus": true,
-        "minWidth": 420,
-        "minHeight": 600
-      }
-    ],
     "security": {
       "csp": "default-src 'self' ipc: http://ipc.localhost; connect-src ipc: http://ipc.localhost https: http:; img-src 'self' data: blob: https: http:; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
     }
   },
   "plugins": {
-    "deep-link": {
-      "desktop": {
-        "schemes": [
-          "linnex"
-        ]
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE4OENCN0NFOEE2MEYyOTkKUldTWjhtQ0t6cmVNcUkzcDFEeTFpbEFiN0xTMEFOTmpjeldrWFRyZkUyejJXN3BUWDVJZ2JOUFAK",
+      "endpoints": [
+        "https://github.com/zamb124/agent-lab/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "dmg", "nsis", "appimage", "deb"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -51,26 +33,20 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "externalBin": ["binaries/linnex-agent"],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "macOS": {
-      "entitlements": null,
       "minimumSystemVersion": "12.0"
     },
     "linux": {
       "deb": {
-        "depends": [
-          "libwebkit2gtk-4.1-0",
-          "libayatana-appindicator3-1"
-        ]
-      },
-      "appimage": {}
-    },
-    "resources": {
-      "resources/linnex-agent": "linnex-agent"
+        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libdbus-1-3"]
+      }
     }
   }
 }

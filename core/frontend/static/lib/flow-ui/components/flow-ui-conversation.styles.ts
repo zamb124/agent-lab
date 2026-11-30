@@ -182,6 +182,15 @@ export const conversationStyles = css`
     .composer .files { width: 100%; }
     .composer .actions { display: flex; align-items: center; gap: 2px; }
     .composer .actions .spacer { flex: 1 1 auto; min-width: 8px; }
+    .composer .composer-model {
+        max-width: 220px; min-width: 0; height: 30px; padding: 0 10px; margin-left: 4px;
+        border-radius: var(--flow-ui-radius-full, 9999px); border: 1px solid var(--flow-ui-border);
+        background: var(--flow-ui-card); color: var(--flow-ui-muted);
+        font: inherit; font-size: var(--flow-ui-font-size-xs, 12px);
+        text-overflow: ellipsis; cursor: pointer;
+    }
+    .composer .composer-model:hover:not(:disabled) { color: var(--flow-ui-text); }
+    .composer .composer-model:disabled { cursor: default; opacity: 0.6; }
     .icon-btn {
         width: 34px; height: 34px; border-radius: 50%; border: 0; flex: none;
         display: inline-grid; place-items: center; cursor: pointer;

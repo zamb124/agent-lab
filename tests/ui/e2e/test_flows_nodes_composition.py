@@ -101,6 +101,7 @@ async def test_flows_compose_orchestrator(
             "In the editor open the orchestrator's main LLM node. It decides which "
             "sub-agent should handle the customer request."
         ),
+        focus=None,
     )
 
     await flows_set_selected_llm_prompt(
@@ -122,13 +123,16 @@ async def test_flows_compose_orchestrator(
             "An explicit returns rule helps it choose the specialized assistant from the "
             "request meaning instead of answering every topic itself."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, "orchestrator")
     await flows_llm_add_tool_from_library(page, returns_id)
-    tool_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I)
-    ).first
+    tool_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I))
+        .first
+    )
     await expect(tool_chip).to_be_visible(timeout=5_000)
     await scenario.step(
         "Подключите под-агента в списке tools",
@@ -143,6 +147,7 @@ async def test_flows_compose_orchestrator(
             "Add the returns agent from the library. A chip with its name appears in the "
             "tools list — the orchestrator can delegate matching questions to it."
         ),
+        focus=tool_chip,
     )
 
     await flows_publish_editor(page)
@@ -165,6 +170,7 @@ async def test_flows_compose_orchestrator(
             "and published — the main agent can delegate returns to it.\n\n"
             "**Summary.** You can build an orchestrator from sub-agents and attach them as tools."
         ),
+        focus=None,
     )
 
 
@@ -212,6 +218,23 @@ async def test_flows_add_answer_review(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
+    canvas = page.locator("flows-flow-canvas").first
+    await expect(canvas).to_be_visible(timeout=5_000)
+    await scenario.step(
+        "Откройте схему агента",
+        page,
+        screenshot_name="review-flow-opened",
+        label_en="Open the agent graph",
+        details=(
+            "Откройте агента в редакторе и найдите его схему на канве. Здесь видно, "
+            "в каком порядке блоки обрабатывают ответ перед отправкой покупателю."
+        ),
+        details_en=(
+            "Open the agent in the editor and find its graph on the canvas. This view "
+            "shows the order in which blocks process a reply before it reaches the customer."
+        ),
+        focus=canvas,
+    )
     agent_node = page.locator("flows-flow-canvas g.node[data-node-id='agent']").first
     reflection_node = page.locator(
         f"flows-flow-canvas g.node[data-node-id='{reflection_node_id}']"
@@ -231,6 +254,7 @@ async def test_flows_add_answer_review(
             "On the canvas a Review (reflection) node sits after the agent, connected "
             "by an edge. The reply is checked before it reaches the customer."
         ),
+        focus=reflection_node,
     )
 
     _ = await flows_open_node_editor(page, reflection_node_id)
@@ -254,6 +278,7 @@ async def test_flows_add_answer_review(
             "Open the review node properties: the critic policy block sets minimum "
             "confidence and criteria that block the reply when quality is too low."
         ),
+        focus=editor,
     )
 
     await flows_publish_editor(page)
@@ -278,6 +303,7 @@ async def test_flows_add_answer_review(
             "weak answers can be rejected before reaching the customer.\n\n"
             "**Summary.** You can wire a reflection node and configure answer quality control."
         ),
+        focus=None,
     )
 
 
@@ -351,16 +377,20 @@ async def test_flows_agent_handoff(
         page,
         "Если покупатель спрашивает про возврат, передай диалог агенту возвратов через handoff.",
     )
-    skills_tab = studio.locator("platform-segmented-control").get_by_role(
-        "button", name=re.compile(r"Skills|Tools|Инструмент", re.I)
-    ).first
+    skills_tab = (
+        studio.locator("platform-segmented-control")
+        .get_by_role("button", name=re.compile(r"Skills|Tools|Инструмент", re.I))
+        .first
+    )
     await expect(skills_tab).to_be_visible(timeout=15_000)
     await skills_tab.click()
     await flows_click_llm_output_mode(page, "tools")
     await flows_llm_add_tool_from_library(page, child_id)
-    tool_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I)
-    ).first
+    tool_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I))
+        .first
+    )
     await expect(tool_chip).to_be_visible(timeout=5_000)
     await scenario.step(
         "Добавьте агента возвратов как инструмент",
@@ -377,6 +407,7 @@ async def test_flows_agent_handoff(
             "On this chip, **Call** invokes the sub-agent once and returns its result to "
             "the current agent; the main agent remains active."
         ),
+        focus=tool_chip,
     )
 
     await flows_set_llm_call_type(page, "handoff")
@@ -398,6 +429,7 @@ async def test_flows_agent_handoff(
             "text and explicit variables are passed automatically; message history must be "
             "mapped separately when it is needed."
         ),
+        focus=tool_chip,
     )
 
     await flows_publish_editor(page)
@@ -424,6 +456,7 @@ async def test_flows_agent_handoff(
             "Publish the graph and switch to **Run**. The shared chat used on the agent "
             "page and in the embedded widget opens on the right."
         ),
+        focus=run_chat,
     )
 
     child_reply_text = "Я Агент возвратов. Заказ GG-1042 найден, готовлю возврат."
@@ -446,7 +479,9 @@ async def test_flows_agent_handoff(
     )
     await flows_execution_send_message(page, "Хочу вернуть заказ GG-1042")
     await expect(
-        run_chat.get_by_text(re.compile(r"готов принять детали возврата|Агент возвратов", re.I)).first
+        run_chat.get_by_text(
+            re.compile(r"готов принять детали возврата|Агент возвратов", re.I)
+        ).first
     ).to_be_visible(timeout=120_000)
     await scenario.step(
         "Передайте диалог профильному агенту",
@@ -463,6 +498,9 @@ async def test_flows_agent_handoff(
             f"{GREEN_GARDEN_RETURNS_AGENT}: the next user turn is routed to the child "
             "agent, and the reply appears in the shared Flow UI conversation feed."
         ),
+        focus=run_chat.get_by_text(
+            re.compile(r"готов принять детали возврата|Агент возвратов", re.I)
+        ).first,
     )
 
     await flows_execution_send_message(page, "Товар не использован, упаковка сохранена")
@@ -482,6 +520,9 @@ async def test_flows_agent_handoff(
             "The return sub-agent reply is visible in the feed. One Flow UI conversation "
             "keeps the full parent and child dialog."
         ),
+        focus=run_chat.get_by_text(
+            re.compile(r"GG-1042|готовлю возврат|Агент возвратов", re.I)
+        ).first,
     )
 
     await flows_seed_mock_llm(
@@ -515,6 +556,7 @@ async def test_flows_agent_handoff(
             "result appears in the feed. Only the result text and explicitly selected "
             "variables are returned — return_id in this example."
         ),
+        focus=run_chat.get_by_text(re.compile(r"Возврат GG-1042 оформлен", re.I)).first,
     )
 
     parent_reply_text = "Главный агент снова на связи. Возврат RET-1042 подтверждён."
@@ -542,4 +584,5 @@ async def test_flows_agent_handoff(
             "**Summary.** Use Call for a one-off invocation, Handoff to route following turns, "
             "and handback_to_parent to explicitly return control."
         ),
+        focus=None,
     )

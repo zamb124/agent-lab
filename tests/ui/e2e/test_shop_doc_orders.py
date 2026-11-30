@@ -11,7 +11,7 @@ import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.e2e.test_shop_orders_board_e2e import _create_order
-from tests.ui.e2e.test_shop_storefront_desktop import Storefront, _create_storefront
+from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -85,8 +85,24 @@ async def test_incoming_orders_board(
     incoming_column = page.locator(".col:has(button.col-title.new)")
     await expect(incoming_column.locator(".card").first).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Откройте доску заказов",
+        page,
+        focus=None,
+        screenshot_name="orders-board",
+        label_en="Open the orders board",
+        details=(
+            "Откройте раздел «Заказы». Колонки разделяют новые, активные и "
+            "завершённые заказы, поэтому команда сразу видит текущую нагрузку."
+        ),
+        details_en=(
+            "Open the Orders section. Columns separate new, active and "
+            "completed orders, so the team immediately sees the workload."
+        ),
+    )
+    await scenario.step(
         "Новый заказ на доске",
         page,
+        focus=incoming_column.locator(".card").first,
         screenshot_name="board-new",
         label_en="New order on the board",
         details=(
@@ -105,6 +121,21 @@ async def test_incoming_orders_board(
     await expect(card).to_be_visible(timeout=15_000)
     accept_btn = card.locator(".card-actions platform-button").first
     await expect(accept_btn).to_be_visible()
+    await scenario.step(
+        "Проверьте данные заказа",
+        page,
+        focus=card,
+        screenshot_name="order-details",
+        label_en="Check the order details",
+        details=(
+            "Найдите карточку по номеру и проверьте состав и данные покупателя. "
+            "Кнопка действия внизу карточки переводит проверенный заказ в работу."
+        ),
+        details_en=(
+            "Find the card by number and check its items and customer details. "
+            "The action button at the bottom moves the verified order to work."
+        ),
+    )
     await accept_btn.click()
     accepted_col = page.locator(".col:has(button.col-title.accepted)")
     await expect(
@@ -113,17 +144,24 @@ async def test_incoming_orders_board(
     await scenario.step(
         "Заказ принят в работу",
         page,
+        focus=None,
         screenshot_name="order-accepted",
         label_en="Order taken to work",
         details=(
-            "Кнопка на карточке переводит заказ дальше по цепочке: "
+            "**Демонстрация результата.** Карточка находится в колонке «Принят»: "
+            "кнопка переводит заказ дальше по цепочке "
             "«Новые» → «Принят» → «Готовится» → «Доставляется» → "
-            "«Готов». Покупатель видит каждый шаг у себя."
+            "«Готов». Покупатель видит каждый шаг у себя.\n\n"
+            "**Итог.** Теперь вы умеете найти новый заказ, проверить его "
+            "данные и принять в работу."
         ),
         details_en=(
-            "The card button moves the order along the chain: New → "
+            "**Result demonstration.** The card is in the Accepted column: "
+            "its button moves the order along the chain New → "
             "Accepted → Preparing → Delivering → Done. The customer "
-            "sees every step."
+            "sees every step.\n\n"
+            "**Summary.** You can now find a new order, check its details "
+            "and take it to work."
         ),
     )
 
@@ -194,17 +232,60 @@ async def test_order_status_flow(
     card = page.locator(".card", has_text=code)
     await expect(card).to_be_visible(timeout=30_000)
 
-    for status in ("accepted", "preparing", "delivering"):
-        await card.locator(".card-actions platform-button").first.click()
-        col = page.locator(f".col:has(button.col-title.{status})")
-        await expect(col.locator(".card", has_text=code)).to_be_visible(
-            timeout=15_000
-        )
-        card = col.locator(".card", has_text=code)
+    await card.locator(".card-actions platform-button").first.click()
+    accepted_col = page.locator(".col:has(button.col-title.accepted)")
+    await expect(accepted_col.locator(".card", has_text=code)).to_be_visible(
+        timeout=15_000
+    )
+    card = accepted_col.locator(".card", has_text=code)
+    await scenario.step(
+        "Примите заказ",
+        page,
+        focus=card,
+        screenshot_name="order-accepted",
+        label_en="Accept the order",
+        details=(
+            "Нажмите кнопку действия на новой карточке. Заказ перейдёт в "
+            "колонку «Принят», и покупатель увидит начало обработки."
+        ),
+        details_en=(
+            "Press the action button on the new card. The order moves to "
+            "Accepted and the customer sees that processing has started."
+        ),
+    )
 
+    await card.locator(".card-actions platform-button").first.click()
+    preparing_col = page.locator(".col:has(button.col-title.preparing)")
+    await expect(preparing_col.locator(".card", has_text=code)).to_be_visible(
+        timeout=15_000
+    )
+    card = preparing_col.locator(".card", has_text=code)
+    await scenario.step(
+        "Передайте заказ в приготовление",
+        page,
+        focus=card,
+        screenshot_name="order-preparing",
+        label_en="Move the order to preparation",
+        details=(
+            "Следующее действие переводит карточку в «Готовится». Колонка "
+            "показывает кухне заказы, которые нужно выполнять сейчас."
+        ),
+        details_en=(
+            "The next action moves the card to Preparing. This column shows "
+            "the kitchen which orders need attention now."
+        ),
+    )
+
+    await card.locator(".card-actions platform-button").first.click()
+    delivering_col = page.locator(".col:has(button.col-title.delivering)")
+    await expect(delivering_col.locator(".card", has_text=code)).to_be_visible(
+        timeout=15_000
+    )
+    card = delivering_col.locator(".card", has_text=code)
     await scenario.step(
         "Заказ в доставке",
         page,
+        focus=card,
         screenshot_name="order-delivering",
         label_en="Order out for delivery",
         details=(
@@ -228,16 +309,21 @@ async def test_order_status_flow(
     await scenario.step(
         "Заказ выдан",
         page,
+        focus=None,
         screenshot_name="order-done",
         label_en="Order handed out",
         details=(
-            "Финальный шаг — «Готов»: заказ уехал в завершённую колонку. "
+            "**Демонстрация результата.** Финальный шаг — «Готов»: заказ уехал в завершённую колонку. "
             "Она свёрнута справа, чтобы не отнимать место у активных "
-            "заказов."
+            "заказов.\n\n"
+            "**Итог.** Теперь вы умеете провести заказ по всем рабочим "
+            "статусам до завершения."
         ),
         details_en=(
-            "The final step — Done: the order moved to the finished "
+            "**Result demonstration.** The final step — Done: the order moved to the finished "
             "column. It stays collapsed on the right so active orders "
-            "keep the space."
+            "keep the space.\n\n"
+            "**Summary.** You can now move an order through every working "
+            "status until completion."
         ),
     )

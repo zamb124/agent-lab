@@ -92,6 +92,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
     runner = await node.get_runner(state)
@@ -152,6 +153,7 @@ async def test_llm_node_applies_company_llm_context_patch(
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)

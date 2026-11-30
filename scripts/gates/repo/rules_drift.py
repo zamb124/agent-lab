@@ -28,7 +28,7 @@ from scripts.gates.registry import GATES
 
 CODE_ROOTS = (
     "apps", "core", "scripts", "sdk", "tests", "migrations", "deploy", "mk", "docs", "mobile", "typings", ".github",
-    "ci_scripts",
+    "ci_scripts", "desktop",
 )
 BASENAME_ROOTS = (*CODE_ROOTS, ".cursor", "conf", "blog")
 ROOT_FILES = (
@@ -38,15 +38,15 @@ ROOT_FILES = (
 )
 SKIP_DIRS = frozenset({
     "node_modules", "vendor", "dist", "__pycache__", ".venv", "ui-dist", "embed-dist", "documentation-dist",
-    "reports", "data", ".git", ".mypy_cache", ".ruff_cache", ".pytest_cache",
+    "reports", "data", ".git", ".mypy_cache", ".ruff_cache", ".pytest_cache", "target",
 })
 INDEX_SUFFIXES = frozenset({
     ".py", ".ts", ".tsx", ".js", ".mjs", ".json", ".yaml", ".yml", ".mk", ".sh", ".tpl", ".md", ".mdc", ".sql",
-    ".toml", ".cfg", ".txt", ".html", ".css", "",
+    ".toml", ".cfg", ".txt", ".html", ".css", ".rs", ".nsh", "",
 })
 REF_SUFFIXES = frozenset({".md", ".mdc", ".py", ".js", ".ts", ".sh", ".mk", ".json", ".yaml", ".yml", ".txt", ".tpl", ".toml", ""})
 
-PATH_PREFIXES = r"(?:core|apps|scripts|sdk|tests|migrations|deploy|mk|docs|typings|mobile|ci_scripts|conf|blog|\.github|\.cursor)"
+PATH_PREFIXES = r"(?:core|apps|scripts|sdk|tests|migrations|deploy|mk|docs|typings|mobile|ci_scripts|conf|blog|desktop|\.github|\.cursor)"
 PATH_RE = re.compile(rf"`({PATH_PREFIXES}/[^`\s]+)`")
 FENCE_PATH_RE = re.compile(rf"(?<![\w/.:-])({PATH_PREFIXES}/[^\s\"'`()|;,]+)")
 MD_LINK_RE = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)\)")

@@ -52,6 +52,7 @@ from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
 from core.logging import get_logger  # noqa: E402
+from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
 from core.tasks import enqueue  # noqa: E402
 from core.websocket import WsCommandError  # noqa: E402
@@ -176,6 +177,7 @@ _flows_cors_origins = list(
         [
             *_flow_settings.cors_allow_origins,
             *ONLYOFFICE_AI_BROWSER_CORS_ORIGINS,
+            *LINNEX_AGENT_WEBVIEW_ORIGINS,
         ]
     )
 )

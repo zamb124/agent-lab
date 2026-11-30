@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import cast
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, ViewportSize, expect
 
 from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
 from apps.geo.models.geo_road_edge import GeoRoadEdge
@@ -24,7 +25,7 @@ from tests.ui.shots.conftest import wait_geo_map_ready
 
 _GEO_UI = AppUI(SERVICE_UI_REGISTRY["geo"])
 
-_DESKTOP = {"width": 1440, "height": 900}
+_DESKTOP = ViewportSize(width=1440, height=900)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -41,7 +42,7 @@ async def _geo_graph_imported(geo_worker: None) -> None:
         state.current_generation = 0
         state.source_modified_at = None
         state.status = GeoImportStatus.IDLE
-        await state.save()
+        _ = await state.save()
     if state is None or edges == 0:
         _ = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
         deadline = time.monotonic() + 120.0
@@ -65,13 +66,16 @@ async def _geo_graph_imported(geo_worker: None) -> None:
     timeout_seconds=90,
     title="Находим адрес на карте",
     description=(
-        "Строка поиска на карте Geo подсказывает адреса из справочника: "
-        "выбираем подсказку — карта сама переносится к точке и ставит пин."
+        "**Для чего:** быстро найти нужный адрес на карте Geo.\n\n"
+        "**Какие проблемы решает:** вместо ручного перемещения по карте можно "
+        "использовать подсказки адресного справочника.\n\n"
+        "**Результат:** карта перемещена к выбранному адресу и отмечает его пином."
     ),
     title_en="Find an address on the map",
     description_en=(
-        "The map search box in Geo suggests addresses from the directory: "
-        "pick a suggestion — the map flies to the point and drops a pin."
+        "**Purpose:** quickly find the required address on the Geo map.\n\n"
+        "**Problems solved:** directory suggestions replace manual map panning.\n\n"
+        "**Result:** the map moves to the selected address and marks it with a pin."
     ),
 )
 @pytest.mark.asyncio
@@ -103,36 +107,57 @@ async def test_geo_address_lookup_on_map(
             "menu, on top of the map — an address search box. The address "
             "directory is already connected — you can search right away."
         ),
+        focus=None,
     )
 
     search_input = page.locator("platform-map .pm-search-input").first
     await expect(search_input).to_be_visible(timeout=15_000)
     await search_input.click()
+    await scenario.step(
+        "Выберите строку поиска",
+        page,
+        screenshot_name="address-search-ready",
+        label_en="Select the search field",
+        details=(
+            "Нажмите строку поиска в верхней части карты. Поле готово принять "
+            "название улицы или полный адрес."
+        ),
+        details_en=(
+            "Click the search field at the top of the map. It is ready for a "
+            "street name or a full address."
+        ),
+        focus=search_input,
+    )
     await search_input.press_sequentially("Тверская", delay=60)
     suggest_item = page.locator("platform-map .pm-suggest-item").first
-    try:
-        await expect(suggest_item).to_be_visible(timeout=20_000)
-    except AssertionError:
-        probe = await page.locator("platform-map").first.evaluate(
-            """(el) => ({
-                q: el._searchQuery,
-                busy: el._suggestBusy,
-                open: el._suggestOpen,
-                items: el._suggestItems ? el._suggestItems.length : -1,
-                lastResult: el._suggestOp ? el._suggestOp.lastResult : null,
-                lastError: el._suggestOp ? String(el._suggestOp.lastError ?? null) : 'no-op',
-            })"""
-        )
-        raise AssertionError(f"suggest empty: {probe}")
-    await suggest_item.dispatch_event("mousedown")
+    await expect(suggest_item).to_be_visible(timeout=20_000)
+    await scenario.step(
+        "Выберите подходящую подсказку",
+        page,
+        screenshot_name="address-suggestions",
+        label_en="Choose a matching suggestion",
+        details=(
+            "Введите «Тверская». Под строкой появятся найденные адреса; выберите "
+            "первую подходящую подсказку, чтобы перейти к точке."
+        ),
+        details_en=(
+            "Enter «Tverskaya». Matching addresses appear below the field; "
+            "choose the first suitable suggestion to move to the point."
+        ),
+        focus=suggest_item,
+    )
+    await suggest_item.click()
 
     await expect(search_input).not_to_have_value("Тверская", timeout=10_000)
-    pin_ready = await page.locator("platform-map").first.evaluate(
-        """(el) => {
-            const s = el.getMap().getSource('pm-search-pin');
-            const d = s ? s.serialize().data : null;
-            return !!(d && d.features && d.features.length === 1);
-        }"""
+    pin_ready = cast(
+        bool,
+        await page.locator("platform-map").first.evaluate(
+            """(el) => {
+                const s = el.getMap().getSource('pm-search-pin');
+                const d = s ? s.serialize().data : null;
+                return !!(d && d.features && d.features.length === 1);
+            }"""
+        ),
     )
     assert pin_ready, "пин поиска не появился на карте"
     await page.wait_for_timeout(900)
@@ -159,6 +184,7 @@ async def test_geo_address_lookup_on_map(
             "scrolling — search knows the directory and takes you "
             "straight to the building."
         ),
+        focus=page.locator("platform-map").first,
     )
 
 
@@ -175,13 +201,18 @@ async def _geo_nav(page: Page, index: int, *, page_selector: str) -> None:
     timeout_seconds=120,
     title="Знакомимся с Geo: карта, адреса, источники, лаборатории",
     description=(
-        "Обзорный тур по разделам Geo: карта города, справочник адресов, "
-        "источники геоданных и лаборатории маршрутов и карты."
+        "**Для чего:** познакомиться с основными разделами Geo.\n\n"
+        "**Какие проблемы решает:** обзор показывает, где искать адреса, "
+        "проверять источники и работать с маршрутами и картой.\n\n"
+        "**Результат:** вы ориентируетесь в навигации Geo и знаете назначение "
+        "каждого раздела."
     ),
     title_en="Meet Geo: map, addresses, sources, labs",
     description_en=(
-        "A tour of the Geo sections: city map, address directory, "
-        "geodata sources and the route/map labs."
+        "**Purpose:** become familiar with the main Geo sections.\n\n"
+        "**Problems solved:** the tour shows where to search addresses, inspect "
+        "sources, and work with routes and maps.\n\n"
+        "**Result:** you can navigate Geo and understand each section."
     ),
 )
 @pytest.mark.asyncio
@@ -213,6 +244,7 @@ async def test_geo_overview_tour(
             "directory, lines are roads for routing. On top — the address "
             "search, on the right — map tools and the layer legend."
         ),
+        focus=None,
     )
 
     await _geo_nav(page, 1, page_selector="geo-sources-page")
@@ -233,6 +265,7 @@ async def test_geo_overview_tour(
             "knows. Usually nothing to do here — an info screen for "
             "checking data freshness."
         ),
+        focus=page.locator("geo-sources-page"),
     )
 
     await _geo_nav(page, 2, page_selector="geo-addresses-page")
@@ -254,6 +287,7 @@ async def test_geo_overview_tour(
             "system uses for search and routing. The table search finds "
             "an address by street name."
         ),
+        focus=page.locator("geo-addresses-page .search-box platform-field"),
     )
 
     await _geo_nav(page, 3, page_selector="geo-route-lab-page")
@@ -275,6 +309,7 @@ async def test_geo_overview_tour(
             "set points A and B, and the system shows distance and "
             "duration. See the route lab guide for details."
         ),
+        focus=page.locator("geo-route-lab-page"),
     )
 
     await _geo_nav(page, 4, page_selector="geo-map-lab-page")
@@ -287,15 +322,20 @@ async def test_geo_overview_tour(
         screenshot_name="geo-map-lab",
         label_en="«Map Lab» — the widget showcase",
         details=(
-            "**Итог.** «Лаборатория карты» — демонстрация виджета карты: "
+            "**Демонстрация результата.** «Лаборатория карты» показывает "
+            "маркеры, кластеры и поиск на рабочей карте.\n\n"
+            "**Итог.** Это демонстрация виджета карты: "
             "маркеры, кластеры и поиск в миниатюре. Теперь вы знаете все "
             "разделы Geo: карта на главной, справочник адресов, покрытие "
             "источников и две лаборатории для маршрутов и карты."
         ),
         details_en=(
-            "**Summary.** «Map Lab» shows the map widget: markers, "
+            "**Result demonstration.** «Map Lab» shows markers, clusters, and "
+            "search on a working map.\n\n"
+            "**Summary.** The map widget includes markers, "
             "clusters and search in miniature. You now know every Geo "
             "section: map on home, address directory, source coverage "
             "and two labs for routes and the map."
         ),
+        focus=page.locator("geo-map-lab-page"),
     )

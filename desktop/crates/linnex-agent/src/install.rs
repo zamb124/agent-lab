@@ -1,477 +1,991 @@
-//! `linnex-agent install` — регистрация агента в IDE пользователя.
+//! `linnex-agent install` / `uninstall`: регистрация агента в установленных IDE.
 //!
-//! ACP-клиенты не находят внешние агенты автоматически: бинарь надо прописать
-//! в конфигурации редактора. Ручная правка settings.json — кривая входа продукта,
-//! поэтому инсталлятор делает это сам: insertion-only правка JSONC (комментарии
-//! и форматирование пользователя не трогаются), бэкап перед записью, идемпотентно.
+//! ACP-клиенты не находят внешних агентов сами — бинарь прописывается в их конфигурации:
+//! Zed — `agent_servers` в settings.json (JSONC: комментарии пользователя сохраняются),
+//! JetBrains — `agent_servers` в `~/.jetbrains/acp.json`. Регистрация указывает на стабильную
+//! копию бинаря, поэтому не устаревает, когда распакованный архив удаляют.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Имя агента в конфигурации IDE — совпадает с брендом продукта.
-const AGENT_KEY: &str = "linnex";
+use linnex_core::paths;
 
-#[derive(Debug)]
-pub enum InstallError {
-    Io(std::io::Error),
-    Homeless,
+const AGENT_SERVERS: &str = "agent_servers";
+const COMMAND: &str = "command";
+const BACKUP_SUFFIX: &str = concat!(".", env!("CARGO_PKG_NAME"), "-backup");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Created,
+    Added,
+    Updated,
+    Unchanged,
+    Removed,
+    Absent,
 }
 
-impl std::fmt::Display for InstallError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            InstallError::Io(e) => write!(f, "io: {e}"),
-            InstallError::Homeless => write!(f, "не найден домашний каталог пользователя"),
-        }
+/// Регистрирует агента во всех найденных IDE. Нет ни одной IDE — ошибка до копирования бинаря.
+pub fn install(report: &mut Vec<String>) -> Result<(), String> {
+    let zed_dir = zed_config_dir()?;
+    let jetbrains_dir = jetbrains_config_dir()?;
+    let zed = dir_exists(&zed_dir)?;
+    let jetbrains = dir_exists(&jetbrains_dir)?;
+    if !zed && !jetbrains {
+        return Err(format!(
+            "IDE не найдены: нет {} (Zed) и {} (JetBrains)",
+            zed_dir.display(),
+            jetbrains_dir.display()
+        ));
     }
-}
-
-impl From<std::io::Error> for InstallError {
-    fn from(e: std::io::Error) -> Self {
-        InstallError::Io(e)
+    let binary = install_binary(report)?;
+    let command = binary
+        .to_str()
+        .ok_or_else(|| format!("путь бинаря не в UTF-8: {}", binary.display()))?;
+    report.push(format!("бинарь: {command}"));
+    if zed {
+        let settings = zed_dir.join("settings.json");
+        report.push(describe(
+            "Zed",
+            zed::register(&settings, command)?,
+            &settings,
+        ));
+    } else {
+        report.push(format!("Zed: не найден ({})", zed_dir.display()));
     }
+    if jetbrains {
+        let config = jetbrains_acp_path()?;
+        report.push(describe(
+            "JetBrains",
+            jetbrains::register(&config, command)?,
+            &config,
+        ));
+    } else {
+        report.push(format!(
+            "JetBrains: не найден ({})",
+            jetbrains_dir.display()
+        ));
+    }
+    Ok(())
 }
 
-/// Путь settings.json Zed: XDG-стиль на unix (включая macOS), Roaming на Windows.
-pub fn zed_settings_path() -> Result<PathBuf, InstallError> {
+/// Снимает регистрацию из обеих IDE и удаляет стабильный бинарь.
+pub fn uninstall(report: &mut Vec<String>) -> Result<(), String> {
+    let settings = zed_config_dir()?.join("settings.json");
+    report.push(describe("Zed", zed::unregister(&settings)?, &settings));
+    let config = jetbrains_acp_path()?;
+    report.push(describe(
+        "JetBrains",
+        jetbrains::unregister(&config)?,
+        &config,
+    ));
+    remove_binary(report)
+}
+
+fn describe(ide: &str, change: Change, path: &Path) -> String {
+    let what = match change {
+        Change::Created => "создан конфиг, агент зарегистрирован",
+        Change::Added => "агент зарегистрирован",
+        Change::Updated => "путь агента обновлён",
+        Change::Unchanged => "агент уже зарегистрирован, без изменений",
+        Change::Removed => "регистрация удалена",
+        Change::Absent => "регистрации нет",
+    };
+    format!("{ide}: {what} — {}", path.display())
+}
+
+// ---------- Пути ----------
+
+fn path_error(err: paths::PathsError) -> String {
+    err.to_string()
+}
+
+/// Каталог конфигурации Zed: `~/.config/zed` на macOS, XDG на Linux, `%APPDATA%\Zed` на Windows.
+fn zed_config_dir() -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            return Ok(PathBuf::from(appdata).join("Zed").join("settings.json"));
-        }
-        return Err(InstallError::Homeless);
+        Ok(paths::roaming_dir().map_err(path_error)?.join("Zed"))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-            if !xdg.is_empty() {
-                return Ok(PathBuf::from(xdg).join("zed").join("settings.json"));
-            }
-        }
-        let home = std::env::var("HOME").map_err(|_| InstallError::Homeless)?;
-        Ok(PathBuf::from(home)
+        Ok(paths::home_dir()
+            .map_err(path_error)?
             .join(".config")
-            .join("zed")
-            .join("settings.json"))
+            .join("zed"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Ok(xdg_config_home()?.join("zed"))
     }
 }
 
-/// Лексический сканер JSONC: позиции структурных элементов с учётом строк
-/// и комментариев. Возвращает (позиция конца корневого '{', позиция '{' блока agent_servers).
-fn scan_jsonc(src: &str) -> (Option<usize>, Option<usize>) {
-    let bytes = src.as_bytes();
-    let mut i = 0;
-    let mut depth = 0i32;
-    let mut root_open_end: Option<usize> = None;
-    let mut agent_servers_open: Option<usize> = None;
-    // Ключ, который сейчас ждёт своего значения на depth 1.
-    let mut pending_key: Option<String> = None;
-
-    while i < bytes.len() {
-        let c = bytes[i];
-        // Строки: пропускаем целиком, но ключи depth 1 запоминаем.
-        if c == b'"' {
-            let start = i + 1;
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    break;
-                }
-                i += 1;
-            }
-            let end = i;
-            // Ключ — строка, за которой (пропуская whitespace) идёт ':'.
-            let mut j = i + 1;
-            while j < bytes.len() && (bytes[j] as char).is_whitespace() {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b':' && depth == 1 {
-                pending_key = Some(String::from_utf8_lossy(&bytes[start..end]).to_string());
-            }
-            i += 1;
-            continue;
-        }
-        // Комментарии.
-        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            i += 2;
-            continue;
-        }
-        if c == b'{' {
-            depth += 1;
-            if depth == 1 && root_open_end.is_none() {
-                root_open_end = Some(i + 1);
-            }
-            if depth == 2 {
-                if let Some(key) = pending_key.take() {
-                    if key == "agent_servers" {
-                        agent_servers_open = Some(i + 1);
-                    }
-                }
-            }
-            i += 1;
-            continue;
-        }
-        if c == b'}' {
-            depth -= 1;
-            i += 1;
-            continue;
-        }
-        i += 1;
-    }
-    (root_open_end, agent_servers_open)
-}
-
-/// JSON-фрагмент регистрации агента. Хвостовая запятая легальна в JSONC —
-/// фрагмент валиден и в пустом, и в непустом объекте.
-fn agent_entry(binary: &str) -> String {
-    format!(
-        "\n    \"{AGENT_KEY}\": {{\n      \"type\": \"custom\",\n      \"command\": {},\n      \"args\": [],\n      \"env\": {{}}\n    }},",
-        serde_json::to_string(binary).unwrap_or_else(|_| format!("\"{binary}\""))
-    )
-}
-
-
-/// Стабильный путь установленного бинаря: ~/.local/bin на unix,
-/// %LOCALAPPDATA%\linnex\bin на Windows. Регистрация всегда указывает сюда —
-/// распакованная во временный каталог копия не устаревает при её удалении.
-pub fn stable_binary_path() -> Result<PathBuf, InstallError> {
+/// Каталог настроек IDE JetBrains: его наличие и означает, что IDE установлена.
+fn jetbrains_config_dir() -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        let base = std::env::var("LOCALAPPDATA").map_err(|_| InstallError::Homeless)?;
-        return Ok(PathBuf::from(base).join("linnex").join("bin").join("linnex-agent.exe"));
+        Ok(paths::roaming_dir().map_err(path_error)?.join("JetBrains"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(paths::home_dir()
+            .map_err(path_error)?
+            .join("Library")
+            .join("Application Support")
+            .join("JetBrains"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Ok(xdg_config_home()?.join("JetBrains"))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn xdg_config_home() -> Result<PathBuf, String> {
+    match std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => Ok(paths::home_dir().map_err(path_error)?.join(".config")),
+    }
+}
+
+/// Реестр ACP-агентов JetBrains — общий для всех IDE платформы.
+fn jetbrains_acp_path() -> Result<PathBuf, String> {
+    Ok(paths::home_dir()
+        .map_err(path_error)?
+        .join(".jetbrains")
+        .join("acp.json"))
+}
+
+/// Стабильный путь бинаря, на который указывают регистрации в IDE.
+pub fn stable_binary_path() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        Ok(paths::local_data_dir()
+            .map_err(path_error)?
+            .join(linnex_core::brand::IDENTIFIER)
+            .join("bin")
+            .join(concat!(env!("CARGO_PKG_NAME"), ".exe")))
     }
     #[cfg(not(windows))]
     {
-        let home = std::env::var("HOME").map_err(|_| InstallError::Homeless)?;
-        Ok(PathBuf::from(home).join(".local").join("bin").join("linnex-agent"))
+        Ok(paths::home_dir()
+            .map_err(path_error)?
+            .join(".local")
+            .join("bin")
+            .join(env!("CARGO_PKG_NAME")))
     }
 }
 
-/// Копирует текущий exe в стабильный путь, если запущен не из него.
-/// Переустановка/обновление тем самым перезаписывает тот же файл —
-/// регистрация в IDE никогда не устаревает.
-pub fn ensure_stable_binary() -> Result<PathBuf, InstallError> {
+fn dir_exists(path: &Path) -> Result<bool, String> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+fn file_exists(path: &Path) -> Result<bool, String> {
+    path.try_exists()
+        .map_err(|err| format!("{}: {err}", path.display()))
+}
+
+// ---------- Файлы конфигурации ----------
+
+fn read_optional(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+/// Запись на месте, а не rename: settings.json часто — симлинк из dotfiles пользователя.
+fn write_config(path: &Path, contents: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
+    }
+    std::fs::write(path, contents).map_err(|err| format!("{}: {err}", path.display()))
+}
+
+/// Копия прежнего конфига рядом с ним: правка точечная, но настройки пользователя дороже.
+fn backup(path: &Path, contents: &str) -> Result<(), String> {
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| format!("{}: not a file path", path.display()))?
+        .to_os_string();
+    name.push(BACKUP_SUFFIX);
+    let backup = path.with_file_name(name);
+    std::fs::write(&backup, contents).map_err(|err| format!("{}: {err}", backup.display()))
+}
+
+fn json_string(value: &str) -> Result<String, String> {
+    serde_json::to_string(value).map_err(|err| format!("json string: {err}"))
+}
+
+// ---------- Бинарь ----------
+
+/// Копирует запущенный бинарь в стабильный путь, если запущен не он сам.
+fn install_binary(report: &mut Vec<String>) -> Result<PathBuf, String> {
     let stable = stable_binary_path()?;
-    let current = std::env::current_exe()?;
-    // Canonicalize обе стороны: /tmp/x/./linnex-agent и /tmp/x/linnex-agent — один файл.
-    let same = current.canonicalize().ok().zip(stable.canonicalize().ok())
-        .map(|(a, b)| a == b).unwrap_or(false);
-    if same {
-        return Ok(stable);
+    let current = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|err| format!("current executable: {err}"))?;
+    if file_exists(&stable)? {
+        let installed =
+            std::fs::canonicalize(&stable).map_err(|err| format!("{}: {err}", stable.display()))?;
+        if installed == current {
+            return Ok(stable);
+        }
     }
-    if let Some(dir) = stable.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // macOS убивает (Killed: 9) исполняемый файл, перезаписанный на том же inode:
-    // ядро кэширует проверку подписи по inode и in-place overwrite инвалидирует
-    // проверку. Копия атомарна: temp в той же директории + rename — новый inode.
-    // rename поверх существующего атомарен на unix; на Windows цель удаляем заранее.
-    let tmp = stable.with_extension("linnex-tmp");
-    std::fs::copy(&current, &tmp)?;
+    let dir = stable
+        .parent()
+        .ok_or_else(|| format!("{}: no parent directory", stable.display()))?;
+    std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let staged = sibling(&stable, "new")?;
+    std::fs::copy(&current, &staged).map_err(|err| format!("{}: {err}", staged.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| format!("{}: {err}", staged.display()))?;
     }
-    if stable.exists() {
-        std::fs::remove_file(&stable)?;
-    }
-    std::fs::rename(&tmp, &stable)?;
+    replace_binary(&staged, &stable, report)?;
     Ok(stable)
 }
 
-
-/// Спан значения строки `"command"` внутри объекта ключа linnex в agent_servers.
-/// (start, end) — позиции внутренности строки без кавычек, готовые к splice.
-fn find_command_value_span(src: &str) -> Option<(usize, usize)> {
-    let (_, open) = scan_jsonc(src);
-    let open = open?;
-    let bytes = src.as_bytes();
-    // Ищем строку-ключ "linnex" на depth 1 блока agent_servers, затем внутри её объекта — "command".
-    let mut depth = 1i32;
-    let mut i = open;
-    let mut in_linnex = false;
-    let mut linnex_depth = 0i32;
-    while i < bytes.len() {
-        let c = bytes[i];
-        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            while i < bytes.len() && bytes[i] != b'\n' { i += 1; }
-            continue;
-        }
-        if c == b'"' {
-            let start = i + 1;
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' { i += 2; continue; }
-                if bytes[i] == b'"' { break; }
-                i += 1;
-            }
-            let end = i;
-            let text = &src[start..end];
-            // Ключ ли это — смотрим ':' впереди.
-            let mut j = i + 1;
-            while j < bytes.len() && (bytes[j] as char).is_whitespace() { j += 1; }
-            let is_key = j < bytes.len() && bytes[j] == b':';
-            if is_key && !in_linnex && depth == 1 && text == AGENT_KEY {
-                in_linnex = true;
-            } else if is_key && in_linnex && depth == linnex_depth + 1 && text == "command" {
-                // Значение-строка после ':'
-                let mut k = j + 1;
-                while k < bytes.len() && (bytes[k] as char).is_whitespace() { k += 1; }
-                if k < bytes.len() && bytes[k] == b'"' {
-                    let vstart = k + 1;
-                    let mut m = vstart;
-                    while m < bytes.len() {
-                        if bytes[m] == b'\\' { m += 2; continue; }
-                        if bytes[m] == b'"' { break; }
-                        m += 1;
-                    }
-                    return Some((vstart, m));
-                }
-                return None;
-            }
-            i += 1;
-            continue;
-        }
-        if c == b'{' {
-            depth += 1;
-            if in_linnex && linnex_depth == 0 { linnex_depth = depth - 1; }
-            i += 1;
-            continue;
-        }
-        if c == b'}' {
-            if in_linnex && depth == linnex_depth + 1 { return None; }
-            depth -= 1;
-            if depth == 0 { return None; }
-            i += 1;
-            continue;
-        }
-        i += 1;
-    }
-    None
+fn sibling(path: &Path, suffix: &str) -> Result<PathBuf, String> {
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| format!("{}: not a file path", path.display()))?
+        .to_os_string();
+    name.push(".");
+    name.push(suffix);
+    Ok(path.with_file_name(name))
 }
 
-/// Идемпотентная регистрация в settings.json Zed.
-/// Возвращает описание выполненного действия для вывода пользователю.
-pub fn install_zed(binary_path: &str) -> Result<String, InstallError> {
-    let path = zed_settings_path()?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+/// rename поверх старого файла атомарен, а новый inode не ломает кэш проверки подписи macOS,
+/// который убивает бинарь, перезаписанный на месте.
+#[cfg(not(windows))]
+fn replace_binary(staged: &Path, stable: &Path, _report: &mut Vec<String>) -> Result<(), String> {
+    std::fs::rename(staged, stable).map_err(|err| format!("{}: {err}", stable.display()))
+}
 
-    if !path.exists() {
-        let content = format!("{{\n  \"agent_servers\": {{{}}}\n}}\n", agent_entry(binary_path));
-        std::fs::write(&path, content)?;
-        return Ok(format!("создан {} — агент зарегистрирован", path.display()));
+/// Windows не даёт удалить или перезаписать запущенный exe, но даёт его переименовать:
+/// старая копия уходит в сторону до появления новой и возвращается, если замена не удалась.
+#[cfg(windows)]
+fn replace_binary(staged: &Path, stable: &Path, report: &mut Vec<String>) -> Result<(), String> {
+    let aside = sibling(stable, "old")?;
+    if file_exists(&aside)? {
+        std::fs::remove_file(&aside).map_err(|err| {
+            format!(
+                "{} занят запущенным агентом прошлой версии ({err}): закройте IDE и повторите",
+                aside.display()
+            )
+        })?;
     }
-
-    let src = std::fs::read_to_string(&path)?;
-    // Идемпотентность честная: ключ есть и путь совпадает — ничего не изменено.
-    // Ключ есть, но путь устарел (debug-сборка, удалённая распаковка) — обновляем
-    // значение command хирургически, остальной файл не трогается.
-    if agent_servers_block_contains(&src, AGENT_KEY) {
-        if let Some((vstart, vend)) = find_command_value_span(&src) {
-            if &src[vstart..vend] == binary_path {
-                return Ok(format!(
-                    "агент уже зарегистрирован в {} — ничего не изменено",
-                    path.display()
+    let had_previous = file_exists(stable)?;
+    if had_previous {
+        std::fs::rename(stable, &aside).map_err(|err| format!("{}: {err}", stable.display()))?;
+    }
+    if let Err(err) = std::fs::rename(staged, stable) {
+        if had_previous {
+            if let Err(restore) = std::fs::rename(&aside, stable) {
+                return Err(format!(
+                    "{}: {err}; прежний бинарь остался в {} ({restore})",
+                    stable.display(),
+                    aside.display()
                 ));
             }
-            let backup = path.with_extension("json.linnex-backup");
-            std::fs::write(&backup, &src)?;
-            let patched = format!("{}{}{}", &src[..vstart], binary_path, &src[vend..]);
-            std::fs::write(&path, patched)?;
-            return Ok(format!(
-                "путь агента обновлён в {} (бэкап: {})",
-                path.display(),
-                backup.display()
+        }
+        return Err(format!("{}: {err}", stable.display()));
+    }
+    if had_previous {
+        if let Err(err) = std::fs::remove_file(&aside) {
+            report.push(format!(
+                "прежняя копия {} занята запущенным агентом ({err}) — удалится при следующей установке",
+                aside.display()
             ));
         }
     }
-
-    let (root_open, agent_open) = scan_jsonc(&src);
-    let entry = agent_entry(binary_path);
-    let patched = if let Some(pos) = agent_open {
-        // Вставка сразу после '{' существующего agent_servers.
-        format!("{}{}{}", &src[..pos], entry, &src[pos..])
-    } else if let Some(pos) = root_open {
-        // Нет блока agent_servers — создаём его первым ключом корня.
-        let block = format!("\n  \"agent_servers\": {{{}}},", entry);
-        format!("{}{}{}", &src[..pos], block, &src[pos..])
-    } else {
-        // Нет корневого объекта — файл пуст или мусор: не трогаем, честно падаем.
-        return Err(InstallError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!(
-                "{} не содержит JSON-объекта — исправьте файл вручную или удалите его",
-                path.display()
-            ),
-        )));
-    };
-
-    // Бэкап до записи — insertion-only правка, но настройки пользователя священны.
-    let backup = path.with_extension("json.linnex-backup");
-    std::fs::write(&backup, &src)?;
-    std::fs::write(&path, patched)?;
-    Ok(format!(
-        "агент зарегистрирован в {} (бэкап: {})",
-        path.display(),
-        backup.display()
-    ))
+    Ok(())
 }
 
-/// Проверка наличия ключа внутри блока agent_servers — лексическая, не regex.
-fn agent_servers_block_contains(src: &str, key: &str) -> bool {
-    let (_, open) = scan_jsonc(src);
-    let Some(open) = open else { return false };
-    // Сканируем открывающийся блок до его закрытия на том же уровне.
-    let bytes = src.as_bytes();
-    let mut depth = 1i32;
-    let mut i = open;
-    let needle = format!("\"{key}\"");
-    while i < bytes.len() && depth > 0 {
-        match bytes[i] {
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len() {
-                    if bytes[i] == b'\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if bytes[i] == b'"' {
-                        break;
-                    }
-                    i += 1;
-                }
-                if depth == 1 && src[start..=i.min(bytes.len() - 1)] == needle {
-                    return true;
-                }
-            }
-            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'{' => depth += 1,
-            b'}' => depth -= 1,
-            _ => {}
+fn remove_binary(report: &mut Vec<String>) -> Result<(), String> {
+    let stable = stable_binary_path()?;
+    #[cfg(windows)]
+    {
+        let aside = sibling(&stable, "old")?;
+        if file_exists(&aside)? {
+            std::fs::remove_file(&aside).map_err(|err| format!("{}: {err}", aside.display()))?;
         }
-        i += 1;
     }
-    false
+    match std::fs::remove_file(&stable) {
+        Ok(()) => {
+            report.push(format!("бинарь удалён: {}", stable.display()));
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            report.push(format!("бинаря нет: {}", stable.display()));
+            Ok(())
+        }
+        Err(err) => Err(format!("{}: {err}", stable.display())),
+    }
+}
+
+// ---------- Zed: settings.json (JSONC) ----------
+
+mod zed {
+    use std::path::Path;
+
+    use linnex_core::brand;
+
+    use super::{backup, json_string, read_optional, write_config, Change, AGENT_SERVERS, COMMAND};
+
+    /// Отступ членов корня и `agent_servers`: файл, который создаёт сам Zed, отформатирован так же.
+    const ROOT_INDENT: &str = "  ";
+    const SERVERS_INDENT: &str = "    ";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Token {
+        Open,
+        Close,
+        OpenArray,
+        CloseArray,
+        Colon,
+        Comma,
+        Str,
+        Literal,
+    }
+
+    /// Лексема JSONC и её байтовый диапазон в исходном тексте.
+    #[derive(Debug, Clone, Copy)]
+    pub(super) struct Lexeme {
+        pub(super) token: Token,
+        pub(super) start: usize,
+        pub(super) end: usize,
+    }
+
+    /// Член объекта: индексы лексем ключа, начала значения и первой лексемы после значения.
+    #[derive(Debug, Clone, Copy)]
+    struct Member {
+        key: usize,
+        value: usize,
+        after: usize,
+    }
+
+    /// Лексер JSONC: строки, комментарии `//` и `/* */`, структурные символы и литералы.
+    pub(super) fn lex(src: &str) -> Result<Vec<Lexeme>, String> {
+        let bytes = src.as_bytes();
+        let mut lexemes = Vec::new();
+        let mut index = 0;
+        while index < bytes.len() {
+            let start = index;
+            let token = match bytes[start] {
+                b' ' | b'\t' | b'\r' | b'\n' => {
+                    index += 1;
+                    continue;
+                }
+                b'/' if bytes.get(start + 1) == Some(&b'/') => {
+                    while index < bytes.len() && bytes[index] != b'\n' {
+                        index += 1;
+                    }
+                    continue;
+                }
+                b'/' if bytes.get(start + 1) == Some(&b'*') => {
+                    let close = src[start + 2..]
+                        .find("*/")
+                        .ok_or_else(|| format!("unterminated comment at byte {start}"))?;
+                    index = start + 2 + close + 2;
+                    continue;
+                }
+                b'"' => {
+                    index += 1;
+                    loop {
+                        match bytes.get(index) {
+                            None => return Err(format!("unterminated string at byte {start}")),
+                            Some(b'\\') => index += 2,
+                            Some(b'"') => break,
+                            Some(_) => index += 1,
+                        }
+                    }
+                    index += 1;
+                    Token::Str
+                }
+                b'{' => single(&mut index, Token::Open),
+                b'}' => single(&mut index, Token::Close),
+                b'[' => single(&mut index, Token::OpenArray),
+                b']' => single(&mut index, Token::CloseArray),
+                b':' => single(&mut index, Token::Colon),
+                b',' => single(&mut index, Token::Comma),
+                _ => {
+                    while index < bytes.len() && !is_delimiter(bytes[index]) {
+                        index += 1;
+                    }
+                    if index == start {
+                        return Err(format!("unexpected character at byte {start}"));
+                    }
+                    Token::Literal
+                }
+            };
+            lexemes.push(Lexeme {
+                token,
+                start,
+                end: index,
+            });
+        }
+        Ok(lexemes)
+    }
+
+    fn single(index: &mut usize, token: Token) -> Token {
+        *index += 1;
+        token
+    }
+
+    fn is_delimiter(byte: u8) -> bool {
+        matches!(
+            byte,
+            b' ' | b'\t' | b'\r' | b'\n' | b'{' | b'}' | b'[' | b']' | b':' | b',' | b'"' | b'/'
+        )
+    }
+
+    /// Разобранный settings.json: правки — вставки и замены диапазонов исходного текста,
+    /// всё остальное (комментарии, форматирование) остаётся как было.
+    struct Document<'a> {
+        src: &'a str,
+        lexemes: Vec<Lexeme>,
+    }
+
+    impl<'a> Document<'a> {
+        fn parse(src: &'a str) -> Result<Self, String> {
+            let document = Self {
+                src,
+                lexemes: lex(src)?,
+            };
+            if document.token(0) != Some(Token::Open) {
+                return Err("settings.json does not contain a JSON object".into());
+            }
+            if document.skip_value(0)? != document.lexemes.len() {
+                return Err("unexpected content after the root object".into());
+            }
+            Ok(document)
+        }
+
+        fn token(&self, index: usize) -> Option<Token> {
+            self.lexemes.get(index).map(|lexeme| lexeme.token)
+        }
+
+        /// Индекс лексемы сразу после значения, которое начинается с `start`.
+        fn skip_value(&self, start: usize) -> Result<usize, String> {
+            match self.token(start) {
+                Some(Token::Str | Token::Literal) => Ok(start + 1),
+                Some(Token::Open | Token::OpenArray) => {
+                    let mut depth = 0usize;
+                    for (index, lexeme) in self.lexemes.iter().enumerate().skip(start) {
+                        match lexeme.token {
+                            Token::Open | Token::OpenArray => depth += 1,
+                            Token::Close | Token::CloseArray => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    return Ok(index + 1);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    Err("unterminated object or array".into())
+                }
+                _ => Err("expected a value".into()),
+            }
+        }
+
+        /// Члены объекта, открытого лексемой `open`; висячая запятая JSONC допустима.
+        fn members(&self, open: usize) -> Result<Vec<Member>, String> {
+            if self.token(open) != Some(Token::Open) {
+                return Err("expected an object".into());
+            }
+            let mut members = Vec::new();
+            let mut index = open + 1;
+            loop {
+                match self.token(index) {
+                    Some(Token::Close) => return Ok(members),
+                    Some(Token::Str) => {
+                        if self.token(index + 1) != Some(Token::Colon) {
+                            return Err("expected ':' after an object key".into());
+                        }
+                        let value = index + 2;
+                        let after = self.skip_value(value)?;
+                        members.push(Member {
+                            key: index,
+                            value,
+                            after,
+                        });
+                        index = match self.token(after) {
+                            Some(Token::Comma) => after + 1,
+                            Some(Token::Close) => after,
+                            _ => return Err("expected ',' or '}' after an object member".into()),
+                        };
+                    }
+                    _ => return Err("expected an object key".into()),
+                }
+            }
+        }
+
+        fn string(&self, index: usize) -> Result<String, String> {
+            let lexeme = self.lexemes[index];
+            serde_json::from_str(&self.src[lexeme.start..lexeme.end])
+                .map_err(|err| format!("string at byte {}: {err}", lexeme.start))
+        }
+
+        fn find(&self, members: &[Member], key: &str) -> Result<Option<usize>, String> {
+            for (position, member) in members.iter().enumerate() {
+                if self.string(member.key)? == key {
+                    return Ok(Some(position));
+                }
+            }
+            Ok(None)
+        }
+
+        /// Объект-значение члена `key` объекта `open`: `None` — такого члена нет.
+        fn object_member(&self, open: usize, key: &str) -> Result<Option<usize>, String> {
+            let members = self.members(open)?;
+            let Some(position) = self.find(&members, key)? else {
+                return Ok(None);
+            };
+            let value = members[position].value;
+            if self.token(value) != Some(Token::Open) {
+                return Err(format!("{key} is not an object"));
+            }
+            Ok(Some(value))
+        }
+
+        /// Вставка первым членом объекта; закрывающая скобка пустого объекта встаёт на отступ выше.
+        fn insert_first(
+            &self,
+            open: usize,
+            key: &str,
+            value: &str,
+            indent: &str,
+        ) -> Result<String, String> {
+            let at = self.lexemes[open].end;
+            let tail = if self.members(open)?.is_empty() {
+                format!("\n{}", &indent[ROOT_INDENT.len()..])
+            } else {
+                ",".to_string()
+            };
+            Ok(format!(
+                "{}\n{indent}{}: {value}{tail}{}",
+                &self.src[..at],
+                json_string(key)?,
+                &self.src[at..]
+            ))
+        }
+
+        /// Удаление члена вместе с его запятой: файл остаётся валидным JSONC.
+        fn remove(&self, open: usize, key: &str) -> Result<Option<String>, String> {
+            let members = self.members(open)?;
+            let Some(position) = self.find(&members, key)? else {
+                return Ok(None);
+            };
+            let member = members[position];
+            let value_end = self.lexemes[member.after - 1].end;
+            let (start, end) = if self.token(member.after) == Some(Token::Comma) {
+                // Пробелы после запятой уходят вместе с членом, комментарий следующего — остаётся.
+                let comma_end = self.lexemes[member.after].end;
+                let rest = &self.src[comma_end..];
+                let spaces = rest.len()
+                    - rest
+                        .trim_start_matches(|c: char| c.is_ascii_whitespace())
+                        .len();
+                (self.lexemes[member.key].start, comma_end + spaces)
+            } else if position > 0 {
+                (self.lexemes[members[position - 1].after].start, value_end)
+            } else {
+                (self.lexemes[open].end, value_end)
+            };
+            Ok(Some(format!("{}{}", &self.src[..start], &self.src[end..])))
+        }
+    }
+
+    /// Значение записи агента; `indent` — отступ строки её ключа.
+    fn entry(command: &str, indent: &str) -> Result<String, String> {
+        Ok(format!(
+            "{{\n{indent}  \"type\": \"custom\",\n{indent}  \"{COMMAND}\": {},\n{indent}  \"args\": [],\n{indent}  \"env\": {{}}\n{indent}}}",
+            json_string(command)?
+        ))
+    }
+
+    fn servers_block(command: &str) -> Result<String, String> {
+        Ok(format!(
+            "{{\n{SERVERS_INDENT}{}: {}\n{ROOT_INDENT}}}",
+            json_string(brand::PRODUCT_NAME)?,
+            entry(command, SERVERS_INDENT)?
+        ))
+    }
+
+    pub(super) fn register(settings: &Path, command: &str) -> Result<Change, String> {
+        let Some(src) = read_optional(settings)? else {
+            write_config(
+                settings,
+                &format!(
+                    "{{\n{ROOT_INDENT}{}: {}\n}}\n",
+                    json_string(AGENT_SERVERS)?,
+                    servers_block(command)?
+                ),
+            )?;
+            return Ok(Change::Created);
+        };
+        let (patched, change) =
+            registered(&src, command).map_err(|err| format!("{}: {err}", settings.display()))?;
+        if change != Change::Unchanged {
+            backup(settings, &src)?;
+            write_config(settings, &patched)?;
+        }
+        Ok(change)
+    }
+
+    /// Текст с регистрацией: команда сравнивается и пишется через JSON-кодек, поэтому обратные
+    /// слэши путей Windows остаются валидной JSON-строкой.
+    pub(super) fn registered(src: &str, command: &str) -> Result<(String, Change), String> {
+        let document = Document::parse(src)?;
+        let Some(servers) = document.object_member(0, AGENT_SERVERS)? else {
+            let patched =
+                document.insert_first(0, AGENT_SERVERS, &servers_block(command)?, ROOT_INDENT)?;
+            return Ok((patched, Change::Added));
+        };
+        let Some(agent) = document.object_member(servers, brand::PRODUCT_NAME)? else {
+            let patched = document.insert_first(
+                servers,
+                brand::PRODUCT_NAME,
+                &entry(command, SERVERS_INDENT)?,
+                SERVERS_INDENT,
+            )?;
+            return Ok((patched, Change::Added));
+        };
+        let fields = document.members(agent)?;
+        let Some(position) = document.find(&fields, COMMAND)? else {
+            return Err(format!(
+                "{} entry has no {COMMAND}: fix it manually or remove it",
+                brand::PRODUCT_NAME
+            ));
+        };
+        let value = fields[position].value;
+        if document.token(value) != Some(Token::Str) {
+            return Err(format!("{} {COMMAND} is not a string", brand::PRODUCT_NAME));
+        }
+        if document.string(value)? == command {
+            return Ok((src.to_string(), Change::Unchanged));
+        }
+        let literal = document.lexemes[value];
+        let patched = format!(
+            "{}{}{}",
+            &src[..literal.start],
+            json_string(command)?,
+            &src[literal.end..]
+        );
+        Ok((patched, Change::Updated))
+    }
+
+    pub(super) fn unregister(settings: &Path) -> Result<Change, String> {
+        let Some(src) = read_optional(settings)? else {
+            return Ok(Change::Absent);
+        };
+        let Some(patched) =
+            unregistered(&src).map_err(|err| format!("{}: {err}", settings.display()))?
+        else {
+            return Ok(Change::Absent);
+        };
+        backup(settings, &src)?;
+        write_config(settings, &patched)?;
+        Ok(Change::Removed)
+    }
+
+    pub(super) fn unregistered(src: &str) -> Result<Option<String>, String> {
+        let document = Document::parse(src)?;
+        let Some(servers) = document.object_member(0, AGENT_SERVERS)? else {
+            return Ok(None);
+        };
+        document.remove(servers, brand::PRODUCT_NAME)
+    }
+}
+
+// ---------- JetBrains: ~/.jetbrains/acp.json ----------
+
+mod jetbrains {
+    use std::path::Path;
+
+    use linnex_core::brand;
+
+    use super::{backup, read_optional, write_config, Change, AGENT_SERVERS, COMMAND};
+
+    type JsonObject = serde_json::Map<String, serde_json::Value>;
+
+    fn parse(path: &Path, src: &str) -> Result<JsonObject, String> {
+        match serde_json::from_str(src).map_err(|err| format!("{}: {err}", path.display()))? {
+            serde_json::Value::Object(config) => Ok(config),
+            _ => Err(format!("{}: root is not a JSON object", path.display())),
+        }
+    }
+
+    fn servers<'a>(
+        path: &Path,
+        config: &'a mut JsonObject,
+    ) -> Result<Option<&'a mut JsonObject>, String> {
+        match config.get_mut(AGENT_SERVERS) {
+            None => Ok(None),
+            Some(serde_json::Value::Object(servers)) => Ok(Some(servers)),
+            Some(_) => Err(format!(
+                "{}: {AGENT_SERVERS} is not an object",
+                path.display()
+            )),
+        }
+    }
+
+    fn save(path: &Path, previous: Option<&str>, config: JsonObject) -> Result<(), String> {
+        if let Some(previous) = previous {
+            backup(path, previous)?;
+        }
+        let mut text = serde_json::to_string_pretty(&serde_json::Value::Object(config))
+            .map_err(|err| format!("{}: {err}", path.display()))?;
+        text.push('\n');
+        write_config(path, &text)
+    }
+
+    fn entry(command: &str) -> serde_json::Value {
+        let mut entry = JsonObject::new();
+        entry.insert(COMMAND.into(), command.into());
+        entry.insert("args".into(), serde_json::Value::Array(Vec::new()));
+        entry.insert("env".into(), serde_json::Value::Object(JsonObject::new()));
+        serde_json::Value::Object(entry)
+    }
+
+    pub(super) fn register(path: &Path, command: &str) -> Result<Change, String> {
+        let previous = read_optional(path)?;
+        let mut config = match &previous {
+            Some(src) => parse(path, src)?,
+            None => JsonObject::new(),
+        };
+        let servers = match config
+            .entry(AGENT_SERVERS)
+            .or_insert_with(|| serde_json::Value::Object(JsonObject::new()))
+        {
+            serde_json::Value::Object(servers) => servers,
+            _ => {
+                return Err(format!(
+                    "{}: {AGENT_SERVERS} is not an object",
+                    path.display()
+                ))
+            }
+        };
+        let change = match servers.get_mut(brand::PRODUCT_NAME) {
+            None => {
+                servers.insert(brand::PRODUCT_NAME.into(), entry(command));
+                if previous.is_some() {
+                    Change::Added
+                } else {
+                    Change::Created
+                }
+            }
+            Some(serde_json::Value::Object(existing)) => match existing.get(COMMAND) {
+                Some(serde_json::Value::String(current)) if current == command => {
+                    return Ok(Change::Unchanged);
+                }
+                Some(serde_json::Value::String(_)) => {
+                    existing.insert(COMMAND.into(), command.into());
+                    Change::Updated
+                }
+                _ => {
+                    return Err(format!(
+                        "{}: {} entry has no string {COMMAND}: fix it manually or remove it",
+                        path.display(),
+                        brand::PRODUCT_NAME
+                    ));
+                }
+            },
+            Some(_) => {
+                return Err(format!(
+                    "{}: {} entry is not an object",
+                    path.display(),
+                    brand::PRODUCT_NAME
+                ));
+            }
+        };
+        save(path, previous.as_deref(), config)?;
+        Ok(change)
+    }
+
+    pub(super) fn unregister(path: &Path) -> Result<Change, String> {
+        let Some(previous) = read_optional(path)? else {
+            return Ok(Change::Absent);
+        };
+        let mut config = parse(path, &previous)?;
+        let Some(servers) = servers(path, &mut config)? else {
+            return Ok(Change::Absent);
+        };
+        if servers.shift_remove(brand::PRODUCT_NAME).is_none() {
+            return Ok(Change::Absent);
+        }
+        save(path, Some(&previous), config)?;
+        Ok(Change::Removed)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use linnex_core::brand;
+
+    use super::zed::{lex, Token};
     use super::*;
 
-    #[test]
-    fn empty_config_gets_agent_servers_block() {
-        let src = "{\n  \"theme\": \"One Dark\"\n}\n";
-        assert!(!agent_servers_block_contains(src, "linnex"));
-        let (root, agents) = scan_jsonc(src);
-        assert!(root.is_some());
-        assert!(agents.is_none());
+    /// JSONC → JSON для проверки результата: без комментариев и висячих запятых.
+    fn jsonc_value(src: &str) -> serde_json::Value {
+        let lexemes = lex(src).unwrap();
+        let mut json = String::new();
+        for (index, lexeme) in lexemes.iter().enumerate() {
+            let closes_next = matches!(
+                lexemes.get(index + 1).map(|next| next.token),
+                Some(Token::Close | Token::CloseArray)
+            );
+            if lexeme.token == Token::Comma && closes_next {
+                continue;
+            }
+            json.push_str(&src[lexeme.start..lexeme.end]);
+        }
+        serde_json::from_str(&json).unwrap()
     }
 
-    #[test]
-    fn existing_agent_servers_detected() {
-        let src = "{\n  \"agent_servers\": {\n    \"claude\": {\"type\": \"registry\"}\n  }\n}\n";
-        let (_, agents) = scan_jsonc(src);
-        assert!(agents.is_some());
+    fn agent_command(value: &serde_json::Value) -> &str {
+        value[AGENT_SERVERS][brand::PRODUCT_NAME][COMMAND]
+            .as_str()
+            .unwrap()
     }
 
-    #[test]
-    fn comments_do_not_confuse_scanner() {
-        let src = "// agent_servers: nope\n{\n  /* \"agent_servers\": {} */\n  \"agent_servers\": {\n    // комментарий\n    \"x\": {}\n  }\n}\n";
-        let (_, agents) = scan_jsonc(src);
-        assert!(agents.is_some());
-        // Позиция — у реального блока, не у комментария.
-        let pos = agents.unwrap();
-        assert!(src[pos..].starts_with("\n    // комментарий"));
-    }
+    const USER_SETTINGS: &str = "// Zed settings\n{\n  /* тема */\n  \"theme\": \"One Dark\",\n  \"agent_servers\": {\n    // чужой агент\n    \"claude-acp\": { \"type\": \"registry\" },\n  },\n}\n";
 
     #[test]
-    fn string_containing_braces_not_counted() {
-        let src = "{\n  \"x\": \"}}}\"\n}\n";
-        let (root, _) = scan_jsonc(src);
-        assert!(root.is_some());
-    }
-
-    #[test]
-    fn idempotency_detection() {
-        let src = "{\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\"}\n  }\n}\n";
-        assert!(agent_servers_block_contains(src, "linnex"));
-        assert!(!agent_servers_block_contains(src, "other"));
-    }
-
-    #[test]
-    fn command_value_span_found_in_linnex_block() {
-        let src = "{\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\", \"command\": \"/old/path\", \"args\": []}\n  }\n}\n";
-        let (s, e) = find_command_value_span(src).expect("span");
-        assert_eq!(&src[s..e], "/old/path");
-    }
-
-    #[test]
-    fn command_value_span_ignores_other_agents() {
-        let src = "{\n  \"agent_servers\": {\n    \"other\": {\"command\": \"/x\"},\n    \"linnex\": {\"command\": \"/y\"}\n  }\n}\n";
-        let (s, e) = find_command_value_span(src).expect("span");
-        assert_eq!(&src[s..e], "/y");
-    }
-
-    #[test]
-    fn command_value_span_escaped_quote_in_path() {
-        let src = "{\n  \"agent_servers\": {\"linnex\": {\"command\": \"C:\\\\weird \\\\\\\" path\"}}\n}\n";
-        let span = find_command_value_span(src);
-        assert!(span.is_some());
-    }
-
-    #[test]
-    fn command_value_span_absent_without_linnex() {
-        let src = "{\n  \"agent_servers\": {\"other\": {\"command\": \"/x\"}}\n}\n";
-        assert!(find_command_value_span(src).is_none());
-    }
-
-    #[test]
-    fn update_splice_preserves_rest_of_file() {
-        let src = "{\n  \"theme\": \"One Dark\",\n  \"agent_servers\": {\n    \"linnex\": {\"type\": \"custom\", \"command\": \"/tmp/stale\", \"args\": [], \"env\": {}}\n  }\n}\n";
-        let (s, e) = find_command_value_span(src).expect("span");
-        let patched = format!("{}{}{}", &src[..s], "/Users/u/.local/bin/linnex-agent", &src[e..]);
-        assert!(patched.contains("\"theme\": \"One Dark\""));
-        assert!(patched.contains("/Users/u/.local/bin/linnex-agent"));
-        assert!(!patched.contains("/tmp/stale"));
-        // Хирургия точечная: длина изменилась ровно на разницу путей.
+    fn new_settings_file_is_plain_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("zed").join("settings.json");
         assert_eq!(
-            patched.len() as isize - src.len() as isize,
-            "/Users/u/.local/bin/linnex-agent".len() as isize - "/tmp/stale".len() as isize
+            zed::register(&settings, "/opt/la").unwrap(),
+            Change::Created
+        );
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(agent_command(&written), "/opt/la");
+        assert_eq!(
+            written[AGENT_SERVERS][brand::PRODUCT_NAME]["type"],
+            "custom"
         );
     }
 
     #[test]
-    fn insertion_produces_valid_jsonc() {
-        let src = "{\n  \"theme\": \"One Dark\",\n  \"agent_servers\": {\n    \"claude-acp\": {\n      \"type\": \"registry\"\n    }\n  }\n}\n";
-        let (_, open) = scan_jsonc(src);
-        let pos = open.unwrap();
-        let entry = agent_entry("/usr/local/bin/linnex-agent");
-        let patched = format!("{}{}{}", &src[..pos], entry, &src[pos..]);
-        // Патч содержит и старые ключи, и новый.
-        assert!(patched.contains("claude-acp"));
-        assert!(patched.contains("\"linnex\""));
-        assert!(patched.contains("/usr/local/bin/linnex-agent"));
-        assert!(agent_servers_block_contains(&patched, "linnex"));
+    fn registration_keeps_comments_and_other_agents() {
+        let (patched, change) = zed::registered(USER_SETTINGS, "/home/u/.local/bin/la").unwrap();
+        assert_eq!(change, Change::Added);
+        assert!(patched.contains("// чужой агент") && patched.contains("/* тема */"));
+        let value = jsonc_value(&patched);
+        assert_eq!(value["theme"], "One Dark");
+        assert_eq!(value[AGENT_SERVERS]["claude-acp"]["type"], "registry");
+        assert_eq!(agent_command(&value), "/home/u/.local/bin/la");
+        let (_, again) = zed::registered(&patched, "/home/u/.local/bin/la").unwrap();
+        assert_eq!(again, Change::Unchanged);
+    }
+
+    #[test]
+    fn agent_servers_block_is_created_when_missing() {
+        for src in ["{}", "{\n  \"theme\": \"One Dark\"\n}\n"] {
+            let (patched, change) = zed::registered(src, "/bin/la").unwrap();
+            assert_eq!(change, Change::Added);
+            assert_eq!(agent_command(&jsonc_value(&patched)), "/bin/la");
+        }
+    }
+
+    #[test]
+    fn windows_paths_stay_valid_json_and_compare_decoded() {
+        let old = r"C:\Users\u\Downloads\la.exe";
+        let new = r"C:\Users\u\AppData\Local\com.linnex.agent\bin\la.exe";
+        let (installed, _) = zed::registered(USER_SETTINGS, old).unwrap();
+        let (updated, change) = zed::registered(&installed, new).unwrap();
+        assert_eq!(change, Change::Updated);
+        assert_eq!(agent_command(&jsonc_value(&updated)), new);
+        assert!(updated.contains(r#""C:\\Users\\u\\AppData\\Local"#));
+        assert_eq!(zed::registered(&updated, new).unwrap().1, Change::Unchanged);
+    }
+
+    #[test]
+    fn unregister_removes_only_our_entry() {
+        let (installed, _) = zed::registered(USER_SETTINGS, "/bin/la").unwrap();
+        let removed = zed::unregistered(&installed).unwrap().unwrap();
+        let value = jsonc_value(&removed);
+        assert!(value[AGENT_SERVERS].get(brand::PRODUCT_NAME).is_none());
+        assert_eq!(value[AGENT_SERVERS]["claude-acp"]["type"], "registry");
+        assert!(removed.contains("// чужой агент"));
+        assert_eq!(zed::unregistered(&removed).unwrap(), None);
+
+        let (only, _) = zed::registered("{}", "/bin/la").unwrap();
+        let emptied = zed::unregistered(&only).unwrap().unwrap();
+        assert_eq!(jsonc_value(&emptied)[AGENT_SERVERS], serde_json::json!({}));
+
+        let last = "{\"agent_servers\": {\"x\": 1, \"Linnex Agent\": {\"command\": \"/bin/la\"}}}";
+        let trimmed = zed::unregistered(last).unwrap().unwrap();
+        assert_eq!(
+            jsonc_value(&trimmed)[AGENT_SERVERS],
+            serde_json::json!({"x": 1})
+        );
+    }
+
+    #[test]
+    fn malformed_settings_are_errors_and_file_stays_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        let broken = "{ \"agent_servers\": { \"Linnex Agent\": ";
+        std::fs::write(&settings, broken).unwrap();
+        assert!(zed::register(&settings, "/bin/la").is_err());
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), broken);
+        assert!(zed::registered("// only a comment\n", "/bin/la").is_err());
+        assert!(zed::registered("{\"agent_servers\": []}", "/bin/la").is_err());
+    }
+
+    #[test]
+    fn jetbrains_registry_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join(".jetbrains").join("acp.json");
+        assert_eq!(
+            jetbrains::register(&config, "/bin/la").unwrap(),
+            Change::Created
+        );
+        assert_eq!(
+            jetbrains::register(&config, "/bin/la").unwrap(),
+            Change::Unchanged
+        );
+        let text = std::fs::read_to_string(&config).unwrap();
+        let with_other = text.replace(
+            "\"agent_servers\": {",
+            "\"default_mcp_settings\": {},\n  \"agent_servers\": {\n    \"Gemini CLI\": {\"command\": \"gemini\"},",
+        );
+        std::fs::write(&config, &with_other).unwrap();
+        assert_eq!(
+            jetbrains::register(&config, r"C:\bin\la.exe").unwrap(),
+            Change::Updated
+        );
+        let value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(agent_command(&value), r"C:\bin\la.exe");
+        assert_eq!(value[AGENT_SERVERS]["Gemini CLI"]["command"], "gemini");
+        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["default_mcp_settings", AGENT_SERVERS]);
+
+        assert_eq!(jetbrains::unregister(&config).unwrap(), Change::Removed);
+        assert_eq!(jetbrains::unregister(&config).unwrap(), Change::Absent);
+        let value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(value[AGENT_SERVERS]["Gemini CLI"]["command"], "gemini");
+    }
+
+    #[test]
+    fn jetbrains_parse_failure_leaves_file_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("acp.json");
+        std::fs::write(&config, "{ not json").unwrap();
+        assert!(jetbrains::register(&config, "/bin/la").is_err());
+        assert!(jetbrains::unregister(&config).is_err());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{ not json");
     }
 }

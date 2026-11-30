@@ -129,8 +129,24 @@ async def test_transfers_journal(
     draft_row = page.locator(f"stock-transfers-page tr[data-id='{draft_id}']")
     await expect(draft_row).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Найдите новый черновик",
+        page,
+        focus=draft_row,
+        screenshot_name="draft-transfer-found",
+        label_en="Find the new draft",
+        details=(
+            "Найдите новый документ по строке со статусом «черновик». Этот статус "
+            "означает, что документ подготовлен, но остатки ещё не изменены."
+        ),
+        details_en=(
+            "Find the new document by its «draft» state. This means the document "
+            "is prepared but has not changed stock yet."
+        ),
+    )
+    await scenario.step(
         "Откройте «Переводы»",
         page,
+        focus=None,
         screenshot_name="journal-states",
         label_en="Open Transfers",
         details=(
@@ -148,9 +164,27 @@ async def test_transfers_journal(
     )
 
     await stock_e2e_open_transfer(page, draft_id)
+    header = page.locator("stock-transfer-page page-header")
+    await expect(header).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Проверьте статус в карточке",
+        page,
+        focus=header,
+        screenshot_name="draft-card-status",
+        label_en="Check the state on the card",
+        details=(
+            "Откройте строку документа и проверьте статус в шапке. Карточка "
+            "связывает общий этап документа с его товарными строками."
+        ),
+        details_en=(
+            "Open the document row and check the state in the header. The card "
+            "connects the document stage with its product lines."
+        ),
+    )
     await scenario.step(
         "Откройте карточку документа",
         page,
+        focus=None,
         screenshot_name="journal-open-card",
         label_en="Open the document card",
         details=(
@@ -159,6 +193,7 @@ async def test_transfers_journal(
             "Кнопки сверху ведут документ по жизненному циклу: «Подтвердить» "
             "резервирует задание, «Провести» списывает или зачисляет "
             "остатки.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Журнал — это контрольная лента склада: любое "
             "движение товара вы найдёте здесь и проверите по карточке."
         ),
@@ -167,6 +202,7 @@ async def test_transfers_journal(
             "action buttons, and document lines with product and quantity "
             "below. The buttons move the document through its lifecycle: "
             "«Confirm» reserves the task, «Validate» posts the stock.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** The journal is the warehouse's control feed: "
             "every goods movement is listed here and verifiable in its card."
         ),
@@ -292,8 +328,24 @@ async def test_transfer_between_locations(
     move_row = page.locator(f"stock-transfers-page tr[data-id='{move_id}']")
     await expect(move_row).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Сверьте исходную и целевую ячейки",
+        page,
+        focus=move_row,
+        screenshot_name="internal-transfer-locations",
+        label_en="Check the source and destination bins",
+        details=(
+            "В строке внутреннего документа проверьте адреса «откуда» и «куда». "
+            "Это защищает от проведения перемещения в неверном направлении."
+        ),
+        details_en=(
+            "Check the «from» and «to» addresses in the internal document row. "
+            "This prevents validating a move in the wrong direction."
+        ),
+    )
+    await scenario.step(
         "Найдите перемещение в журнале",
         page,
+        focus=None,
         screenshot_name="internal-transfer-row",
         label_en="Find the move in the journal",
         details=(
@@ -314,6 +366,7 @@ async def test_transfer_between_locations(
     await scenario.step(
         "Подтвердите перемещение",
         page,
+        focus=None,
         screenshot_name="internal-transfer-reserved",
         label_en="Confirm the move",
         details=(
@@ -332,11 +385,13 @@ async def test_transfer_between_locations(
     await scenario.step(
         "Проведите перемещение",
         page,
+        focus=None,
         screenshot_name="internal-transfer-done",
         label_en="Validate the move",
         details=(
             "Когда товар физически переложен, нажмите «Провести». Статус "
             "«проведён» — остаток снят с ячейки A и зачислен в ячейку B.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Любая перестановка на складе оформляется документом: "
             "журнал показывает, что и откуда куда переехало, а остатки "
             "остаются точными."
@@ -345,6 +400,7 @@ async def test_transfer_between_locations(
             "Once the goods are physically moved, click «Validate». The "
             "«done» state means the stock left bin A and was posted to "
             "bin B.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Every rearrangement in the warehouse is a "
             "document: the journal shows what moved where, and the stock "
             "figures stay exact."

@@ -291,6 +291,7 @@ async def test_loyalty_points_scenario(
     await scenario.step(
         "Награда во вкладке «Заказы»",
         page,
+        focus=card,
         screenshot_name="loyalty-card",
         label_en="Reward on the Orders tab",
         details=(
@@ -313,12 +314,28 @@ async def test_loyalty_points_scenario(
     await expect(page.locator("#sheet.show")).to_be_visible()
     loy = page.locator("#loyRow")
     await expect(loy).to_be_visible(timeout=10_000)
+    await scenario.step(
+        "Найдите награду в корзине",
+        page,
+        focus=loy,
+        screenshot_name="loyalty-reward-ready",
+        label_en="Find the reward in the cart",
+        details=(
+            "Добавьте позицию и откройте корзину. Строка программы "
+            "лояльности показывает доступную награду до оформления заказа."
+        ),
+        details_en=(
+            "Add an item and open the cart. The loyalty program row shows "
+            "the available reward before checkout."
+        ),
+    )
     await loy.click()
     await expect(loy.locator(".lswt")).to_have_class("lswt on")
     await expect(page.locator(".loysave")).to_contain_text("Награда лояльности")
     await scenario.step(
         "Награда применяется одной кнопкой",
         page,
+        focus=loy,
         screenshot_name="loyalty-toggle",
         label_en="Applying the reward with one tap",
         details=(
@@ -349,17 +366,18 @@ async def test_loyalty_points_scenario(
     await scenario.step(
         "Скидка в деталях заказа",
         page,
+        focus=None,
         screenshot_name="loyalty-order-detail",
         label_en="Discount in the order details",
         details=(
-            "В деталях заказа скидка видна отдельной строкой «Награда "
+            "**Демонстрация результата.** В деталях заказа скидка видна отдельной строкой «Награда "
             "лояльности» — покупатель всегда понимает, за что заплатил "
             "меньше.\n\n"
             "**Итог.** Лояльность мотивирует вернуться: награда копится "
             "сама и тратится в один клик."
         ),
         details_en=(
-            "In the order details the discount shows as a separate "
+            "**Result demonstration.** In the order details the discount shows as a separate "
             "«Loyalty reward» line — the customer always knows why "
             "they paid less.\n\n"
             "**Summary.** Loyalty brings customers back: the reward "

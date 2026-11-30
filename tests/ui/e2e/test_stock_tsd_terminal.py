@@ -98,6 +98,7 @@ async def test_stock_tsd_receive(
     await scenario.step(
         "Выберите склад на терминале",
         page,
+        focus=card,
         screenshot_name="tsd-warehouse-pick",
         label_en="Pick the warehouse on the handheld",
         details=(
@@ -121,6 +122,7 @@ async def test_stock_tsd_receive(
     await scenario.step(
         "Отсканируйте товар — откроется его карточка",
         page,
+        focus=None,
         screenshot_name="tsd-product-card",
         label_en="Scan a product — its card opens",
         details=(
@@ -158,6 +160,7 @@ async def test_stock_tsd_receive(
     await scenario.step(
         "Приёмка: скан ячейки и количества",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-receive-review",
         label_en="Receiving: bin and quantity scans",
         details=(
@@ -200,6 +203,7 @@ async def test_stock_tsd_receive(
     await scenario.step(
         "Отсканируйте ячейку — видно её содержимое",
         page,
+        focus=None,
         screenshot_name="tsd-bin-contents",
         label_en="Scan a bin — see its contents",
         details=(
@@ -223,7 +227,7 @@ async def test_stock_tsd_receive(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-move",
     doc_slug="stock-tsd-move",
@@ -386,7 +390,7 @@ async def test_stock_tsd_move(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-count",
     doc_slug="stock-tsd-count",
@@ -508,7 +512,7 @@ async def test_stock_tsd_count(
     assert Decimal(str(row_2["inventory_quantity"])) == Decimal("7")
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-container-move",
     doc_slug="stock-tsd-container-move",
@@ -644,7 +648,7 @@ async def test_stock_tsd_container_move(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document-pick",
     doc_slug="stock-tsd-document-pick",
@@ -964,7 +968,7 @@ async def test_stock_tsd_document_pick(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document-pack",
     doc_slug="stock-tsd-document-pack",
@@ -1124,7 +1128,7 @@ async def test_stock_tsd_document_pack(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document-ship",
     doc_slug="stock-tsd-document-ship",
@@ -1272,7 +1276,7 @@ async def test_stock_tsd_document_ship(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-putaway",
     doc_slug="stock-tsd-putaway",
@@ -1499,6 +1503,7 @@ async def test_stock_tsd_document_exception(
     await scenario.step(
         "Лист проблемы: причина, недостача и фото",
         page,
+        focus=exc.locator(".submit"),
         screenshot_name="tsd-exception-sheet",
         label_en="Problem sheet: reason, shortage and photo",
         details=(
@@ -1526,6 +1531,7 @@ async def test_stock_tsd_document_exception(
     await scenario.step(
         "Недостача записана — строка и резерв сошлись",
         page,
+        focus=None,
         screenshot_name="tsd-exception-done",
         label_en="Shortage recorded — line and reserve reconciled",
         details=(
@@ -1561,6 +1567,7 @@ async def test_stock_tsd_document_exception(
     await scenario.step(
         "Пересчёт по заданию — факт на месте",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-exception-recount",
         label_en="Recount task — counted fact",
         details=(
@@ -1593,19 +1600,24 @@ async def test_stock_tsd_document_exception(
     await scenario.step(
         "Добор остатка после пересчёта",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-exception-resume",
         label_en="Picking the remainder after recount",
         details=(
-            "Пересчёт закрыт — очередь вернула оператора на "
+            "**Демонстрация результата.** Пересчёт закрыт — очередь вернула оператора на "
             "оставшуюся строку отбора: система не бросает "
             "недоделанную работу. Оператор добирает укороченные "
-            "2 шт — документ закрывается честно."
+            "2 шт — документ закрывается честно.\n\n"
+            "**Итог.** После регистрации недостачи терминал проводит пересчёт "
+            "и возвращает оператору оставшуюся работу."
         ),
         details_en=(
-            "Recount closed — the queue returned the operator to "
+            "**Result demonstration.** Recount closed — the queue returned the operator to "
             "the remaining pick line: the system never abandons "
             "unfinished work. The operator picks the shortened 2 "
-            "units — the document closes honestly."
+            "units — the document closes honestly.\n\n"
+            "**Summary.** After a shortage is reported, the handheld runs the recount "
+            "and returns the remaining work to the operator."
         ),
     )
     await tsd_commit(page)
@@ -1771,6 +1783,7 @@ async def test_stock_tsd_context_chips(
     await scenario.step(
         "Скан зоны — очередь сужена до моего поддерева",
         page,
+        focus=chips.nth(0),
         screenshot_name="tsd-context-zone",
         label_en="Zone scan — the queue narrows to my subtree",
         details=(
@@ -1795,6 +1808,7 @@ async def test_stock_tsd_context_chips(
     await scenario.step(
         "Отпущенные волны — диспетчер нарезал маршрут",
         page,
+        focus=wave_item,
         screenshot_name="tsd-context-wave-list",
         label_en="Released waves — the dispatcher sliced the route",
         details=(
@@ -1825,6 +1839,7 @@ async def test_stock_tsd_context_chips(
     await scenario.step(
         "Контекст собран: зона + волна + тележка",
         page,
+        focus=chips.nth(1),
         screenshot_name="tsd-context-bound",
         label_en="Context assembled: zone + wave + cart",
         details=(
@@ -1853,6 +1868,7 @@ async def test_stock_tsd_context_chips(
     await scenario.step(
         "«Дайте работу» — первая строка связанного контекста",
         page,
+        focus=None,
         screenshot_name="tsd-context-give-work",
         label_en="«Give me work» — first line of the bound context",
         details=(
@@ -1875,7 +1891,7 @@ async def test_stock_tsd_context_chips(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-inquiry",
     doc_slug="stock-tsd-inquiry",
@@ -2033,7 +2049,7 @@ async def test_stock_tsd_inquiry_rescan(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-receive-multiline",
     doc_slug="stock-tsd-receive-multiline",
@@ -2173,7 +2189,7 @@ async def test_stock_tsd_receive_multiline(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-count-zero",
     doc_slug="stock-tsd-count-zero",
@@ -2286,7 +2302,7 @@ async def test_stock_tsd_count_zero(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-hid-scan",
     doc_slug="stock-tsd-hid-scan",
@@ -2365,7 +2381,7 @@ async def test_stock_tsd_hid_scan(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-offline-outbox",
     doc_slug="stock-tsd-offline-outbox",
@@ -2508,7 +2524,7 @@ async def test_stock_tsd_offline_outbox(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document-container-move",
     doc_slug="stock-tsd-document-container-move",
@@ -2801,6 +2817,7 @@ async def test_stock_tsd_task_switch(
     await scenario.step(
         "«Дать работу» выдало строку кофе — она захвачена",
         page,
+        focus=None,
         screenshot_name="tsd-switch-claimed",
         label_en="«Give me work» issued the coffee line — claimed",
         details=(
@@ -2837,6 +2854,7 @@ async def test_stock_tsd_task_switch(
     await scenario.step(
         "Крест — строка мгновенно свободна для всех",
         page,
+        focus=page.locator(".give-work"),
         screenshot_name="tsd-switch-released",
         label_en="Close — the line is free for everyone instantly",
         details=(
@@ -2861,6 +2879,7 @@ async def test_stock_tsd_task_switch(
     await scenario.step(
         "Вторая строка открыта — работа переключена",
         page,
+        focus=tea_card,
         screenshot_name="tsd-switch-other-line",
         label_en="Second line opened — work switched",
         details=(
@@ -2907,6 +2926,7 @@ async def test_stock_tsd_task_switch(
     await scenario.step(
         "Накладная закрыта в удобном оператору порядке",
         page,
+        focus=None,
         screenshot_name="tsd-switch-done",
         label_en="Order closed in the operator's own order",
         details=(

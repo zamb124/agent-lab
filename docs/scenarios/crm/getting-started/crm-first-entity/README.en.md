@@ -20,8 +20,6 @@ A template is a ready-made set of record types. B2B sales already includes Leads
 
 ## Step 3. Space created
 
-The space sales_dept_13b595 appeared in the list — it already has record types from the template. Click Open to enter it.
-
 ![Space created](crm-first-entity--03-namespace-created.png)
 
 ## Step 4. Space records
@@ -44,6 +42,8 @@ Enter a name — that is enough for the first record. Other fields can be filled
 
 ## Step 7. First record is ready
 
-The record ООО «Ромашка» 13b5 is created and open. You can add notes, links to other records and tasks here — the whole customer history in one place.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![First record is ready](crm-first-entity--07-entity-detail.png)

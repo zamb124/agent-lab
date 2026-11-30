@@ -149,6 +149,7 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
@@ -262,6 +263,7 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
@@ -310,6 +312,7 @@ async def test_no_agent_skills_does_not_inject_meta_tools(
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
     tools = await node.get_tools(state)
@@ -409,6 +412,7 @@ async def test_depends_on_merge_unlocks_child_tool(
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)

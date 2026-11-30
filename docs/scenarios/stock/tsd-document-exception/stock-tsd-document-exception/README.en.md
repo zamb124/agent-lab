@@ -28,6 +28,8 @@ The operator physically cannot fulfil the line — the goods are missing. The sh
 
 ## Step 4. Picking the remainder after recount
 
-Recount closed — the queue returned the operator to the remaining pick line: the system never abandons unfinished work. The operator picks the shortened 2 units — the document closes honestly.
+**Result demonstration.** Recount closed — the queue returned the operator to the remaining pick line: the system never abandons unfinished work. The operator picks the shortened 2 units — the document closes honestly.
+
+**Summary.** After a shortage is reported, the handheld runs the recount and returns the remaining work to the operator.
 
 ![Picking the remainder after recount](stock-tsd-document-exception--04-tsd-exception-resume.png)

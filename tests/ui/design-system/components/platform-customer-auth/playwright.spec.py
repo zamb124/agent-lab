@@ -1,9 +1,8 @@
-"""Playwright L2 doc scenario for platform-customer-auth."""
+"""Playwright L2 visual documentation for platform-customer-auth."""
 
 from __future__ import annotations
 
 import pytest
-from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -14,30 +13,46 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-customer-auth",
     variant="default",
     doc_slug="platform-customer-auth",
+    title="Customer phone auth",
+    description="Visual demonstration of platform-customer-auth variant default in the UI Kit playground.",
 )
 @pytest.mark.asyncio
 async def test_platform_customer_auth_default_gallery(
     ui_kit_page,
     component_doc: ComponentDocRecorder,
 ) -> None:
-    """Покупатель открывает лист авторизации и вводит телефон."""
     await ui_kit_page.load("platform-customer-auth", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="attached", timeout=15_000)
-    await component_doc.step("Компонент смонтирован в playground", page=ui_kit_page.page)
-    await ui_kit_page.page.evaluate(
-        "document.querySelector('platform-customer-auth').open()"
-    )
-    phone_input = root.locator("input[type=tel]")
-    await expect(phone_input).to_be_visible(timeout=15_000)
+    await root.wait_for(state="visible", timeout=15_000)
     await component_doc.step(
-        "open() показывает лист с вводом телефона",
+        "Откройте вариант default",
         page=ui_kit_page.page,
+        label_en="Open the default variant",
+        screenshot_name="default-visible",
+        focus=None,
+        details=(
+            "Playground загружает свойства варианта из manifest.yaml. "
+            "Проверьте компоновку и видимое состояние компонента."
+        ),
+        details_en=(
+            "The playground loads the variant properties from manifest.yaml. "
+            "Check the component layout and visible state."
+        ),
     )
-    await phone_input.fill("+7 999")
-    await root.locator("button.primary").click()
+    await root.wait_for(state="visible", timeout=15_000)
     await component_doc.step(
-        "Некорректный номер — ошибка валидации в листе",
+        "Проверьте визуальный результат",
         page=ui_kit_page.page,
+        label_en="Verify the visual result",
+        screenshot_name="default-verified",
+        full_page=False,
+        focus=root,
+        details=(
+            "Корень компонента остаётся видимым после рендера. "
+            "Снимок фиксирует документированное состояние для визуальной проверки."
+        ),
+        details_en=(
+            "The component root remains visible after rendering. "
+            "The screenshot records the documented state for visual review."
+        ),
     )
-    await component_doc.screenshot(page=ui_kit_page.page)

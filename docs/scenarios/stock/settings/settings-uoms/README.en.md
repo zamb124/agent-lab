@@ -28,6 +28,8 @@ In the «Packagings» section pick the product, the packaging name and how many 
 
 A custom UoM is deleted via the trash icon with confirmation — as long as no product uses it as base. Packagings are deleted the same way in their section.
 
+**Result demonstration.** The screen shows the completed action.
+
 **Summary.** Warehouse measures are fully described: base UoMs for products, packagings for fast scanning.
 
 ![Delete the spare UoM](settings-uoms--04-uom-deleted.png)

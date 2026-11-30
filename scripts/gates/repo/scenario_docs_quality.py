@@ -19,8 +19,9 @@ _STEP_HEADING_RE = re.compile(r"^##\s+Шаг\b", re.MULTILINE)
 _EN_STEP_HEADING_RE = re.compile(r"^##\s+Step\b", re.MULTILINE)
 _CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
 _IMAGE_LINK_RE = re.compile(r"!\[[^\]]*\]\(([^)]+\.png)\)")
-_MIN_STEPS = 2
-_UI_E2E_ROOT = Path("tests/ui/e2e")
+_MIN_STEPS = 4
+_MAX_STEPS = 7
+_UI_TEST_ROOTS = (Path("tests/ui/e2e"), Path("tests/ui/desktop"))
 
 
 @dataclass(frozen=True)
@@ -59,9 +60,9 @@ _PNG_HEADER_LEN = 24
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_IHDR = b"IHDR"
 # Норма документации: desktop 2880px (@2x), mobile/tablet ≤ 1700px (@2x при 390–834).
-# Ширина между 901 и 2499 типична для @1x-снимка (старый контекст 1280–1600).
+# Ширина между 1701 и 2499 типична для @1x desktop-снимка.
 _PNG_HI_WIDTH = 2500
-_PNG_MOBILE_WIDTH = 900
+_PNG_MOBILE_WIDTH = 1700
 
 
 def _png_width(path: Path) -> int | None:
@@ -191,9 +192,17 @@ def _scenario_step_calls(node: ast.AsyncFunctionDef | ast.FunctionDef) -> list[a
     return calls
 
 
-def _check_scenario_marker_en_fields(tests_root: Path) -> list[str]:
+def _scenario_test_files(repo_root: Path) -> list[Path]:
+    return sorted(
+        path
+        for tests_root in _UI_TEST_ROOTS
+        for path in (repo_root / tests_root).rglob("test_*.py")
+    )
+
+
+def _check_scenario_marker_fields(repo_root: Path) -> list[str]:
     errors: list[str] = []
-    for path in sorted(tests_root.rglob("test_*.py")):
+    for path in _scenario_test_files(repo_root):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:
             if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
@@ -217,22 +226,62 @@ def _check_scenario_marker_en_fields(tests_root: Path) -> list[str]:
                     errors.append(
                         f"{path}:{node.lineno} {node.name}: @pytest.mark.scenario без description_en"
                     )
-                for step_call in _scenario_step_calls(node):
+                description = _ast_str(kwargs.get("description"))
+                if description is None or not all(
+                    marker in description
+                    for marker in ("**Для чего:**", "**Какие проблемы решает:**", "**Результат:**")
+                ):
+                    errors.append(
+                        f"{path}:{node.lineno} {node.name}: description без трёх учебных блоков"
+                    )
+                steps = _scenario_step_calls(node)
+                if not _MIN_STEPS <= len(steps) <= _MAX_STEPS:
+                    errors.append(
+                        f"{path}:{node.lineno} {node.name}: нужно {_MIN_STEPS}–{_MAX_STEPS} scenario.step, найдено {len(steps)}"
+                    )
+                for step_call in steps:
                     step_kwargs = {kw.arg: kw.value for kw in step_call.keywords if kw.arg is not None}
                     if "label_en" not in step_kwargs:
                         errors.append(
                             f"{path}:{step_call.lineno} {node.name}: scenario.step без label_en"
                         )
+                    for required in ("details", "details_en", "screenshot_name", "focus"):
+                        if required not in step_kwargs:
+                            errors.append(
+                                f"{path}:{step_call.lineno} {node.name}: scenario.step без {required}"
+                            )
                     if "details" in step_kwargs and "details_en" not in step_kwargs:
                         errors.append(
                             f"{path}:{step_call.lineno} {node.name}: scenario.step с details без details_en"
                         )
+                if steps:
+                    final_kwargs = {
+                        kw.arg: kw.value
+                        for kw in steps[-1].keywords
+                        if kw.arg is not None
+                    }
+                    final_details = _ast_str(final_kwargs.get("details"))
+                    final_details_en = _ast_str(final_kwargs.get("details_en"))
+                    if final_details is None or not all(
+                        marker in final_details
+                        for marker in ("**Демонстрация результата.**", "**Итог.**")
+                    ):
+                        errors.append(
+                            f"{path}:{steps[-1].lineno} {node.name}: финальный details без демонстрации и итога"
+                        )
+                    if final_details_en is None or not all(
+                        marker in final_details_en
+                        for marker in ("**Result demonstration.**", "**Summary.**")
+                    ):
+                        errors.append(
+                            f"{path}:{steps[-1].lineno} {node.name}: финальный details_en без result demonstration и summary"
+                        )
     return errors
 
 
-def _parse_scenario_markers(tests_root: Path) -> list[ScenarioMarker]:
+def _parse_scenario_markers(repo_root: Path) -> list[ScenarioMarker]:
     markers: list[ScenarioMarker] = []
-    for path in sorted(tests_root.rglob("test_*.py")):
+    for path in _scenario_test_files(repo_root):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:
             if not isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
@@ -301,6 +350,17 @@ def check_readme_quality(scenarios_root: Path) -> tuple[list[str], list[str]]:
             errors.append(
                 f"{rel}: нужно минимум {_MIN_STEPS} секций «## Шаг …», найдено {step_count}"
             )
+        if step_count > _MAX_STEPS:
+            errors.append(
+                f"{rel}: нужно не больше {_MAX_STEPS} секций «## Шаг …», найдено {step_count}"
+            )
+        readme_text = readme.read_text(encoding="utf-8")
+        for marker in ("**Для чего:**", "**Какие проблемы решает:**", "**Результат:**"):
+            if marker not in readme_text:
+                errors.append(f"{rel}: README.md без блока {marker}")
+        for marker in ("**Демонстрация результата.**", "**Итог.**"):
+            if marker not in readme_text:
+                errors.append(f"{rel}: README.md без финального блока {marker}")
         screenshot_errors, screenshot_warnings = _check_screenshot_layout(
             slug_dir, readme, scenarios_root
         )
@@ -314,7 +374,7 @@ def _check_taxonomy_markers(repo_root: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
 
-    markers = _parse_scenario_markers(repo_root / _UI_E2E_ROOT)
+    markers = _parse_scenario_markers(repo_root)
     used_tags: set[tuple[str, str]] = set()
     for marker in markers:
         try:
@@ -325,12 +385,48 @@ def _check_taxonomy_markers(repo_root: Path) -> tuple[list[str], list[str]]:
 
     for service, spec in taxonomy.services.items():
         for tag_key in spec.tags:
+            if service == "platform" and tag_key == "ui-kit":
+                continue
             if (service, tag_key) not in used_tags:
                 warnings.append(
                     f"taxonomy: services.{service}.tags.{tag_key} не используется ни одним @pytest.mark.scenario"
                 )
 
     return errors, warnings
+
+
+def _check_marker_readme_parity(repo_root: Path) -> list[str]:
+    errors: list[str] = []
+    scenarios_root = repo_root / "docs" / "scenarios"
+    expected_dirs: set[Path] = set()
+    for marker in _parse_scenario_markers(repo_root):
+        if marker.doc_slug is None:
+            errors.append(
+                f"{marker.source_file}: {marker.test_name}: @pytest.mark.scenario без doc_slug"
+            )
+            continue
+        slug_dir = scenarios_root / marker.service / marker.tag / marker.doc_slug
+        if slug_dir in expected_dirs:
+            errors.append(
+                f"{marker.source_file}: {marker.test_name}: дублирует каталог инструкции {slug_dir}"
+            )
+            continue
+        expected_dirs.add(slug_dir)
+        readme = slug_dir / "README.md"
+        if not readme.is_file():
+            errors.append(f"{marker.source_file}: {marker.test_name}: нет {readme}")
+    actual_dirs = set(_slug_readme_dirs(scenarios_root))
+    actual_dirs.update(path.parent for path in scenarios_root.glob("*/*/*/*.png"))
+    actual_dirs = {
+        slug_dir
+        for slug_dir in actual_dirs
+        if not _is_ui_kit_scenario_stub(slug_dir, scenarios_root)
+    }
+    for slug_dir in sorted(actual_dirs - expected_dirs):
+        errors.append(
+            f"{slug_dir.relative_to(repo_root)}: README.md не имеет @pytest.mark.scenario"
+        )
+    return errors
 
 
 def _find_slug_readme(repo_root: Path, service: str, slug: str) -> bool:
@@ -360,8 +456,7 @@ def _check_learning_path_hrefs(repo_root: Path) -> list[str]:
                 parts = href.split("/")
                 if len(parts) != 3 or not parts[1] or not parts[2]:
                     errors.append(
-                        f"learning_paths.{path.path_id}: href {step.href!r} — "
-                        "ожидается scenarios/<service>/<slug>/ (без tag)"
+                        f"learning_paths.{path.path_id}: href {step.href!r} — ожидается scenarios/<service>/<slug>/ (без tag)"
                     )
                     continue
                 service = parts[1]
@@ -392,9 +487,9 @@ def _parse_cli_args(argv: list[str] | None = None) -> _CliArgs:
         action="store_true",
         help="Не падать на предупреждения taxonomy (orphan tags)",
     )
-    ns = parser.parse_args(argv)
-    warnings_ok = bool(ns.warnings_ok)
-    return _CliArgs(warnings_ok=warnings_ok)
+    _ = parser.parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    return _CliArgs(warnings_ok="--warnings-ok" in arguments)
 
 
 def main() -> int:
@@ -411,10 +506,11 @@ def main() -> int:
     readme_errors, readme_warnings = check_readme_quality(scenarios_root)
     errors.extend(readme_errors)
     warnings.extend(readme_warnings)
-    errors.extend(_check_scenario_marker_en_fields(repo_root / _UI_E2E_ROOT))
+    errors.extend(_check_scenario_marker_fields(repo_root))
     marker_errors, marker_warnings = _check_taxonomy_markers(repo_root)
     errors.extend(marker_errors)
     warnings.extend(marker_warnings)
+    errors.extend(_check_marker_readme_parity(repo_root))
     errors.extend(_check_learning_path_hrefs(repo_root))
 
     for warning in warnings:

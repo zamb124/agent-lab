@@ -173,8 +173,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                         <platform-field
                             type="string"
                             mode="edit"
-                            label=""
-                            placeholder=${this.t('cta.placeholder_name')}
+                            label=${this.t('cta.placeholder_name')}
                             .value=${this._contactName}
                             .error=${this.fieldError('contact_name')}
                             @change=${(e: CustomEvent) => {
@@ -188,8 +187,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                             type="string"
                             mode="edit"
                             input-type="email"
-                            label=""
-                            placeholder=${this.t('cta.placeholder_email')}
+                            label=${this.t('cta.placeholder_email')}
                             .value=${this._email}
                             .error=${this.fieldError('email')}
                             @change=${(e: CustomEvent) => {
@@ -205,8 +203,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                             type="string"
                             mode="edit"
                             input-type="tel"
-                            label=""
-                            placeholder=${this.t('cta.placeholder_phone')}
+                            label=${this.t('cta.placeholder_phone')}
                             .value=${this._phone}
                             @change=${(e: CustomEvent) => {
                                 if (!e.detail || typeof e.detail.value !== 'string') {
@@ -218,8 +215,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                         <platform-field
                             type="string"
                             mode="edit"
-                            label=""
-                            placeholder=${this.t('cta.placeholder_company')}
+                            label=${this.t('cta.placeholder_company')}
                             .value=${this._organizationName}
                             @change=${(e: CustomEvent) => {
                                 if (!e.detail || typeof e.detail.value !== 'string') {
@@ -233,8 +229,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                         <platform-field
                             type="string"
                             mode="edit"
-                            label=""
-                            placeholder=${this.t('cta.placeholder_job_title')}
+                            label=${this.t('cta.placeholder_job_title')}
                             .value=${this._jobTitle}
                             @change=${(e: CustomEvent) => {
                                 if (!e.detail || typeof e.detail.value !== 'string') {
@@ -247,8 +242,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                             <platform-field
                                 type="enum"
                                 mode="edit"
-                                label=""
-                                placeholder=""
+                                label=${this.t('cta.placeholder_headcount')}
                                 .value=${this._headcountRange}
                                 .config=${this._headcountEnumConfig()}
                                 .error=${this.fieldError('headcount')}
@@ -284,8 +278,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                     <platform-field
                         type="text"
                         mode="edit"
-                        label=""
-                        placeholder=${this.t('cta.placeholder_comment')}
+                        label=${this.t('cta.placeholder_comment')}
                         .value=${this._comment}
                         @change=${(e: CustomEvent) => {
                             if (!e.detail || typeof e.detail.value !== 'string') {

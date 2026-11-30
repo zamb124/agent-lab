@@ -106,15 +106,17 @@ async def _wait_map_source(
     timeout_seconds=120,
     title="Карта Geo: маркеры, зоны и линейка",
     description=(
-        "Раздел «Карта» показывает все возможности платформенной карты "
-        "на живом примере: кластеры точек, выделенная зона, маршрут, "
-        "зоны доступности и линейка для измерения расстояний."
+        "**Для чего:** изучить рабочие инструменты карты Geo.\n\n"
+        "**Какие проблемы решает:** вы узнаете, как читать маркеры, зоны и "
+        "маршруты, измерять расстояние и раскрывать плотные группы точек.\n\n"
+        "**Результат:** вы умеете проверять объекты карты и измерять расстояния."
     ),
     title_en="Geo map: markers, zones and ruler",
     description_en=(
-        "The «Map» section shows every platform-map capability on a "
-        "live example: point clusters, a highlighted zone, a route, "
-        "reachability rings and a distance ruler."
+        "**Purpose:** learn the working Geo map tools.\n\n"
+        "**Problems solved:** you learn to read markers, zones, and routes, "
+        "measure distance, and expand dense point groups.\n\n"
+        "**Result:** you can inspect map objects and measure distances."
     ),
 )
 @pytest.mark.asyncio
@@ -166,6 +168,25 @@ async def test_geo_map_lab_tour(
             "the right — a compact preview map that can be embedded "
             "into other pages."
         ),
+        focus=None,
+    )
+
+    preview = page.locator("geo-map-lab-page .preview platform-map")
+    await expect(preview).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Проверьте компактное превью карты",
+        page,
+        screenshot_name="map-preview",
+        label_en="Inspect the compact map preview",
+        details=(
+            "Справа от основной карты находится компактное превью. Оно показывает, "
+            "как тот же картографический виджет выглядит внутри другой страницы."
+        ),
+        details_en=(
+            "A compact preview sits to the right of the main map. It shows how "
+            "the same mapping widget looks when embedded in another page."
+        ),
+        focus=preview,
     )
 
     # Линейка: режим ruler → два клика → линия с подписью расстояния.
@@ -198,6 +219,7 @@ async def test_geo_map_lab_tour(
             "polyline, and pressing the button again finishes "
             "the measurement."
         ),
+        focus=ruler_btn,
     )
 
     # Кластер: клик по круглому значку приближает карту и раскрывает точки.
@@ -262,6 +284,8 @@ async def test_geo_map_lab_tour(
             "значок с числом. Клик по нему приближает карту — и "
             "каждая точка становится видна отдельно. Так работает "
             "кластеризация во всех сервисах, где есть карта.\n\n"
+            "**Демонстрация результата.** После клика кластер раскрывается: "
+            "отдельные точки становятся доступны для выбора.\n\n"
             "**Итог.** Карта Geo умеет показывать маркеры и кластеры, "
             "выделенные зоны, маршруты и зоны доступности, а линейка "
             "измеряет расстояние прямо на карте."
@@ -271,8 +295,11 @@ async def test_geo_map_lab_tour(
             "into a round badge with a count. Clicking it zooms in — "
             "and each point becomes visible separately. Clustering "
             "works the same way in every service that has a map.\n\n"
+            "**Result demonstration.** After the click, the cluster expands and "
+            "individual points become available for selection.\n\n"
             "**Summary.** The Geo map can show markers and clusters, "
             "highlighted zones, routes and reachability rings, and "
             "the ruler measures distance right on the map."
         ),
+        focus=page.locator("platform-map").first,
     )

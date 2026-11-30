@@ -18,10 +18,16 @@ AI analysis shows what it understood from the text: a note summary, suggested re
 
 ![AI found records and links](ai-note-analysis--02-ai-analysis-modal.png)
 
-## Step 3. Records in the card index
+## Step 3. Review the detected data
 
-Антон Верников dddc71 is already in the card index — with the company and a link to the note. AI did the rough work, you only reviewed it.
+Compare the contact, company and suggested links with the note text. After review, the analysis can be applied safely.
 
-**Summary.** Write notes the way you like — the card index fills itself in.
+![Review the detected data](ai-note-analysis--03-ai-created-entity.png)
+
+## Step 4. Records in the card index
+
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Records in the card index](ai-note-analysis--03-ai-created-entity.png)

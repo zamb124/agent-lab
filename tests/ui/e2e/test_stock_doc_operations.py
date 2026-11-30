@@ -166,8 +166,24 @@ async def test_moves_journal(
     )
     await expect(row.first).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Найдите строку нужного товара",
+        page,
+        focus=row.first,
+        screenshot_name="product-move-found",
+        label_en="Find the product move",
+        details=(
+            "Найдите товар в таблице движений. Строка показывает количество, "
+            "направление и документ, поэтому движение можно однозначно проверить."
+        ),
+        details_en=(
+            "Find the product in the moves table. Its row shows quantity, direction "
+            "and the document, so the movement can be verified unambiguously."
+        ),
+    )
+    await scenario.step(
         "Откройте «Движения»",
         page,
+        focus=None,
         screenshot_name="moves-rows",
         label_en="Open Moves",
         details=(
@@ -190,6 +206,7 @@ async def test_moves_journal(
     await scenario.step(
         "Отфильтруйте проведённые",
         page,
+        focus=None,
         screenshot_name="moves-filtered-done",
         label_en="Filter validated moves",
         details=(
@@ -210,12 +227,14 @@ async def test_moves_journal(
     await scenario.step(
         "Перейдите к документу",
         page,
+        focus=None,
         screenshot_name="moves-open-transfer",
         label_en="Jump to the document",
         details=(
             "Номер в последней колонке открывает карточку документа, "
             "которому принадлежит строка. Так вы быстро проверяете, какой "
             "приход или перемещение двигает остаток.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Движения отвечают на вопрос «что происходило с "
             "товаром» по каждой строке, а не только по документу целиком."
         ),
@@ -223,6 +242,7 @@ async def test_moves_journal(
             "The number in the last column opens the card of the document "
             "the line belongs to — a quick way to see which receipt or "
             "transfer moved the stock.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Moves answer «what happened to the goods» line "
             "by line, not only per document."
         ),
@@ -344,14 +364,45 @@ async def test_packages_containers(
         has_text=f"Палета-{unique_id[:4]}"
     )
     await expect(card.first).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Найдите нужную палету",
+        page,
+        focus=card.first,
+        screenshot_name="pallet-found",
+        label_en="Find the required pallet",
+        details=(
+            "Найдите палету в списке тары по имени. Карточка показывает её "
+            "текущее место и позволяет отличить нужную тару от соседних."
+        ),
+        details_en=(
+            "Find the pallet by name in the container list. Its card shows the "
+            "current location and distinguishes it from nearby containers."
+        ),
+    )
     contents = page.locator("stock-packages-page .main table")
     await card.first.click()
     await expect(contents).to_contain_text(
         f"Кофе зерновой {unique_id[:4]}", timeout=30_000
     )
     await scenario.step(
+        "Сверьте количество внутри",
+        page,
+        focus=contents,
+        screenshot_name="pallet-quantity-checked",
+        label_en="Check the quantity inside",
+        details=(
+            "Проверьте товар и количество в таблице содержимого. Это подтверждает, "
+            "что перемещение тары перенесёт именно ожидаемый запас."
+        ),
+        details_en=(
+            "Check the product and quantity in the contents table. This confirms "
+            "that moving the container will relocate the expected stock."
+        ),
+    )
+    await scenario.step(
         "Откройте палету и проверьте содержимое",
         page,
+        focus=None,
         screenshot_name="container-contents",
         label_en="Open the pallet and check contents",
         details=(
@@ -389,12 +440,14 @@ async def test_packages_containers(
     await scenario.step(
         "Переместите палету целиком",
         page,
+        focus=None,
         screenshot_name="container-moved",
         label_en="Move the whole pallet",
         details=(
             "Кнопка «Переместить» предлагает выбрать новое место — зону "
             "или ячейку. После подтверждения палета и всё её содержимое "
             "числятся уже там: тащить товар поштучно не нужно.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Тара — полноценная ячейка: содержимое видно, а "
             "перемещение оформляется одним действием."
         ),
@@ -402,6 +455,7 @@ async def test_packages_containers(
             "The «Move» button asks for a new spot — a zone or a bin. "
             "After confirming, the pallet and everything inside it belong "
             "to the new location: no piece-by-piece hauling needed.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** A container is a full-fledged bin: contents are "
             "visible, and relocation takes a single action."
         ),
@@ -467,8 +521,24 @@ async def test_inventory_count(
     )
     await expect(due.first).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Проверьте выбранный склад",
+        page,
+        focus=wh_combo,
+        screenshot_name="inventory-warehouse-selected",
+        label_en="Check the selected warehouse",
+        details=(
+            "Выберите склад в верхнем поле. Список пересчёта обновится и покажет "
+            "только ячейки этого склада, чтобы не смешивать разные площадки."
+        ),
+        details_en=(
+            "Select the warehouse in the top field. The count list updates to show "
+            "only its bins, keeping different sites separate."
+        ),
+    )
+    await scenario.step(
         "Выберите ячейку из списка «пора считать»",
         page,
+        focus=None,
         screenshot_name="inventory-due-list",
         label_en="Pick a bin from the due list",
         details=(
@@ -503,6 +573,7 @@ async def test_inventory_count(
     await scenario.step(
         "Введите фактическое количество",
         page,
+        focus=None,
         screenshot_name="inventory-fact-entered",
         label_en="Enter the actual quantity",
         details=(
@@ -529,12 +600,14 @@ async def test_inventory_count(
     await scenario.step(
         "Примените пересчёт",
         page,
+        focus=None,
         screenshot_name="inventory-applied",
         label_en="Apply the count",
         details=(
             "«Применить» проводит корректировку: учётное количество "
             "подравнивается под факт, а разница уходит в журнал "
             "движений.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Пять минут с мобильным на полке — и учёт снова "
             "совпадает с реальностью."
         ),
@@ -542,6 +615,7 @@ async def test_inventory_count(
             "«Apply» posts the adjustment: the recorded quantity is "
             "aligned with the actual count, and the difference lands in "
             "the moves journal.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Five minutes on the shelf with a mobile — and "
             "the records match reality again."
         ),
@@ -600,6 +674,7 @@ async def test_settings_warehouse(
     await scenario.step(
         "Заведите новый склад",
         page,
+        focus=None,
         screenshot_name="warehouse-create-form",
         label_en="Register a new warehouse",
         details=(
@@ -623,6 +698,7 @@ async def test_settings_warehouse(
     await scenario.step(
         "Склад появился в справочнике",
         page,
+        focus=None,
         screenshot_name="warehouse-in-table",
         label_en="Warehouse appears in the directory",
         details=(
@@ -652,6 +728,7 @@ async def test_settings_warehouse(
     await scenario.step(
         "Создайте тип хранения",
         page,
+        focus=None,
         screenshot_name="storage-type-form",
         label_en="Create a storage type",
         details=(
@@ -676,6 +753,7 @@ async def test_settings_warehouse(
     await scenario.step(
         "Тип хранения готов к работе",
         page,
+        focus=None,
         screenshot_name="storage-type-created",
         label_en="Storage type is ready",
         details=(
@@ -683,6 +761,7 @@ async def test_settings_warehouse(
             "ячейкам. Так же настраиваются виды тары, ресурсы склада, "
             "правила размещения и пополнения в соседних разделах "
             "настроек.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Справочники склада ведутся в одном месте: склад "
             "создан, правила его ячеек заданы."
         ),
@@ -691,6 +770,7 @@ async def test_settings_warehouse(
             "assigned to bins. Container kinds, warehouse resources, "
             "putaway and reorder rules are configured the same way in "
             "the neighbouring settings sections.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Warehouse references live in one place: the "
             "warehouse is created and its bin rules are set."
         ),
@@ -770,6 +850,7 @@ async def test_settings_uoms(
     await scenario.step(
         "Создайте свою единицу измерения",
         page,
+        focus=None,
         screenshot_name="uom-create-modal",
         label_en="Create a custom unit of measure",
         details=(
@@ -790,6 +871,7 @@ async def test_settings_uoms(
     await scenario.step(
         "ЕИ появилась в справочнике",
         page,
+        focus=None,
         screenshot_name="uom-in-table",
         label_en="The UoM appears in the directory",
         details=(
@@ -817,6 +899,7 @@ async def test_settings_uoms(
     await scenario.step(
         "Привяжите упаковку к товару",
         page,
+        focus=None,
         screenshot_name="packaging-in-table",
         label_en="Bind a packaging to the product",
         details=(
@@ -841,12 +924,14 @@ async def test_settings_uoms(
     await scenario.step(
         "Удалите лишнюю ЕИ",
         page,
+        focus=None,
         screenshot_name="uom-deleted",
         label_en="Delete the spare UoM",
         details=(
             "Своя ЕИ удаляется корзиной с подтверждением — пока она не "
             "стала базовой у товара. Упаковки удаляются так же из своей "
             "секции.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Мерки склада описаны полностью: базовые ЕИ для "
             "товаров, упаковки — для быстрого скана."
         ),
@@ -854,6 +939,7 @@ async def test_settings_uoms(
             "A custom UoM is deleted via the trash icon with "
             "confirmation — as long as no product uses it as base. "
             "Packagings are deleted the same way in their section.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Warehouse measures are fully described: base "
             "UoMs for products, packagings for fast scanning."
         ),
@@ -922,6 +1008,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Опишите вид техники",
         page,
+        focus=None,
         screenshot_name="resource-type-create",
         label_en="Describe the equipment kind",
         details=(
@@ -968,6 +1055,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Заведите единицу техники",
         page,
+        focus=None,
         screenshot_name="resource-in-table",
         label_en="Register an equipment unit",
         details=(
@@ -1006,6 +1094,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Назначьте правило размещения",
         page,
+        focus=None,
         screenshot_name="putaway-rule-in-table",
         label_en="Assign a putaway rule",
         details=(
@@ -1051,6 +1140,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Задайте минимум и максимум запаса",
         page,
+        focus=None,
         screenshot_name="reorder-rule-in-table",
         label_en="Set the min and max stock",
         details=(
@@ -1084,6 +1174,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Проверьте партию запаса",
         page,
+        focus=None,
         screenshot_name="valuation-batch-in-table",
         label_en="Check the stock layer",
         details=(
@@ -1117,6 +1208,7 @@ async def test_settings_catalogs(
     await scenario.step(
         "Создайте тип маршрута",
         page,
+        focus=None,
         screenshot_name="route-in-table",
         label_en="Create a route type",
         details=(
@@ -1124,6 +1216,7 @@ async def test_settings_catalogs(
             "«комплектация → проверка → отгрузка». Здесь задаётся "
             "название и код типа, шаги добавляются в карточке "
             "маршрута.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Справочники склада заведены: техника готова к "
             "заданиям, размещение и пополнение работают по правилам, "
             "тип маршрута ждёт своих шагов."
@@ -1133,6 +1226,7 @@ async def test_settings_catalogs(
             "e.g. «picking → checking → shipping». The type gets a "
             "name and a code here; steps are added on the route "
             "card.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** The warehouse directories are ready: "
             "equipment is taskable, putaway and reorder work by rules, "
             "and the route type awaits its steps."

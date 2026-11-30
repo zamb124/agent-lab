@@ -86,6 +86,7 @@ async def test_builder_sections(
     await scenario.step(
         "Конструктор витрины",
         page,
+        focus=None,
         screenshot_name="builder-features",
         label_en="Storefront builder",
         details=(
@@ -114,6 +115,7 @@ async def test_builder_sections(
     await scenario.step(
         "Программа лояльности",
         page,
+        focus=page.locator(".loyprog"),
         screenshot_name="loyalty-editor",
         label_en="Loyalty program editor",
         details=(
@@ -134,6 +136,21 @@ async def test_builder_sections(
     await _wait_snapshot_loyalty(
         shop_client_http, storefront.slug, goal=2
     )
+    await scenario.step(
+        "Сохраните программу",
+        page,
+        focus=save,
+        screenshot_name="loyalty-saved",
+        label_en="Save the loyalty program",
+        details=(
+            "Нажмите основную кнопку сохранения. Её неактивное состояние "
+            "подтверждает, что цель и тип награды записаны и готовы для витрины."
+        ),
+        details_en=(
+            "Press the primary save button. Its disabled state confirms the "
+            "goal and reward type are stored and ready for the storefront."
+        ),
+    )
 
     _ = await page.goto(
         f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
@@ -151,17 +168,22 @@ async def test_builder_sections(
     await scenario.step(
         "Условие награды в корзине",
         page,
+        focus=None,
         screenshot_name="storefront-loyalty-hint",
         label_en="Reward condition in the cart",
         details=(
-            "Покупатель открывает корзину и видит условие программы: "
+            "**Демонстрация результата.** Покупатель открывает корзину и видит условие программы: "
             "«Каждый 2-й заказ — скидка 10%». Когда награда накопится, "
-            "витрина сама предложит применить её тумблером."
+            "витрина сама предложит применить её тумблером.\n\n"
+            "**Итог.** Теперь вы умеете включить программу лояльности, "
+            "сохранить её и проверить условие награды на витрине."
         ),
         details_en=(
-            "The customer opens the cart and sees the program "
+            "**Result demonstration.** The customer opens the cart and sees the program "
             "condition: \"Every 2nd order — a 10% discount\". Once "
             "the reward is earned, the storefront offers to apply it "
-            "with a switch."
+            "with a switch.\n\n"
+            "**Summary.** You can now enable a loyalty program, save it "
+            "and verify its reward condition on the storefront."
         ),
     )

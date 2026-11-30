@@ -1,18 +1,16 @@
-//! Нативные исполнители локальных инструментов платформы.
+//! Нативные исполнители локальных инструментов поверх `WorkspaceJail`.
 //!
-//! Каждая функция — чистая логика поверх `WorkspaceJail`, одинаковая на Windows/macOS/Linux:
-//! никаких внешних утилит (bash, git, rg) — файловые операции на std::fs,
-//! glob на ignore/globset, grep на движке ripgrep как библиотеки, diff на similar.
+//! Семантика аргументов — схемы `local_*` платформы (`contract.gen.rs`): строки читаются с 1,
+//! поиск идёт от корня `path`. Никаких внешних утилит: std::fs, ignore/globset, движок ripgrep, similar.
 
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use globset::{Glob, GlobSetBuilder};
+use globset::{GlobBuilder, GlobMatcher};
 use grep_matcher::Matcher as _;
 use grep_regex::RegexMatcherBuilder;
 use ignore::WalkBuilder;
-use serde::{Deserialize, Serialize};
 use similar::TextDiff;
 use thiserror::Error;
 
@@ -20,8 +18,10 @@ use crate::workspace_jail::{JailError, WorkspaceJail};
 
 pub const MAX_READ_BYTES: usize = 512 * 1024;
 pub const MAX_GREP_OUTPUT_BYTES: usize = 256 * 1024;
-pub const MAX_GLOB_ENTRIES: usize = 2000;
+pub const MAX_LISTED_ENTRIES: usize = 2000;
 pub const MAX_SHELL_OUTPUT_BYTES: usize = 256 * 1024;
+const MAX_GREP_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const NOISE_DIRS: &[&str] = &[".git", "node_modules", "target", "__pycache__"];
 
 #[derive(Debug, Error)]
 pub enum ToolError {
@@ -33,145 +33,101 @@ pub enum ToolError {
     Message(String),
 }
 
-impl From<&str> for ToolError {
-    fn from(value: &str) -> Self {
-        ToolError::Message(value.to_string())
-    }
+pub type ToolResult = Result<String, ToolError>;
+
+fn is_noise(name: &str) -> bool {
+    NOISE_DIRS.contains(&name)
 }
 
-impl From<String> for ToolError {
-    fn from(value: String) -> Self {
-        ToolError::Message(value)
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalToolOutcome {
-    pub content: String,
-    #[serde(default)]
-    pub diff: Option<String>,
-    #[serde(default)]
-    pub files: Vec<OutcomeFile>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OutcomeFile {
-    pub path: String,
-    pub original_name: String,
-    pub content_type: String,
-}
-
-fn ok(content: impl Into<String>) -> Result<LocalToolOutcome, ToolError> {
-    Ok(LocalToolOutcome {
-        content: content.into(),
-        diff: None,
-        files: vec![],
-    })
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 // ---------- local_read ----------
 
-/// Чтение текстового файла с диапазоном строк; бинарник — ошибка с подсказкой про upload.
+/// Строки файла с номерами с `offset` (с 1) по `limit` штук; бинарный файл — ошибка с подсказкой.
 pub fn execute_read(
     jail: &WorkspaceJail,
     path: &str,
-    offset: usize,
-    limit: usize,
+    offset: u64,
+    limit: u64,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
+) -> ToolResult {
     let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
     if resolved.is_dir() {
         return Err(ToolError::Message(format!(
-            "path is a directory, use local_list_dir: {}",
-            path
+            "path is a directory, use local_list_dir: {path}"
         )));
     }
-    let file = fs::File::open(&resolved)?;
-    let mut buf = Vec::new();
-    file.take((MAX_READ_BYTES + 1) as u64)
-        .read_to_end(&mut buf)?;
-    let truncated_bytes = buf.len() > MAX_READ_BYTES;
-    buf.truncate(MAX_READ_BYTES);
-
-    let text = decode_text(&buf);
+    let mut buffer = Vec::new();
+    fs::File::open(&resolved)?
+        .take((MAX_READ_BYTES + 1) as u64)
+        .read_to_end(&mut buffer)?;
+    let truncated = buffer.len() > MAX_READ_BYTES;
+    buffer.truncate(MAX_READ_BYTES);
+    let text = decode_text(&buffer);
     if text.contains('\u{0}') {
         return Err(ToolError::Message(
-            "file looks binary; use local_upload_file to pass it to platform tools".to_string(),
+            "file looks binary; use local_upload_file to pass it to platform tools".into(),
         ));
     }
-
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
-    let start = offset.min(total);
-    let end = if limit == 0 {
-        total
-    } else {
-        (start + limit).min(total)
-    };
-    let mut out = String::new();
-    for (idx, line) in lines[start..end].iter().enumerate() {
-        out.push_str(&format!("{:>6} {}\n", start + idx + 1, line));
+    let start = usize::try_from(offset.saturating_sub(1))
+        .map_err(|_| ToolError::Message("offset out of range".into()))?
+        .min(total);
+    let count =
+        usize::try_from(limit).map_err(|_| ToolError::Message("limit out of range".into()))?;
+    let end = start.saturating_add(count).min(total);
+    let mut output = String::new();
+    for (index, line) in lines[start..end].iter().enumerate() {
+        output.push_str(&format!("{:>6} {}\n", start + index + 1, line));
     }
-    if end < total || truncated_bytes {
-        out.push_str(&format!(
-            "\n[показаны строки {}–{} из {}]",
-            start + 1,
-            end,
-            total
-        ));
+    if end < total || start > 0 || truncated {
+        output.push_str(&format!("\n[lines {}–{} of {}]", start + 1, end, total));
     }
-    ok(out)
+    Ok(output)
 }
 
-/// Декодирование текста: UTF-8 → UTF-8-BOM → windows-1251 (кириллические файлы бухгалтерии)
-/// — потери символов недопустимы в рабочем инструменте.
+/// UTF-8, UTF-8 с BOM, иначе windows-1251: кириллица бухгалтерских файлов не теряется.
 pub fn decode_text(bytes: &[u8]) -> String {
-    if bytes.starts_with(b"\xef\xbb\xbf") {
-        return String::from_utf8_lossy(&bytes[3..]).into_owned();
+    if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
+        return String::from_utf8_lossy(rest).into_owned();
     }
     match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
-        Err(_) => {
-            let (cow, _, _) = encoding_rs::WINDOWS_1251.decode(bytes);
-            cow.into_owned()
-        }
+        Ok(text) => text.to_string(),
+        Err(_) => encoding_rs::WINDOWS_1251.decode(bytes).0.into_owned(),
     }
 }
 
 // ---------- local_write ----------
 
-/// Запись файла целиком: возвращает unified diff для карточки подтверждения.
-/// План записи файла — что будет на диске после execute_write.
+/// Что окажется на диске после записи: превью подтверждения показывает ровно это.
 pub struct WritePlan {
     pub resolved: PathBuf,
-    /// Старое содержимое; пустое для нового файла — existed различает случаи.
-    pub old_text: String,
-    pub existed: bool,
+    pub old_text: Option<String>,
     pub new_text: String,
 }
 
-/// Чистое вычисление записи без побочных эффектов — единая логика для исполнения
-/// и diff-превью в permission-карточке: превью показывает ровно то, что запишется.
 pub fn compute_write(
     jail: &WorkspaceJail,
     path: &str,
     content: &str,
-    line_ending: LineEnding,
     sensitive_confirmed: bool,
 ) -> Result<WritePlan, ToolError> {
     let resolved = jail.check_file_access(path, false, sensitive_confirmed)?;
-    let existed = resolved.exists();
-    let old_text = if existed {
-        decode_text(&fs::read(&resolved)?)
+    let old_text = if resolved.exists() {
+        Some(decode_text(&fs::read(&resolved)?))
     } else {
-        String::new()
+        None
     };
-    let new_text = line_ending.apply(content);
     Ok(WritePlan {
         resolved,
         old_text,
-        existed,
-        new_text,
+        new_text: content.to_string(),
     })
 }
 
@@ -179,39 +135,26 @@ pub fn execute_write(
     jail: &WorkspaceJail,
     path: &str,
     content: &str,
-    line_ending: LineEnding,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
-    let plan = compute_write(jail, path, content, line_ending, sensitive_confirmed)?;
-    let diff = unified_diff(&plan.old_text, &plan.new_text, path);
+) -> ToolResult {
+    let plan = compute_write(jail, path, content, sensitive_confirmed)?;
     if let Some(parent) = plan.resolved.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(&plan.resolved, plan.new_text.as_bytes())?;
-    Ok(LocalToolOutcome {
-        content: format!("written {} bytes to {}", plan.new_text.len(), path),
-        diff: Some(diff),
-        files: vec![],
-    })
+    Ok(format!("written {} bytes to {path}", plan.new_text.len()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// ---------- local_edit ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
     Lf,
     Crlf,
-    Preserve,
 }
 
 impl LineEnding {
-    pub fn apply(self, content: &str) -> String {
-        match self {
-            LineEnding::Lf => content.replace("\r\n", "\n"),
-            LineEnding::Crlf => content.replace("\r\n", "\n").replace('\n', "\r\n"),
-            LineEnding::Preserve => content.to_string(),
-        }
-    }
-
-    /// Определить преобладающее окончание строк существующего файла.
+    /// Преобладающее окончание строк файла: правка его сохраняет.
     pub fn detect(existing: &str) -> LineEnding {
         let crlf = existing.matches("\r\n").count();
         let lf = existing.replace("\r\n", "").matches('\n').count();
@@ -223,11 +166,7 @@ impl LineEnding {
     }
 }
 
-// ---------- local_edit ----------
-
-/// Точная замена `old_string` на `new_string`; при неуникальном вхождении — ошибка
-/// с числом вхождений (контракт передовых coding-агентов).
-/// План точечной правки — итоговый текст и метаданные замены.
+/// Точечная правка: итоговый текст и число вхождений.
 pub struct EditPlan {
     pub resolved: PathBuf,
     pub old_text: String,
@@ -236,8 +175,7 @@ pub struct EditPlan {
     pub had_bom: bool,
 }
 
-/// Чистое вычисление замены без записи — единая логика семантики edit
-/// (нормализация окончаний строк, уникальность вхождения) для исполнения и превью.
+/// Замена `old_string` на `new_string` без записи: одна семантика для исполнения и превью.
 pub fn compute_edit(
     jail: &WorkspaceJail,
     path: &str,
@@ -268,17 +206,15 @@ pub fn compute_edit(
             "old_string occurs {occurrences} times; pass replace_all=true or make it unique"
         )));
     }
-
     let normalized_new = new_string.replace("\r\n", "\n");
     let replaced = if replace_all {
         haystack.replace(&normalized_old, &normalized_new)
     } else {
         haystack.replacen(&normalized_old, &normalized_new, 1)
     };
-    let final_text = if ending == LineEnding::Crlf {
-        replaced.replace('\n', "\r\n")
-    } else {
-        replaced
+    let final_text = match ending {
+        LineEnding::Crlf => replaced.replace('\n', "\r\n"),
+        LineEnding::Lf => replaced,
     };
     Ok(EditPlan {
         resolved,
@@ -296,30 +232,28 @@ pub fn execute_edit(
     new_string: &str,
     replace_all: bool,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
-    let plan = compute_edit(jail, path, old_string, new_string, replace_all, sensitive_confirmed)?;
-    let diff = unified_diff(&plan.old_text, &plan.final_text, path);
-
-    let mut bytes = plan.final_text.into_bytes();
+) -> ToolResult {
+    let plan = compute_edit(
+        jail,
+        path,
+        old_string,
+        new_string,
+        replace_all,
+        sensitive_confirmed,
+    )?;
+    let mut bytes = Vec::new();
     if plan.had_bom {
-        let mut with_bom = b"\xef\xbb\xbf".to_vec();
-        with_bom.append(&mut bytes);
-        bytes = with_bom;
+        bytes.extend_from_slice(b"\xef\xbb\xbf");
     }
+    bytes.extend_from_slice(plan.final_text.as_bytes());
     fs::write(&plan.resolved, bytes)?;
-    Ok(LocalToolOutcome {
-        content: format!(
-            "edited {}: {} occurrence(s){}",
-            path,
-            plan.occurrences,
-            if replace_all { " replaced" } else { "" }
-        ),
-        diff: Some(diff),
-        files: vec![],
-    })
+    Ok(format!(
+        "edited {path}: {} occurrence(s) replaced",
+        plan.occurrences
+    ))
 }
 
-/// Unified diff через similar; пустой для идентичных текстов.
+/// Unified diff; пустой для одинаковых текстов.
 pub fn unified_diff(old: &str, new: &str, path: &str) -> String {
     if old == new {
         return String::new();
@@ -336,22 +270,30 @@ pub fn unified_diff(old: &str, new: &str, path: &str) -> String {
 pub fn execute_list_dir(
     jail: &WorkspaceJail,
     path: &str,
-    depth: usize,
+    depth: u64,
     include_hidden: bool,
-) -> Result<LocalToolOutcome, ToolError> {
+) -> ToolResult {
     let resolved = jail.resolve(path, true)?;
     if !resolved.is_dir() {
         return Err(ToolError::Message(format!("not a directory: {path}")));
     }
+    let max_depth =
+        usize::try_from(depth).map_err(|_| ToolError::Message("depth out of range".into()))?;
     let mut entries: Vec<String> = Vec::new();
-    let depth = depth.max(1);
-    collect_dir(&resolved, &resolved, 1, depth, include_hidden, &mut entries)?;
-    entries.sort();
-    if entries.len() > MAX_GLOB_ENTRIES {
-        entries.truncate(MAX_GLOB_ENTRIES);
-        entries.push(format!("[обрезано до {MAX_GLOB_ENTRIES} записей]"));
+    collect_dir(
+        &resolved,
+        &resolved,
+        1,
+        max_depth,
+        include_hidden,
+        &mut entries,
+    )?;
+    let truncated = entries.len() > MAX_LISTED_ENTRIES;
+    entries.truncate(MAX_LISTED_ENTRIES);
+    if truncated {
+        entries.push(format!("[truncated to {MAX_LISTED_ENTRIES} entries]"));
     }
-    ok(entries.join("\n"))
+    Ok(entries.join("\n"))
 }
 
 fn collect_dir(
@@ -362,40 +304,30 @@ fn collect_dir(
     include_hidden: bool,
     out: &mut Vec<String>,
 ) -> Result<(), ToolError> {
-    if out.len() > MAX_GLOB_ENTRIES {
-        return Ok(());
-    }
-    let mut items: Vec<PathBuf> = fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
+    let mut items = fs::read_dir(dir)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<PathBuf>, std::io::Error>>()?;
     items.sort();
     for item in items {
+        if out.len() > MAX_LISTED_ENTRIES {
+            return Ok(());
+        }
         let name = item
             .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if !include_hidden && name.starts_with('.') {
+            .map(|name| name.to_string_lossy().to_string())
+            .ok_or_else(|| ToolError::Message(format!("entry without name: {}", item.display())))?;
+        if (!include_hidden && name.starts_with('.')) || is_noise(&name) {
             continue;
         }
-        if name == "node_modules" || name == ".git" || name == "target" || name == "__pycache__" {
-            continue;
-        }
-        let rel = item
-            .strip_prefix(root)
-            .unwrap_or(&item)
-            .to_string_lossy()
-            .to_string();
+        let rel = relative(root, &item);
         if item.is_dir() {
             out.push(format!("{rel}/"));
             if level < max_depth {
                 collect_dir(root, &item, level + 1, max_depth, include_hidden, out)?;
             }
         } else {
-            let size = item.metadata().map(|m| m.len()).unwrap_or(0);
+            let size = fs::symlink_metadata(&item)?.len();
             out.push(format!("{rel} ({size} b)"));
-        }
-        if out.len() > MAX_GLOB_ENTRIES {
-            break;
         }
     }
     Ok(())
@@ -403,217 +335,170 @@ fn collect_dir(
 
 // ---------- local_glob ----------
 
-pub fn execute_glob(
-    jail: &WorkspaceJail,
-    pattern: &str,
-    limit: usize,
-) -> Result<LocalToolOutcome, ToolError> {
-    if pattern.trim().is_empty() {
-        return Err(ToolError::Message("glob pattern must not be empty".into()));
-    }
-    let glob = Glob::new(pattern).map_err(|e| ToolError::Message(format!("invalid glob: {e}")))?;
-    let mut builder = GlobSetBuilder::new();
-    builder.add(glob);
-    let set = builder
+/// Glob с семантикой оболочки: `*` не переходит границу каталога, `**` — переходит.
+fn glob_matcher(pattern: &str) -> Result<GlobMatcher, ToolError> {
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
         .build()
-        .map_err(|e| ToolError::Message(format!("invalid glob: {e}")))?;
+        .map(|glob| glob.compile_matcher())
+        .map_err(|err| ToolError::Message(format!("invalid glob {pattern:?}: {err}")))
+}
 
-    let mut matches: Vec<(u64, String)> = Vec::new();
-    let walker = WalkBuilder::new(jail.root())
+/// Фильтр файлов поиска: шаблон без `/` сверяется с именем файла, как у ripgrep `-g`.
+struct FileFilter {
+    matcher: GlobMatcher,
+    by_name: bool,
+}
+
+impl FileFilter {
+    fn new(pattern: &str) -> Result<Self, ToolError> {
+        Ok(Self {
+            matcher: glob_matcher(pattern)?,
+            by_name: !pattern.contains('/'),
+        })
+    }
+
+    fn accepts(&self, path: &Path, rel: &str) -> bool {
+        if self.by_name {
+            path.file_name()
+                .is_some_and(|name| self.matcher.is_match(name))
+        } else {
+            self.matcher.is_match(rel)
+        }
+    }
+}
+
+fn walker(root: &Path) -> ignore::Walk {
+    WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
         .git_exclude(true)
-        .filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            name != ".git" && name != "node_modules" && name != "target"
-        })
-        .build();
-    for entry in walker.flatten() {
-        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+        .filter_entry(|entry| !is_noise(&entry.file_name().to_string_lossy()))
+        .build()
+}
+
+/// Файлы под `path`, совпавшие с glob относительно этого корня; свежие изменения первыми.
+pub fn execute_glob(jail: &WorkspaceJail, path: &str, pattern: &str) -> ToolResult {
+    let root = jail.resolve(path, true)?;
+    let matcher = glob_matcher(pattern)?;
+    let mut matches: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in walker(&root) {
+        let entry = entry.map_err(|err| ToolError::Message(format!("walk: {err}")))?;
+        if entry.file_type().is_some_and(|kind| kind.is_dir()) {
             continue;
         }
-        let rel = match entry.path().strip_prefix(jail.root()) {
-            Ok(r) => r.to_string_lossy().replace('\\', "/"),
-            Err(_) => continue,
-        };
-        if set.is_match(&rel) {
-            let modified = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            matches.push((modified, rel));
+        let rel = relative(&root, entry.path());
+        if !matcher.is_match(&rel) {
+            continue;
         }
-        if matches.len() >= MAX_GLOB_ENTRIES {
+        let modified = entry
+            .metadata()
+            .map_err(|err| ToolError::Message(format!("metadata {rel}: {err}")))?
+            .modified()?;
+        matches.push((modified, rel));
+        if matches.len() >= MAX_LISTED_ENTRIES {
             break;
         }
     }
-    matches.sort_by_key(|m| std::cmp::Reverse(m.0));
-    let cap = limit.clamp(1, MAX_GLOB_ENTRIES);
-    matches.truncate(cap);
-    let lines: Vec<String> = matches.into_iter().map(|(_, p)| p).collect();
-    if lines.is_empty() {
-        return ok(format!("no files match pattern: {pattern}"));
+    if matches.is_empty() {
+        return Ok(format!("no files match pattern: {pattern}"));
     }
-    ok(lines.join("\n"))
+    matches.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+    Ok(matches
+        .into_iter()
+        .map(|(_, rel)| rel)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 // ---------- local_grep ----------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum GrepOutputMode {
-    Content,
-    FilesWithMatches,
-    Count,
+pub struct GrepQuery<'a> {
+    pub path: &'a str,
+    pub pattern: &'a str,
+    pub glob_pattern: Option<&'a str>,
+    pub case_insensitive: bool,
+    pub context_lines: u64,
+    pub max_results: u64,
 }
 
-pub fn execute_grep(
-    jail: &WorkspaceJail,
-    pattern: &str,
-    include_glob: Option<&str>,
-    mode: GrepOutputMode,
-    case_insensitive: bool,
-    context_lines: usize,
-    limit: usize,
-) -> Result<LocalToolOutcome, ToolError> {
-    if pattern.is_empty() {
-        return Err(ToolError::Message("grep pattern must not be empty".into()));
-    }
-    let regex = RegexMatcherBuilder::new()
-        .case_insensitive(case_insensitive)
-        .build(pattern)
-        .map_err(|e| ToolError::Message(format!("invalid regex: {e}")))?;
+/// Совпадения регулярного выражения в файлах под `path`: `файл:строка: текст` с контекстом.
+pub fn execute_grep(jail: &WorkspaceJail, query: &GrepQuery<'_>) -> ToolResult {
+    let root = jail.resolve(query.path, true)?;
+    let matcher = RegexMatcherBuilder::new()
+        .case_insensitive(query.case_insensitive)
+        .build(query.pattern)
+        .map_err(|err| ToolError::Message(format!("invalid regex: {err}")))?;
+    let file_filter = query.glob_pattern.map(FileFilter::new).transpose()?;
+    let context = usize::try_from(query.context_lines)
+        .map_err(|_| ToolError::Message("context_lines out of range".into()))?;
+    let limit = usize::try_from(query.max_results)
+        .map_err(|_| ToolError::Message("max_results out of range".into()))?;
 
-    let include_set = match include_glob {
-        Some(g) if !g.trim().is_empty() => {
-            let glob =
-                Glob::new(g).map_err(|e| ToolError::Message(format!("invalid glob: {e}")))?;
-            let mut b = GlobSetBuilder::new();
-            b.add(glob);
-            Some(
-                b.build()
-                    .map_err(|e| ToolError::Message(format!("invalid glob: {e}")))?,
-            )
-        }
-        _ => None,
-    };
-
-    let mut out = String::new();
-    let mut files_matched: Vec<String> = Vec::new();
-    let mut total_bytes = 0usize;
-    let cap = limit.clamp(1, 500);
-
-    'walk: for entry in WalkBuilder::new(jail.root())
-        .hidden(false)
-        .git_ignore(true)
-        .filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            name != ".git" && name != "node_modules" && name != "target"
-        })
-        .build()
-        .flatten()
-    {
-        if entry.file_type().map(|t| !t.is_file()).unwrap_or(true) {
+    let mut output = String::new();
+    let mut hits = 0usize;
+    let mut unreadable = 0usize;
+    'files: for entry in walker(&root) {
+        let entry = entry.map_err(|err| ToolError::Message(format!("walk: {err}")))?;
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
-        if entry
-            .metadata()
-            .map(|m| m.len() > 4 * 1024 * 1024)
-            .unwrap_or(false)
+        let rel = relative(&root, entry.path());
+        if file_filter
+            .as_ref()
+            .is_some_and(|filter| !filter.accepts(entry.path(), &rel))
         {
             continue;
         }
-        let rel = match entry.path().strip_prefix(jail.root()) {
-            Ok(r) => r.to_string_lossy().replace('\\', "/"),
-            Err(_) => continue,
-        };
-        if let Some(set) = &include_set {
-            if !set.is_match(&rel) {
+        let bytes = match fs::metadata(entry.path()) {
+            Ok(meta) if meta.len() > MAX_GREP_FILE_BYTES => continue,
+            Ok(_) => match fs::read(entry.path()) {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    unreadable += 1;
+                    continue;
+                }
+            },
+            Err(_) => {
+                unreadable += 1;
                 continue;
             }
-        }
-        let bytes = match fs::read(entry.path()) {
-            Ok(b) => b,
-            Err(_) => continue,
         };
         if bytes.contains(&0u8) {
             continue;
         }
         let text = decode_text(&bytes);
-
-        match mode {
-            GrepOutputMode::FilesWithMatches => {
-                if regex.find(text.as_bytes()).ok().flatten().is_some() {
-                    files_matched.push(rel);
-                    if files_matched.len() >= cap {
-                        break 'walk;
-                    }
-                }
+        let lines: Vec<&str> = text.lines().collect();
+        for (index, line) in lines.iter().enumerate() {
+            let found = matcher
+                .find(line.as_bytes())
+                .map_err(|err| ToolError::Message(format!("regex: {err}")))?;
+            if found.is_none() {
+                continue;
             }
-            GrepOutputMode::Count => {
-                let mut count = 0usize;
-                let mut at = 0usize;
-                while let Ok(Some(m)) = regex.find_at(text.as_bytes(), at) {
-                    count += 1;
-                    at = if m.end() > m.start() {
-                        m.end()
-                    } else {
-                        m.end() + 1
-                    };
-                    if at >= text.len() {
-                        break;
-                    }
-                }
-                if count > 0 {
-                    let line = format!("{rel}:{count}\n");
-                    total_bytes += line.len();
-                    out.push_str(&line);
-                }
+            hits += 1;
+            let from = index.saturating_sub(context);
+            let to = (index + context + 1).min(lines.len());
+            for (number, text_line) in lines.iter().enumerate().take(to).skip(from) {
+                output.push_str(&format!("{rel}:{}: {text_line}\n", number + 1));
             }
-            GrepOutputMode::Content => {
-                let mut file_hits = 0usize;
-                let lines: Vec<&str> = text.lines().collect();
-                for (idx, line) in lines.iter().enumerate() {
-                    if regex.find(line.as_bytes()).ok().flatten().is_none() {
-                        continue;
-                    }
-                    file_hits += 1;
-                    let ctx_start = idx.saturating_sub(context_lines);
-                    let ctx_end = (idx + context_lines + 1).min(lines.len());
-                    for (n, line_text) in lines.iter().enumerate().take(ctx_end).skip(ctx_start) {
-                        let chunk = format!("{rel}:{}: {}\n", n + 1, line_text);
-                        total_bytes += chunk.len();
-                        out.push_str(&chunk);
-                        if total_bytes > MAX_GREP_OUTPUT_BYTES {
-                            out.push_str("[output truncated]\n");
-                            break 'walk;
-                        }
-                    }
-                    if file_hits >= cap {
-                        out.push_str("[match limit reached]\n");
-                        break 'walk;
-                    }
-                }
+            if output.len() > MAX_GREP_OUTPUT_BYTES {
+                output.push_str("[output truncated]\n");
+                break 'files;
+            }
+            if hits >= limit {
+                output.push_str("[match limit reached]\n");
+                break 'files;
             }
         }
     }
-
-    match mode {
-        GrepOutputMode::FilesWithMatches => {
-            if files_matched.is_empty() {
-                return ok(format!("no files contain pattern: {pattern}"));
-            }
-            ok(files_matched.join("\n"))
-        }
-        _ => {
-            if out.is_empty() {
-                return ok(format!("no matches for pattern: {pattern}"));
-            }
-            ok(out)
-        }
+    if unreadable > 0 {
+        output.push_str(&format!("[{unreadable} unreadable file(s) skipped]\n"));
     }
+    if hits == 0 {
+        output.insert_str(0, &format!("no matches for pattern: {}\n", query.pattern));
+    }
+    Ok(output)
 }
 
 // ---------- local_move / local_delete / local_mkdir ----------
@@ -623,17 +508,17 @@ pub fn execute_move(
     from: &str,
     to: &str,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
-    let src = jail.check_file_access(from, true, sensitive_confirmed)?;
-    let dst = jail.resolve(to, false)?;
-    if dst.exists() {
+) -> ToolResult {
+    let source = jail.check_file_access(from, true, sensitive_confirmed)?;
+    let target = jail.check_file_access(to, false, sensitive_confirmed)?;
+    if target.exists() {
         return Err(ToolError::Message(format!("target already exists: {to}")));
     }
-    if let Some(parent) = dst.parent() {
+    if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::rename(&src, &dst)?;
-    ok(format!("moved {from} → {to}"))
+    fs::rename(&source, &target)?;
+    Ok(format!("moved {from} → {to}"))
 }
 
 pub fn execute_delete(
@@ -641,7 +526,7 @@ pub fn execute_delete(
     path: &str,
     recursive: bool,
     sensitive_confirmed: bool,
-) -> Result<LocalToolOutcome, ToolError> {
+) -> ToolResult {
     let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
     if resolved == jail.root() {
         return Err(ToolError::Message(
@@ -658,13 +543,13 @@ pub fn execute_delete(
     } else {
         fs::remove_file(&resolved)?;
     }
-    ok(format!("deleted {path}"))
+    Ok(format!("deleted {path}"))
 }
 
-pub fn execute_mkdir(jail: &WorkspaceJail, path: &str) -> Result<LocalToolOutcome, ToolError> {
+pub fn execute_mkdir(jail: &WorkspaceJail, path: &str) -> ToolResult {
     let resolved = jail.resolve(path, false)?;
     fs::create_dir_all(&resolved)?;
-    ok(format!("created directory {path}"))
+    Ok(format!("created directory {path}"))
 }
 
 #[cfg(test)]
@@ -678,342 +563,241 @@ mod tests {
         (dir, jail)
     }
 
-    #[test]
-    fn read_numbered_lines() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
-        let out = execute_read(&jail, "a.txt", 0, 0, false).unwrap();
-        assert!(out.content.contains("1 one"));
-        assert!(out.content.contains("3 three"));
+    fn grep(jail: &WorkspaceJail, pattern: &str, glob: Option<&str>, case: bool) -> String {
+        execute_grep(
+            jail,
+            &GrepQuery {
+                path: ".",
+                pattern,
+                glob_pattern: glob,
+                case_insensitive: case,
+                context_lines: 0,
+                max_results: 100,
+            },
+        )
+        .unwrap()
     }
 
     #[test]
-    fn read_line_range() {
+    fn read_numbers_lines_from_one() {
+        let (dir, jail) = setup();
+        fs::write(dir.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        let out = execute_read(&jail, "a.txt", 1, 400, false).unwrap();
+        assert!(out.contains("     1 one"));
+        assert!(out.contains("     3 three"));
+        assert!(!out.contains("[lines"));
+    }
+
+    #[test]
+    fn read_offset_is_one_based() {
         let (dir, jail) = setup();
         let text: String = (1..=100).map(|i| format!("line{i}\n")).collect();
         fs::write(dir.path().join("big.txt"), text).unwrap();
-        let out = execute_read(&jail, "big.txt", 10, 5, false).unwrap();
-        assert!(out.content.contains("line11"));
-        assert!(!out.content.contains("line20\n"));
-        assert!(out.content.contains("из 100"));
+        let out = execute_read(&jail, "big.txt", 11, 5, false).unwrap();
+        assert!(out.contains("    11 line11"));
+        assert!(out.contains("    15 line15"));
+        assert!(!out.contains("line16"));
+        assert!(out.contains("[lines 11–15 of 100]"));
     }
 
     #[test]
     fn read_binary_rejected() {
         let (dir, jail) = setup();
         fs::write(dir.path().join("bin.dat"), [0u8, 1, 2, 159, 146, 150]).unwrap();
-        let err = execute_read(&jail, "bin.dat", 0, 0, false).unwrap_err();
+        let err = execute_read(&jail, "bin.dat", 1, 400, false).unwrap_err();
         assert!(err.to_string().contains("binary"));
     }
 
     #[test]
-    fn read_windows1251_decoded() {
+    fn read_windows1251_and_bom_decoded() {
         let (dir, jail) = setup();
-        // "Привет" в windows-1251
-        let bytes: Vec<u8> = vec![0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2];
-        fs::write(dir.path().join("legacy.txt"), &bytes).unwrap();
-        let out = execute_read(&jail, "legacy.txt", 0, 0, false).unwrap();
-        assert!(out.content.contains("Привет"), "got: {}", out.content);
+        let (cp1251, _, _) = encoding_rs::WINDOWS_1251.encode("Привет");
+        fs::write(dir.path().join("legacy.txt"), cp1251.as_ref()).unwrap();
+        fs::write(dir.path().join("bom.txt"), b"\xef\xbb\xbfhello").unwrap();
+        assert!(execute_read(&jail, "legacy.txt", 1, 10, false)
+            .unwrap()
+            .contains("Привет"));
+        let bom = execute_read(&jail, "bom.txt", 1, 10, false).unwrap();
+        assert!(bom.contains("     1 hello"));
     }
 
     #[test]
-    fn read_utf8_bom() {
+    fn write_creates_file_and_parents() {
         let (dir, jail) = setup();
-        let mut bytes = b"\xef\xbb\xbfhello".to_vec();
-        fs::write(dir.path().join("bom.txt"), &bytes).unwrap();
-        let out = execute_read(&jail, "bom.txt", 0, 0, false).unwrap();
-        assert!(out.content.contains("hello"));
-        bytes.clear();
-    }
-
-    #[test]
-    fn write_creates_file_with_diff() {
-        let (dir, jail) = setup();
-        let out = execute_write(&jail, "new.txt", "hello\nworld\n", LineEnding::Lf, false).unwrap();
-        assert!(out.diff.as_ref().unwrap().contains("+hello"));
+        let out = execute_write(&jail, "deep/nested/f.txt", "hello\n", false).unwrap();
+        assert!(out.contains("written 6 bytes"));
         assert_eq!(
-            fs::read_to_string(dir.path().join("new.txt")).unwrap(),
-            "hello\nworld\n"
+            fs::read_to_string(dir.path().join("deep/nested/f.txt")).unwrap(),
+            "hello\n"
         );
     }
 
     #[test]
-    fn write_creates_parent_dirs() {
+    fn compute_write_reports_previous_text() {
         let (dir, jail) = setup();
-        execute_write(&jail, "deep/nested/f.txt", "x", LineEnding::Lf, false).unwrap();
-        assert!(dir.path().join("deep/nested/f.txt").exists());
+        fs::write(dir.path().join("a.txt"), "old").unwrap();
+        let plan = compute_write(&jail, "a.txt", "new", false).unwrap();
+        assert_eq!(plan.old_text.as_deref(), Some("old"));
+        assert!(compute_write(&jail, "b.txt", "x", false)
+            .unwrap()
+            .old_text
+            .is_none());
     }
 
     #[test]
-    fn write_crlf() {
+    fn edit_unique_ambiguous_and_missing() {
         let (dir, jail) = setup();
-        execute_write(&jail, "win.txt", "a\nb\n", LineEnding::Crlf, false).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join("win.txt")).unwrap(),
-            "a\r\nb\r\n"
-        );
-    }
-
-    #[test]
-    fn line_ending_detect() {
-        assert_eq!(LineEnding::detect("a\r\nb\r\nc"), LineEnding::Crlf);
-        assert_eq!(LineEnding::detect("a\nb\nc"), LineEnding::Lf);
-    }
-
-    #[test]
-    fn edit_unique_replacement() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("e.txt"), "alpha beta gamma").unwrap();
-        let out = execute_edit(&jail, "e.txt", "beta", "BETA", false, false).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join("e.txt")).unwrap(),
-            "alpha BETA gamma"
-        );
-        assert!(out.diff.unwrap().contains("-alpha beta gamma"));
-    }
-
-    #[test]
-    fn edit_ambiguous_rejected() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("e.txt"), "x x x").unwrap();
-        let err = execute_edit(&jail, "e.txt", "x", "y", false, false).unwrap_err();
-        assert!(err.to_string().contains("3 times"));
-    }
-
-    #[test]
-    fn edit_replace_all() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("e.txt"), "x x x").unwrap();
+        fs::write(dir.path().join("e.txt"), "alpha beta x x").unwrap();
+        execute_edit(&jail, "e.txt", "beta", "BETA", false, false).unwrap();
+        assert!(fs::read_to_string(dir.path().join("e.txt"))
+            .unwrap()
+            .contains("BETA"));
+        assert!(execute_edit(&jail, "e.txt", "x", "y", false, false).is_err());
         execute_edit(&jail, "e.txt", "x", "y", true, false).unwrap();
         assert_eq!(
             fs::read_to_string(dir.path().join("e.txt")).unwrap(),
-            "y y y"
+            "alpha BETA y y"
+        );
+        assert!(execute_edit(&jail, "e.txt", "zzz", "y", false, false).is_err());
+    }
+
+    #[test]
+    fn edit_preserves_crlf_and_bom() {
+        let (dir, jail) = setup();
+        fs::write(dir.path().join("crlf.txt"), "a\r\nb\r\nc\r\n").unwrap();
+        execute_edit(&jail, "crlf.txt", "b", "B", false, false).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("crlf.txt")).unwrap(),
+            b"a\r\nB\r\nc\r\n"
+        );
+        fs::write(dir.path().join("bom.txt"), b"\xef\xbb\xbfabc").unwrap();
+        execute_edit(&jail, "bom.txt", "abc", "abd", false, false).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("bom.txt")).unwrap(),
+            b"\xef\xbb\xbfabd"
         );
     }
 
     #[test]
-    fn edit_missing_old_string() {
+    fn glob_matches_relative_to_root() {
         let (dir, jail) = setup();
-        fs::write(dir.path().join("e.txt"), "abc").unwrap();
-        let err = execute_edit(&jail, "e.txt", "zzz", "y", false, false).unwrap_err();
-        assert!(err.to_string().contains("not found"));
-    }
-
-    #[test]
-    fn edit_preserves_crlf() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("e.txt"), "a\r\nb\r\nc\r\n").unwrap();
-        execute_edit(&jail, "e.txt", "b", "B", false, false).unwrap();
-        let result = fs::read(dir.path().join("e.txt")).unwrap();
-        let text = String::from_utf8(result).unwrap();
-        assert!(text.contains("a\r\nB\r\nc\r\n"), "got: {:?}", text);
-    }
-
-    #[test]
-    fn edit_preserves_bom() {
-        let (dir, jail) = setup();
-        let mut bytes = b"\xef\xbb\xbfabc".to_vec();
-        fs::write(dir.path().join("e.txt"), &bytes).unwrap();
-        execute_edit(&jail, "e.txt", "abc", "abd", false, false).unwrap();
-        let result = fs::read(dir.path().join("e.txt")).unwrap();
-        assert!(result.starts_with(b"\xef\xbb\xbf"));
-        bytes.clear();
-    }
-
-    #[test]
-    fn glob_matches_pattern() {
-        let (dir, jail) = setup();
-        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::create_dir_all(dir.path().join("src/inner")).unwrap();
         fs::write(dir.path().join("src/main.rs"), "fn main(){}").unwrap();
-        fs::write(dir.path().join("README.md"), "hi").unwrap();
-        let out = execute_glob(&jail, "**/*.rs", 100).unwrap();
-        assert!(out.content.contains("src/main.rs"));
-        assert!(!out.content.contains("README.md"));
+        fs::write(dir.path().join("src/inner/lib.rs"), "").unwrap();
+        fs::write(dir.path().join("readme.md"), "").unwrap();
+        let all = execute_glob(&jail, ".", "**/*.rs").unwrap();
+        assert!(all.contains("src/main.rs") && all.contains("src/inner/lib.rs"));
+        let scoped = execute_glob(&jail, "src", "*.rs").unwrap();
+        assert_eq!(scoped, "main.rs");
+        assert!(execute_glob(&jail, ".", "**/*.none")
+            .unwrap()
+            .starts_with("no files"));
     }
 
     #[test]
-    fn glob_no_matches() {
-        let (_dir, jail) = setup();
-        let out = execute_glob(&jail, "**/*.nonexistent", 100).unwrap();
-        assert!(out.content.contains("no files match"));
-    }
-
-    #[test]
-    fn grep_content_mode() {
+    fn grep_content_with_filters() {
         let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "hello world\nbye\n").unwrap();
-        let out =
-            execute_grep(&jail, "hello", None, GrepOutputMode::Content, false, 0, 100).unwrap();
-        assert!(out.content.contains("a.txt:1: hello world"));
+        fs::write(dir.path().join("a.rs"), "fn main\nHello world\n").unwrap();
+        fs::write(dir.path().join("a.txt"), "fn main\n").unwrap();
+        fs::write(dir.path().join("bin.dat"), [0u8, 159, 146]).unwrap();
+        let out = grep(&jail, "fn main", Some("*.rs"), false);
+        assert!(out.contains("a.rs:1: fn main"));
+        assert!(!out.contains("a.txt"));
+        assert!(grep(&jail, "hello", None, true).contains("a.rs:2: Hello world"));
+        assert!(grep(&jail, "hello", None, false).starts_with("no matches"));
     }
 
     #[test]
-    fn grep_files_with_matches() {
+    fn grep_scoped_path_and_context() {
         let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "needle here").unwrap();
-        fs::write(dir.path().join("b.txt"), "nothing").unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/n.md"), "before\nneedle\nafter\n").unwrap();
+        fs::write(dir.path().join("root.md"), "needle\n").unwrap();
         let out = execute_grep(
             &jail,
-            "needle",
-            None,
-            GrepOutputMode::FilesWithMatches,
-            false,
-            0,
-            100,
+            &GrepQuery {
+                path: "docs",
+                pattern: "needle",
+                glob_pattern: None,
+                case_insensitive: false,
+                context_lines: 1,
+                max_results: 10,
+            },
         )
         .unwrap();
-        assert!(out.content.contains("a.txt"));
-        assert!(!out.content.contains("b.txt"));
-    }
-
-    #[test]
-    fn grep_count_mode() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "x x x").unwrap();
-        let out = execute_grep(&jail, "x", None, GrepOutputMode::Count, false, 0, 100).unwrap();
-        assert!(out.content.contains("a.txt:3"));
-    }
-
-    #[test]
-    fn grep_case_insensitive() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "Hello HELLO hello").unwrap();
-        let out = execute_grep(&jail, "hello", None, GrepOutputMode::Count, true, 0, 100).unwrap();
-        assert!(out.content.contains("a.txt:3"));
-    }
-
-    #[test]
-    fn grep_include_glob_filter() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.rs"), "fn main").unwrap();
-        fs::write(dir.path().join("a.txt"), "fn main").unwrap();
-        let out = execute_grep(
-            &jail,
-            "fn",
-            Some("*.rs"),
-            GrepOutputMode::FilesWithMatches,
-            false,
-            0,
-            100,
-        )
-        .unwrap();
-        assert!(out.content.contains("a.rs"));
-        assert!(!out.content.contains("a.txt"));
-    }
-
-    #[test]
-    fn grep_skips_binary() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("bin.dat"), [b'h', b'i', 0u8, b'x']).unwrap();
-        let out = execute_grep(
-            &jail,
-            "hi",
-            None,
-            GrepOutputMode::FilesWithMatches,
-            false,
-            0,
-            100,
-        )
-        .unwrap();
-        assert!(out.content.contains("no files contain"));
+        assert!(out.contains("n.md:1: before") && out.contains("n.md:3: after"));
+        assert!(!out.contains("root.md"));
     }
 
     #[test]
     fn grep_invalid_regex_error() {
         let (_dir, jail) = setup();
-        let err =
-            execute_grep(&jail, "([", None, GrepOutputMode::Content, false, 0, 100).unwrap_err();
+        let err = execute_grep(
+            &jail,
+            &GrepQuery {
+                path: ".",
+                pattern: "([",
+                glob_pattern: None,
+                case_insensitive: false,
+                context_lines: 0,
+                max_results: 10,
+            },
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("invalid regex"));
     }
 
     #[test]
-    fn list_dir_depth_and_sizes() {
+    fn list_dir_depth_hidden_and_noise() {
         let (dir, jail) = setup();
-        fs::create_dir_all(dir.path().join("src/inner")).unwrap();
-        fs::write(dir.path().join("src/main.rs"), "12345").unwrap();
-        fs::write(dir.path().join("src/inner/deep.rs"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("a/b/c")).unwrap();
+        fs::write(dir.path().join("a/b/c/f.txt"), "12345").unwrap();
+        fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
+        fs::write(dir.path().join(".hidden"), "").unwrap();
         let shallow = execute_list_dir(&jail, ".", 1, false).unwrap();
-        assert!(shallow.content.contains("src/"));
-        assert!(!shallow.content.contains("deep.rs"));
-        let deep = execute_list_dir(&jail, ".", 3, false).unwrap();
-        assert!(deep.content.contains("inner/deep.rs"));
-        assert!(deep.content.contains("main.rs (5 b)"));
+        assert!(shallow.contains("a/") && !shallow.contains("a/b/"));
+        let deep = execute_list_dir(&jail, ".", 4, false).unwrap();
+        assert!(deep.contains("a/b/c/f.txt (5 b)"));
+        assert!(!deep.contains("node_modules") && !deep.contains(".hidden"));
+        assert!(execute_list_dir(&jail, ".", 1, true)
+            .unwrap()
+            .contains(".hidden"));
     }
 
     #[test]
-    fn list_dir_skips_hidden_and_noise() {
-        let (dir, jail) = setup();
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
-        fs::create_dir_all(dir.path().join("node_modules")).unwrap();
-        fs::write(dir.path().join(".hidden"), "x").unwrap();
-        fs::write(dir.path().join("visible.txt"), "x").unwrap();
-        let out = execute_list_dir(&jail, ".", 2, false).unwrap();
-        assert!(!out.content.contains(".hidden"));
-        assert!(!out.content.contains(".git"));
-        assert!(!out.content.contains("node_modules"));
-        assert!(out.content.contains("visible.txt"));
-    }
-
-    #[test]
-    fn move_file() {
+    fn move_delete_mkdir() {
         let (dir, jail) = setup();
         fs::write(dir.path().join("a.txt"), "x").unwrap();
-        execute_move(&jail, "a.txt", "b.txt", false).unwrap();
-        assert!(!dir.path().join("a.txt").exists());
-        assert!(dir.path().join("b.txt").exists());
-    }
-
-    #[test]
-    fn move_to_existing_rejected() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "x").unwrap();
-        fs::write(dir.path().join("b.txt"), "y").unwrap();
-        assert!(execute_move(&jail, "a.txt", "b.txt", false).is_err());
-    }
-
-    #[test]
-    fn delete_file_and_dir() {
-        let (dir, jail) = setup();
-        fs::write(dir.path().join("a.txt"), "x").unwrap();
-        execute_delete(&jail, "a.txt", false, false).unwrap();
-        assert!(!dir.path().join("a.txt").exists());
-        fs::create_dir_all(dir.path().join("d/inner")).unwrap();
+        execute_move(&jail, "a.txt", "moved/b.txt", false).unwrap();
+        assert!(dir.path().join("moved/b.txt").exists());
+        fs::write(dir.path().join("c.txt"), "x").unwrap();
+        assert!(execute_move(&jail, "c.txt", "moved/b.txt", false).is_err());
+        execute_mkdir(&jail, "d/e").unwrap();
         assert!(execute_delete(&jail, "d", false, false).is_err());
         execute_delete(&jail, "d", true, false).unwrap();
         assert!(!dir.path().join("d").exists());
-    }
-
-    #[test]
-    fn delete_root_refused() {
-        let (_dir, jail) = setup();
-        let err = execute_delete(&jail, ".", true, false).unwrap_err();
-        assert!(err.to_string().contains("workspace root") || err.to_string().contains("escape"));
-    }
-
-    #[test]
-    fn mkdir_nested() {
-        let (dir, jail) = setup();
-        execute_mkdir(&jail, "a/b/c").unwrap();
-        assert!(dir.path().join("a/b/c").is_dir());
+        assert!(execute_delete(&jail, ".", true, false).is_err());
     }
 
     #[test]
     fn jail_escape_rejected_in_all_tools() {
         let (_dir, jail) = setup();
-        assert!(execute_read(&jail, "../x", 0, 0, false).is_err());
-        assert!(execute_write(&jail, "../x", "y", LineEnding::Lf, false).is_err());
+        assert!(execute_read(&jail, "../x", 1, 10, false).is_err());
+        assert!(execute_write(&jail, "../x", "y", false).is_err());
         assert!(execute_edit(&jail, "../x", "a", "b", false, false).is_err());
         assert!(execute_move(&jail, "../x", "y", false).is_err());
         assert!(execute_delete(&jail, "../x", false, false).is_err());
         assert!(execute_mkdir(&jail, "../x").is_err());
+        assert!(execute_glob(&jail, "..", "*").is_err());
     }
 
     #[test]
     fn sensitive_file_requires_confirmation() {
         let (dir, jail) = setup();
-        fs::write(dir.path().join(".env"), "S=1").unwrap();
-        assert!(execute_read(&jail, ".env", 0, 0, false).is_err());
-        assert!(execute_read(&jail, ".env", 0, 0, true).is_ok());
-        assert!(execute_write(&jail, ".env.local", "x", LineEnding::Lf, false).is_err());
+        fs::write(dir.path().join(".env"), "SECRET=1").unwrap();
+        assert!(execute_read(&jail, ".env", 1, 10, false).is_err());
+        assert!(execute_read(&jail, ".env", 1, 10, true).is_ok());
+        assert!(execute_write(&jail, ".env.local", "x", false).is_err());
+        assert!(execute_move(&jail, ".env", "plain.txt", false).is_err());
     }
 }

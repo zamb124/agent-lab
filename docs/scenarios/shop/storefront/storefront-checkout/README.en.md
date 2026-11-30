@@ -32,6 +32,8 @@ The customer confirms their phone number — no password or registration needed.
 
 ## Step 5. Order in the account
 
-Back on the storefront, the customer sees a pulsing dot on the Orders tab — that is where the order status lives in real time.
+**Result demonstration.** Back on the storefront, the customer sees a pulsing dot on the Orders tab — that is where the order status lives in real time.
+
+**Summary.** You now know the customer's full path: from choosing an item and address to the order number and status.
 
 ![Order in the account](storefront-checkout--05-orders-active.png)

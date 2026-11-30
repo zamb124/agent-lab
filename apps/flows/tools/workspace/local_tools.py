@@ -1,9 +1,13 @@
-"""Локальные инструменты клиентского моста (Linnex Desktop / CLI).
+"""Локальные инструменты клиента Linnex Agent (окно и IDE-агент).
 
 Сервер никогда не исполняет их сам: каждый тул паркует ReAct-волну через
-``FlowInterrupt`` с телом ``ClientToolsInterrupt``, а клиентский мост исполняет
+``FlowInterrupt`` с телом ``ClientToolsInterrupt``, а клиент исполняет
 вызов на машине пользователя и возвращает батч результатов сообщением
 ``application/vnd.platform.client-tool-results+json``.
+
+Имя, модель аргументов и ``confirmation_floor`` каждого тула — единственный источник
+каталога: ``scripts.build.wire_types`` генерирует из них типы и таблицу подтверждений
+клиента (``desktop/crates/linnex-core/src/contract.gen.rs``).
 
 Одна параллельная волна ``local_*`` вызовов собирается раннером в один батч-прерывание,
 поэтому смешанные волны (корпоративные + локальные тулы) не теряют результаты.
@@ -529,6 +533,7 @@ async def local_delete(
     description="Создаёт директорию (включая родителей) на компьютере пользователя в рабочей папке.",
     tags=[WORKSPACE_TAG],
     parameters_model=LocalMkdirArgs,
+    confirmation_floor="preview",
 )
 async def local_mkdir(
     path: str,

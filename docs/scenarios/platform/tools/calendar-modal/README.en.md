@@ -12,10 +12,22 @@ Click your name at the top right, then «Calendar»: the window opens over your 
 
 ![From the user menu open «Calendar»](calendar-modal--01-calendar-open.png)
 
-## Step 2. Consult and close
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](calendar-modal--02-starting-screen.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](calendar-modal--03-main-controls.png)
+
+## Step 4. Consult and close
 
 **Result demonstration.** The calendar is shared with company mail: events from emails and appointments appear here. When done, close the window and get back to where you were.
 
 **Summary.** Agenda always one click away, no extra windows.
 
-![Consult and close](calendar-modal--02-calendar-view.png)
+![Consult and close](calendar-modal--04-calendar-view.png)

@@ -77,6 +77,7 @@ async def test_flows_manage_mcp_servers(
             "On the Flows home page, the company connections block includes MCP to manage "
             "servers and the tools catalog."
         ),
+        focus=page.locator("flows-home-page"),
     )
 
     modal = await flows_open_mcp_servers_modal(page)
@@ -93,6 +94,7 @@ async def test_flows_manage_mcp_servers(
             "The modal shows connected company servers and a catalog tab. Here you add "
             "HTTP/SSE servers and install ready-made entries."
         ),
+        focus=None,
     )
 
     await flows_click_platform_button(modal, "Catalog", "Каталог")
@@ -116,9 +118,7 @@ async def test_flows_manage_mcp_servers(
     await expect(catalog_card).to_be_visible(timeout=30_000)
     await flows_click_platform_button(catalog_card, "Install", "Установить")
     await expect(
-        catalog_card.locator(".mcp-chip").filter(
-            has_text=re.compile(r"Installed|Установлен")
-        ).first
+        catalog_card.locator(".mcp-chip").filter(has_text=re.compile(r"Installed|Установлен")).first
     ).to_be_visible(timeout=30_000)
     # Общий search filter модалки иначе оставляет Installed-вкладку пустой.
     await search.evaluate(
@@ -165,6 +165,7 @@ async def test_flows_manage_mcp_servers(
             "Find the server in the catalog and click Install. After sync, tools appear "
             "in the connected servers list."
         ),
+        focus=modal.get_by_text(server_id, exact=True),
     )
 
     await expect(modal.get_by_text(server_id, exact=True)).to_be_visible(timeout=30_000)
@@ -185,6 +186,7 @@ async def test_flows_manage_mcp_servers(
             "**Summary.** You can now open MCP management, install a server from the "
             "catalog, and prepare it for use."
         ),
+        focus=None,
     )
 
 
@@ -218,9 +220,9 @@ async def test_flows_connect_oauth_integrations(
     page = ui_page_system
     await page.goto(f"{flows_ui.origin}/flows/", wait_until="domcontentloaded")
     await expect(page.locator("flows-home-page")).to_be_visible(timeout=30_000)
-    connect_card = page.locator(".connect-card").filter(
-        has_text=re.compile(r"Integrations|Интеграции")
-    ).first
+    connect_card = (
+        page.locator(".connect-card").filter(has_text=re.compile(r"Integrations|Интеграции")).first
+    )
     await expect(connect_card).to_be_visible(timeout=30_000)
     await scenario.step(
         "Найдите блок интеграций на главной",
@@ -235,6 +237,7 @@ async def test_flows_connect_oauth_integrations(
             "On the Flows home page, the connections section has an Integrations card. "
             "It leads to company OAuth credentials."
         ),
+        focus=connect_card,
     )
 
     modal = await flows_open_integrations_modal_from_home(page, flows_ui)
@@ -253,6 +256,7 @@ async def test_flows_connect_oauth_integrations(
             "A modal opens with search and a table: provider, service, status, and actions. "
             "You can see which accounts are already connected."
         ),
+        focus=modal.locator("table.int-table th").first,
     )
 
     empty_or_rows = modal.locator("table.int-table tbody tr").first
@@ -261,7 +265,9 @@ async def test_flows_connect_oauth_integrations(
     await expect(headers.filter(has_text=re.compile(r"Provider|Провайдер"))).to_be_visible(
         timeout=15_000
     )
-    await expect(headers.filter(has_text=re.compile(r"Service|Сервис"))).to_be_visible(timeout=15_000)
+    await expect(headers.filter(has_text=re.compile(r"Service|Сервис"))).to_be_visible(
+        timeout=15_000
+    )
     await scenario.step(
         "Проверьте колонки таблицы подключений",
         page,
@@ -275,6 +281,7 @@ async def test_flows_connect_oauth_integrations(
             "Confirm the table has provider, service, and status columns. "
             "They show which external account is connected and its state."
         ),
+        focus=headers.filter(has_text=re.compile(r"Service|Сервис")),
     )
 
     search_field = modal.locator("platform-modal-search-field").first
@@ -297,4 +304,5 @@ async def test_flows_connect_oauth_integrations(
             "**Summary.** You now know where to open company integrations and how to check "
             "connected service status."
         ),
+        focus=None,
     )

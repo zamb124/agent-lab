@@ -33,7 +33,7 @@
  *   this.setLocale(locale)                              — I18N_LOCALE_REQUESTED
  *   this.setTheme(name)                                 — THEME_SET_REQUESTED
  *   this.switchCompany(company_id)                      — AUTH_COMPANY_SWITCH_REQUESTED
- *   this.startOAuth(provider, { returnPath?, plan? })   — auth/oauth/start_requested
+ *   this.startOAuth(provider, { returnPath? })   — auth/oauth/start_requested
  */
 
 import { LitElement } from 'lit';
@@ -521,9 +521,9 @@ export class PlatformElement extends LitElement {
     /**
      * Старт OAuth: редирект на провайдера. Тело события совпадает с auth-modal.
      * @param {string} provider — yandex | google | github | apple
-     * @param {{ returnPath?: string, plan?: string } | undefined} options
+     * @param {{ returnPath?: string } | undefined} options
      */
-    startOAuth(provider: string, options?: { returnPath?: string | undefined; plan?: string | undefined }): void {
+    startOAuth(provider: string, options?: { returnPath?: string | undefined }): void {
         if (typeof provider !== 'string' || provider.length === 0) {
             throw new Error('PlatformElement.startOAuth: provider required (non-empty string)');
         }
@@ -535,14 +535,9 @@ export class PlatformElement extends LitElement {
         if (typeof opts.returnPath === 'string' && opts.returnPath.length > 0) {
             return_path = opts.returnPath;
         }
-        let plan = null;
-        if (typeof opts.plan === 'string' && opts.plan.length > 0) {
-            plan = opts.plan;
-        }
         this.dispatch(CoreAuthEvents.OAUTH_START_REQUESTED, {
             provider,
             return_path,
-            plan,
         });
     }
 

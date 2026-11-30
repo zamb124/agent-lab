@@ -1,44 +1,44 @@
-/** Проводной контракт client-tool-results на стороне клиента (мост desktop). */
+/** Проводной контракт клиента Linnex Agent: результаты локальных инструментов и метаданные хода. */
 
 import { describe, expect, it } from 'vitest';
-import {
-    buildClientToolResultsMessage,
-} from '@platform/lib/a2a/a2a-codec.js';
-import { CLIENT_TOOL_RESULTS_MEDIA_TYPE } from '@platform/lib/a2a/constants.js';
+import { buildClientToolResultsMessage, buildSendMessageBody, buildUserMessage } from '@platform/lib/a2a/a2a-codec.js';
+import { CLIENT_TOOL_RESULTS_MEDIA_TYPE, type ClientToolResultsMessage } from '@platform/lib/a2a/contract.gen.js';
+
+function resultsPayload(message: ReturnType<typeof buildClientToolResultsMessage>): ClientToolResultsMessage {
+    const part = message.parts[0];
+    if (part === undefined || !('data' in part)) throw new Error('data part expected');
+    return part.data as ClientToolResultsMessage;
+}
 
 describe('buildClientToolResultsMessage', () => {
-    it('builds single data part with batch results', () => {
+    it('builds single data part with typed outcomes', () => {
         const message = buildClientToolResultsMessage({
             contextId: 'ctx-1',
             taskId: 'task-1',
             results: [
-                { tool_call_id: 'c1', content: 'out-1' },
-                { tool_call_id: 'c2', content: 'err', is_error: true },
+                { tool_call_id: 'c1', outcome: 'ok', output: 'out-1' },
+                { tool_call_id: 'c2', outcome: 'error', output: 'boom' },
+                { tool_call_id: 'c3', outcome: 'rejected' },
             ],
         });
         expect(message.role).toBe('ROLE_USER');
         expect(message.contextId).toBe('ctx-1');
         expect(message.taskId).toBe('task-1');
         expect(message.parts).toHaveLength(1);
-        const part = message.parts[0] as { data?: { results?: unknown[] }; mediaType?: string };
-        expect(part.mediaType).toBe(CLIENT_TOOL_RESULTS_MEDIA_TYPE);
-        expect(part.data?.results).toHaveLength(2);
-        const results = part.data?.results as { tool_call_id: string; is_error: boolean }[];
-        expect(results[0]!.tool_call_id).toBe('c1');
-        expect(results[0]!.is_error).toBe(false);
-        expect(results[1]!.is_error).toBe(true);
+        expect(message.parts[0]?.mediaType).toBe(CLIENT_TOOL_RESULTS_MEDIA_TYPE);
+        expect(resultsPayload(message).results.map((item) => item.outcome)).toEqual(['ok', 'error', 'rejected']);
     });
 
-    it('carries file refs in results', () => {
+    it('carries file refs of ok results', () => {
         const message = buildClientToolResultsMessage({
             results: [{
                 tool_call_id: 'c1',
-                content: 'uploaded',
-                files: [{ file_id: 'f-1', original_name: 'doc.pdf', content_type: 'application/pdf' }],
+                outcome: 'ok',
+                output: 'uploaded',
+                files: [{ file_id: 'f-1', original_name: 'doc.pdf', content_type: 'application/pdf', file_size: 3 }],
             }],
         });
-        const part = message.parts[0] as { data: { results: { files: { file_id: string }[] }[] } };
-        expect(part.data.results[0]!.files[0]!.file_id).toBe('f-1');
+        expect(resultsPayload(message).results[0]?.files?.[0]?.file_id).toBe('f-1');
     });
 
     it('rejects empty results', () => {
@@ -48,34 +48,44 @@ describe('buildClientToolResultsMessage', () => {
     it('rejects duplicate tool_call_id', () => {
         expect(() => buildClientToolResultsMessage({
             results: [
-                { tool_call_id: 'c1', content: 'a' },
-                { tool_call_id: 'c1', content: 'b' },
+                { tool_call_id: 'c1', outcome: 'ok', output: 'a' },
+                { tool_call_id: 'c1', outcome: 'ok', output: 'b' },
             ],
         })).toThrow(/duplicate/);
     });
 
     it('rejects missing tool_call_id', () => {
         expect(() => buildClientToolResultsMessage({
-            results: [{ tool_call_id: '', content: 'a' }],
+            results: [{ tool_call_id: '', outcome: 'cancelled' }],
         })).toThrow(/tool_call_id/);
     });
 
-    it('rejects non-string content', () => {
-        expect(() => buildClientToolResultsMessage({
-            results: [{ tool_call_id: 'c1', content: 42 as unknown as string }],
-        })).toThrow(/content/);
-    });
-
-    it('omits contextId/taskId when empty', () => {
-        const message = buildClientToolResultsMessage({ results: [{ tool_call_id: 'c', content: 'x' }] });
+    it('omits contextId/taskId when empty and never emits a text part', () => {
+        const message = buildClientToolResultsMessage({ results: [{ tool_call_id: 'c', outcome: 'ok', output: 'x' }] });
         expect(message.contextId).toBeUndefined();
         expect(message.taskId).toBeUndefined();
+        for (const part of message.parts) expect('text' in part).toBe(false);
+    });
+});
+
+describe('buildSendMessageBody turn metadata', () => {
+    it('puts llm_selection and device_name into params.metadata', () => {
+        const body = buildSendMessageBody(buildUserMessage({ text: 'hi' }), {
+            llmSelection: { provider: 'openai', model: 'gpt-x' },
+            deviceName: 'Linnex Agent · macos · box',
+        });
+        expect(body.params.metadata).toEqual({
+            llm_selection: { provider: 'openai', model: 'gpt-x' },
+            device_name: 'Linnex Agent · macos · box',
+        });
     });
 
-    it('no text part is ever emitted', () => {
-        const message = buildClientToolResultsMessage({ results: [{ tool_call_id: 'c', content: 'x' }] });
-        for (const part of message.parts) {
-            expect('text' in part).toBe(false);
-        }
+    it('omits metadata without selection and executor', () => {
+        const body = buildSendMessageBody(buildUserMessage({ text: 'hi' }));
+        expect(body.params.metadata).toBeUndefined();
+    });
+
+    it('rejects blank device_name', () => {
+        expect(() => buildSendMessageBody(buildUserMessage({ text: 'hi' }), { deviceName: ' ' })).toThrow(/device_name/);
     });
 });

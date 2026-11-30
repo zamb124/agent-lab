@@ -146,37 +146,6 @@ async def get_robots_txt() -> PlainTextResponse:
     )
 
 
-@public_router.get("/install.sh")
-async def get_install_sh() -> Response:
-    """Установщик Linnex Agent одной строкой: `curl -fsSL https://linnex.io/install.sh | sh`.
-
-    Браузерные скачивания macOS помечает quarantine — Gatekeeper блокирует
-    ненотаризованный бинарь; curl quarantine не ставит, это канонический путь
-    установки CLI-инструментов (rustup, deno, uv устроены так же).
-    """
-    return _serve_installer("install.sh")
-
-
-@public_router.get("/install.ps1")
-async def get_install_ps1() -> Response:
-    """Windows-установщик Linnex Agent: `irm https://linnex.io/install.ps1 | iex`.
-
-    Браузер ставит Mark-of-the-Web и SmartScreen пугает пользователя любым
-    бинарём без EV-подписи; Invoke-RestMethod MOTW не ставит — канонический
-    путь scoop/chocolatey. Бинарь тот же, байт в байт.
-    """
-    return _serve_installer("install.ps1")
-
-
-def _serve_installer(name: str) -> Response:
-    # В образе Dockerfile копирует scripts/ в /app/scripts/; в репозитории —
-    # тот же scripts/ от корня. parents[3] — корень репо от apps/frontend/api/.
-    path = Path(f"/app/scripts/{name}")
-    if not path.exists():
-        path = Path(__file__).resolve().parents[3] / "scripts" / name
-    return Response(content=path.read_bytes(), media_type="text/plain; charset=utf-8")
-
-
 @public_router.get("/sitemap.xml")
 @public_router.get("/frontend/sitemap.xml")
 async def get_sitemap_xml() -> Response:

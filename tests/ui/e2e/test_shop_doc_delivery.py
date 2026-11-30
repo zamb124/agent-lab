@@ -91,6 +91,7 @@ async def test_delivery_zone_map(
     await scenario.step(
         "Зона доставки в настройках",
         page,
+        focus=wrap,
         screenshot_name="settings-zone-map",
         label_en="Delivery zone in settings",
         details=(
@@ -115,6 +116,7 @@ async def test_delivery_zone_map(
     await scenario.step(
         "Редактор зоны",
         page,
+        focus=editor,
         screenshot_name="zone-editor",
         label_en="Zone editor",
         details=(
@@ -156,6 +158,7 @@ async def test_delivery_zone_map(
     await scenario.step(
         "Выбор точки на карте",
         page,
+        focus=asheet,
         screenshot_name="storefront-map-pick",
         label_en="Picking the point on the map",
         details=(
@@ -179,15 +182,21 @@ async def test_delivery_zone_map(
     await scenario.step(
         "Адрес проверен по зоне",
         page,
+        focus=None,
         screenshot_name="storefront-zone-ok",
         label_en="Address checked against the zone",
         details=(
-            "Витрина проверила точку по полигону — зелёная отметка "
-            "«Доставим» означает: заказ можно оформить и привезти."
+            "**Демонстрация результата.** Витрина проверила точку по "
+            "полигону — зелёная отметка «Доставим» означает: заказ можно "
+            "оформить и привезти.\n\n"
+            "**Итог.** Теперь вы умеете открыть редактор зоны и проверить "
+            "адрес покупателя на карте."
         ),
         details_en=(
-            "The storefront checked the point against the polygon — "
+            "**Result demonstration.** The storefront checked the point against the polygon — "
             "the green Deliver badge means the order can be placed "
-            "and delivered."
+            "and delivered.\n\n"
+            "**Summary.** You can now open the zone editor and verify a "
+            "customer address on the map."
         ),
     )

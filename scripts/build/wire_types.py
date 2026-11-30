@@ -1,16 +1,22 @@
 """
-Генерирует TypeScript wire-типы из OpenAPI `components.schemas` сервисов.
+Генерирует wire-типы из Pydantic-моделей платформы.
 
-Для каждого сервиса:
-1. Поднимает FastAPI app в отдельном процессе и читает `app.openapi()`
+Сервисы (по умолчанию):
+1. Поднимает FastAPI app в отдельном процессе и читает схемы wire-моделей
    (изоляция как в `scripts/docs/extract_openapi.py` — сервисы при импорте
    настраивают logging и хуки).
 2. Эмитит `core/frontend/static/lib/events/wire/<svc>.gen.ts` —
    интерфейсы/алиасы моделей, которые UI получает по REST-зеркалу команд.
 
-Файлы `.gen.ts` — сгенерированные, руками не правятся. Запуск:
-`uv run python -m scripts.build.wire_types [--service rag]`.
+Клиентский контракт Linnex Agent (`--client`): те же схемы → Rust
+(`desktop/crates/linnex-core/src/contract.gen.rs`: типы провода, аргументы `local_*`,
+таблица подтверждений) и TS (`core/frontend/static/lib/a2a/contract.gen.ts`).
+`--client --check` сверяет файлы на диске с моделями и падает на расхождении.
+
+Файлы `.gen.*` — сгенерированные, руками не правятся. Запуск:
+`uv run python -m scripts.build.wire_types [--service rag] [--client [--check]]`.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,6 +35,49 @@ logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = REPO_ROOT / "core" / "frontend" / "static" / "lib" / "events" / "wire"
+CLIENT_RUST_PATH = REPO_ROOT / "desktop" / "crates" / "linnex-core" / "src" / "contract.gen.rs"
+CLIENT_TS_PATH = REPO_ROOT / "core" / "frontend" / "static" / "lib" / "a2a" / "contract.gen.ts"
+
+# Модели, которыми платформа и клиент Linnex Agent обмениваются по проводу.
+CLIENT_CONTRACT_MODELS: tuple[tuple[str, str], ...] = (
+    ("core.a2a.client_tools", "ClientToolCallSpec"),
+    ("core.a2a.client_tools", "ClientToolResultsMessage"),
+    ("core.ai.requirements", "LLMSelection"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolPendingItem"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolClaimPayload"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolClaimResponse"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolReleasePayload"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolReleaseResponse"),
+    ("apps.frontend.realtime.desktop_auth_operations", "DesktopAuthExchanged"),
+)
+# Ответ pending-списка — `ListResponse[ClientToolPendingItem]`.
+CLIENT_CONTRACT_LIST_ITEMS: tuple[tuple[str, str], ...] = (
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolPendingItem"),
+)
+# Подмножество для браузера: `<platform-flow-ui>` исполняет client-tools и выбирает модель.
+CLIENT_CONTRACT_TS_NAMES: frozenset[str] = frozenset(
+    {
+        "ClientToolCallSpec",
+        "ClientToolOutcome",
+        "ClientToolResultItem",
+        "ClientToolResultsMessage",
+        "DesktopAuthExchanged",
+        "FileCapabilities",
+        "FileDocumentCapability",
+        "FileRef",
+        "JsonValue",
+        "LLMSelection",
+    }
+)
+LOCAL_TOOLS_MODULE = "apps.flows.tools.workspace.local_tools"
+CONFIRMATION_FLOOR_MODULE = "apps.flows.src.models.tool_contracts"
+# Строковые константы провода: (модуль, имя).
+CLIENT_CONTRACT_CONSTANTS: tuple[tuple[str, str], ...] = (
+    ("core.a2a.client_tools", "CLIENT_TOOL_RESULTS_MEDIA_TYPE"),
+    ("core.files.types", "UNKNOWN_MIME_TYPE"),
+)
+# Реестр типов файлов: основной MIME по расширению для загрузки клиентом.
+FILE_TYPES_MODULE = "core.files.types"
 
 # Сервисы с UI-потребителями wire-моделей: (имя, import_path приложения)
 SERVICES: dict[str, str] = {
@@ -105,7 +154,11 @@ def _iter_wire_models(
 
     module = importlib.import_module(f"apps.{service}.realtime.command_router")
     catalog = next(
-        (v for name, v in vars(module).items() if name.endswith("_OPERATIONS") and isinstance(v, dict)),
+        (
+            v
+            for name, v in vars(module).items()
+            if name.endswith("_OPERATIONS") and isinstance(v, dict)
+        ),
         None,
     )
     if catalog is None:
@@ -165,9 +218,7 @@ def _schema_json(
     skipped: list[str] = []
     for model in models:
         try:
-            schema = TypeAdapter(model).json_schema(
-                ref_template="#/components/schemas/{model}"
-            )
+            schema = TypeAdapter(model).json_schema(ref_template="#/components/schemas/{model}")
         except Exception as exc:  # noqa: BLE001 — пропускаем не-генерируемые типы
             skipped.append(f"{model!r}: {exc.__class__.__name__}")
             continue
@@ -180,7 +231,12 @@ def _schema_json(
         if name is None and isinstance(title, str):
             schemas.setdefault(title, schema)
     if skipped:
-        logger.warning("wire: %s — пропущено %d не-генерируемых моделей: %s", service, len(skipped), "; ".join(skipped[:5]))
+        logger.warning(
+            "wire: %s — пропущено %d не-генерируемых моделей: %s",
+            service,
+            len(skipped),
+            "; ".join(skipped[:5]),
+        )
     if not schemas:
         raise RuntimeError(f"{service}: wire-схемы не собраны")
 
@@ -196,9 +252,7 @@ def _schema_json(
     command_entries: list[tuple[str, str, str]] = []
     for command_type, payload_model, ret in commands:
         payload_name = (
-            _model_ident(payload_model)
-            if payload_model is not None
-            else "Record<string, never>"
+            _model_ident(payload_model) if payload_model is not None else "Record<string, never>"
         )
         result_name = "null"
         if ret is not None:
@@ -221,8 +275,7 @@ def _schema_json(
         command_entries.append((command_type, payload_name, result_name))
 
     event_entries = [
-        (event_type, _model_ident(payload_model))
-        for event_type, payload_model in events
+        (event_type, _model_ident(payload_model)) for event_type, payload_model in events
     ]
     return schemas, command_entries, event_entries
 
@@ -301,11 +354,17 @@ def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
         members = []
         for prop_name, prop_schema in props.items():
             opt = "" if prop_name in required else "?"
-            prop_doc = _doc(prop_schema.get("description") if isinstance(prop_schema, dict) else None, None, "    ")
+            prop_doc = _doc(
+                prop_schema.get("description") if isinstance(prop_schema, dict) else None,
+                None,
+                "    ",
+            )
             prop_type = _ts_type(prop_schema, seen)
             if opt and "undefined" not in prop_type:
                 prop_type = f"{prop_type} | undefined"
-            members.append(f"{prop_doc}    {json.dumps(prop_name, ensure_ascii=False)}{opt}: {prop_type};")
+            members.append(
+                f"{prop_doc}    {json.dumps(prop_name, ensure_ascii=False)}{opt}: {prop_type};"
+            )
         if isinstance(addl, dict):
             members.append(f"    [key: string]: {_ts_type(addl, seen)};")
         else:
@@ -411,11 +470,465 @@ def _run_dump(
         dump_path.unlink(missing_ok=True)
 
 
+_CLIENT_HEADER_TS = """/**
+ * AUTO-GENERATED by `uv run python -m scripts.build.wire_types --client` — не редактировать.
+ *
+ * Клиентский A2A-контракт платформы: результаты локальных инструментов и выбор модели.
+ */
+
+"""
+
+_CLIENT_HEADER_RUST = """//! AUTO-GENERATED by `uv run python -m scripts.build.wire_types --client` — не редактировать.
+//!
+//! Клиентский контракт Linnex Agent: Pydantic-модели платформы, аргументы `local_*`
+//! и их `confirmation_floor` (`apps/flows/tools/workspace/local_tools.py`).
+
+use serde::{Deserialize, Serialize};
+"""
+
+_RUST_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "abstract",
+        "as",
+        "async",
+        "await",
+        "become",
+        "box",
+        "break",
+        "const",
+        "continue",
+        "crate",
+        "do",
+        "dyn",
+        "else",
+        "enum",
+        "extern",
+        "false",
+        "final",
+        "fn",
+        "for",
+        "if",
+        "impl",
+        "in",
+        "let",
+        "loop",
+        "macro",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "override",
+        "priv",
+        "pub",
+        "ref",
+        "return",
+        "self",
+        "static",
+        "struct",
+        "super",
+        "trait",
+        "true",
+        "try",
+        "type",
+        "typeof",
+        "unsafe",
+        "unsized",
+        "use",
+        "virtual",
+        "where",
+        "while",
+        "yield",
+    }
+)
+
+
+def _contract_ident(name: str) -> str:
+    """Имя типа контракта: `ListResponse[Item]` → `ItemList`, иначе безопасный идентификатор."""
+    match = re.fullmatch(r"ListResponse\[(\w+)\]", name)
+    if match is not None:
+        return f"{match.group(1)}List"
+    return _safe_ident(name)
+
+
+def _pascal(snake: str) -> str:
+    return "".join(part[:1].upper() + part[1:] for part in snake.split("_") if part)
+
+
+def _client_contract_json() -> dict[str, Any]:
+    """Схемы клиентского контракта и каталог `local_*` (исполняется в отдельном процессе)."""
+    import typing
+
+    from pydantic import TypeAdapter
+
+    schemas: dict[str, Any] = {}
+
+    def add(model: Any) -> str:
+        schema = TypeAdapter(model).json_schema(ref_template="#/$defs/{model}")
+        for nested_name, nested in schema.pop("$defs", {}).items():
+            schemas.setdefault(nested_name, nested)
+        title = schema["title"]
+        schemas.setdefault(title, schema)
+        return title
+
+    for module_path, name in CLIENT_CONTRACT_MODELS:
+        add(getattr(importlib.import_module(module_path), name))
+    pagination = importlib.import_module("core.pagination")
+    for module_path, name in CLIENT_CONTRACT_LIST_ITEMS:
+        add(pagination.ListResponse[getattr(importlib.import_module(module_path), name)])
+
+    local_tools_module = importlib.import_module(LOCAL_TOOLS_MODULE)
+    workspace_tag = local_tools_module.WORKSPACE_TAG
+    tools: list[dict[str, str]] = []
+    for value in vars(local_tools_module).values():
+        tags = getattr(value, "tags", None)
+        if not isinstance(tags, list) or workspace_tag not in tags:
+            continue
+        tools.append(
+            {
+                "name": value.name,
+                "confirmation_floor": value.confirmation_floor,
+                "args": add(value.parameters_model),
+            }
+        )
+    if not tools:
+        raise RuntimeError(f"{LOCAL_TOOLS_MODULE}: инструменты тега {workspace_tag!r} не найдены")
+    tools.sort(key=lambda tool: tool["name"])
+    floors = list(
+        typing.get_args(importlib.import_module(CONFIRMATION_FLOOR_MODULE).ConfirmationFloor)
+    )
+    for tool in tools:
+        if tool["confirmation_floor"] not in floors:
+            raise RuntimeError(
+                f"{tool['name']}: неизвестный confirmation_floor {tool['confirmation_floor']!r}"
+            )
+    constants: dict[str, str] = {}
+    for module_path, name in CLIENT_CONTRACT_CONSTANTS:
+        value = getattr(importlib.import_module(module_path), name)
+        if not isinstance(value, str):
+            raise RuntimeError(f"{module_path}.{name}: константа контракта должна быть строкой")
+        constants[name] = value
+    file_types_module = importlib.import_module(FILE_TYPES_MODULE)
+    extensions = sorted({entry.extension for entry in file_types_module.FILE_TYPE_REGISTRY})
+    file_types = [[extension, file_types_module.ext_to_mime(extension)] for extension in extensions]
+    return {
+        "schemas": schemas,
+        "local_tools": tools,
+        "floors": floors,
+        "constants": constants,
+        "file_types": file_types,
+    }
+
+
+def _rust_doc(text: str | None, indent: str) -> list[str]:
+    if not text:
+        return []
+    return [f"{indent}/// {line.rstrip()}".rstrip() for line in str(text).splitlines()]
+
+
+def _rust_string(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+class _RustContract:
+    """Rust-проекция схем: структуры serde, строковые enum и каталог `local_*`."""
+
+    def __init__(self, schemas: dict[str, Any], strict: set[str]) -> None:
+        self._schemas: dict[str, Any] = schemas
+        self._strict: set[str] = strict
+        self._default_fns: list[str] = []
+
+    def _is_json_value(self, name: str) -> bool:
+        return self._schemas[name] == {}
+
+    def _has_default_derive(self, name: str) -> bool:
+        schema = self._schemas[name]
+        required = schema.get("required") or []
+        return "properties" in schema and not required
+
+    def type_ref(self, schema: Any) -> str:
+        if schema is True or schema == {}:
+            return "serde_json::Value"
+        if "$ref" in schema:
+            name = schema["$ref"].rsplit("/", 1)[-1]
+            if self._is_json_value(name):
+                return "serde_json::Value"
+            return _contract_ident(name)
+        if "anyOf" in schema:
+            parts = [part for part in schema["anyOf"] if part.get("type") != "null"]
+            if len(parts) != 1:
+                raise RuntimeError(f"Rust-контракт: union не поддерживается: {schema}")
+            inner = self.type_ref(parts[0])
+            return f"Option<{inner}>" if len(parts) != len(schema["anyOf"]) else inner
+        kind = schema.get("type")
+        if kind == "string":
+            return "String"
+        if kind == "integer":
+            return "u64" if schema.get("minimum", -1) >= 0 else "i64"
+        if kind == "number":
+            return "f64"
+        if kind == "boolean":
+            return "bool"
+        if kind == "array":
+            return f"Vec<{self.type_ref(schema['items'])}>"
+        if kind == "object" and "properties" not in schema:
+            return "serde_json::Map<String, serde_json::Value>"
+        raise RuntimeError(f"Rust-контракт: тип не поддерживается: {schema}")
+
+    def _default_attr(self, owner: str, field: str, schema: dict[str, Any], rust_type: str) -> str:
+        if rust_type.startswith("Option<"):
+            return '#[serde(default, skip_serializing_if = "Option::is_none")]'
+        if rust_type.startswith(("Vec<", "serde_json::Map<")):
+            return "#[serde(default)]"
+        if "default" in schema:
+            default = schema["default"]
+            if default in ("", False):
+                return "#[serde(default)]"
+            fn_name = f"default_{_snake(owner)}_{field}"
+            if rust_type == "String":
+                literal = f"{_rust_string(default)}.to_string()"
+            elif isinstance(default, bool):
+                literal = "true" if default else "false"
+            elif isinstance(default, (int, float)):
+                literal = repr(default)
+            else:
+                raise RuntimeError(
+                    f"Rust-контракт: default не поддерживается: {owner}.{field}={default!r}"
+                )
+            self._default_fns.append(f"fn {fn_name}() -> {rust_type} {{\n    {literal}\n}}\n")
+            return f'#[serde(default = "{fn_name}")]'
+        if "$ref" in schema and self._has_default_derive(schema["$ref"].rsplit("/", 1)[-1]):
+            return "#[serde(default)]"
+        raise RuntimeError(f"Rust-контракт: необязательное поле без default: {owner}.{field}")
+
+    def struct(self, name: str, schema: dict[str, Any]) -> str:
+        ident = _contract_ident(name)
+        properties: dict[str, Any] = schema.get("properties") or {}
+        required = set(schema.get("required") or [])
+        derives = ["Debug", "Clone", "PartialEq", "Serialize", "Deserialize"]
+        if not required:
+            derives.append("Default")
+        lines = _rust_doc(schema.get("description"), "")
+        lines.append(f"#[derive({', '.join(derives)})]")
+        if name in self._strict:
+            lines.append("#[serde(deny_unknown_fields)]")
+        lines.append(f"pub struct {ident} {{")
+        for prop, prop_schema in properties.items():
+            rust_type = self.type_ref(prop_schema)
+            lines.extend(_rust_doc(prop_schema.get("description"), "    "))
+            if prop not in required:
+                lines.append("    " + self._default_attr(ident, prop, prop_schema, rust_type))
+            field = f"r#{prop}" if prop in _RUST_KEYWORDS else prop
+            if not re.fullmatch(r"[a-z_][a-z0-9_]*", prop):
+                raise RuntimeError(f"Rust-контракт: имя поля не snake_case: {name}.{prop}")
+            lines.append(f"    pub {field}: {rust_type},")
+        lines.append("}")
+        return "\n".join(lines) + "\n"
+
+    def enum(self, name: str, schema: dict[str, Any]) -> str:
+        ident = _contract_ident(name)
+        lines = _rust_doc(schema.get("description"), "")
+        lines.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]")
+        lines.append(f"pub enum {ident} {{")
+        for value in schema["enum"]:
+            lines.append(f"    #[serde(rename = {_rust_string(value)})]")
+            lines.append(f"    {_pascal(value)},")
+        lines.append("}")
+        return "\n".join(lines) + "\n"
+
+    def default_fns(self) -> list[str]:
+        return self._default_fns
+
+
+def _snake(ident: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", ident).lower()
+
+
+def emit_rust_contract(dump: dict[str, Any]) -> str:
+    schemas: dict[str, Any] = dump["schemas"]
+    tools: list[dict[str, str]] = dump["local_tools"]
+    floors: list[str] = dump["floors"]
+    strict = {tool["args"] for tool in tools}
+    contract = _RustContract(schemas, strict)
+    chunks = [_CLIENT_HEADER_RUST]
+    for name, value in sorted(dump["constants"].items()):
+        chunks.append(f"pub const {name}: &str = {_rust_string(value)};\n")
+    for name in sorted(schemas, key=_contract_ident):
+        schema = schemas[name]
+        if schema == {}:
+            continue
+        if "enum" in schema:
+            chunks.append(contract.enum(name, schema))
+        else:
+            chunks.append(contract.struct(name, schema))
+
+    floor_lines = [
+        "/// Уровень подтверждения локального инструмента (`ConfirmationFloor`).",
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]",
+        "pub enum ConfirmationFloor {",
+    ]
+    for floor in floors:
+        floor_lines.append(f"    #[serde(rename = {_rust_string(floor)})]")
+        floor_lines.append(f"    {_pascal(floor)},")
+    floor_lines.append("}")
+    chunks.append("\n".join(floor_lines) + "\n")
+
+    variants = [
+        (
+            tool["name"],
+            _pascal(tool["name"]),
+            _contract_ident(tool["args"]),
+            _pascal(tool["confirmation_floor"]),
+        )
+        for tool in tools
+    ]
+    enum_lines = [
+        "/// Вызов локального инструмента с типизированными аргументами.",
+        "#[derive(Debug, Clone, PartialEq)]",
+        "pub enum LocalToolArgs {",
+    ]
+    enum_lines.extend(f"    {variant}({args})," for _, variant, args, _ in variants)
+    enum_lines.append("}")
+    chunks.append("\n".join(enum_lines) + "\n")
+
+    impl_lines = [
+        "impl LocalToolArgs {",
+        "    /// Аргументы вызова по имени инструмента: неизвестное имя и лишние поля — ошибка.",
+        "    pub fn parse(",
+        "        name: &str,",
+        "        arguments: &serde_json::Map<String, serde_json::Value>,",
+        "    ) -> Result<Self, String> {",
+        "        let value = serde_json::Value::Object(arguments.clone());",
+        "        let parsed = match name {",
+    ]
+    impl_lines.extend(
+        f"            {_rust_string(tool_name)} => serde_json::from_value(value).map(Self::{variant}),"
+        for tool_name, variant, _, _ in variants
+    )
+    impl_lines.extend(
+        [
+            '            other => return Err(format!("unknown local tool: {other}")),',
+            "        };",
+            '        parsed.map_err(|err| format!("{name}: invalid arguments: {err}"))',
+            "    }",
+            "",
+            "    pub fn name(&self) -> &'static str {",
+            "        match self {",
+        ]
+    )
+    impl_lines.extend(
+        f"            Self::{variant}(_) => {_rust_string(tool_name)},"
+        for tool_name, variant, _, _ in variants
+    )
+    impl_lines.extend(
+        [
+            "        }",
+            "    }",
+            "",
+            "    pub fn confirmation_floor(&self) -> ConfirmationFloor {",
+            "        match self {",
+        ]
+    )
+    impl_lines.extend(
+        f"            Self::{variant}(_) => ConfirmationFloor::{floor},"
+        for _, variant, _, floor in variants
+    )
+    impl_lines.extend(["        }", "    }", "}"])
+    chunks.append("\n".join(impl_lines) + "\n")
+
+    mime_lines = [
+        "/// Основной MIME по расширению (`FILE_TYPE_REGISTRY`, `core/files/types.py`).",
+        "pub fn ext_to_mime(extension: &str) -> &'static str {",
+        "    match extension.to_ascii_lowercase().as_str() {",
+    ]
+    mime_lines.extend(
+        f"        {_rust_string(extension)} => {_rust_string(mime)},"
+        for extension, mime in dump["file_types"]
+    )
+    mime_lines.extend(["        _ => UNKNOWN_MIME_TYPE,", "    }", "}"])
+    chunks.append("\n".join(mime_lines) + "\n")
+    chunks.extend(contract.default_fns())
+    return _rustfmt("\n".join(chunks))
+
+
+def _rustfmt(code: str) -> str:
+    """Rustfmt тулчейна `desktop/rust-toolchain.toml`: файл совпадает с тем, что оставит `cargo fmt`."""
+    formatted = subprocess.run(
+        ["rustfmt", "--edition", "2021"],
+        input=code,
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=CLIENT_RUST_PATH.parent,
+    )
+    return formatted.stdout
+
+
+def emit_ts_contract(dump: dict[str, Any]) -> str:
+    schemas: dict[str, Any] = dump["schemas"]
+    chunks = [_CLIENT_HEADER_TS]
+    for name, value in sorted(dump["constants"].items()):
+        chunks.append(f"export const {name} = {_literal(value)};\n")
+    for name in sorted(CLIENT_CONTRACT_TS_NAMES):
+        schema = schemas[name]
+        doc = _doc(schema.get("description"), None, "")
+        is_object = bool(schema.get("properties")) and "enum" not in schema
+        body = _ts_type(schema, set())
+        if is_object:
+            chunks.append(f"{doc}export interface {name} {body}\n")
+        else:
+            chunks.append(f"{doc}export type {name} = {body};\n")
+    return "\n".join(chunks)
+
+
+def _run_client_dump() -> dict[str, Any]:
+    script = Path(__file__).resolve()
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as dump_file:
+        dump_path = Path(dump_file.name)
+    try:
+        subprocess.run(
+            [sys.executable, str(script), "--dump-client", "--output", str(dump_path)],
+            check=True,
+            cwd=REPO_ROOT,
+        )
+        return json.loads(dump_path.read_text(encoding="utf-8"))
+    finally:
+        dump_path.unlink(missing_ok=True)
+
+
+def generate_client_contract(*, check: bool) -> None:
+    dump = _run_client_dump()
+    outputs = {
+        CLIENT_RUST_PATH: emit_rust_contract(dump),
+        CLIENT_TS_PATH: emit_ts_contract(dump),
+    }
+    if check:
+        stale = [
+            str(path.relative_to(REPO_ROOT))
+            for path, text in outputs.items()
+            if not path.exists() or path.read_text(encoding="utf-8") != text
+        ]
+        if stale:
+            raise SystemExit(
+                "клиентский контракт устарел: "
+                + ", ".join(stale)
+                + " — `uv run python -m scripts.build.wire_types --client`"
+            )
+        return
+    for path, text in outputs.items():
+        path.write_text(text, encoding="utf-8")
+        logger.info("wire: клиентский контракт → %s", path.relative_to(REPO_ROOT))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dump", help="internal: dump schemas for service")
+    parser.add_argument("--dump-client", action="store_true", help="internal: dump client contract")
     parser.add_argument("--output", help="internal: dump output path")
     parser.add_argument("--service", action="append", help="генерировать только указанные сервисы")
+    parser.add_argument(
+        "--client", action="store_true", help="клиентский контракт Linnex Agent (Rust + TS)"
+    )
+    parser.add_argument("--check", action="store_true", help="с --client: сверить файлы без записи")
     args = parser.parse_args()
 
     if args.dump:
@@ -424,6 +937,14 @@ def main() -> None:
             encoding="utf-8",
         )
         return
+    if args.dump_client:
+        Path(args.output).write_text(json.dumps(_client_contract_json()), encoding="utf-8")
+        return
+    if args.client:
+        generate_client_contract(check=args.check)
+        return
+    if args.check:
+        raise SystemExit("--check работает только вместе с --client")
 
     services = args.service or list(SERVICES)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -435,7 +956,11 @@ def main() -> None:
         out_file.write_text(emit_ts(service, schemas, commands, events), encoding="utf-8")
         logger.info(
             "wire: %s → %s (%d схем, %d команд, %d событий)",
-            service, out_file.relative_to(REPO_ROOT), len(schemas), len(commands), len(events),
+            service,
+            out_file.relative_to(REPO_ROOT),
+            len(schemas),
+            len(commands),
+            len(events),
         )
     index_file = OUT_DIR / "index.ts"
     index_file.write_text(emit_index_ts(list(SERVICES)), encoding="utf-8")

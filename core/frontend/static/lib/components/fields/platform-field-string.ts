@@ -13,6 +13,7 @@ export class PlatformFieldString extends PlatformElement {
         mode: { type: String },
         disabled: { type: Boolean },
         placeholder: { type: String },
+        ariaLabel: { type: String, attribute: 'aria-label' },
         inputType: { type: String, attribute: 'input-type' },
         suggestions: { type: Array },
     };
@@ -21,6 +22,7 @@ export class PlatformFieldString extends PlatformElement {
     declare mode: string;
     declare disabled: boolean;
     declare placeholder: string;
+    declare ariaLabel: string;
     declare inputType: string;
     declare suggestions: string[];
     _listId: string;
@@ -54,6 +56,7 @@ export class PlatformFieldString extends PlatformElement {
         this.mode = 'view';
         this.disabled = false;
         this.placeholder = '';
+        this.ariaLabel = '';
         this.inputType = 'text';
         this.suggestions = [];
         this._listId = `platform-field-string-${Math.random().toString(36).slice(2, 10)}`;
@@ -124,6 +127,7 @@ export class PlatformFieldString extends PlatformElement {
                 class="field-pill-input"
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}
+                aria-label=${this.ariaLabel}
                 list=${suggestions.length > 0 ? this._listId : nothing}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}

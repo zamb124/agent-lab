@@ -18,7 +18,13 @@ Type the reply under the conversation and click Reply and complete. The task clo
 
 ![Reply and complete the task](hitl-single-reply-complete--02-single-reply-completed.png)
 
-## Step 3. Verify the reply in the customer chat
+## Step 3. Review the reply before sending
+
+Make sure the text answers the customer and contains no internal note. After completion it goes straight to the customer chat.
+
+![Review the reply before sending](hitl-single-reply-complete--03-customer-sees-single-reply.png)
+
+## Step 4. Verify the reply in the customer chat
 
 **Result demonstration.** The customer chat shows the operator reply. The waiting banner clears after the task completes.
 

@@ -249,11 +249,14 @@ def mimes_for(*categories: FileCategory) -> frozenset[str]:
     return frozenset(result)
 
 
+UNKNOWN_MIME_TYPE = "application/octet-stream"
+
+
 def ext_to_mime(ext: str) -> str:
-    """Основной MIME-тип по расширению (с точкой). Если неизвестно — application/octet-stream."""
+    """Основной MIME-тип по расширению (с точкой); расширения нет в реестре — `UNKNOWN_MIME_TYPE`."""
     entry = _EXT_INDEX.get(ext.lower())
     if entry is None:
-        return "application/octet-stream"
+        return UNKNOWN_MIME_TYPE
     return entry.mime_types[0]
 
 

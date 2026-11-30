@@ -12,9 +12,10 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
 from tests.ui.e2e.test_shop_delivery_e2e import (
-    _cart_to_sheet,
     _emulator_auth,
-    zoned_storefront,  # noqa: F401 — фикстура
+)
+from tests.ui.e2e.test_shop_delivery_e2e import (
+    zoned_storefront as _zoned_storefront_fixture,  # noqa: F401
 )
 from tests.ui.e2e.test_shop_feed_e2e import _PHONE
 from tests.ui.e2e.test_shop_storefront_desktop import Storefront
@@ -64,6 +65,7 @@ async def test_storefront_checkout(
     await scenario.step(
         "Витрина на телефоне покупателя",
         page,
+        focus=None,
         screenshot_name="storefront-menu",
         label_en="Storefront on the customer's phone",
         details=(
@@ -87,6 +89,7 @@ async def test_storefront_checkout(
     await scenario.step(
         "Корзина и оформление",
         page,
+        focus=page.locator("#sheet"),
         screenshot_name="cart-sheet",
         label_en="Cart and checkout",
         details=(
@@ -111,6 +114,7 @@ async def test_storefront_checkout(
     await scenario.step(
         "Адрес с подсказками и зоной доставки",
         page,
+        focus=page.locator("#ca"),
         screenshot_name="address-zone",
         label_en="Address suggestions and delivery zone",
         details=(
@@ -131,6 +135,7 @@ async def test_storefront_checkout(
     await scenario.step(
         "Заказ создан",
         page,
+        focus=None,
         screenshot_name="order-done",
         label_en="Order created",
         details=(
@@ -153,17 +158,22 @@ async def test_storefront_checkout(
     await scenario.step(
         "Заказ в личном кабинете",
         page,
+        focus=None,
         screenshot_name="orders-active",
         label_en="Order in the account",
         details=(
-            "Вернувшись на витрину, покупатель видит пульсирующую точку "
+            "**Демонстрация результата.** Вернувшись на витрину, покупатель видит пульсирующую точку "
             "на вкладке «Заказы» — там статус его заказа в реальном "
-            "времени."
+            "времени.\n\n"
+            "**Итог.** Теперь вы знаете весь путь покупателя: от выбора "
+            "позиции и адреса до номера заказа и контроля его статуса."
         ),
         details_en=(
-            "Back on the storefront, the customer sees a pulsing dot on "
+            "**Result demonstration.** Back on the storefront, the customer sees a pulsing dot on "
             "the Orders tab — that is where the order status lives in "
-            "real time."
+            "real time.\n\n"
+            "**Summary.** You now know the customer's full path: from "
+            "choosing an item and address to the order number and status."
         ),
     )
 
@@ -209,6 +219,7 @@ async def test_storefront_mobile(
     await scenario.step(
         "Меню на телефоне",
         page,
+        focus=None,
         screenshot_name="mobile-menu",
         label_en="Menu on the phone",
         details=(
@@ -227,11 +238,29 @@ async def test_storefront_mobile(
         f".item[data-pid='{zoned_storefront.plain_product_id}'] .add"
     ).click()
     await expect(page.locator("#cart.show")).to_be_visible()
+    await scenario.step(
+        "Добавьте позицию в корзину",
+        page,
+        focus=page.locator("#cart"),
+        screenshot_name="mobile-cart-bar",
+        label_en="Add an item to the cart",
+        details=(
+            "Нажмите «+» на карточке позиции. Внизу появится панель корзины "
+            "с количеством товаров и общей суммой, поэтому результат выбора "
+            "виден сразу."
+        ),
+        details_en=(
+            "Tap + on an item card. A cart bar appears at the bottom with "
+            "the item count and total, so the result of the choice is visible "
+            "right away."
+        ),
+    )
     await page.locator("#cart").click()
     await expect(page.locator("#sheet.show")).to_be_visible()
     await scenario.step(
         "Корзина выезжает снизу",
         page,
+        focus=page.locator("#sheet"),
         screenshot_name="mobile-cart-sheet",
         label_en="Cart slides from the bottom",
         details=(
@@ -242,5 +271,31 @@ async def test_storefront_mobile(
         details_en=(
             "The cart is a bottom sheet, like in familiar delivery "
             "apps. Total and the checkout button are always visible."
+        ),
+    )
+
+    pay_button = page.locator("#payBtn")
+    await expect(pay_button).to_be_visible()
+    await scenario.step(
+        "Проверьте готовность к оформлению",
+        page,
+        focus=None,
+        screenshot_name="mobile-checkout-ready",
+        label_en="Check checkout readiness",
+        details=(
+            "**Демонстрация результата.** В открытой корзине видны способы "
+            "получения, адрес и кнопка оформления. Это подтверждает, что "
+            "мобильная витрина ведёт покупателя к заказу без установки "
+            "приложения.\n\n"
+            "**Итог.** Теперь вы умеете проверить меню, корзину и оформление "
+            "на экране телефона."
+        ),
+        details_en=(
+            "**Result demonstration.** The open cart shows fulfillment "
+            "methods, address and the checkout button. This confirms the "
+            "mobile storefront leads the customer to an order without an "
+            "installed app.\n\n"
+            "**Summary.** You can now check the menu, cart and checkout on "
+            "a phone screen."
         ),
     )

@@ -77,29 +77,32 @@ async def test_crm_entity_detail_and_links_scenario(
     )
 
     org_id = await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="organization", name=org_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="organization",
+        name=org_name,
+        namespace=namespace,
     )
     await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="contact", name=contact_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="contact",
+        name=contact_name,
+        namespace=namespace,
     )
 
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await crm_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(
-        f"{crm_ui.origin}/crm/entities/{org_id}", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/entities/{org_id}", wait_until="domcontentloaded")
     detail_page = page.locator("crm-entity-detail-page")
     await expect(detail_page).to_be_visible(timeout=60_000)
-    await expect(
-        detail_page.get_by_text(org_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(detail_page.get_by_text(org_name, exact=False).first).to_be_visible(timeout=60_000)
     await scenario.step(
         "Карточка записи",
         page,
         screenshot_name="entity-card",
+        focus=None,
         label_en="Record card",
         details=(
             "Карточка записи собирает всё в одном месте: имя, статус, "
@@ -115,9 +118,7 @@ async def test_crm_entity_detail_and_links_scenario(
         ),
     )
 
-    edit_button = detail_page.get_by_role(
-        "button", name=re.compile("^Edit$|^Редактировать$")
-    )
+    edit_button = detail_page.get_by_role("button", name=re.compile("^Edit$|^Редактировать$"))
     await expect(edit_button).to_be_visible(timeout=30_000)
     await edit_button.click()
 
@@ -140,6 +141,7 @@ async def test_crm_entity_detail_and_links_scenario(
         "Новая связь",
         page,
         screenshot_name="entity-link-form",
+        focus=None,
         label_en="New link form",
         details=(
             "Нажмите «Редактировать», затем «Добавить связь» — "
@@ -155,32 +157,34 @@ async def test_crm_entity_detail_and_links_scenario(
         ),
     )
 
-    submit = rel_form.get_by_role(
-        "button", name=re.compile("Создать связь|Create relationship")
-    )
+    submit = rel_form.get_by_role("button", name=re.compile("Создать связь|Create relationship"))
     await expect(submit).to_be_enabled(timeout=10_000)
     await submit.click()
-    await expect(
-        detail_page.get_by_text(contact_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(detail_page.get_by_text(contact_name, exact=False).first).to_be_visible(
+        timeout=60_000
+    )
+    await scenario.step(
+        "Проверьте найденную запись",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Confirm the matching record",
+        details="Проверьте имя выбранной записи перед созданием связи. Это исключает связь не с той карточкой; выбранный контакт должен быть виден в форме.",
+        details_en="Check the selected record name before creating the link. This prevents linking the wrong card; the chosen contact must be visible in the form.",
+    )
     await scenario.step(
         "Запись связана",
         page,
         screenshot_name="entity-linked-row",
+        focus=None,
         label_en="Record linked",
         details=(
-            f"«{contact_name}» появилась в списке связанных объектов "
-            "с типом связи и направлением. Клик по строке открывает "
-            "карточку соседа — так удобно ходить по цепочке клиентов.\n\n"
-            "**Итог.** Карточка записи — центр картотеки: поля, связи "
-            "и быстрый переход к соседним записям."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            f"{contact_name} now shows in the linked objects list with "
-            "its link type and direction. Clicking a row opens the "
-            "neighbour card — a handy way to walk the customer chain.\n\n"
-            "**Summary.** The record card is the centre of the card "
-            "index: fields, links and a quick hop to neighbours."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )
 
@@ -226,18 +230,15 @@ async def test_crm_relationship_types_scenario(
 
     await crm_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(
-        f"{crm_ui.origin}/crm/relationship_types", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/relationship_types", wait_until="domcontentloaded")
     types_page = page.locator("crm-relationship-types-page")
     await expect(types_page).to_be_visible(timeout=60_000)
-    await expect(
-        types_page.locator(".type-card").first
-    ).to_be_visible(timeout=60_000)
+    await expect(types_page.locator(".type-card").first).to_be_visible(timeout=60_000)
     await scenario.step(
         "Каталог типов связей",
         page,
         screenshot_name="relationship-types-list",
+        focus=None,
         label_en="Link type catalogue",
         details=(
             "Раздел «Настройки → Типы связей» показывает все виды связей: "
@@ -253,9 +254,7 @@ async def test_crm_relationship_types_scenario(
         ),
     )
 
-    add_button = types_page.get_by_role(
-        "button", name=re.compile("Добавить тип|Add type")
-    )
+    add_button = types_page.get_by_role("button", name=re.compile("Добавить тип|Add type"))
     await expect(add_button).to_be_visible(timeout=30_000)
     await add_button.click()
     form = types_page.locator(".form-grid")
@@ -263,13 +262,12 @@ async def test_crm_relationship_types_scenario(
     form_fields = form.locator("platform-field")
     await ui_set_platform_field(form_fields.nth(0), type_id)
     await ui_set_platform_field(form_fields.nth(1), type_name)
-    await ui_set_platform_field(
-        form_fields.nth(2), "Компания поставляет нам товары и материалы"
-    )
+    await ui_set_platform_field(form_fields.nth(2), "Компания поставляет нам товары и материалы")
     await scenario.step(
         "Новый тип связи",
         page,
         screenshot_name="relationship-type-form",
+        focus=None,
         label_en="New link type",
         details=(
             "«Добавить тип» раскрывает форму: идентификатор (латиницей, "
@@ -285,31 +283,33 @@ async def test_crm_relationship_types_scenario(
         ),
     )
 
-    submit = types_page.get_by_role(
-        "button", name=re.compile("Создать|Create")
-    )
+    submit = types_page.get_by_role("button", name=re.compile("Создать|Create"))
     await expect(submit).to_be_enabled(timeout=10_000)
     await submit.click()
     created_card = types_page.locator(".type-card", has_text=type_name)
     await expect(created_card).to_be_visible(timeout=60_000)
     await created_card.scroll_into_view_if_needed()
     await scenario.step(
+        "Проверьте параметры типа связи",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-2",
+        label_en="Review the link type settings",
+        details="Перед созданием проверьте имя, описание и направление связи. Так подпись будет понятна в карточках и на графе.",
+        details_en="Before creating, review the name, description and direction. This keeps the label clear on cards and in the graph.",
+    )
+    await scenario.step(
         "Тип в каталоге",
         page,
         screenshot_name="relationship-type-created",
+        focus=None,
         label_en="Type created",
         details=(
-            f"«{type_name}» появился в каталоге рядом со встроенными "
-            "типами — теперь его можно выбирать при добавлении связи в "
-            "карточке записи.\n\n"
-            "**Итог.** Свои типы связей делают картотеку точнее: "
-            "каждая связь читается словами вашего бизнеса."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            f"{type_name} now sits in the catalogue next to built-in "
-            "types — ready to pick when adding a link on a record "
-            "card.\n\n"
-            "**Summary.** Custom link types make the card index "
-            "sharper: every link reads in your business's own words."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

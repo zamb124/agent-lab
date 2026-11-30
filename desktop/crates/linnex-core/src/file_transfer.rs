@@ -1,56 +1,51 @@
-//! Chunked upload/download файлов между локальным workspace и платформенным FilesService.
-//! Проводной контракт зеркалит frontend `resolvePlatformFileRefs` + `buildFlowSessionFileCreateSpecJson`:
-//! POST {base}/uploads → PUT {base}/uploads/{id}/parts/{n} → POST {base}/uploads/{id}/complete,
-//! GET {base}/download/{file_id}. base = {host}/{route_segment}/api/v1/files.
+//! Передача файлов между рабочей папкой и Files API платформы (chunked upload/download).
+//! Контракт — `files.mdc`: POST `uploads` → PUT `uploads/{id}/parts/{n}` → POST `uploads/{id}/complete`,
+//! GET `download/{file_id}`. Файл попадает в файлы сессии flow.
+
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
 
-use crate::workspace_jail::WorkspaceJail;
+use crate::contract::{ext_to_mime, FileRef};
+use crate::http;
+use crate::platform_client::{PlatformConnection, FILES_API};
+use crate::workspace_jail::{JailError, WorkspaceJail};
 
 #[derive(Debug, thiserror::Error)]
 pub enum TransferError {
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
-    #[error("http: {0}")]
-    Http(#[from] reqwest::Error),
-    #[error("server returned {status}: {body}")]
-    Server { status: u16, body: String },
-    #[error("invalid server response: {0}")]
-    InvalidResponse(String),
-    #[error("path outside workspace: {0}")]
-    OutsideWorkspace(String),
+    #[error(transparent)]
+    Jail(#[from] JailError),
+    #[error("{0}")]
+    Platform(String),
 }
 
+impl From<TransferError> for crate::local_tools::ToolError {
+    fn from(err: TransferError) -> Self {
+        match err {
+            TransferError::Io(io) => Self::Io(io),
+            TransferError::Jail(jail) => Self::Jail(jail),
+            TransferError::Platform(message) => Self::Message(message),
+        }
+    }
+}
+
+/// Клиент Files API в контексте сессии flow: загруженный файл виден агенту этой сессии.
 #[derive(Debug, Clone)]
 pub struct FileTransferClient {
-    pub files_api_base: String,
-    pub api_key: String,
-    pub flow_id: String,
-    pub session_id: String,
-    pub http: reqwest::Client,
-}
-
-/// Тот же JSON, что строит `buildFlowSessionFileCreateSpecJson` на фронтенде.
-pub fn flow_session_spec_json(
-    flow_id: &str,
-    session_id: &str,
-    is_public: bool,
-) -> serde_json::Value {
-    serde_json::json!({
-        "source_kind": "flow_session",
-        "source_ref": { "session_id": session_id, "flow_id": flow_id },
-        "retention": { "kind": "flow_session" },
-        "post_create": { "is_public": is_public },
-    })
+    conn: PlatformConnection,
+    flow_id: String,
+    session_id: String,
+    http: reqwest::Client,
 }
 
 #[derive(Debug, Serialize)]
-struct InitUploadBody {
+struct InitUploadBody<'a> {
     spec: serde_json::Value,
-    original_name: String,
-    content_type: String,
+    original_name: &'a str,
+    content_type: &'a str,
     file_size: u64,
     content_sha256_hex: String,
 }
@@ -61,460 +56,357 @@ struct InitUploadResult {
     chunk_size_bytes: u64,
 }
 
-/// FileRef как возвращает платформа (зеркало core/files FileRef).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct UploadedFileRef {
-    pub file_id: String,
-    pub url: String,
-    #[serde(default)]
-    pub original_name: String,
-    #[serde(default)]
-    pub content_type: String,
-    #[serde(default)]
-    pub file_size: u64,
+/// Спецификация создания файла сессии — та же, что строит `buildFlowSessionFileCreateSpecJson`.
+fn flow_session_spec(flow_id: &str, session_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "source_kind": "flow_session",
+        "source_ref": { "session_id": session_id, "flow_id": flow_id },
+        "retention": { "kind": "flow_session" },
+        "post_create": { "is_public": false },
+    })
 }
 
-/// План чанков: вектор (part_number, offset, len). part_number с 1 — контракт S3 multipart.
-pub fn chunk_plan(file_size: u64, chunk_size: u64) -> Vec<(u32, u64, u64)> {
-    assert!(chunk_size > 0, "chunk_size must be positive");
-    if file_size == 0 {
-        return vec![];
+/// Части загрузки (номер с 1, смещение, длина) — контракт S3 multipart.
+fn chunk_plan(file_size: u64, chunk_size: u64) -> Result<Vec<(u32, u64, u64)>, TransferError> {
+    if chunk_size == 0 {
+        return Err(TransferError::Platform("upload chunk size is zero".into()));
     }
     let mut plan = Vec::new();
     let mut offset = 0u64;
     let mut part = 1u32;
     while offset < file_size {
-        let len = chunk_size.min(file_size - offset);
-        plan.push((part, offset, len));
-        offset += len;
+        let length = chunk_size.min(file_size - offset);
+        plan.push((part, offset, length));
+        offset += length;
         part += 1;
     }
-    plan
+    Ok(plan)
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    hex_encode(&h.finalize())
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-pub fn guess_content_type(path: &Path) -> String {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-    {
-        Some(ext) => match ext.as_str() {
-            "pdf" => "application/pdf",
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "svg" => "image/svg+xml",
-            "txt" | "log" | "md" => "text/plain",
-            "csv" => "text/csv",
-            "json" => "application/json",
-            "xml" => "application/xml",
-            "html" | "htm" => "text/html",
-            "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            "doc" => "application/msword",
-            "xls" => "application/vnd.ms-excel",
-            "zip" => "application/zip",
-            "mp3" => "audio/mpeg",
-            "wav" => "audio/wav",
-            "ogg" => "audio/ogg",
-            "mp4" => "video/mp4",
-            _ => "application/octet-stream",
-        },
-        None => "application/octet-stream",
+fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some(extension) => ext_to_mime(&format!(".{extension}")),
+        None => crate::contract::UNKNOWN_MIME_TYPE,
     }
-    .to_string()
 }
 
 impl FileTransferClient {
-    fn authed(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        req.header("Authorization", format!("Bearer {}", self.api_key))
+    pub fn new(
+        conn: PlatformConnection,
+        flow_id: impl Into<String>,
+        session_id: impl Into<String>,
+    ) -> Result<Self, String> {
+        Ok(Self::with_http_client(
+            conn,
+            flow_id,
+            session_id,
+            http::client()?,
+        ))
     }
 
-    /// Загружает локальный файл из workspace в платформу чанками. Возвращает FileRef.
+    pub fn with_http_client(
+        conn: PlatformConnection,
+        flow_id: impl Into<String>,
+        session_id: impl Into<String>,
+        http: reqwest::Client,
+    ) -> Self {
+        Self {
+            conn,
+            flow_id: flow_id.into(),
+            session_id: session_id.into(),
+            http,
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        self.conn.url(&format!("{FILES_API}/{path}"))
+    }
+
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation: &str,
+    ) -> Result<reqwest::Response, TransferError> {
+        let response = request
+            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .send()
+            .await
+            .map_err(|err| TransferError::Platform(format!("{operation}: {err}")))?;
+        http::ensure_success(response, operation)
+            .await
+            .map_err(TransferError::Platform)
+    }
+
+    /// Загружает файл рабочей папки в платформу и возвращает его `FileRef`.
     pub async fn upload_file(
         &self,
         jail: &WorkspaceJail,
-        rel_path: &str,
-    ) -> Result<UploadedFileRef, TransferError> {
-        let abs = jail
-            .resolve(rel_path, true)
-            .map_err(|_| TransferError::OutsideWorkspace(rel_path.to_string()))?;
-        let meta = std::fs::metadata(&abs)?;
-        if !meta.is_file() {
-            return Err(TransferError::InvalidResponse(format!(
-                "not a file: {rel_path}"
-            )));
+        path: &str,
+        sensitive_confirmed: bool,
+    ) -> Result<FileRef, TransferError> {
+        let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
+        if !resolved.is_file() {
+            return Err(TransferError::Platform(format!("not a file: {path}")));
         }
-        let bytes = tokio::fs::read(&abs).await?;
-        let sha = sha256_hex(&bytes);
-        let original_name = abs
+        let original_name = resolved
             .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let content_type = guess_content_type(&abs);
-        let body = InitUploadBody {
-            spec: flow_session_spec_json(&self.flow_id, &self.session_id, false),
-            original_name: original_name.clone(),
-            content_type: content_type.clone(),
-            file_size: bytes.len() as u64,
-            content_sha256_hex: sha,
-        };
-        let init_url = format!("{}/uploads", self.files_api_base.trim_end_matches('/'));
-        let resp = self
-            .authed(self.http.post(&init_url))
-            .json(&body)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            return Err(TransferError::Server {
-                status: resp.status().as_u16(),
-                body: resp.text().await.unwrap_or_default(),
-            });
-        }
-        let init: InitUploadResult = resp
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| {
+                TransferError::Platform(format!("file name is not valid unicode: {path}"))
+            })?;
+        let bytes = tokio::fs::read(&resolved).await?;
+        let init: InitUploadResult = self
+            .send(
+                self.http.post(self.url("uploads")).json(&InitUploadBody {
+                    spec: flow_session_spec(&self.flow_id, &self.session_id),
+                    original_name,
+                    content_type: content_type(&resolved),
+                    file_size: bytes.len() as u64,
+                    content_sha256_hex: sha256_hex(&bytes),
+                }),
+                "files upload init",
+            )
+            .await?
             .json()
             .await
-            .map_err(|e| TransferError::InvalidResponse(e.to_string()))?;
-        for (part_number, offset, len) in chunk_plan(bytes.len() as u64, init.chunk_size_bytes) {
-            let slice = bytes[offset as usize..(offset + len) as usize].to_vec();
-            let part_url = format!(
-                "{}/uploads/{}/parts/{}",
-                self.files_api_base.trim_end_matches('/'),
-                init.upload_id,
-                part_number
-            );
-            let part_resp = self
-                .authed(self.http.put(&part_url))
-                .header("Content-Type", "application/octet-stream")
-                .body(slice)
-                .send()
+            .map_err(|err| TransferError::Platform(format!("files upload init: {err}")))?;
+        for (part, offset, length) in chunk_plan(bytes.len() as u64, init.chunk_size_bytes)? {
+            let start = usize::try_from(offset)
+                .map_err(|_| TransferError::Platform("upload offset out of range".into()))?;
+            let end = usize::try_from(offset + length)
+                .map_err(|_| TransferError::Platform("upload length out of range".into()))?;
+            let uploaded = self
+                .send(
+                    self.http
+                        .put(self.url(&format!("uploads/{}/parts/{part}", init.upload_id)))
+                        .header("Content-Type", "application/octet-stream")
+                        .body(bytes[start..end].to_vec()),
+                    "files upload part",
+                )
+                .await;
+            if let Err(err) = uploaded {
+                // Незавершённая multipart-сессия не должна копиться на сервере.
+                self.send(
+                    self.http
+                        .delete(self.url(&format!("uploads/{}", init.upload_id))),
+                    "files upload abort",
+                )
                 .await?;
-            if !part_resp.status().is_success() {
-                // best-effort abort, чтобы не копить осиротевшие multipart-сессии
-                let abort_url = format!(
-                    "{}/uploads/{}",
-                    self.files_api_base.trim_end_matches('/'),
-                    init.upload_id
-                );
-                let _ = self.authed(self.http.delete(&abort_url)).send().await;
-                return Err(TransferError::Server {
-                    status: part_resp.status().as_u16(),
-                    body: part_resp.text().await.unwrap_or_default(),
-                });
+                return Err(err);
             }
         }
-        let complete_url = format!(
-            "{}/uploads/{}/complete",
-            self.files_api_base.trim_end_matches('/'),
-            init.upload_id
-        );
-        let complete_resp = self.authed(self.http.post(&complete_url)).send().await?;
-        if !complete_resp.status().is_success() {
-            return Err(TransferError::Server {
-                status: complete_resp.status().as_u16(),
-                body: complete_resp.text().await.unwrap_or_default(),
-            });
-        }
-        let file_ref: UploadedFileRef = complete_resp
-            .json()
-            .await
-            .map_err(|e| TransferError::InvalidResponse(e.to_string()))?;
-        Ok(file_ref)
+        self.send(
+            self.http
+                .post(self.url(&format!("uploads/{}/complete", init.upload_id))),
+            "files upload complete",
+        )
+        .await?
+        .json()
+        .await
+        .map_err(|err| TransferError::Platform(format!("files upload complete: {err}")))
     }
 
-    /// Скачивает файл платформы в workspace. Возвращает относительный путь записанного файла.
+    /// Скачивает файл платформы в рабочую папку.
     pub async fn download_file(
         &self,
         jail: &WorkspaceJail,
         file_id: &str,
-        target_rel_path: &str,
-    ) -> Result<String, TransferError> {
-        let url = format!(
-            "{}/download/{}",
-            self.files_api_base.trim_end_matches('/'),
-            file_id
-        );
-        let resp = self.authed(self.http.get(&url)).send().await?;
-        if !resp.status().is_success() {
-            return Err(TransferError::Server {
-                status: resp.status().as_u16(),
-                body: resp.text().await.unwrap_or_default(),
-            });
+        path: &str,
+        sensitive_confirmed: bool,
+    ) -> Result<(), TransferError> {
+        let target = jail.check_file_access(path, false, sensitive_confirmed)?;
+        let bytes = self
+            .send(
+                self.http.get(self.url(&format!("download/{file_id}"))),
+                "files download",
+            )
+            .await?
+            .bytes()
+            .await
+            .map_err(|err| TransferError::Platform(format!("files download: {err}")))?;
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
         }
-        let bytes = resp.bytes().await?;
-        let abs = jail
-            .resolve(target_rel_path, false)
-            .map_err(|_| TransferError::OutsideWorkspace(target_rel_path.to_string()))?;
-        if let Some(parent) = abs.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&abs, &bytes)?;
-        Ok(target_rel_path.to_string())
+        tokio::fs::write(&target, &bytes).await?;
+        Ok(())
     }
-}
-
-/// Извлекает file_id из URL вида .../download/{file_id} или принимает голый id.
-pub fn file_id_from_url_or_id(input: &str) -> &str {
-    input
-        .rsplit("/download/")
-        .next()
-        .unwrap_or(input)
-        .trim_matches('/')
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::sync::{Arc, Mutex};
 
+    use super::*;
+
     #[test]
-    fn chunk_plan_exact_multiple() {
-        let plan = chunk_plan(10, 5);
-        assert_eq!(plan, vec![(1, 0, 5), (2, 5, 5)]);
+    fn chunk_plan_parts_and_remainder() {
+        assert_eq!(
+            chunk_plan(11, 5).unwrap(),
+            vec![(1, 0, 5), (2, 5, 5), (3, 10, 1)]
+        );
+        assert!(chunk_plan(0, 1024).unwrap().is_empty());
+        assert!(chunk_plan(10, 0).is_err());
     }
 
     #[test]
-    fn chunk_plan_remainder() {
-        let plan = chunk_plan(11, 5);
-        assert_eq!(plan, vec![(1, 0, 5), (2, 5, 5), (3, 10, 1)]);
-    }
-
-    #[test]
-    fn chunk_plan_single_small_file() {
-        assert_eq!(chunk_plan(3, 1024), vec![(1, 0, 3)]);
-    }
-
-    #[test]
-    fn chunk_plan_empty_file() {
-        assert!(chunk_plan(0, 1024).is_empty());
-    }
-
-    #[test]
-    fn sha256_hex_known_vector() {
-        // sha256("abc") — общеизвестный вектор
+    fn sha256_and_content_type_from_registry() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+        assert_eq!(content_type(Path::new("a.PDF")), "application/pdf");
         assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            content_type(Path::new("a.unknownext")),
+            crate::contract::UNKNOWN_MIME_TYPE
+        );
+        assert_eq!(
+            content_type(Path::new("noext")),
+            crate::contract::UNKNOWN_MIME_TYPE
         );
     }
 
-    #[test]
-    fn content_type_by_extension() {
-        assert_eq!(guess_content_type(Path::new("a.pdf")), "application/pdf");
-        assert_eq!(
-            guess_content_type(Path::new("a.xlsx")),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        );
-        assert_eq!(
-            guess_content_type(Path::new("a.unknownext")),
-            "application/octet-stream"
-        );
-        assert_eq!(
-            guess_content_type(Path::new("noext")),
-            "application/octet-stream"
-        );
-        assert_eq!(guess_content_type(Path::new("A.PNG")), "image/png");
-    }
+    /// Запросы к mock-серверу: строка `METHOD url` и тело.
+    type ReceivedRequests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
-    #[test]
-    fn spec_json_matches_frontend_contract() {
-        let spec = flow_session_spec_json("flow-1", "flow-1:ctx-1", false);
-        assert_eq!(spec["source_kind"], "flow_session");
-        assert_eq!(spec["source_ref"]["session_id"], "flow-1:ctx-1");
-        assert_eq!(spec["source_ref"]["flow_id"], "flow-1");
-        assert_eq!(spec["retention"]["kind"], "flow_session");
-        assert_eq!(spec["post_create"]["is_public"], false);
-    }
-
-    #[test]
-    fn file_id_extraction() {
-        assert_eq!(file_id_from_url_or_id("abc-1"), "abc-1");
-        assert_eq!(
-            file_id_from_url_or_id("/flows/api/v1/files/download/abc-1"),
-            "abc-1"
-        );
-        assert_eq!(
-            file_id_from_url_or_id("https://h/flows/api/v1/files/download/abc-1"),
-            "abc-1"
-        );
-    }
-
-    /// Мок FilesService на tiny_http — эмулирует контракт chunked upload/download платформы.
-    struct MockFilesServer {
+    struct MockFiles {
         base: String,
-        received: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+        received: ReceivedRequests,
     }
 
-    impl MockFilesServer {
-        fn start() -> Self {
-            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-            let port = match server.server_addr() {
-                tiny_http::ListenAddr::IP(addr) => addr.port(),
-                other => panic!("unexpected addr: {:?}", other),
-            };
-            let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(vec![]));
-            let recv = received.clone();
-            std::thread::spawn(move || {
-                for mut request in server.incoming_requests() {
-                    let mut body = Vec::new();
-                    let _ = request.as_reader().read_to_end(&mut body);
-                    let first_line = format!("{} {}", request.method(), request.url());
-                    recv.lock().unwrap().push((first_line.clone(), body));
-                    let response = tiny_response(&first_line);
-                    let _ = request.respond(response);
-                }
-            });
-            Self {
-                base: format!("http://127.0.0.1:{port}/flows/api/v1/files"),
-                received,
-            }
-        }
-    }
-
-    fn tiny_response(first_line: &str) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    fn start_mock(fail_parts: bool) -> MockFiles {
         use tiny_http::{Header, Response, StatusCode};
-        let json = |status: u16, body: &str| -> Response<std::io::Cursor<Vec<u8>>> {
-            Response::from_string(body.to_string())
-                .with_status_code(StatusCode(status))
-                .with_header(
-                    Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap(),
-                )
-        };
-        if first_line == "POST /flows/api/v1/files/uploads" {
-            return json(
-                200,
-                r#"{"upload_id":"up-1","file_id":"file-1","chunk_size_bytes":4,"file_size":10}"#,
-            );
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let log = received.clone();
+        std::thread::spawn(move || {
+            for mut request in server.incoming_requests() {
+                let mut body = Vec::new();
+                request.as_reader().read_to_end(&mut body).unwrap();
+                let line = format!("{} {}", request.method(), request.url());
+                log.lock().unwrap().push((line.clone(), body));
+                let json = |status: u16, body: &str| {
+                    Response::from_string(body.to_string())
+                        .with_status_code(StatusCode(status))
+                        .with_header(
+                            Header::from_bytes("Content-Type", "application/json").unwrap(),
+                        )
+                };
+                let response = if line == "POST /flows/api/v1/files/uploads" {
+                    json(
+                        200,
+                        r#"{"upload_id":"up-1","file_id":"file-1","chunk_size_bytes":4}"#,
+                    )
+                } else if line.starts_with("PUT /flows/api/v1/files/uploads/up-1/parts/") {
+                    if fail_parts {
+                        json(500, "part failed")
+                    } else {
+                        json(200, "{}")
+                    }
+                } else if line == "DELETE /flows/api/v1/files/uploads/up-1" {
+                    json(200, "{}")
+                } else if line == "POST /flows/api/v1/files/uploads/up-1/complete" {
+                    json(
+                        200,
+                        r#"{"file_id":"file-1","url":"/flows/api/v1/files/download/file-1","original_name":"hello.txt","content_type":"text/plain","file_size":10}"#,
+                    )
+                } else if line == "GET /flows/api/v1/files/download/file-1" {
+                    Response::from_string("downloaded-bytes".to_string())
+                } else {
+                    json(404, r#"{"detail":"no route"}"#)
+                };
+                request.respond(response).unwrap();
+            }
+        });
+        MockFiles {
+            base: format!("http://127.0.0.1:{port}"),
+            received,
         }
-        if first_line.starts_with("PUT /flows/api/v1/files/uploads/up-1/parts/") {
-            return json(200, r#"{"part_number":1,"etag":"x"}"#);
-        }
-        if first_line == "POST /flows/api/v1/files/uploads/up-1/complete" {
-            return json(
-                200,
-                r#"{"file_id":"file-1","url":"/flows/api/v1/files/download/file-1","original_name":"hello.txt","content_type":"text/plain","file_size":10}"#,
-            );
-        }
-        if first_line == "GET /flows/api/v1/files/download/file-1" {
-            return Response::from_data(b"downloaded-bytes".to_vec())
-                .with_status_code(StatusCode(200));
-        }
-        json(404, r#"{"detail":"no route"}"#)
     }
 
-    fn make_client(base: &str) -> FileTransferClient {
-        FileTransferClient {
-            files_api_base: base.to_string(),
-            api_key: "hum_test".to_string(),
-            flow_id: "flow-1".to_string(),
-            session_id: "flow-1:ctx-1".to_string(),
-            http: reqwest::Client::builder().no_proxy().build().unwrap(),
-        }
+    fn client(base: &str) -> FileTransferClient {
+        FileTransferClient::with_http_client(
+            PlatformConnection::new(base, "hum_test"),
+            "flow-1",
+            "flow-1:ctx-1",
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+        )
     }
 
-    fn temp_workspace() -> (tempfile::TempDir, WorkspaceJail) {
+    fn workspace() -> (tempfile::TempDir, WorkspaceJail) {
         let dir = tempfile::tempdir().unwrap();
         let jail = WorkspaceJail::new(dir.path()).unwrap();
         (dir, jail)
     }
 
     #[tokio::test]
-    async fn upload_sends_init_parts_complete_in_order() {
-        let server = MockFilesServer::start();
-        let (_dir, jail) = temp_workspace();
+    async fn upload_sends_init_parts_complete() {
+        let mock = start_mock(false);
+        let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
-        let client = make_client(&server.base);
-        let file_ref = client.upload_file(&jail, "hello.txt").await.unwrap();
-        assert_eq!(file_ref.file_id, "file-1");
-        assert_eq!(file_ref.url, "/flows/api/v1/files/download/file-1");
-        let calls = server.received.lock().unwrap();
-        let init = calls
-            .iter()
-            .find(|(l, _)| l == "POST /flows/api/v1/files/uploads")
+        let file_ref = client(&mock.base)
+            .upload_file(&jail, "hello.txt", false)
+            .await
             .unwrap();
-        let init_json: serde_json::Value = serde_json::from_slice(&init.1).unwrap();
-        assert_eq!(init_json["file_size"], 10);
-        assert_eq!(init_json["content_sha256_hex"], sha256_hex(b"0123456789"));
-        assert_eq!(init_json["spec"]["source_kind"], "flow_session");
-        // chunk_size=4 → 3 части: 4+4+2, part_number с 1
-        let parts: Vec<&(String, Vec<u8>)> = calls
+        assert_eq!(file_ref.file_id.as_deref(), Some("file-1"));
+        let calls = mock.received.lock().unwrap();
+        let init: serde_json::Value = serde_json::from_slice(&calls[0].1).unwrap();
+        assert_eq!(init["content_type"], "text/plain");
+        assert_eq!(init["content_sha256_hex"], sha256_hex(b"0123456789"));
+        assert_eq!(init["spec"]["source_ref"]["session_id"], "flow-1:ctx-1");
+        let parts: Vec<_> = calls
             .iter()
-            .filter(|(l, _)| l.contains("/parts/"))
+            .filter(|(line, _)| line.contains("/parts/"))
             .collect();
         assert_eq!(parts.len(), 3);
-        assert!(parts[0].0.contains("/parts/1"));
-        assert_eq!(parts[0].1, b"0123");
-        assert_eq!(parts[1].1, b"4567");
         assert_eq!(parts[2].1, b"89");
-        assert!(calls.iter().any(|(l, _)| l.contains("/complete")));
     }
 
     #[tokio::test]
-    async fn upload_rejects_path_outside_workspace() {
-        let server = MockFilesServer::start();
-        let (_dir, jail) = temp_workspace();
-        let client = make_client(&server.base);
-        let err = client
-            .upload_file(&jail, "../etc/passwd")
+    async fn failed_part_aborts_upload() {
+        let mock = start_mock(true);
+        let (_dir, jail) = workspace();
+        std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
+        let err = client(&mock.base)
+            .upload_file(&jail, "hello.txt", false)
             .await
             .unwrap_err();
-        assert!(matches!(err, TransferError::OutsideWorkspace(_)));
+        assert!(err.to_string().contains("500"), "{err}");
+        assert!(mock
+            .received
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(line, _)| line == "DELETE /flows/api/v1/files/uploads/up-1"));
     }
 
     #[tokio::test]
-    async fn download_writes_bytes_into_workspace() {
-        let server = MockFilesServer::start();
-        let (_dir, jail) = temp_workspace();
-        let client = make_client(&server.base);
-        let rel = client
-            .download_file(&jail, "file-1", "out/result.bin")
+    async fn download_writes_into_workspace_and_rejects_escape() {
+        let mock = start_mock(false);
+        let (_dir, jail) = workspace();
+        let transfer = client(&mock.base);
+        transfer
+            .download_file(&jail, "file-1", "out/result.bin", false)
             .await
             .unwrap();
-        assert_eq!(rel, "out/result.bin");
         assert_eq!(
             std::fs::read(jail.root().join("out/result.bin")).unwrap(),
             b"downloaded-bytes"
         );
-    }
-
-    #[tokio::test]
-    async fn download_rejects_escape_path() {
-        let server = MockFilesServer::start();
-        let (_dir, jail) = temp_workspace();
-        let client = make_client(&server.base);
-        let err = client
-            .download_file(&jail, "file-1", "../../evil.bin")
+        assert!(transfer
+            .download_file(&jail, "file-1", "../evil.bin", false)
             .await
-            .unwrap_err();
-        assert!(matches!(err, TransferError::OutsideWorkspace(_)));
-    }
-
-    #[tokio::test]
-    async fn upload_propagates_server_error() {
-        // сервер без маршрута uploads → 404 должен стать TransferError::Server
-        let server = MockFilesServer::start();
-        let (_dir, jail) = temp_workspace();
-        std::fs::write(jail.root().join("x.txt"), b"data").unwrap();
-        let mut client = make_client(&server.base);
-        client.files_api_base = format!("{}/nonexistent", server.base);
-        let err = client.upload_file(&jail, "x.txt").await.unwrap_err();
-        assert!(matches!(err, TransferError::Server { status: 404, .. }));
+            .is_err());
+        assert!(transfer
+            .upload_file(&jail, "../etc/passwd", false)
+            .await
+            .is_err());
     }
 }

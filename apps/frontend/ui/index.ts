@@ -53,7 +53,6 @@ import './components/landing/landing-about.js';
 import './components/landing/landing-abilities.js';
 import './components/landing/landing-advantages.js';
 import './components/landing/landing-plans.js';
-import './components/landing/landing-reviews.js';
 import './components/landing/landing-faq.js';
 import './components/landing/landing-cta.js';
 import './components/landing/landing-footer.js';

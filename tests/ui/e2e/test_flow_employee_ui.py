@@ -100,6 +100,7 @@ async def test_flows_enable_flow_employee(
                 "Open the Green Garden Assistant in the editor. The header shows an "
                 "AI employee chip when the agent is enabled as a company employee."
             ),
+            focus=employee_chip,
         )
 
         await employee_chip.click()
@@ -111,13 +112,13 @@ async def test_flows_enable_flow_employee(
             screenshot_name="employee-settings-modal",
             label_en="Open AI employee settings",
             details=(
-                "Нажмите chip в шапке. Откроется меню: включение сотрудника, имя и "
-                "кураторы-люди."
+                "Нажмите chip в шапке. Откроется меню: включение сотрудника, имя и кураторы-люди."
             ),
             details_en=(
                 "Click the header chip. The settings menu opens: enable employee, "
                 "display name, and human curators."
             ),
+            focus=employee_modal,
         )
         await page.keyboard.press("Escape")
         await expect(employee_modal).to_be_hidden(timeout=10_000)
@@ -139,6 +140,7 @@ async def test_flows_enable_flow_employee(
                 "In the sidebar the agent card shows an AI badge on the avatar — the flow "
                 "is an employee."
             ),
+            focus=card.locator(".employee-avatar-badge"),
         )
 
         await frontend_ui.open(page)
@@ -148,13 +150,9 @@ async def test_flows_enable_flow_employee(
             page,
             screenshot_name="team-page-opened",
             label_en="Go to the team section",
-            details=(
-                "Откройте страницу команды компании. Здесь перечислены люди и "
-                "AI-сотрудники."
-            ),
-            details_en=(
-                "Open the company team page. People and AI employees are listed here."
-            ),
+            details=("Откройте страницу команды компании. Здесь перечислены люди и AI-сотрудники."),
+            details_en=("Open the company team page. People and AI employees are listed here."),
+            focus=None,
         )
 
         await page.goto(f"{frontend_ui.origin}/team", wait_until="domcontentloaded")
@@ -174,9 +172,9 @@ async def test_flows_enable_flow_employee(
                 "карточка участника."
             ),
             details_en=(
-                "In the team list find the assistant entry. An AI employee has its own "
-                "member card."
+                "In the team list find the assistant entry. An AI employee has its own member card."
             ),
+            focus=employee_chip,
         )
 
         badge = page.locator("frontend-team-page .role-tag").filter(
@@ -200,6 +198,7 @@ async def test_flows_enable_flow_employee(
                 "**Summary.** You understand how an employee agent appears on the team "
                 "page."
             ),
+            focus=None,
         )
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

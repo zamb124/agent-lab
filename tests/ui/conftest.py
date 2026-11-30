@@ -15,7 +15,6 @@ from tests.ui.auth_worker_fixtures import (
 )
 from tests.ui.browser_auth import add_auth_token_cookie
 from tests.ui.centrifugo_ws_proxy import ensure_centrifugo_ws_proxy
-from tests.ui.click_highlight import install_click_highlight_on_context
 from tests.ui.e2e_worker import publish_ui_e2e_worker_env, ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.perf.collector import get_current_collector
@@ -182,7 +181,6 @@ async def _open_browser_context(
     await context.grant_permissions(
         ["clipboard-read", "clipboard-write", "camera", "microphone"]
     )
-    await install_click_highlight_on_context(context)
     collector = get_current_collector()
     if collector is not None:
         await collector.attach_to_context(context)

@@ -359,6 +359,7 @@ class TestLlmNodeLLMConfig:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         node._node_config = node_config
@@ -374,7 +375,7 @@ class TestLlmNodeLLMConfig:
             mock_create_client.return_value = MagicMock()
 
             clear_context()
-            node._create_llm_client(state)
+            _ = await node._create_llm_client(state)
 
             mock_create_client.assert_called_once()
             config_arg = mock_create_client.call_args.args[0]
@@ -435,6 +436,7 @@ class TestLlmNodeLLMConfig:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -450,7 +452,7 @@ class TestLlmNodeLLMConfig:
             mock_create_client.return_value = MagicMock()
 
             clear_context()
-            node._create_llm_client(state)
+            _ = await node._create_llm_client(state)
 
             mock_create_client.assert_called_once()
             config_arg = mock_create_client.call_args.args[0]

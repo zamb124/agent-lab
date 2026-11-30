@@ -48,8 +48,8 @@ alwaysApply: false
 - Вход: `apps/flows/src/api/a2a.py` + `A2AChannel`; UI — `core/frontend/static/lib/a2a/` + `<platform-flow-ui>`, у host-страниц своего transport нет.
 - Выход: `core.clients.a2a_client.A2AClient` — structured Task/Artifacts/Parts; `send_task` — text Part, `returnImmediately=true`, ожидание terminal через `GetTask`, без чтения Agent Card; `send_message` — готовые Parts, `task_id`, `accepted_output_modes`; `cancel_task`; контекст — signed `X-Platform-Context-*` при `active_company` → `integrations.mdc`. Flow UI поверх — `core.clients.flow_ui_client.FlowUIClient`.
 - `RemoteFlowNode` сохраняет артефакты удалённого агента как есть (URL, Skill ID = `branch_id` → `metadata.branch`, `metadata_template` → `params.metadata`).
-
-- Media type `application/vnd.platform.client-tool-results+json` — батч результатов локальных инструментов клиента; паркинг через `ClientToolsInterrupt` → `desktop.mdc`.
+- Data Part `CLIENT_TOOL_RESULTS_MEDIA_TYPE` (`core/a2a/client_tools.py`) — результаты локальных инструментов клиента → `desktop.mdc` § Контракты.
+- Ключи `metadata` сообщения на ход: `llm_selection` — модель пользователя → `ai_models.mdc`; `device_name` — клиент сессии, сам исполняющий `local_*` → `desktop.mdc`; невалидное значение — `-32602`.
 
 ## Запреты
 

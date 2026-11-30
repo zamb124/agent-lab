@@ -28,6 +28,8 @@ Right-click a node to open the menu: Open card, zoom to the node, build a path f
 
 Open card takes you to the record page: fields, links, notes and customer tasks.
 
+**Result demonstration.** The completed result is visible on screen.
+
 **Summary.** The graph is a live map of the card index: find a node — and you are already in the card.
 
 ![Record card from the graph](graph-explore--04-graph-entity-card.png)

@@ -297,6 +297,7 @@ async def test_customer_auth_phone_scenario(
     await scenario.step(
         "Введите номер телефона",
         page,
+        focus=_auth(page).locator("input[type=tel]"),
         screenshot_name="auth-phone",
         label_en="Enter the phone number",
         details=(
@@ -317,6 +318,7 @@ async def test_customer_auth_phone_scenario(
     await scenario.step(
         "Выберите способ подтверждения",
         page,
+        focus=methods.first,
         screenshot_name="auth-methods",
         label_en="Choose a confirmation method",
         details=(
@@ -339,6 +341,7 @@ async def test_customer_auth_phone_scenario(
     await scenario.step(
         "Введите код из SMS",
         page,
+        focus=code_input,
         screenshot_name="auth-code",
         label_en="Enter the SMS code",
         details=(
@@ -356,10 +359,11 @@ async def test_customer_auth_phone_scenario(
     await scenario.step(
         "Вход выполнен — заказ принят",
         page,
+        focus=None,
         screenshot_name="auth-done",
         label_en="Signed in — order accepted",
         details=(
-            "После подтверждения номера заказ уходит в работу и "
+            "**Демонстрация результата.** После подтверждения номера заказ уходит в работу и "
             "получает номер. В следующий раз вход уже не понадобится — "
             "витрина вас помнит.\n\n"
             "**Итог.** Телефон — это и аккаунт, и подтверждение: "
@@ -367,7 +371,7 @@ async def test_customer_auth_phone_scenario(
             "к нему."
         ),
         details_en=(
-            "After the number is confirmed the order goes to work and "
+            "**Result demonstration.** After the number is confirmed the order goes to work and "
             "gets a number. Next time no sign-in is needed — the "
             "storefront remembers you.\n\n"
             "**Summary.** The phone is both the account and the "

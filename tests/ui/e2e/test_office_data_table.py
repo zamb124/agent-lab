@@ -27,7 +27,8 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     ui_page_system: Page,
     unique_id: str,
     office_client_http,
-    auth_headers_system, frontend_di,
+    auth_headers_system,
+    frontend_di,
 ) -> None:
     namespace = await office_e2e_open_with_namespace(
         office_ui, ui_page_system, unique_id, suffix="dtable", di=frontend_di
@@ -60,31 +61,27 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
         json={"rows": [{"title": "Ada", "score": 10}]},
     )
     assert insert_response.status_code == 200, insert_response.text
-
     await ui_page_system.goto(
-        f"{office_ui.origin}/documents/edit/{file_id}",
-        wait_until="domcontentloaded",
+        f"{office_ui.origin}/documents/edit/{file_id}", wait_until="domcontentloaded"
     )
     await office_e2e_expect_editor_loaded(ui_page_system)
     host = ui_page_system.locator("platform-data-table-host").first
-    await expect(host).to_be_visible(timeout=60_000)
-    await expect(host.locator("td.cell-editable").first).to_be_visible(timeout=30_000)
+    await expect(host).to_be_visible(timeout=60000)
+    await expect(host.locator("td.cell-editable").first).to_be_visible(timeout=30000)
     await expect(host.get_by_role("button", name="Скачать CSV")).to_be_visible()
     await expect(host.get_by_role("button", name="Скачать Excel")).to_be_visible()
     await expect(host.get_by_role("button", name="Скачать", exact=True)).to_have_count(0)
-
     title_cell = host.locator("td.cell-editable").first
     async with ui_page_system.expect_response(
-        lambda response: "/rows/" in response.url
-        and response.request.method == "PATCH"
-        and response.ok
+        lambda response: (
+            "/rows/" in response.url and response.request.method == "PATCH" and response.ok
+        )
     ):
         await title_cell.click()
         editor = host.locator("input[data-canon='inline-edit']")
-        await expect(editor).to_be_visible(timeout=5_000)
+        await expect(editor).to_be_visible(timeout=5000)
         await editor.fill("Grace")
         await editor.press("Enter")
-
     page_after_edit = await office_client_http.get(
         f"/documents/api/v1/data-tables/{file_id}/tables/leads/rows",
         headers=headers,
@@ -93,21 +90,19 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     assert page_after_edit.status_code == 200, page_after_edit.text
     assert page_after_edit.json()["items"][0]["values"]["title"] == "Grace"
     assert page_after_edit.json()["items"][0]["values"]["score"] == 10
-
     score_cell = host.locator("td.cell-editable").nth(1)
     await score_cell.click()
     score_editor = host.locator("input[data-canon='inline-edit']")
-    await expect(score_editor).to_be_visible(timeout=5_000)
+    await expect(score_editor).to_be_visible(timeout=5000)
     await score_editor.fill("nope")
     await score_editor.press("Enter")
-    await expect(host.locator("p.form-error.banner")).to_be_visible(timeout=10_000)
+    await expect(host.locator("p.form-error.banner")).to_be_visible(timeout=10000)
     rejected_page = await office_client_http.get(
         f"/documents/api/v1/data-tables/{file_id}/tables/leads/rows",
         headers=headers,
         params={"limit": 50},
     )
     assert rejected_page.json()["items"][0]["values"]["score"] == 10
-
     async with ui_page_system.expect_download() as csv_download:
         await host.get_by_role("button", name="Скачать CSV").click()
     csv_file = await csv_download.value
@@ -120,7 +115,6 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     csv_columns, csv_rows = parse_tabular_bytes(csv_bytes, source_format="csv")
     assert [column.name for column in csv_columns] == ["title", "score"]
     assert csv_rows[0]["title"] == "Grace"
-
     async with ui_page_system.expect_download() as xlsx_download:
         await host.get_by_role("button", name="Скачать Excel").click()
     xlsx_file = await xlsx_download.value
@@ -134,21 +128,21 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     xlsx_columns, xlsx_rows = parse_tabular_bytes(xlsx_bytes, source_format="xlsx")
     assert [column.name for column in xlsx_columns] == ["title", "score"]
     assert xlsx_rows[0]["title"] == "Grace"
-
     async with ui_page_system.expect_response(
-        lambda response: response.request.method == "POST"
-        and response.url.rstrip("/").endswith("/rows")
-        and response.ok
+        lambda response: (
+            response.request.method == "POST"
+            and response.url.rstrip("/").endswith("/rows")
+            and response.ok
+        )
     ):
         await host.get_by_role("button", name="Новая строка").click()
-    await expect(host.locator("tbody tr")).to_have_count(2, timeout=15_000)
-
+    await expect(host.locator("tbody tr")).to_have_count(2, timeout=15000)
     await host.get_by_role("button", name="Удалить строку").last.click()
     confirm = ui_page_system.locator("platform-confirm-modal")
-    await expect(confirm).to_be_visible(timeout=15_000)
+    await expect(confirm).to_be_visible(timeout=15000)
     await confirm.get_by_role("button", name="Удалить строку").click()
-    await expect(confirm).to_be_hidden(timeout=30_000)
-    await expect(host.locator("tbody tr")).to_have_count(1, timeout=15_000)
+    await expect(confirm).to_be_hidden(timeout=30000)
+    await expect(host.locator("tbody tr")).to_have_count(1, timeout=15000)
     leftover = await office_client_http.get(
         f"/documents/api/v1/data-tables/{file_id}/tables/leads/rows",
         headers=headers,
@@ -158,7 +152,6 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     leftover_items = leftover.json()["items"]
     assert len(leftover_items) == 1
     assert leftover_items[0]["values"]["title"] == "Grace"
-
     await expect(
-        ui_page_system.get_by_role("button", name=re.compile(r"sqlite", re.I))
+        ui_page_system.get_by_role("button", name=re.compile("sqlite", re.I))
     ).to_have_count(0)

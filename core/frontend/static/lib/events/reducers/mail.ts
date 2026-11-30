@@ -130,7 +130,7 @@ export interface MailFolderRecord extends Record<string, unknown> {
 export interface MailBindingRecord extends Record<string, unknown> {
     mailbox_binding_id?: string;
     is_default?: boolean;
-    user_id?: string;
+    user_id?: string | null;
 }
 
 export interface MailMessageRecord extends Record<string, unknown> {
@@ -319,8 +319,12 @@ function mailBinding(value: unknown, label: string): MailBindingRecord {
     if (binding.is_default !== undefined && typeof binding.is_default !== 'boolean') {
         throw new Error(`${label}: is_default must be a boolean`);
     }
-    if (binding.user_id !== undefined && typeof binding.user_id !== 'string') {
-        throw new Error(`${label}: user_id must be a string`);
+    if (
+        binding.user_id !== undefined
+        && binding.user_id !== null
+        && typeof binding.user_id !== 'string'
+    ) {
+        throw new Error(`${label}: user_id must be a string or null`);
     }
     return binding;
 }

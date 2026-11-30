@@ -68,6 +68,9 @@ _helpers/           чистые функции сервиса, резолвер
 - Текст на solid primary/accent — `--platform-btn-primary-text`, `--platform-btn-accent-text`, `--text-on-accent` или `<platform-button>`; `--text-inverse` — контраст к фону поверхности. `[без гейта]`
 - Спиннер — `<platform-spinner>`, свой `@keyframes spin` запрещён; boot-экран `index.html` — `platform-boot-spinner.css` без текста.
 - Публичные страницы (`/`, `/products/*`, legal) — та же DS: `--marketing-*`, `core/frontend/static/lib/styles/shared/marketing-section.styles.ts`, `<platform-button>`, `ProductLandingPage`; отдельный набор токенов (`--landing-*`) и локальные brand hex запрещены. `[без гейта]`
+- Бесплатный вход ведёт одним CTA в `auth.login`, не в lead-форму. Вход, базовые продукты и бесплатные AI-модели не имеют абонентской платы; премиум-модели, дополнительные возможности и внедрение называются рядом как платные. Минимальная публичная цена вида «от N ₽» запрещена. `[без гейта]`
+- Текст CTA называет фактическое действие: вход, открытие продукта, демо или обсуждение внедрения. Неподтверждённые проценты, окупаемость и отзывы под вымышленным именем запрещены. `[без гейта]`
+- Публичный экран проверяется на `1440x1024`, `768x1024` и `390x844` в ru и en: вход виден без раскрытия каталога, primary CTA один, dialog скрытого mobile-меню недоступен assistive technology, оверлеи не перекрываются. `[без гейта]`
 - Рабочий экран начинается с workflow (список, редактор, фильтры, панель действий); hero и декоративные секции — только на публичных страницах. `[без гейта]`
 
 ### PWA
@@ -100,6 +103,7 @@ _helpers/           чистые функции сервиса, резолвер
 - Исключение: hex и rgba — только файлы из allowlist п.23 `scripts/gates/frontend/ui_canon.sh` (холст графа и обложки flows) → `flows.mdc`.
 - Исключение: `innerHTML` — только `core/frontend/static/lib/utils/markdown-html.ts` (сам санитайзер `sanitizeMarkdownEditorHtml` + `htmlToPlainText` через `<template>`), `platform-markdown-editor.ts` (только через `sanitizeMarkdownEditorHtml`), `platform-mermaid-host.ts` (`.innerHTML=` sanitised mermaid SVG), `platform-onlyoffice-host.ts` (`innerHTML=''` очистка хоста). `[без гейта]`
 - Исключение: контроллеры фабрик (`core/frontend/static/lib/base/use-resource.ts`) читают slice селектором фабрики из `bus.getState()` — это реализация `use*` (glob `RUNTIME_ANTI_GLOBS`, п.14 `scripts/gates/frontend/ui_canon.sh`).
+- Исключение: окно Linnex Agent — вторая точка входа сервиса frontend (`apps/frontend/ui/companion.ts`): корень `CompanionShell` без `PlatformApp`, строки — бандл `desktop` в сборке, данные — только Rust IPC (`core/frontend/static/lib/utils/tauri-desktop-bridge.ts`), `<platform-flow-ui>` получает хук `clientToolsHandler` → `desktop.mdc` § UI. `[без гейта]`
 
 ## Гейты
 
@@ -107,6 +111,7 @@ _helpers/           чистые функции сервиса, резолвер
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — зоны `core/frontend/static/lib/**`: `LitElement` только у `PlatformElement`, helpers бросают `Error`, `fetch` только в `events/http.ts`, `events/effects/` и `utils/style-cache.ts`.
 - `scripts/gates/frontend/platform_typography.py` (п.33) и `tests/frontend_core/unit/canon/platform-typography.spec.ts` — manifest шрифтов, `tokens.css`, запрет литералов font-family и fallback-стеков.
 - `scripts/gates/frontend/i18n.sh` (`make check-i18n`) — JSON бандлов парсится, у `ru/<ns>.json` есть `en/<ns>.json`; `scripts/gates/frontend/i18n_keys.py` (`make check-i18n-keys`) — каждый `t('key')` резолвится в бандле; `scripts/tools/report_ui_i18n_gaps.py --app <svc>` — отчёт о кириллице в литералах, не гейт.
+- `scripts/gates/frontend/public_copy.py` (`make lint`) — RU≡EN ключи публичных бандлов, обязательное уточнение бесплатной и платной частей, запрет минимальной цены и бесплатного лимита, CTA блога из i18n.
 - `scripts/gates/frontend/css_template_balance.py` — баланс `(`/`{` в `css`` `: `;`/`{`/`}` на ненулевой глубине `(` и stray `}` запрещены — незакрытая скобка молча убивает остаток stylesheet при adoptedStyleSheets.
 - `scripts/gates/files/files_canon.py`, `scripts/gates/files/files_ui_canon.sh` — upload UI только через `platform/file_create`.
 - `tests/realtime/test_frontend_commands.py` — тождество WS≡REST команд консоли.

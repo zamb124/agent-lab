@@ -16,6 +16,7 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state.interrupt import ClientToolsInterrupt
 from core.a2a.client_tools import (
     CLIENT_TOOL_SUPERSEDED_CONTENT,
+    ClientToolOutcome,
     ClientToolResultItem,
 )
 from core.clients.llm import setup_mock_responses
@@ -162,7 +163,11 @@ class TestMixedWave:
         # Клиент вернул результат одним батчем: interrupt остаётся в state (его читает
         # resume-диспетчер runner'а), content пуст — чистый results-resume без текстового перехвата.
         result1.client_tool_results = [
-            ClientToolResultItem(tool_call_id=call_id, content="file-content-42"),
+            ClientToolResultItem(
+                tool_call_id=call_id,
+                outcome=ClientToolOutcome.OK,
+                output="file-content-42",
+            ),
         ]
         result1.content = ""
         result2 = await run_flow(di=app.state.di, flow=flow, state=result1)

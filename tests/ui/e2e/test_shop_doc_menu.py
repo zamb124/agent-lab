@@ -79,6 +79,7 @@ async def test_menu_items_and_modifiers(
     await scenario.step(
         "Разделы и позиции меню",
         page,
+        focus=None,
         screenshot_name="menu-layout",
         label_en="Menu sections and items",
         details=(
@@ -93,6 +94,28 @@ async def test_menu_items_and_modifiers(
         ),
     )
 
+    drinks_category = page.locator("shop-category-tree").get_by_text(
+        "Напитки", exact=True
+    )
+    await expect(drinks_category).to_be_visible()
+    await drinks_category.click()
+    await expect(page.locator("shop-menu-page")).to_contain_text("Напитки")
+    await scenario.step(
+        "Выберите раздел меню",
+        page,
+        focus=drinks_category,
+        screenshot_name="menu-category-selected",
+        label_en="Choose a menu section",
+        details=(
+            "Нажмите «Напитки» в дереве слева. Справа появятся позиции "
+            "выбранного раздела, поэтому редактирование не затронет другое меню."
+        ),
+        details_en=(
+            "Click Drinks in the tree on the left. Items from that section "
+            "appear on the right, so editing does not affect another menu."
+        ),
+    )
+
     await page.locator(
         "platform-button[title='Edit']"
     ).first.click()
@@ -101,6 +124,7 @@ async def test_menu_items_and_modifiers(
     await scenario.step(
         "Карточка позиции",
         page,
+        focus=product_modal,
         screenshot_name="product-edit",
         label_en="Item card",
         details=(
@@ -125,16 +149,21 @@ async def test_menu_items_and_modifiers(
     await scenario.step(
         "Модификаторы позиции",
         page,
+        focus=None,
         screenshot_name="modifiers-modal",
         label_en="Item modifiers",
         details=(
-            "Модификаторы — группы выбора на позиции: «размер», "
+            "**Демонстрация результата.** Окно модификаторов показывает группы выбора: «размер», "
             "«добавки», «тесто». Покупатель выбирает их прямо в "
-            "карточке на витрине, цена пересчитывается сама."
+            "карточке на витрине, цена пересчитывается сама.\n\n"
+            "**Итог.** Теперь вы умеете выбрать раздел, открыть карточку "
+            "позиции и найти настройку вариантов для покупателя."
         ),
         details_en=(
-            "Modifiers are option groups on an item: size, add-ons, "
+            "**Result demonstration.** The modifiers window shows option groups: size, add-ons, "
             "dough. The customer picks them right in the storefront "
-            "card, the price recalculates itself."
+            "card, the price recalculates itself.\n\n"
+            "**Summary.** You can now choose a section, open an item card "
+            "and find customer option settings."
         ),
     )

@@ -159,11 +159,13 @@ export class SelectCompanyPage extends PlatformPage {
         this._companiesLoadingSel = this.select((s) => s.companies.loading);
         this._authSel = this.select((s) => s.auth.user);
         this._loaded = false;
+        this._createOpened = false;
     }
     private _companiesSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
     private _authSel: SelectController<AuthUser | null>;
     private _loaded: boolean;
+    private _createOpened: boolean;
 
 
     override updated() {
@@ -174,6 +176,13 @@ export class SelectCompanyPage extends PlatformPage {
                     this.dispatch(COMPANIES_EVENTS.LOAD_REQUESTED, null);
                 }
             });
+        }
+        if (!this._createOpened) {
+            const action = new URLSearchParams(window.location.search).get('action');
+            if (action === 'create') {
+                this._createOpened = true;
+                this._createCompany();
+            }
         }
     }
 

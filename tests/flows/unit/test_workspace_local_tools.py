@@ -89,6 +89,7 @@ class TestConfirmationFloors:
         [
             (lt.local_write, "preview"),
             (lt.local_edit, "preview"),
+            (lt.local_mkdir, "preview"),
             (lt.local_move, "preview"),
             (lt.local_upload_file, "preview"),
             (lt.local_download_file, "preview"),
@@ -98,7 +99,6 @@ class TestConfirmationFloors:
             (lt.local_glob, "none"),
             (lt.local_grep, "none"),
             (lt.local_list_dir, "none"),
-            (lt.local_mkdir, "none"),
         ],
     )
     def test_floor(self, tool_obj, floor):

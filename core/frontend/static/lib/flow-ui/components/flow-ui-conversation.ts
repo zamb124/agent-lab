@@ -8,6 +8,8 @@ import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
 import { activityChips } from '../blocks/platform.js';
+import type { LLMSelection } from '../../a2a/contract.gen.js';
+import type { FlowUiModelOption } from '../runtime/flow-ui-client.js';
 import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import type { FlowUIStore } from '../runtime/flow-ui-store.js';
 import type { ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
@@ -66,6 +68,18 @@ function composerField(event: Event): HTMLTextAreaElement {
     return target;
 }
 
+function selectField(event: Event): HTMLSelectElement {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement)) {
+        throw new Error('flow-ui conversation: model picker target must be a select');
+    }
+    return target;
+}
+
+function sameSelection(left: LLMSelection, right: LLMSelection): boolean {
+    return left.provider === right.provider && left.model === right.model;
+}
+
 function fileInput(event: Event): HTMLInputElement {
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) {
@@ -90,6 +104,10 @@ export interface FlowUiConversationHost {
     voiceSessionActive: boolean;
     voiceSessionReady(): boolean;
     toggleVoiceSession(): void;
+    /** Каталог моделей для пикера; пустой — пикер не показывается. */
+    modelOptions: FlowUiModelOption[];
+    llmSelection: LLMSelection | null;
+    selectLlm(selection: LLMSelection | null): void;
     cancelActiveTask(): void;
     sendText(text: string, files: File[] | FlowUiRecord[]): Promise<void>;
     blockContext(): FlowUiRenderContext;
@@ -408,6 +426,28 @@ export class FlowUIConversation extends LitElement {
         </div>`;
     }
 
+    /** Модель следующего хода: пустой выбор — модель, которую задала компания. */
+    private _modelPicker(host: FlowUiConversationHost, busy: boolean) {
+        const locale = this._locale;
+        const label = flowUIText(locale, 'model_picker');
+        const selected = host.llmSelection;
+        return html`<select data-canon="combobox" class="composer-model" aria-label=${label} title=${label} ?disabled=${busy}
+            @change=${(event: Event) => {
+                const index = Number(selectField(event).value);
+                if (index === -1) {
+                    host.selectLlm(null);
+                    return;
+                }
+                const option = host.modelOptions[index];
+                if (option === undefined) throw new Error(`flow-ui conversation: unknown model option ${index}`);
+                host.selectLlm(option.selection);
+            }}>
+            <option value="-1" ?selected=${selected === null}>${flowUIText(locale, 'model_default')}</option>
+            ${host.modelOptions.map((option: FlowUiModelOption, index: number) => html`<option value=${String(index)}
+                ?selected=${selected !== null && sameSelection(option.selection, selected)}>${option.label}</option>`)}
+        </select>`;
+    }
+
     /** В редакторе композер показывается целиком, но инертен: WYSIWYG без отправки. */
     private _composer() {
         const host = this.host;
@@ -459,6 +499,7 @@ export class FlowUIConversation extends LitElement {
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
                     @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 16, host.platformUiOrigin)}</button>` : ''}
+                ${!editing && host.modelOptions.length > 0 ? this._modelPicker(host, turnActive || streaming) : ''}
                 <span class="spacer"></span>
                 ${canStop
                     ? html`<button type="button" class="icon-btn stop" aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}

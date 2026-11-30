@@ -12,10 +12,14 @@ In the console open «Search»: a single box in the middle, like the engines you
 
 ![Open the «Search» page](search-everything--01-search-home.png)
 
-## Step 2. Type the question and press Enter
+## Step 2. Check the starting screen
 
-**Result demonstration.** Once the question is typed and Enter pressed, results arrive below the box with title, source address and an excerpt. One click opens the original page.
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
 
-**Summary.** Search lives inside the console: query the engine and read the sources without leaving.
+![Check the starting screen](search-everything--02-starting-screen.png)
 
-![Type the question and press Enter](search-everything--02-search-results.png)
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](search-everything--03-main-controls.png)

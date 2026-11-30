@@ -139,7 +139,6 @@ def _software_app(
         "description": description,
         "inLanguage": locale,
         "publisher": {"@id": f"{seo_base_url}/#organization"},
-        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "RUB"},
     }
     return app
 

@@ -1,209 +1,209 @@
-//! linnex-agent — headless ACP-агент платформы.
+//! linnex-agent — Linnex Agent для IDE.
 //!
-//! IDE запускает бинарь подпроцессом в папке проекта и говорит JSON-RPC по stdio.
-//! Логи — только в stderr: stdout — канал протокола, любой шум в нём ломает парсинг.
+//! Без аргументов IDE запускает бинарь подпроцессом в папке проекта и говорит ACP по stdio;
+//! команды `login`, `logout`, `install`, `uninstall`, `doctor` — для человека.
+//! Логи — только в stderr: stdout — канал протокола, любой шум в нём ломает разбор.
 
-use agent_client_protocol::{self as acp, Client as _};
+use std::io::IsTerminal as _;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::time::Duration;
+
+use agent_client_protocol as acp;
+use linnex_agent::agent::{env_connection, IdeSlot, LinnexAcpAgent};
+use linnex_agent::install;
+use linnex_agent::notifier::{self, Notifier};
+use linnex_core::{auth_store, brand, login, os_sandbox};
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
+use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 
-mod agent_impl_entry {
-    pub use linnex_agent::agent::LinnexAcpAgent;
-}
+const CLI_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const SANDBOX_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> acp::Result<()> {
-    // Логи в stderr, stdout зарезервирован под JSON-RPC.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
-        .target(env_logger::Target::Stderr)
-        .init();
-
-    // CLI-субкоманды для человека; без аргументов — ACP stdio для IDE.
-    let argv: Vec<String> = std::env::args().collect();
-    match argv.get(1).map(|s| s.as_str()) {
-        None => run_acp_stdio().await,
-        Some("login") => exit_with(cmd_login().await),
-        Some("logout") => exit_with(cmd_logout()),
-        Some("install") => exit_with(cmd_install()),
-        Some("doctor") => exit_with(cmd_doctor().await),
-        Some("--version") | Some("-V") => {
-            println!("linnex-agent {}", env!("CARGO_PKG_VERSION"));
+async fn main() -> ExitCode {
+    if let Err(err) = init_tracing() {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
+    let command = match std::env::args_os().nth(1).map(|arg| arg.into_string()) {
+        None => None,
+        Some(Ok(command)) => Some(command),
+        Some(Err(arg)) => {
+            eprintln!(
+                "error: command is not valid unicode: {}",
+                arg.to_string_lossy()
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let outcome = match command.as_deref() {
+        None => run_acp().await.map_err(|err| err.to_string()),
+        Some("login") => cmd_login().await,
+        Some("logout") => cmd_logout(),
+        Some("install") => cmd_install(),
+        Some("uninstall") => cmd_uninstall(),
+        Some("doctor") => cmd_doctor(),
+        Some("--version" | "-V") => {
+            println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Some("--help") | Some("-h") => {
+        Some("--help" | "-h") => {
             print_usage();
             Ok(())
         }
         Some(other) => {
             eprintln!("unknown command: {other}\n");
             print_usage();
-            std::process::exit(2);
+            return ExitCode::from(2);
+        }
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
         }
     }
+}
+
+/// Уровень по умолчанию — info; `RUST_LOG` с ошибкой — ошибка запуска, а не тихий info.
+fn init_tracing() -> Result<(), String> {
+    let filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::INFO.into())
+        .from_env()
+        .map_err(|err| format!("RUST_LOG: {err}"))?;
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .try_init()
+        .map_err(|err| format!("tracing: {err}"))
 }
 
 fn print_usage() {
+    let bin = env!("CARGO_PKG_NAME");
     eprintln!(
-        "linnex-agent — агент платформы Linnex для IDE (протокол ACP)\n\
-        \n\
-        ИСПОЛЬЗОВАНИЕ:\n\
-        \x20 linnex-agent            запуск агента (вызывается IDE, не человеком)\n\
-        \x20 linnex-agent login      вход через браузер — один клик, ключ в системном хранилище\n\
-        \x20 linnex-agent install    регистрация агента в IDE (Zed) — идемпотентно, с бэкапом конфига\n\
-        \x20 linnex-agent logout     удаление ключа устройства\n\
-        \x20 linnex-agent doctor     диагностика подключения и окружения\n"
+        "{bin} — {product} для IDE по протоколу ACP\n\
+         \n\
+         ИСПОЛЬЗОВАНИЕ:\n\
+         \x20 {bin}             агент для IDE по stdio (запускает IDE)\n\
+         \x20 {bin} login       вход через браузер; ключ — в системном хранилище\n\
+         \x20 {bin} logout      удалить ключ устройства\n\
+         \x20 {bin} install     зарегистрировать агента в Zed и JetBrains IDE\n\
+         \x20 {bin} uninstall   снять регистрацию и удалить установленный бинарь\n\
+         \x20 {bin} doctor      версия, платформа, вход и песочница shell\n",
+        product = brand::PRODUCT_NAME
     );
 }
 
-fn exit_with(result: Result<(), String>) -> acp::Result<()> {
-    match result {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            eprintln!("error: {err}");
-            std::process::exit(1);
-        }
-    }
-}
-
-/// Разрешение хоста платформы: env-оверрайд (CI/on-prem) → профиль в хранилище → продовый дефолт.
-fn resolve_host() -> String {
-    if let Ok(h) = std::env::var("LINNEX_HOST") {
-        if !h.is_empty() {
-            return h;
-        }
-    }
-    if let Ok(Some(profile)) = linnex_core::auth_store::load_profile() {
-        if !profile.host.is_empty() {
-            return profile.host;
-        }
-    }
-    "https://linnex.io".to_string()
-}
-
-/// Регистрация агента в IDE пользователя. Бинарь сначала копирует себя
-/// в стабильный путь (~/.local/bin / %LOCALAPPDATA%) — регистрация не устаревает
-/// при удалении распакованного архива, а обновление перезаписывает тот же файл.
-fn cmd_install() -> Result<(), String> {
-    let binary = linnex_agent::install::ensure_stable_binary()
-        .map_err(|e| format!("не удалось установить бинарь: {e}"))?
-        .display()
-        .to_string();
-    let msg = linnex_agent::install::install_zed(&binary).map_err(|e| e.to_string())?;
-    println!("{msg}");
-    println!("Перезапустите IDE — Linnex появится в панели агентов.");
-    Ok(())
+async fn run_acp() -> acp::Result<()> {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let (notifier, updates) = Notifier::channel();
+            let ide = IdeSlot::default();
+            let agent =
+                LinnexAcpAgent::new(linnex_agent::new_shared_state(), notifier, ide.clone());
+            let (connection, io) = acp::AgentSideConnection::new(
+                agent,
+                tokio::io::stdout().compat_write(),
+                tokio::io::stdin().compat(),
+                |future| {
+                    tokio::task::spawn_local(future);
+                },
+            );
+            let connection = Rc::new(connection);
+            if ide.set(Rc::clone(&connection)).is_err() {
+                return Err(acp::Error::internal_error()
+                    .data(serde_json::json!({ "reason": "IDE connection is set twice" })));
+            }
+            tokio::task::spawn_local(async move { notifier::deliver(&*connection, updates).await });
+            io.await
+        })
+        .await
 }
 
 async fn cmd_login() -> Result<(), String> {
-    let host = resolve_host();
-    println!("Вход в {host} — открываю браузер для подтверждения…");
-    let device = linnex_agent::client_tools::device_name();
-    let profile = linnex_core::terminal_login::terminal_login(
-        &host,
-        &device,
-        std::time::Duration::from_secs(300),
-    )
-    .await
-    .map_err(|e| format!("login failed: {e}"))?;
+    let host = brand::platform_host();
+    println!("Вход в {host}: открываю браузер для подтверждения…");
+    let credentials = login::browser_login(&host, CLI_LOGIN_TIMEOUT)
+        .await
+        .map_err(|err| format!("login: {err}"))?;
     println!(
-        "Вход выполнен: {} @ {}. Ключ сохранён в системном хранилище —\nIDE подхватит его без дополнительных действий.",
-        profile.user_name, profile.company_subdomain
+        "Вход выполнен: {} · {}. Ключ устройства сохранён в системном хранилище — IDE подхватит его сама.",
+        credentials.account.user_name, credentials.account.company_name
     );
     Ok(())
 }
 
 fn cmd_logout() -> Result<(), String> {
-    linnex_core::auth_store::clear_credentials().map_err(|e| format!("logout failed: {e}"))?;
+    auth_store::clear().map_err(|err| format!("logout: {err}"))?;
     println!("Ключ устройства удалён из системного хранилища.");
     Ok(())
 }
 
-async fn cmd_doctor() -> Result<(), String> {
-    println!("linnex-agent doctor\n");
-
-    // 1. Креды: источник, профиль, наличие ключа (маскировано — секрет не светится).
-    let env_key = std::env::var("LINNEX_API_KEY").ok().filter(|v| !v.is_empty());
-    let stored = linnex_core::auth_store::load_credentials().ok().flatten();
-    match (&env_key, &stored) {
-        (Some(_), _) => println!("[ok] credentials: env LINNEX_API_KEY (CI/headless режим)"),
-        (None, Some((profile, key))) => {
-            let masked = if key.len() > 8 { "present" } else { "suspiciously short" };
-            println!(
-                "[ok] credentials: {} @ {} (key {masked}, shared store)",
-                profile.user_name, profile.company_subdomain
-            );
-        }
-        (None, None) => {
-            println!("[fail] credentials: нет — выполните `linnex-agent login`");
-        }
+fn cmd_install() -> Result<(), String> {
+    let mut report = Vec::new();
+    let installed = install::install(&mut report);
+    for line in &report {
+        println!("{line}");
     }
-
-    // 2. Хост и прокси-окружение (корпоративные прокси — частая причина отказов).
-    let host = resolve_host();
-    println!("[..] host: {host}");
-    for var in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "no_proxy"] {
-        if let Ok(v) = std::env::var(var) {
-            println!("[..] proxy: {var}={v}");
-        }
-    }
-
-    // 3. Достижимость и валидность ключа — тот же discovery-вызов, что делает агент
-    // при старте сессии: диагностика проверяет ровно продакшен-путь, не его копию.
-    let key = env_key.or_else(|| stored.map(|(_, k)| k));
-    match key {
-        None => println!("[skip] reachability: нет ключа — нечем аутентифицироваться"),
-        Some(key) => {
-            let conn = linnex_core::platform_client::PlatformConnection::new(host.clone(), key);
-            let client = linnex_core::platform_client::A2aClient::new(conn, "doctor");
-            match tokio::time::timeout(std::time::Duration::from_secs(10), client.list_flows()).await {
-                Ok(Ok(flows)) => {
-                    println!("[ok] reachability: платформа отвечает, ключ валиден, агентов: {}", flows.len());
-                }
-                Ok(Err(err)) if err.contains("401") => {
-                    println!("[fail] reachability: ключ отклонён (401) — выполните login заново");
-                }
-                Ok(Err(err)) => println!("[fail] reachability: {err}"),
-                Err(_) => println!("[fail] reachability: timeout 10s — сеть или прокси"),
-            }
-        }
-    }
-
-    // 4. Shell-резолв для терминального делегирования.
-    let (shell, _) = linnex_core::os_sandbox::resolve_shell(linnex_core::os_sandbox::ShellKind::Auto);
-    println!("[ok] shell: {}", shell.to_string_lossy());
-
-    println!("\nГотово.");
+    installed?;
+    println!(
+        "Перезапустите IDE — {} появится в панели агентов.",
+        brand::PRODUCT_NAME
+    );
     Ok(())
 }
 
-async fn run_acp_stdio() -> acp::Result<()> {
-    let outgoing = tokio::io::stdout().compat_write();
-    let incoming = tokio::io::stdin().compat();
+fn cmd_uninstall() -> Result<(), String> {
+    let mut report = Vec::new();
+    let removed = install::uninstall(&mut report);
+    for line in &report {
+        println!("{line}");
+    }
+    removed
+}
 
-    let local_set = tokio::task::LocalSet::new();
-    local_set
-        .run_until(async move {
-            use agent_impl_entry::LinnexAcpAgent;
-            let conn_slot: linnex_agent::agent::ConnSlot =
-                std::rc::Rc::new(std::cell::RefCell::new(None));
-            let (agent, tx) =
-                LinnexAcpAgent::with_conn_slot(linnex_agent::new_shared_state(), std::rc::Rc::clone(&conn_slot));
-            let (conn, handle_io) =
-                acp::AgentSideConnection::new(agent, outgoing, incoming, |fut| {
-                    tokio::task::spawn_local(fut);
-                });
-            let conn = std::rc::Rc::new(conn);
-            *conn_slot.borrow_mut() = Some(std::rc::Rc::clone(&conn));
-            tokio::task::spawn_local(async move {
-                let mut rx = tx;
-                while let Some((notification, ack)) = rx.recv().await {
-                    if let Err(err) = conn.session_notification(notification).await {
-                        log::error!("session notification failed: {err}");
-                        break;
-                    }
-                    let _ = ack.send(());
-                }
-            });
-            handle_io.await
-        })
-        .await
+/// Диагностика: что за сборка, к какой платформе агент пойдёт, есть ли вход и какая
+/// песочница исполнит `local_shell` — песочница проверяется настоящим запуском команды.
+fn cmd_doctor() -> Result<(), String> {
+    println!("{} {}", brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION"));
+    let credentials = auth_store::load().map_err(|err| format!("credentials: {err}"))?;
+    match (env_connection()?, &credentials) {
+        (Some(connection), _) => {
+            println!(
+                "Платформа: {} (LINNEX_HOST, ключ из LINNEX_API_KEY)",
+                connection.host
+            )
+        }
+        (None, Some(credentials)) => println!("Платформа: {}", credentials.host),
+        (None, None) => println!("Платформа: {}", brand::platform_host()),
+    }
+    match &credentials {
+        Some(credentials) => println!(
+            "Вход: есть — {} · {}",
+            credentials.account.user_name, credentials.account.company_name
+        ),
+        None => println!("Вход: нет — выполните `{} login`", env!("CARGO_PKG_NAME")),
+    }
+    let workspace = std::env::temp_dir();
+    let probe = os_sandbox::run_shell(&os_sandbox::ShellRequest {
+        command: "echo sandbox-probe",
+        cwd: &workspace,
+        workspace_root: &workspace,
+        read_only: true,
+        timeout: SANDBOX_PROBE_TIMEOUT,
+    })
+    .map_err(|err| format!("shell sandbox: {err}"))?;
+    if probe.exit_code != Some(0) {
+        return Err(format!(
+            "shell sandbox {}: probe failed: {}",
+            probe.sandbox,
+            os_sandbox::format_shell_output(&probe, SANDBOX_PROBE_TIMEOUT)
+        ));
+    }
+    println!("Песочница shell: {}", probe.sandbox);
+    Ok(())
 }

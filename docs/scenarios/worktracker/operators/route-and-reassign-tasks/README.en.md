@@ -12,7 +12,19 @@ The queues section shows Customer Support and Returns. Different request types c
 
 ![Create support and returns queues](route-and-reassign-tasks--01-two-queues-created.png)
 
-## Step 2. Reassign the task to the returns queue
+## Step 2. Choose the returns queue
+
+Choose the Returns queue in assignment. This separates a disputed return from general support questions.
+
+![Choose the returns queue](route-and-reassign-tasks--02-task-reassigned-to-returns.png)
+
+## Step 3. Open the support task
+
+Open the request card and check its current queue. Before reassignment it should show general support.
+
+![Open the support task](route-and-reassign-tasks--02-task-reassigned-to-returns.png)
+
+## Step 4. Reassign the task to the returns queue
 
 **Result demonstration.** Open the task after reassignment; it is now in the Returns queue. Marina or a colleague in that queue will see it in inbox and handle it separately from general support.
 

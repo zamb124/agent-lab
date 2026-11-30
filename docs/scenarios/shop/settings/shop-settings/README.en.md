@@ -18,8 +18,16 @@ The Working hours section schedules the week. The Every day preset sets 9:00–2
 
 ![Working hours preset](shop-settings--02-settings-hours-editor.png)
 
-## Step 3. Working hours on the storefront
+## Step 3. Save the schedule
 
-The storefront shows hours next to the name: Open while the shop works, Opens later with the nearest time otherwise. The customer knows at once whether an order will be accepted.
+Press the primary save button. The disappearing save bar confirms the schedule is stored and will be applied on the storefront.
 
-![Working hours on the storefront](shop-settings--03-storefront-hours-badge.png)
+![Save the schedule](shop-settings--03-settings-hours-saved.png)
+
+## Step 4. Working hours on the storefront
+
+**Result demonstration.** The storefront shows hours next to the name: Open while the shop works, Opens later with the nearest time otherwise. The customer knows at once whether an order will be accepted.
+
+**Summary.** You can now find the public link, configure working hours and verify them as a customer.
+
+![Working hours on the storefront](shop-settings--04-storefront-hours-badge.png)

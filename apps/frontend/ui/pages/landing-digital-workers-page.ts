@@ -16,6 +16,7 @@ import '../components/cosmic/cosmic-scope.js';
 import '../components/cosmic/scramble-text.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 /** Изолированный toggle: не пересекается с Lara (`platform-lara-open`). */
@@ -125,6 +126,7 @@ export class LandingDigitalWorkersPage extends PlatformPage {
         this._drawerOpen = false;
         this._load = this.useOp('frontend/landing_agents_load');
         this._session = this.useOp('frontend/landing_demo_session');
+        this._localeSel = this.select((state) => state.i18n.locale);
         if (typeof window === 'undefined' || typeof window.location.origin !== 'string') {
             throw new Error('landing_digital_workers_page: window.location.origin required');
         }
@@ -132,6 +134,7 @@ export class LandingDigitalWorkersPage extends PlatformPage {
     }
     private _load: OpController;
     private _session: OpController;
+    private _localeSel: SelectController<string>;
     private _flowsBaseUrl: unknown;
 
 
@@ -237,7 +240,11 @@ export class LandingDigitalWorkersPage extends PlatformPage {
         if (!Array.isArray(items)) {
             throw new Error('landing_digital_workers: items must be array');
         }
-        return items;
+        const locale = this._localeSel.value;
+        if (locale !== 'ru' && locale !== 'en') {
+            throw new Error(`landing_digital_workers: unsupported locale ${locale}`);
+        }
+        return items.filter((card) => isPlainRecord(card) && card.interface_locale === locale);
     }
 
     override render(): TemplateResult {

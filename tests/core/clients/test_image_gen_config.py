@@ -39,7 +39,7 @@ from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
-from tests.fixtures.llm_runtime import make_test_llm_runtime
+from tests.fixtures.llm_runtime import make_test_llm_models_service, make_test_llm_runtime
 
 _REPO = Path(__file__).resolve().parents[3]
 _NAME_ROOTS = (
@@ -238,7 +238,7 @@ def _image_node(llm: NodeLLMConfig, capability: LLMCapability) -> NodeConfig:
     )
 
 
-def test_image_node_model_overrides_company_console() -> None:
+async def test_image_node_model_overrides_company_console() -> None:
     company = Company(
         company_id="image-node-override",
         name="Override",
@@ -251,11 +251,13 @@ def test_image_node_model_overrides_company_console() -> None:
     user = User(user_id="image-gen-user", name="User", active_company_id="image-node-override")
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
-        effective = resolve_effective_llm_config_for_node(
+        effective = await resolve_effective_llm_config_for_node(
             _image_node(
                 NodeLLMConfig(provider="openrouter", model="sourceful/riverflow-v2-fast"),
                 "image_gen",
-            )
+            ),
+            None,
+            llm_models_service=make_test_llm_models_service(),
         )
         assert effective.source == "flow_explicit_primary"
         assert effective.config.provider == "openrouter"
@@ -264,7 +266,7 @@ def test_image_node_model_overrides_company_console() -> None:
         reset_context(token)
 
 
-def test_empty_image_node_uses_company_console() -> None:
+async def test_empty_image_node_uses_company_console() -> None:
     company = Company(
         company_id="image-node-company",
         name="Company",
@@ -280,7 +282,11 @@ def test_empty_image_node_uses_company_console() -> None:
     user = User(user_id="image-gen-user", name="User", active_company_id="image-node-company")
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
-        effective = resolve_effective_llm_config_for_node(_image_node(NodeLLMConfig(), "image_edit"))
+        effective = await resolve_effective_llm_config_for_node(
+            _image_node(NodeLLMConfig(), "image_edit"),
+            None,
+            llm_models_service=make_test_llm_models_service(),
+        )
         assert effective.source == "company_capability"
         assert effective.config.provider == "google"
         assert effective.config.model == "gemini-3-pro-image-preview"
@@ -288,7 +294,7 @@ def test_empty_image_node_uses_company_console() -> None:
         reset_context(token)
 
 
-def test_partial_image_node_override_requires_both_fields() -> None:
+async def test_partial_image_node_override_requires_both_fields() -> None:
     company = Company(
         company_id="image-node-partial",
         name="Partial",
@@ -298,14 +304,16 @@ def test_partial_image_node_override_requires_both_fields() -> None:
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
         with pytest.raises(ValueError, match="requires both llm.provider and llm.model"):
-            _ = resolve_effective_llm_config_for_node(
-                _image_node(NodeLLMConfig(provider="google"), "image_gen")
+            _ = await resolve_effective_llm_config_for_node(
+                _image_node(NodeLLMConfig(provider="google"), "image_gen"),
+                None,
+                llm_models_service=make_test_llm_models_service(),
             )
     finally:
         reset_context(token)
 
 
-def test_empty_image_node_uses_platform_default() -> None:
+async def test_empty_image_node_uses_platform_default() -> None:
     settings = get_settings()
     install_ai_platform(
         ai_platform_config(
@@ -323,7 +331,11 @@ def test_empty_image_node_uses_platform_default() -> None:
     user = User(user_id="image-gen-user", name="User", active_company_id="image-gen-empty-node")
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
-        effective = resolve_effective_llm_config_for_node(_image_node(NodeLLMConfig(), "image_gen"))
+        effective = await resolve_effective_llm_config_for_node(
+            _image_node(NodeLLMConfig(), "image_gen"),
+            None,
+            llm_models_service=make_test_llm_models_service(),
+        )
         assert effective.source == "platform_default"
         assert effective.config.provider == "google"
         assert effective.config.model == "gemini-2.5-flash-image"

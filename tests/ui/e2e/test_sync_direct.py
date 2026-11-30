@@ -80,11 +80,20 @@ async def _sync_open_dm_via_bus(page: Page, peer_uid: str) -> None:
     timeout_seconds=60,
     title="Sync: открытие чата с участником компании",
     description=(
-        "В разделе «Личные» пользователь находит коллегу по имени и открывает с ним диалог."
+        "**Для чего:** эта инструкция поможет найти коллегу в Sync и открыть "
+        "личный диалог.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где искать участников компании, "
+        "как сузить список по имени и убедиться, что открыт чат с нужным человеком.\n\n"
+        "**Результат:** на экране появится личный чат с выбранным коллегой."
     ),
     title_en="Sync: open a chat with a company member",
     description_en=(
-        "In the «Direct» section the user finds a colleague by name and opens a conversation with them."
+        "**Purpose:** this guide helps you find a colleague in Sync and open a "
+        "direct conversation.\n\n"
+        "**Problems it solves:** you will learn where to search for company "
+        "members, how to narrow the list by name, and how to confirm that the "
+        "correct conversation is open.\n\n"
+        "**Result:** a direct chat with the selected colleague appears on screen."
     ),
 )
 @pytest.mark.asyncio
@@ -113,9 +122,19 @@ async def test_user_opens_direct_dm_from_member_list(
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
     await sync_e2e_expect_company_member_loaded(ui_page_system, peer_uid)
     await scenario.step(
-        "Sync открыт, раздел «Личные» доступен",
+        "Откройте раздел личных сообщений",
         ui_page_system,
-        label_en="Sync opened, Direct section is available",
+        label_en="Open the direct messages section",
+        screenshot_name="direct-messages-opened",
+        focus=None,
+        details=(
+            "Откройте Sync и найдите раздел «Личные» в боковой панели. Здесь "
+            "собраны личные диалоги и доступен поиск коллег для нового разговора."
+        ),
+        details_en=(
+            "Open Sync and find the Direct section in the sidebar. It contains "
+            "your direct conversations and the member search for starting one."
+        ),
     )
 
     chat_list = ui_page_system.locator("sync-sidebar sync-chat-list").first
@@ -124,9 +143,19 @@ async def test_user_opens_direct_dm_from_member_list(
     await expect(search).to_be_visible()
     await search.fill(peer_display)
     await scenario.step(
-        "Поиск по имени участника",
+        "Введите имя коллеги",
         ui_page_system,
-        label_en="Search by member name",
+        label_en="Enter the colleague's name",
+        screenshot_name="member-name-entered",
+        focus=search,
+        details=(
+            "Введите имя коллеги в строку поиска. Это сокращает список и помогает "
+            "выбрать нужного человека без просмотра всех участников компании."
+        ),
+        details_en=(
+            "Enter the colleague's name in the search field. This narrows the "
+            "list so you can select the right person without browsing every member."
+        ),
     )
 
     member_row = ui_page_system.locator("sync-direct-member-row").filter(
@@ -137,6 +166,21 @@ async def test_user_opens_direct_dm_from_member_list(
     ).first
     target = member_row.or_(channel_row)
     await expect(target).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Выберите найденного коллегу",
+        ui_page_system,
+        label_en="Select the matching colleague",
+        screenshot_name="member-ready-to-select",
+        focus=target,
+        details=(
+            "Найдите строку с именем коллеги в результатах и выберите её. Sync "
+            "откроет существующий диалог или создаст личный чат для первого сообщения."
+        ),
+        details_en=(
+            "Find the colleague's row in the results and select it. Sync opens "
+            "the existing conversation or creates a direct chat for the first message."
+        ),
+    )
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
     await target.locator(".row-inner, .row-body").first.click(force=True)
 
@@ -148,7 +192,21 @@ async def test_user_opens_direct_dm_from_member_list(
         await expect(channel_page).to_be_visible(timeout=15_000)
 
     await scenario.step(
-        "Открыт чат с выбранным участником",
+        "Проверьте открытый личный чат",
         ui_page_system,
-        label_en="Chat opened with the selected member",
+        label_en="Verify the opened direct chat",
+        screenshot_name="direct-chat-opened",
+        focus=None,
+        details=(
+            "**Демонстрация результата.** В центре открыт личный чат с выбранным "
+            "коллегой, где можно прочитать историю и написать сообщение.\n\n"
+            "**Итог.** Вы умеете найти участника компании по имени и открыть с ним "
+            "личный диалог."
+        ),
+        details_en=(
+            "**Result demonstration.** The direct chat with the selected colleague "
+            "is open in the main area, ready for reading and sending messages.\n\n"
+            "**Summary.** You can now find a company member by name and open a "
+            "direct conversation with them."
+        ),
     )

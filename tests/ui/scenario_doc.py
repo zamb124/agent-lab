@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import os
 import re
 import shutil
@@ -10,7 +9,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from playwright.async_api import Page
+import pytest
+from playwright.async_api import Locator, Page
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,6 +36,7 @@ LOADING_SELECTOR = (
     "[role='progressbar']"
 )
 _LOADING_SELECTOR = LOADING_SELECTOR
+_FOCUS_OVERLAY_ID = "platform-scenario-focus-overlay"
 
 # getComputedStyle(el).opacity не композирует предков. Закрытый Lara drawer
 # (flow-ui-drawer .panel { opacity: 0 }) оставляет .skeleton с собственной opacity 1
@@ -69,8 +70,79 @@ ELEMENT_IS_PAINTED_JS = """(el) => {
 }"""
 
 
+async def show_focus_overlay(page: Page, focus: Locator, step_no: int) -> None:
+    count = await focus.count()
+    if count != 1:
+        raise ValueError(f"scenario.step: focus должен находить ровно один элемент, найдено {count}")
+    if not await focus.is_visible():
+        raise ValueError("scenario.step: focus должен быть видимым")
+    await focus.scroll_into_view_if_needed()
+    box = await focus.bounding_box()
+    if box is None:
+        raise ValueError("scenario.step: focus не имеет bounding box")
+    overlay_handle = await page.evaluate_handle(
+        """
+        ({ overlayId, box, stepNo }) => {
+            if (document.getElementById(overlayId)) {
+                throw new Error(`scenario focus overlay ${overlayId} already exists`);
+            }
+            const left = Math.max(4, box.x - 6);
+            const top = Math.max(4, box.y - 6);
+            const right = Math.min(window.innerWidth - 4, box.x + box.width + 6);
+            const bottom = Math.min(window.innerHeight - 4, box.y + box.height + 6);
+            const overlay = document.createElement('div');
+            overlay.id = overlayId;
+            overlay.setAttribute('aria-hidden', 'true');
+            Object.assign(overlay.style, {
+                position: 'fixed',
+                left: `${left}px`,
+                top: `${top}px`,
+                width: `${Math.max(1, right - left)}px`,
+                height: `${Math.max(1, bottom - top)}px`,
+                boxSizing: 'border-box',
+                border: '4px solid #00d5ff',
+                borderRadius: '12px',
+                boxShadow: '0 0 0 3px rgba(3, 12, 24, 0.9), 0 0 28px rgba(0, 213, 255, 0.75)',
+                pointerEvents: 'none',
+                zIndex: '2147483647',
+            });
+            const marker = document.createElement('span');
+            marker.textContent = String(stepNo);
+            Object.assign(marker.style, {
+                position: 'absolute',
+                insetInlineEnd: '4px',
+                insetBlockStart: '4px',
+                display: 'grid',
+                placeItems: 'center',
+                width: '28px',
+                height: '28px',
+                border: '3px solid #03101c',
+                borderRadius: '50%',
+                background: '#00d5ff',
+                color: '#03101c',
+                font: '700 15px/1 system-ui, sans-serif',
+            });
+            overlay.append(marker);
+            document.documentElement.append(overlay);
+        }
+        """,
+        {"overlayId": _FOCUS_OVERLAY_ID, "box": box, "stepNo": step_no},
+    )
+    await overlay_handle.dispose()
+
+
+async def hide_focus_overlay(page: Page) -> None:
+    overlay = page.locator(f"#{_FOCUS_OVERLAY_ID}")
+    if await overlay.count() != 1:
+        raise RuntimeError("scenario.step: focus overlay отсутствует при cleanup")
+    remove_handle = await overlay.evaluate_handle("(element) => element.remove()")
+    await remove_handle.dispose()
+    if await overlay.count() != 0:
+        raise RuntimeError("scenario.step: focus overlay не удалён")
+
+
 async def _force_light_theme(page: Page) -> None:
-    await page.evaluate(
+    theme_handle = await page.evaluate_handle(
         """
         () => {
             try {
@@ -83,17 +155,18 @@ async def _force_light_theme(page: Page) -> None:
         }
         """
     )
+    await theme_handle.dispose()
 
 
 async def _await_fonts_ready(page: Page) -> None:
-    await page.wait_for_function(
+    _ = await page.wait_for_function(
         "() => !document.fonts || document.fonts.status === 'loaded'",
         timeout=_VISUAL_READY_MS,
     )
 
 
 async def _await_visible_images_ready(page: Page) -> None:
-    await page.wait_for_function(
+    _ = await page.wait_for_function(
         """
         () => {
             const elements = [];
@@ -117,7 +190,7 @@ async def _await_visible_images_ready(page: Page) -> None:
 
 
 async def _await_no_blocking_loaders(page: Page) -> None:
-    await page.wait_for_function(
+    _ = await page.wait_for_function(
         """
         (selector) => {
             const matches = [];
@@ -141,7 +214,7 @@ async def _await_no_blocking_loaders(page: Page) -> None:
 
 
 async def _await_stable_layout(page: Page) -> None:
-    await page.wait_for_function(
+    _ = await page.wait_for_function(
         """
         ([shellSelector, frames]) => new Promise((resolve) => {
             let last = '';
@@ -190,7 +263,7 @@ async def _await_stable_layout(page: Page) -> None:
 async def _await_page_ready(page: Page) -> None:
     """Дождаться DOM, SPA-shell и визуальной стабильности перед снимком инструкции."""
     await page.wait_for_load_state("domcontentloaded", timeout=_READY_MS)
-    await page.wait_for_function(
+    _ = await page.wait_for_function(
         "() => document.readyState === 'complete'",
         timeout=_READY_MS,
     )
@@ -203,7 +276,7 @@ async def _await_page_ready(page: Page) -> None:
     await _await_stable_layout(page)
 
 
-async def _await_screenshot_ready(page: Page, *, preserve_theme: bool = False) -> None:
+async def await_screenshot_ready(page: Page, *, preserve_theme: bool = False) -> None:
     if not preserve_theme:
         await _force_light_theme(page)
     await _await_page_ready(page)
@@ -231,7 +304,7 @@ def _slug_from_node(node_id: str) -> str:
     return re.sub(r"[^\w\-]+", "_", node_id, flags=re.UNICODE).strip("_")
 
 
-def _normalize_segment(name: str, field: str) -> str:
+def normalize_segment(name: str, field: str) -> str:
     s = (name or "").strip().lower()
     if not s:
         raise ValueError(f"pytest.mark.scenario: пустой {field}")
@@ -242,7 +315,7 @@ def _normalize_segment(name: str, field: str) -> str:
     return s
 
 
-def _strip_optional(s: object | None) -> str | None:
+def strip_optional(s: object | None) -> str | None:
     if s is None:
         return None
     t = str(s).strip()
@@ -349,10 +422,10 @@ def build_screenshot_filename(
     screenshot_name: str | None = None,
 ) -> str:
     """Собрать стабильное имя `<instruction>--<NN>-<meaning>.png`."""
-    explicit_name = _strip_optional(screenshot_name)
+    explicit_name = strip_optional(screenshot_name)
     if screenshot_name is not None and explicit_name is None:
         raise ValueError("scenario.step: screenshot_name не может быть пустым")
-    source = explicit_name or _strip_optional(label_en) or _strip_optional(label)
+    source = explicit_name or strip_optional(label_en) or strip_optional(label)
     if source is None:
         raise ValueError("scenario.step: для скриншота нужен непустой label или screenshot_name")
     semantic_slug = _screenshot_semantic_slug(source)
@@ -402,59 +475,48 @@ class ScenarioRecorder:
     _screenshots_prepared: bool = field(default=False, init=False, repr=False)
 
     @classmethod
-    def from_pytest_node(cls, node) -> ScenarioRecorder:
+    def from_pytest_node(cls, node: pytest.Function) -> ScenarioRecorder:
         m = node.get_closest_marker("scenario")
         if m is None:
             raise ValueError("ScenarioRecorder требует @pytest.mark.scenario(...) на тесте")
 
-        raw_service = m.kwargs.get("service")
-        if raw_service is None:
+        service_text = strip_optional(m.kwargs.get("service"))
+        if service_text is None:
             raise ValueError(
-                'Укажите сервис: @pytest.mark.scenario(service="sync", ...) '
-                "(sync | flows | crm | rag | frontend — сегмент пути и группа в docs/scenarios)"
+                'Укажите сервис: @pytest.mark.scenario(service="sync", ...); допустим сегмент пути из taxonomy'
             )
-        service = _normalize_segment(str(raw_service), "service")
+        service = normalize_segment(service_text, "service")
 
-        raw_tag = m.kwargs.get("tag")
-        if raw_tag is None or not str(raw_tag).strip():
+        tag_text = strip_optional(m.kwargs.get("tag"))
+        if tag_text is None:
             tag = DEFAULT_SCENARIO_TAG
         else:
-            tag = _normalize_segment(str(raw_tag), "tag")
+            tag = normalize_segment(tag_text, "tag")
 
-        title: str | None = m.kwargs.get("title")
-        if title is not None:
-            title = str(title).strip() or None
-        if title is None and m.args:
-            title = str(m.args[0]).strip() or None
-        description = (m.kwargs.get("description") or "").strip()
+        title = strip_optional(m.kwargs.get("title"))
+        description_value = strip_optional(m.kwargs.get("description"))
+        title_en = strip_optional(m.kwargs.get("title_en"))
+        description_en = strip_optional(m.kwargs.get("description_en"))
 
-        title_en = _strip_optional(m.kwargs.get("title_en"))
-        description_en = _strip_optional(m.kwargs.get("description_en"))
+        if title is None:
+            raise ValueError("scenario marker требует title")
+        if description_value is None:
+            raise ValueError("scenario marker требует description")
+        if title_en is None:
+            raise ValueError("scenario marker требует title_en")
+        if description_en is None:
+            raise ValueError("scenario marker требует description_en")
 
-        doc = inspect.getdoc(node.function)
-        if doc:
-            doc = doc.strip()
-            if not title:
-                lines = doc.split("\n", 1)
-                title = lines[0].strip()
-                description = lines[1].strip() if len(lines) > 1 else ""
-            elif not description:
-                description = doc
-
-        if not title:
-            title = node.name.replace("test_", "").replace("_", " ").strip().title() or node.name
-        resolved_title: str = str(title)
-
-        raw_doc_slug = m.kwargs.get("doc_slug")
-        if raw_doc_slug is not None:
-            slug = _normalize_segment(str(raw_doc_slug), "doc_slug")
+        doc_slug = strip_optional(m.kwargs.get("doc_slug"))
+        if doc_slug is not None:
+            slug = normalize_segment(doc_slug, "doc_slug")
         else:
             slug = _slug_from_node(node.nodeid)
         out_dir = _DOCS_SCENARIOS / service / tag / slug
 
         return cls(
-            title=resolved_title,
-            description=description,
+            title=title,
+            description=description_value,
             title_en=title_en,
             description_en=description_en,
             service=service,
@@ -485,6 +547,7 @@ class ScenarioRecorder:
         details: str | None = None,
         details_en: str | None = None,
         preserve_theme: bool = False,
+        focus: Locator | None = None,
     ) -> None:
         """Фиксирует шаг; при переданном page ждёт готовность UI и делает скриншот.
 
@@ -492,7 +555,7 @@ class ScenarioRecorder:
         демонстрируется сама тёмная тема.
         """
         rel: str | None = None
-        le = _strip_optional(label_en)
+        le = strip_optional(label_en)
         if page is not None and not self.disabled():
             n = len(self.steps) + 1
             shot_dir = self._prepare_screenshot_output()
@@ -503,20 +566,28 @@ class ScenarioRecorder:
                 label_en=le,
                 screenshot_name=screenshot_name,
             )
-            await _await_screenshot_ready(page, preserve_theme=preserve_theme)
-            await page.screenshot(
-                path=str(shot_dir / fname),
-                full_page=full_page,
-                animations="disabled",
-                caret="hide",
-            )
+            await await_screenshot_ready(page, preserve_theme=preserve_theme)
+            if focus is not None and full_page:
+                raise ValueError("scenario.step: focus нельзя сочетать с full_page")
+            if focus is not None:
+                await show_focus_overlay(page, focus, n)
+            try:
+                _ = await page.screenshot(
+                    path=str(shot_dir / fname),
+                    full_page=full_page,
+                    animations="disabled",
+                    caret="hide",
+                )
+            finally:
+                if focus is not None:
+                    await hide_focus_overlay(page)
             rel = fname
         self.steps.append(
             _StepRecord(
                 label=label,
                 label_en=le,
-                details=_strip_optional(details),
-                details_en=_strip_optional(details_en),
+                details=strip_optional(details),
+                details_en=strip_optional(details_en),
                 image_rel=rel,
             )
         )
@@ -543,7 +614,7 @@ class ScenarioRecorder:
                 lines.append(f"![{s.label}]({s.image_rel})")
                 lines.append("")
         readme = self.out_dir / "README.md"
-        readme.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        _ = readme.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
         en_title = self.title_en or self.title
         en_description = self.description_en if self.description_en is not None else self.description
@@ -563,4 +634,7 @@ class ScenarioRecorder:
             if s.image_rel:
                 en_lines.append(f"![{step_label}]({s.image_rel})")
                 en_lines.append("")
-        (self.out_dir / "README.en.md").write_text("\n".join(en_lines).rstrip() + "\n", encoding="utf-8")
+        _ = (self.out_dir / "README.en.md").write_text(
+            "\n".join(en_lines).rstrip() + "\n",
+            encoding="utf-8",
+        )

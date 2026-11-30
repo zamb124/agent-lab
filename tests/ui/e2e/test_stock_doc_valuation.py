@@ -128,8 +128,24 @@ async def test_valuation_report(
     report_row = page.locator("stock-valuation-page tr.row", has_text=product_name)
     await expect(report_row).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Найдите товар в отчёте",
+        page,
+        focus=report_row,
+        screenshot_name="valued-product-found",
+        label_en="Find the product in the report",
+        details=(
+            "Найдите строку товара в отчёте оценки. В ней собраны текущее "
+            "количество и стоимость остатка по всем приходам."
+        ),
+        details_en=(
+            "Find the product row in the valuation report. It combines the current "
+            "quantity and on-hand value from all receipts."
+        ),
+    )
+    await scenario.step(
         "Откройте «Оценку» — отчёт",
         page,
+        focus=None,
         screenshot_name="valuation-report",
         label_en="Open Valuation report",
         details=(
@@ -152,8 +168,24 @@ async def test_valuation_report(
     rows = page.locator("stock-valuation-journal-page table tbody tr", has_text=product_name)
     await expect(rows).to_have_count(2, timeout=15_000)
     await scenario.step(
+        "Откройте проводки товара",
+        page,
+        focus=rows.first,
+        screenshot_name="valuation-layers-visible",
+        label_en="Open the product entries",
+        details=(
+            "Нажмите строку товара. Журнал показывает отдельную запись для "
+            "каждого прихода, поэтому цены двух поставок не смешиваются."
+        ),
+        details_en=(
+            "Click the product row. The journal shows a separate entry for each "
+            "receipt, so prices from two deliveries remain distinct."
+        ),
+    )
+    await scenario.step(
         "Журнал по товару",
         page,
+        focus=None,
         screenshot_name="valuation-journal",
         label_en="Product journal",
         details=(
@@ -163,6 +195,7 @@ async def test_valuation_report(
             "порядке метода оценки (для fifo — сначала более ранний "
             "приход), поэтому себестоимость отгрузки всегда посчитана из "
             "реальных цен.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Оценка — это стоимостной леджер склада: отчёт "
             "отвечает «сколько денег на полках», журнал — «почему сумма "
             "такая»."
@@ -174,6 +207,7 @@ async def test_valuation_report(
             "in the valuation order (fifo takes the earliest receipt "
             "first), so the delivery's cost of goods always comes from "
             "real prices.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** Valuation is the warehouse's cost ledger: the "
             "report answers how much money is on the shelves, the journal "
             "explains why."

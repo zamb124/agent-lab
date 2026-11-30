@@ -1,11 +1,33 @@
 # Sync: send a message with an image
 
-The user attaches an image to a message; after sending, the feed shows a block with the picture.
+**Purpose:** this guide helps you send an image with a caption in a Sync channel.
 
-## Step 1. Channel opened
+**Problems it solves:** you will learn how to select a file, check the attachment before sending, and confirm that colleagues can see it in the feed.
 
-![Channel opened](message-with-image--01-channel-opened.png)
+**Result:** the channel shows a message with the caption and an image preview.
 
-## Step 2. Message with image preview in the feed
+## Step 1. Open the target channel
 
-![Message with image preview in the feed](message-with-image--02-message-with-image-preview-in-the-feed.png)
+Open the channel where you want to share the image. The message composer at the bottom includes the control for adding a file.
+
+![Open the target channel](message-with-image--01-channel-opened.png)
+
+## Step 2. Check the selected image
+
+Select an image from your device. A file card named e2e.png appears in the composer so you can verify the attachment before sending.
+
+![Check the selected image](message-with-image--01-channel-opened.png)
+
+## Step 3. Add a caption and send the message
+
+Enter a short caption in the message field and select Send. The caption gives colleagues context for the attached image.
+
+![Add a caption and send the message](message-with-image--01-channel-opened.png)
+
+## Step 4. Verify the image in the feed
+
+**Result demonstration.** The channel feed shows the sent caption and image preview, confirming that the attachment is available to members.
+
+**Summary.** You can now attach an image, add context, and verify the sent message in Sync.
+
+![Verify the image in the feed](message-with-image--02-message-with-image-preview-in-the-feed.png)

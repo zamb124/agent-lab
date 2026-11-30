@@ -35,7 +35,7 @@ from core.llm_context.memory import (
 )
 from core.text_transforms.service import TextTransformService
 from core.types import JsonObject
-from tests.fixtures.llm_runtime import make_test_llm_runtime
+from tests.fixtures.llm_runtime import make_test_llm_models_service, make_test_llm_runtime
 
 
 class RecordingStore:
@@ -170,6 +170,7 @@ def _runner(
         memory_store=store,
         text_transform_service=TextTransformService(llm_runtime),
         llm_runtime=llm_runtime,
+        llm_models_service=make_test_llm_models_service(),
         emitter_factory=EmitterFactory.__new__(EmitterFactory),
         redis_client=RedisClient.__new__(RedisClient),
         tool_registry=_ClosedToolRegistry(),

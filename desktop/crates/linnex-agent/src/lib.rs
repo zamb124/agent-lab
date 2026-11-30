@@ -1,47 +1,78 @@
-//! Linnex Agent — ACP-адаптер платформы: единый агент для всех IDE по открытому протоколу.
+//! Linnex Agent для IDE: протокол ACP поверх stdio.
 //!
-//! Тонкая поверхность над linnex-core: адаптирует JSON-RPC протокол ACP к вызовам ядра
-//! и платформы. Не содержит логики исполнения — она вся в core и на сервере.
+//! Вход, клиент платформы, волна `local_*`, подтверждения, песочница и настройки живут
+//! в linnex-core; мозг агента — на платформе. Здесь только перевод ACP в вызовы ядра.
 
 pub mod agent;
 pub mod client_tools;
+pub mod forwarder;
 pub mod ide_exec;
+pub mod install;
+pub mod model_option;
+pub mod notifier;
 pub mod slash_commands;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use agent_client_protocol as acp;
+use linnex_core::contract::LLMSelection;
+use linnex_core::permission::PermissionMode;
+use linnex_core::platform_client::{CancelFlag, PlatformConnection};
+use linnex_core::WorkspaceJail;
 
-/// Состояние одной ACP-сессии: рабочая папка из `session/new` (cwd проекта IDE).
+use crate::model_option::ModelChoice;
+
+/// Состояние ACP-сессии.
 pub struct SessionState {
-    pub cwd: std::path::PathBuf,
-    /// Агент платформы, выбранный для сессии (Lara по умолчанию).
+    /// Корень проекта в том виде, в каком его прислала IDE: ключ привязок `session_registry`.
+    pub cwd: PathBuf,
+    pub jail: WorkspaceJail,
     pub flow_id: Option<String>,
-    /// durable-привязка сессии платформы: context+task продолжают один разговор
-    /// сквозь IDE/браузер/компаньон — уникальная кросс-поверхностная семантика.
+    /// Разговор платформы: context и task продолжают его сквозь IDE, браузер и окно.
     pub context_id: Option<String>,
     pub task_id: Option<String>,
-    /// Режим подтверждений сессии — разделяет семантику ядра с компаньоном.
-    /// Разделяемая ячейка — single source of truth режима: set_session_mode из IDE,
-    /// wave-исполнение и allow_always-флип пишут и читают одну ячейку, поэтому
-    /// смена режима mid-turn применяется со следующего tool call (явная семантика протокола).
-    pub permission_mode: std::rc::Rc<std::cell::RefCell<linnex_core::permission::PermissionMode>>,
-    /// Кооперативная отмена turn'а: session/cancel выставляет флаг, исполнение
-    /// проверяет на границах (стрим, каждый tool call, ожидание терминала).
-    pub cancelled: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Идёт ли turn прямо сейчас: cancel вне активного turn'а отбрасывается
-    /// конструктивно — stale cancel прошлого turn'а не может убить новый.
-    pub turn_active: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Поколение turn'а: перебивание новым prompt'ом инкрементирует, guard старого
-    /// turn'а при выходе НЕ снимает turn_active, если уже начался более новый —
-    /// иначе выход перебитого turn'а гасил бы активность перебивающего.
-    pub turn_generation: std::rc::Rc<std::cell::Cell<u64>>,
+    /// Режим подтверждений. set_mode, config option, `/mode` и «разрешить всегда» пишут одну
+    /// ячейку, поэтому смена режима посреди хода действует со следующего вызова.
+    pub permission_mode: Rc<Cell<PermissionMode>>,
+    /// Модели компании для опции `model`; пусто, пока устройство не вошло на платформу.
+    pub model_choices: Vec<ModelChoice>,
+    /// Модель ходов сессии; `None` — модель компании по умолчанию.
+    pub llm_selection: Option<LLMSelection>,
+    /// Отмена текущего хода. Каждый ход получает свой флаг: отмена перебитого хода
+    /// не задевает перебивающий.
+    pub cancel: CancelFlag,
+    /// Номер идущего хода; `None` — хода нет, и запоздалая отмена отбрасывается.
+    pub active_turn: Rc<Cell<Option<u64>>>,
+    pub turns_started: u64,
 }
 
-/// Зафиксированные возможности IDE-клиента из initialize — основа гибридного
-/// исполнения: IDE с fs/terminal получает нативные diff и живой терминал.
+impl SessionState {
+    pub fn new(
+        cwd: PathBuf,
+        jail: WorkspaceJail,
+        model_choices: Vec<ModelChoice>,
+        llm_selection: Option<LLMSelection>,
+    ) -> Self {
+        Self {
+            cwd,
+            jail,
+            flow_id: None,
+            context_id: None,
+            task_id: None,
+            permission_mode: Rc::new(Cell::new(PermissionMode::Ask)),
+            model_choices,
+            llm_selection,
+            cancel: CancelFlag::default(),
+            active_turn: Rc::new(Cell::new(None)),
+            turns_started: 0,
+        }
+    }
+}
+
+/// Возможности IDE из initialize: с fs и terminal чтение, запись и shell исполняет сама IDE.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClientCaps {
     pub fs_read: bool,
@@ -49,19 +80,12 @@ pub struct ClientCaps {
     pub terminal: bool,
 }
 
-/// Разделяемое состояние агента между вызовами протокола.
 pub struct AgentState {
     pub sessions: HashMap<String, SessionState>,
-    pub next_session_seq: u64,
-    /// Ключ платформы из keychain (компаньон уже залогинен → ноль сложности).
-    pub api_key: Option<String>,
-    pub host: Option<String>,
-    /// Кэш discovery агентов компании (flow_id выбранного по умолчанию).
+    /// Платформа и ключ устройства: вход из `auth_store` или `LINNEX_HOST` + `LINNEX_API_KEY`.
+    pub connection: Option<PlatformConnection>,
+    /// Агент компании для сессий без явного выбора (`/agent`).
     pub default_flow_id: Option<String>,
-    /// Пользователь платформы из профиля входа — приватные фильтры API
-    /// (session/list показывает только СВОИ разговоры, не компании).
-    pub user_id: Option<String>,
-    /// Capabilities клиента из initialize — фиксируются один раз на процесс.
     pub client_caps: ClientCaps,
 }
 
@@ -70,16 +94,13 @@ pub type SharedState = Rc<RefCell<AgentState>>;
 pub fn new_shared_state() -> SharedState {
     Rc::new(RefCell::new(AgentState {
         sessions: HashMap::new(),
-        next_session_seq: 0,
-        api_key: None,
-        host: None,
+        connection: None,
         default_flow_id: None,
-        user_id: None,
         client_caps: ClientCaps::default(),
     }))
 }
 
-/// Извлечение текстового содержимого промпта из блоков контента ACP.
+/// Текст промпта: текстовые блоки через перевод строки, остальные блоки платформе не уходят.
 pub fn prompt_text(prompt: &[acp::ContentBlock]) -> String {
     let mut out = String::new();
     for block in prompt {
@@ -115,4 +136,3 @@ mod tests {
         assert_eq!(prompt_text(&blocks), "");
     }
 }
-pub mod install;

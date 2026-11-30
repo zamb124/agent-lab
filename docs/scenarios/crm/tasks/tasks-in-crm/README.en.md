@@ -18,9 +18,17 @@ Each row is a separate task: title, status and priority. Clicking a row opens th
 
 ![Open the task card](tasks-in-crm--02-task-detail-panel.png)
 
-## Step 3. Create a task from the list
+## Step 3. Review the task details
+
+Before saving, review the title, assignee and due date. The task will then reach the right person with clear context.
+
+![Review the task details](tasks-in-crm--03-task-create-modal.png)
+
+## Step 4. Create a task from the list
 
 The Create task button opens a form: title, priority, assignee and due date. After saving, the task appears in the list and in the platform Tasks section.
+
+**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** Customer assignments are managed right inside NetWorkle.
 

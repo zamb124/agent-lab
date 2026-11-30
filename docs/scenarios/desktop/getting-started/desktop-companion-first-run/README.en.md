@@ -28,4 +28,8 @@ Nothing else to configure: the companion opens a chat with Lara — the platform
 
 Want a different agent? The Agents button above the chat opens the catalog: every company agent you have access to — the same list as in the web platform. Any agent you create in the flows editor can run here: it gets both corporate services and your workspace folder. The search box filters by name and description. The companion remembers your last choice — the next launch opens your agent.
 
+**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+
+**Summary.** You can repeat the route and verify its result in the interface.
+
 ![Switching agents](desktop-companion-first-run--04-04-agent-picker.png)

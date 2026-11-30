@@ -27,11 +27,7 @@ async def test_office_catalog_context_menu_anchor(
     frontend_app: FastAPI,
 ) -> None:
     namespace = await office_e2e_open_with_namespace(
-        office_ui,
-        ui_page_system,
-        unique_id,
-        suffix="ctx",
-        di=require_di(frontend_app, FrontendDi),
+        office_ui, ui_page_system, unique_id, suffix="ctx", di=require_di(frontend_app, FrontendDi)
     )
     _ = await office_api_create_catalog(
         office_ui.origin,
@@ -43,16 +39,15 @@ async def test_office_catalog_context_menu_anchor(
     )
     _ = await ui_page_system.reload(wait_until="domcontentloaded")
     row = office_e2e_catalog_row(ui_page_system, f"ctx-{unique_id}")
-    await expect(row).to_be_visible(timeout=45_000)
+    await expect(row).to_be_visible(timeout=45000)
     await row.hover()
     menu_button = ui_page_system.locator(
         "office-explorer-tree button.mini-btn:has(platform-icon[name='more-vertical'])"
     ).first
-    await expect(menu_button).to_be_visible(timeout=15_000)
+    await expect(menu_button).to_be_visible(timeout=15000)
     await menu_button.click()
     menu = ui_page_system.locator("office-catalog-context-menu platform-menu").first
-    await expect(menu).to_be_visible(timeout=15_000)
-
+    await expect(menu).to_be_visible(timeout=15000)
     button_box = await menu_button.bounding_box()
     menu_box = await menu.bounding_box()
     if button_box is None or menu_box is None:
@@ -69,6 +64,5 @@ async def test_office_catalog_context_menu_anchor(
             f"menu detached horizontally: button x={button_box['x']} "
             + f"w={button_box['width']}, menu x={menu_box['x']} w={menu_box['width']}"
         )
-    # Приватный каталог: в меню обязателен пункт «Участники» — без дубля «Доступ/Доступ».
-    await expect(menu.get_by_text("Участники", exact=True)).to_be_visible(timeout=10_000)
+    await expect(menu.get_by_text("Участники", exact=True)).to_be_visible(timeout=10000)
     _ = await ui_page_system.screenshot(path="/tmp/ui_audit_shots/office/catalog_ctx_menu.png")

@@ -46,6 +46,8 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "scheduled_tasks",
         "nested_states",
         "user_groups",
+        "llm_selection",
+        "device_name",
     }
 )
 

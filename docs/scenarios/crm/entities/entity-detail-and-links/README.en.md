@@ -18,10 +18,16 @@ Click Edit, then Add relationship — the form opens: pick a link type (for exam
 
 ![New link form](entity-detail-and-links--02-entity-link-form.png)
 
-## Step 3. Record linked
+## Step 3. Confirm the matching record
 
-Мария Смирнова 444548 now shows in the linked objects list with its link type and direction. Clicking a row opens the neighbour card — a handy way to walk the customer chain.
+Check the selected record name before creating the link. This prevents linking the wrong card; the chosen contact must be visible in the form.
 
-**Summary.** The record card is the centre of the card index: fields, links and a quick hop to neighbours.
+![Confirm the matching record](entity-detail-and-links--03-entity-linked-row.png)
+
+## Step 4. Record linked
+
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Record linked](entity-detail-and-links--03-entity-linked-row.png)

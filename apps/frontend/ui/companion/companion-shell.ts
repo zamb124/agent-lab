@@ -1,771 +1,466 @@
 /**
- * Корневой элемент Linnex Agent: login → workspace → agent picker → чат.
- *
- * Внутри Tauri монтируется штатный <platform-flow-ui> с космической темой;
- * локальные инструменты исполняются через tauri-desktop-bridge → Rust IPC.
+ * Окно Linnex Agent: вход → выбор агента → чат. Данные — только Rust IPC (`tauri-desktop-bridge`),
+ * чат — штатный `<platform-flow-ui>` с пикером модели и исполнителем локальных инструментов.
+ * Волны сессий веб-платформы Rust исполняет фоном; окно показывает их карточки подтверждения.
  */
 
-import { css, html, nothing, type TemplateResult } from 'lit';
-import type { PropertyDeclarations } from 'lit';
+import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
+import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
-import { LINNEX_PROD_HOST } from '@platform/lib/utils/linnex-prod-host.js';
 import { storageGet, storageSet } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
-import '@platform/lib/flow-ui/components/platform-flow-ui.js';
-import { buildClientToolResultsMessage, buildSendMessageBody } from '@platform/lib/a2a/a2a-codec.js';
-import { consumeA2AStream } from '@platform/lib/a2a/a2a-stream.js';
 import {
-    desktopExecuteLocalTools,
-    type DesktopWorkspaceInfo,
-    desktopSetActiveSession,
-    desktopResolveApproval,
-    desktopGetApiKey,
-    desktopGetAuthProfile,
-    desktopListenApprovals,
-    desktopListenEvents,
-    desktopPickWorkspaceFolder,
-    desktopGetWorkspace,
-    desktopSetPermissionMode,
-    desktopGetPermissionMode,
-    type DesktopPermissionMode,
-    desktopBeginLogin,
-    desktopExchangeAuthCode,
-    isTauriDesktop,
-    type DesktopLocalToolCall,
+    desktopEvents,
+    desktopIpc,
+    type ApprovalDecision,
+    type ApprovalRequest,
+    type Credentials,
+    type FlowSummary,
+    type PermissionMode,
+    type WorkspaceInfo,
 } from '@platform/lib/utils/tauri-desktop-bridge.js';
-import type { ClientToolsInterruptWire, ClientToolExecutionOutcome } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import desktopEn from '../../../../core/i18n/translations/en/desktop.json';
+import desktopRu from '../../../../core/i18n/translations/ru/desktop.json';
 
-const COMPANION_AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
-const COMPANION_DEVICE_STORAGE_KEY = platformStorageKey('frontend', 'companion.device_id');
+type DesktopTextKey = keyof typeof desktopRu;
 
-type ShellPhase = 'loading' | 'login' | 'connecting' | 'workspace' | 'picker' | 'chat';
+/** Строки окна — бандл `desktop`, вшитый в сборку: окно работает до входа и без сети. */
+const DESKTOP_TEXT: Readonly<Record<'ru' | 'en', Readonly<Record<DesktopTextKey, string>>>> = {
+    ru: desktopRu,
+    en: desktopEn,
+};
 
-interface AgentCard {
-    flow_id: string;
-    name: string;
-    description: string;
-    store_card_image_url: string | null;
-    hidden?: boolean;
+const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
+/** Lara — ассистент платформы по умолчанию, пока пользователь не выбрал другого агента. */
+const DEFAULT_AGENT_ID = 'lara';
+
+type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'chat';
+
+function errorText(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
 }
 
 export class CompanionShell extends PlatformElement {
     static override properties: PropertyDeclarations = {
         _phase: { state: true },
-        _host: { state: true },
-        _apiKey: { state: true },
-        _userName: { state: true },
-        _companyName: { state: true },
-        _agents: { state: true },
-        _activeFlowId: { state: true },
-        _workspacePath: { state: true },
-        _handoffCode: { state: true },
-        _loginError: { state: true },
+        _fatal: { state: true },
+        _notice: { state: true },
         _loginBusy: { state: true },
+        _credentials: { state: true },
+        _agents: { state: true },
         _agentFilter: { state: true },
-        _i18n: { state: true },
+        _activeFlowId: { state: true },
+        _workspace: { state: true },
+        _approvals: { state: true },
+        _permissionMode: { state: true },
+        _installedVersion: { state: true },
     };
 
     declare private _phase: ShellPhase;
-    declare private _host: string;
-    declare private _apiKey: string | null;
-    declare private _userName: string;
-    declare private _companyName: string;
-    declare private _agents: AgentCard[];
-    declare private _activeFlowId: string;
-    declare private _workspacePath: string;
-    private _workspaceInfo: DesktopWorkspaceInfo | null = null;
-    declare private _handoffCode: string;
-    declare private _loginError: string;
+    declare private _fatal: string;
+    declare private _notice: string;
     declare private _loginBusy: boolean;
+    declare private _credentials: Credentials | null;
+    declare private _agents: FlowSummary[];
     declare private _agentFilter: string;
-    declare private _i18n: Record<string, string>;
+    declare private _activeFlowId: string;
+    declare private _workspace: WorkspaceInfo | null;
+    declare private _approvals: ApprovalRequest[];
+    declare private _permissionMode: PermissionMode;
+    declare private _installedVersion: string;
+    private readonly _locale: 'ru' | 'en';
+    private _clientTools: ClientToolsHandler | null = null;
+    private readonly _unlisten: (() => void)[] = [];
+    private readonly _lightScheme = window.matchMedia('(prefers-color-scheme: light)');
 
     constructor() {
         super();
         this._phase = 'loading';
-        this._host = '';
-        this._apiKey = null;
-        this._userName = '';
-        this._companyName = '';
-        this._agents = [];
-        this._activeFlowId = '';
-        this._workspacePath = '';
-        this._handoffCode = '';
-        this._loginError = '';
+        this._fatal = '';
+        this._notice = '';
         this._loginBusy = false;
+        this._credentials = null;
+        this._agents = [];
         this._agentFilter = '';
-        this._i18n = {};
+        this._activeFlowId = '';
+        this._workspace = null;
+        this._approvals = [];
+        this._permissionMode = 'ask';
+        this._installedVersion = '';
+        this._locale = resolveInitialUiLocale() === 'en' ? 'en' : 'ru';
     }
-
-    private _dispatchTimer: number | null = null;
-    private _dispatchBusy = false;
-    private _activeDispatches: Map<string, string> = new Map();
-    private _deviceName = '';
-    private _unlistenApproval: (() => void) | null = null;
-    private _unlistenEvents: (() => void) | null = null;
-    private _pendingApprovals: Map<string, { name: string; arguments: Record<string, unknown>; diff?: string | null }> = new Map();
-    private _permissionMode: DesktopPermissionMode = 'ask';
 
     static override styles = css`
         :host {
-            display: block;
-            height: 100%;
-            font-family: 'Inter', system-ui, sans-serif;
-            color: #e8ecf4;
-        }
-        .shell {
-            height: 100%;
             display: flex;
             flex-direction: column;
-            border-radius: 16px;
-            overflow: hidden;
-            background: linear-gradient(160deg, rgba(13, 17, 28, 0.97), rgba(9, 12, 22, 0.98));
-            border: 1px solid rgba(120, 150, 255, 0.14);
-            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-            backdrop-filter: blur(18px);
+            height: 100%;
+            font-family: var(--font-sans);
+            color: var(--text-primary);
+            background: var(--bg-primary);
         }
-        .dragbar {
-            -webkit-app-region: drag;
-            height: 34px;
-            display: flex;
-            align-items: center;
-            padding: 0 10px;
-            gap: 8px;
-            flex: 0 0 auto;
-            border-bottom: 1px solid rgba(120, 150, 255, 0.08);
+        button { font: inherit; color: inherit; }
+        .bar {
+            display: flex; align-items: center; gap: var(--space-2);
+            padding: var(--space-2) var(--space-3);
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: var(--text-sm); color: var(--text-secondary);
         }
-        .dragbar .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(120, 150, 255, 0.5); }
-        .dragbar .title { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(232, 236, 244, 0.55); flex: 1; }
-        .dragbar button {
-            -webkit-app-region: no-drag;
-            background: none; border: none; color: rgba(232, 236, 244, 0.6);
-            cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px;
+        .bar .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bar .path.muted { color: var(--text-tertiary); }
+        .chip {
+            border: 1px solid var(--border-default); background: var(--bg-surface);
+            border-radius: var(--radius-full); padding: var(--space-1) var(--space-3);
+            font-size: var(--text-xs); cursor: pointer;
         }
-        .dragbar button:hover { background: rgba(120, 150, 255, 0.12); color: #fff; }
+        .chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+        .banner {
+            display: flex; align-items: center; gap: var(--space-3);
+            padding: var(--space-2) var(--space-3); font-size: var(--text-sm);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .banner span { flex: 1; }
+        .banner.mode { background: var(--success-bg); color: var(--success); cursor: pointer; border: none; width: 100%; text-align: left; }
+        .banner.notice { background: var(--error-bg); color: var(--error); }
+        .banner.update { background: var(--accent-subtle); }
         .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
         .center {
-            flex: 1; display: flex; flex-direction: column; align-items: center;
-            justify-content: center; gap: 18px; padding: 28px; text-align: center;
+            flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: var(--space-4); padding: var(--space-8); text-align: center;
         }
-        .logo {
-            width: 72px; height: 72px; border-radius: 20px;
-            background: conic-gradient(from 210deg, #38bdf8, #818cf8, #c084fc, #38bdf8);
-            display: flex; align-items: center; justify-content: center;
-            font-size: 34px; box-shadow: 0 0 42px rgba(129, 140, 248, 0.45);
-        }
-        h1 { font-size: 22px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
-        .sub { color: rgba(232, 236, 244, 0.6); font-size: 13px; line-height: 1.5; max-width: 320px; margin: 0; }
+        .center img { width: 64px; height: 64px; }
+        h1 { margin: 0; font-size: var(--text-2xl); font-weight: var(--font-semibold); }
+        .sub { margin: 0; max-width: 340px; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
         .cta {
-            background: linear-gradient(120deg, #38bdf8, #818cf8);
-            color: #0b0f1c; border: none; padding: 12px 26px; border-radius: 12px;
-            font-size: 14px; font-weight: 600; cursor: pointer;
-            box-shadow: 0 6px 24px rgba(56, 189, 248, 0.35);
+            border: none; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-6);
+            background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); cursor: pointer;
         }
-        .cta:hover { filter: brightness(1.08); }
-        .cta:disabled { opacity: 0.5; cursor: default; }
-        .ghost {
-            background: none; border: 1px solid rgba(120, 150, 255, 0.25); color: rgba(232, 236, 244, 0.75);
-            padding: 10px 18px; border-radius: 12px; font-size: 13px; cursor: pointer;
+        .cta:hover:not(:disabled) { background: var(--accent-hover); }
+        .cta:disabled { opacity: 0.6; cursor: default; }
+        .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
+        .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
+        .pickertitle { font-size: var(--text-lg); font-weight: var(--font-semibold); }
+        .search {
+            border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface);
+            padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-sm); color: inherit; outline: none;
         }
-        .error { color: #fca5a5; font-size: 12px; }
-        .cards { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 6px 14px 14px; overflow-y: auto; box-sizing: border-box; }
-        .pickerhead { padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 10px; }
-        .pickertitle { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
-        .pickersearch {
-            background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(120, 150, 255, 0.18);
-            border-radius: 10px; padding: 9px 12px; color: inherit; font: inherit; font-size: 13px;
-            outline: none; width: 100%; box-sizing: border-box;
+        .search:focus { border-color: var(--border-focus); }
+        .cards { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); overflow-y: auto; }
+        .empty { padding: var(--space-6) var(--space-2); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
+        .agent {
+            display: flex; align-items: center; gap: var(--space-3); width: 100%; text-align: left; cursor: pointer;
+            padding: var(--space-3); border-radius: var(--radius-lg);
+            border: 1px solid var(--border-subtle); background: var(--bg-surface);
         }
-        .pickersearch:focus { border-color: rgba(56, 189, 248, 0.55); }
-        .pickersearch::placeholder { color: rgba(232, 236, 244, 0.4); }
-        .emptyagents { padding: 26px 8px; text-align: center; font-size: 12px; color: rgba(232, 236, 244, 0.55); line-height: 1.55; }
-        .agent-card {
-            display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
-            background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(120, 150, 255, 0.12);
-            cursor: pointer; text-align: left; width: 100%; color: inherit; font: inherit;
+        .agent:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+        .avatar {
+            flex: 0 0 auto; width: 40px; height: 40px; border-radius: var(--radius-md); overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--accent-subtle); color: var(--accent); font-weight: var(--font-semibold);
         }
-        .agent-card:hover { background: rgba(120, 150, 255, 0.1); border-color: rgba(120, 150, 255, 0.35); }
-        .agent-card .avatar {
-            width: 40px; height: 40px; border-radius: 12px; flex: 0 0 auto;
-            background: linear-gradient(140deg, rgba(56, 189, 248, 0.35), rgba(129, 140, 248, 0.35));
-            display: flex; align-items: center; justify-content: center; font-size: 19px;
-        }
-        .agent-card .meta { min-width: 0; }
-        .agent-card .name { font-size: 14px; font-weight: 600; }
-        .agent-card .desc { font-size: 12px; color: rgba(232, 236, 244, 0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .workspacebar {
-            display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-            border-bottom: 1px solid rgba(120, 150, 255, 0.08); font-size: 12px;
-            color: rgba(232, 236, 244, 0.6); flex: 0 0 auto;
-        }
-        .workspacebar .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-        .dispatchbar {
-            display: flex; align-items: center; gap: 6px;
-            padding: 4px 12px; font-size: 11px;
-            color: var(--color-accent, #8f7cff);
-            background: color-mix(in srgb, var(--color-accent, #8f7cff) 10%, transparent);
-            border-bottom: 1px solid color-mix(in srgb, var(--color-accent, #8f7cff) 25%, transparent);
-        }
-        .dispatchbar .pulse {
-            width: 6px; height: 6px; border-radius: 50%;
-            background: var(--color-accent, #8f7cff);
-            animation: dispatchpulse 1.4s ease-in-out infinite;
-        }
-        @keyframes dispatchpulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-        .workspacebar button {
-            background: rgba(120, 150, 255, 0.12); border: none; color: rgba(232, 236, 244, 0.8);
-            border-radius: 8px; padding: 3px 10px; font-size: 11px; cursor: pointer;
-        }
-        .modebar {
-            display: flex; align-items: center; justify-content: center; gap: 6px;
-            width: 100%; border: none; cursor: pointer;
-            background: rgba(52, 211, 153, 0.12); color: #34d399;
-            border-bottom: 1px solid rgba(52, 211, 153, 0.3);
-            font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; padding: 5px 10px;
-        }
-        .modebar:hover { background: rgba(52, 211, 153, 0.2); }
-        .chatwrap { flex: 1; min-height: 0; display: flex; }
-        .chatwrap platform-flow-ui { flex: 1; min-height: 0; }
+        .avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .agent .meta { min-width: 0; }
+        .agent .name { font-weight: var(--font-semibold); font-size: var(--text-sm); }
+        .agent .desc { color: var(--text-tertiary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat { flex: 1; min-height: 0; display: flex; }
+        .chat platform-flow-ui { flex: 1; min-height: 0; }
         .approval {
-            position: fixed; inset: 0; background: rgba(5, 8, 16, 0.72); z-index: 50;
-            display: flex; align-items: center; justify-content: center; padding: 18px;
+            position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+            padding: var(--space-4); background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
         }
-        .approval .card {
-            background: #11152a; border: 1px solid rgba(120, 150, 255, 0.3); border-radius: 16px;
-            padding: 18px; max-width: 560px; width: 100%; max-height: 80vh; overflow-y: auto;
+        .card {
+            width: 100%; max-width: 560px; max-height: 80vh; overflow-y: auto;
+            padding: var(--space-5); border-radius: var(--radius-xl);
+            border: 1px solid var(--border-default); background: var(--bg-elevated);
         }
-        .approval pre {
-            background: rgba(0, 0, 0, 0.4); border-radius: 8px; padding: 10px; font-size: 11px;
-            overflow-x: auto; color: #a5f3fc; white-space: pre-wrap;
+        .card h3 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+        .card .tool { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-secondary); }
+        .card pre {
+            margin: var(--space-3) 0 0; padding: var(--space-3); border-radius: var(--radius-md);
+            background: var(--bg-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
+            white-space: pre-wrap; overflow-wrap: anywhere;
         }
-        .approval .row { display: flex; gap: 10px; margin-top: 14px; }
-        .approval .yes { flex: 1; background: linear-gradient(120deg, #34d399, #38bdf8); color: #0b0f1c; border: none; padding: 10px; border-radius: 10px; font-weight: 600; cursor: pointer; }
-        .approval .no { flex: 1; background: rgba(248, 113, 113, 0.15); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.35); padding: 10px; border-radius: 10px; cursor: pointer; }
-        .approval .always { width: 100%; margin-top: 8px; background: transparent; color: rgba(232, 236, 244, 0.65); border: 1px dashed rgba(232, 236, 244, 0.25); padding: 8px 10px; border-radius: 10px; font-size: 12.5px; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
-        .approval .always:hover { color: rgba(232, 236, 244, 0.95); border-color: rgba(52, 211, 153, 0.6); }
+        .row { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
+        .row button { flex: 1; border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
+        .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
+        .deny { border: 1px solid var(--error-border); background: var(--error-bg); color: var(--error); }
+        .always {
+            width: 100%; margin-top: var(--space-2); padding: var(--space-2); cursor: pointer;
+            border: 1px dashed var(--border-default); border-radius: var(--radius-md); background: none;
+            color: var(--text-secondary); font-size: var(--text-xs);
+        }
     `;
 
-    override async connectedCallback() {
+    override connectedCallback() {
         super.connectedCallback();
-        if (!isTauriDesktop()) {
-            this._phase = 'connecting';
-            return;
-        }
+        this._applyScheme();
+        this._lightScheme.addEventListener('change', this._applyScheme);
+        void this._start();
+    }
+
+    override disconnectedCallback() {
+        this._lightScheme.removeEventListener('change', this._applyScheme);
+        for (const unlisten of this._unlisten.splice(0)) unlisten();
+        super.disconnectedCallback();
+    }
+
+    private readonly _applyScheme = () => {
+        document.documentElement.dataset.theme = this._lightScheme.matches ? 'light' : 'dark';
+    };
+
+    private _text(key: DesktopTextKey, vars: Readonly<Record<string, string>> = {}): string {
+        return DESKTOP_TEXT[this._locale][key].replace(/\{(\w+)\}/g, (match: string, name: string) => vars[name] ?? match);
+    }
+
+    private async _start() {
         try {
-            this._unlistenApproval = await desktopListenApprovals((req) => {
-                this._pendingApprovals.set(req.tool_call_id, { name: req.name, arguments: req.arguments, diff: req.diff ?? null });
-                this.requestUpdate();
-            });
-            this._unlistenEvents = await desktopListenEvents((payload) => {
-                const event = payload as { kind?: string; code?: string };
-                if (event?.kind === 'auth_callback' && typeof event.code === 'string') {
-                    this._handoffCode = event.code;
-                    void this._finishExchange();
-                }
-            });
-        } catch {
-            // события недоступны — продолжаем без live-апдейтов
+            this._unlisten.push(
+                await desktopEvents.onApprovalRequest((request) => { this._approvals = [...this._approvals, request]; }),
+                await desktopEvents.onApprovalExpired((toolCallId) => {
+                    this._approvals = this._approvals.filter((request) => request.tool_call_id !== toolCallId);
+                }),
+                await desktopEvents.onPermissionMode((mode) => { this._permissionMode = mode; }),
+                await desktopEvents.onUpdateInstalled((version) => { this._installedVersion = version; }),
+            );
+            await desktopIpc.setTrayLabels(this._text('tray_open'), this._text('tray_quit'));
+            this._clientTools = {
+                deviceName: await desktopIpc.getDeviceName(),
+                execute: (interrupt) => this._executeLocalTools(interrupt),
+            };
+        } catch (error) {
+            this._fatal = errorText(error);
+            this._phase = 'error';
+            return;
         }
         await this._bootstrap();
     }
 
-    override disconnectedCallback() {
-        this._unlistenApproval?.();
-        this._unlistenEvents?.();
-        super.disconnectedCallback();
-    }
-
-    /** Локаль chrome — канон платформы: /en префикс → storage → cookie → navigator → ru. */
-    private _locale(): string {
-        return resolveInitialUiLocale();
-    }
-
-    /** Источник бандла: обслуживаемый платформой origin в dev/test, продовый host в bundled Tauri. */
-    private _i18nBaseUrl(): string {
-        if (this._host !== '') return this._host;
-        const origin = window.location.origin;
-        if (origin.startsWith('http://') || origin.startsWith('https://')) return origin;
-        return LINNEX_PROD_HOST;
-    }
-
-    private async _loadI18n() {
-        try {
-            const response = await fetch(`${this._i18nBaseUrl()}/api/i18n/${this._locale()}`);
-            if (!response.ok) return;
-            const bundle = await response.json();
-            const desktop = bundle?.desktop;
-            if (desktop !== null && typeof desktop === 'object') {
-                this._i18n = desktop as Record<string, string>;
-            }
-        } catch {
-            // Сеть недоступна — chrome покажет ключи; компаньон без сети всё равно неработоспособен.
-        }
-    }
-
-    /** Перевод chrome companion (обвязка вокруг платформенного чата); сам чат локализуется пропом locale. */
-    private tChrome(key: string): string {
-        return this._i18n[key] ?? key;
-    }
-
+    /** Сессия, папка и агенты; ошибка показывается экраном с повтором. */
     private async _bootstrap() {
-        await this._loadI18n();
-        const profile = await desktopGetAuthProfile();
-        if (!profile) {
-            this._phase = 'login';
-            return;
-        }
-        this._host = profile.host;
-        this._userName = profile.user_name;
-        this._companyName = profile.company_name;
-        this._apiKey = await desktopGetApiKey();
-        const workspace = await desktopGetWorkspace();
-        if (!workspace) {
-            this._phase = 'workspace';
-            return;
-        }
-        this._workspaceInfo = workspace;
-        this._workspacePath = workspace.path;
+        this._phase = 'loading';
         try {
-            this._permissionMode = await desktopGetPermissionMode();
-        } catch {
-            this._permissionMode = 'ask';
+            this._permissionMode = await desktopIpc.getPermissionMode();
+            this._credentials = await desktopIpc.getSession();
+            if (this._credentials === null) {
+                this._phase = 'login';
+                return;
+            }
+            await this._enter();
+        } catch (error) {
+            this._fatal = errorText(error);
+            this._phase = 'error';
         }
-        await this._loadAgents();
     }
 
-    private async _loadAgents() {
+    private async _enter() {
+        this._workspace = await desktopIpc.getWorkspace();
+        const agents = await desktopIpc.listAgents();
+        this._agents = agents
+            .filter((agent) => !agent.hidden)
+            .sort((left, right) => left.name.localeCompare(right.name, this._locale));
+        const known = new Set(this._agents.map((agent) => agent.flow_id));
+        const lastPick = storageGet(AGENT_STORAGE_KEY);
+        if (lastPick !== null && known.has(lastPick)) this._openAgent(lastPick);
+        else if (known.has(DEFAULT_AGENT_ID)) this._openAgent(DEFAULT_AGENT_ID);
+        else this._phase = 'picker';
+    }
+
+    /** Ошибка действия пользователя — баннер над текущим экраном. */
+    private async _act(action: () => Promise<void>) {
+        this._notice = '';
         try {
-            // Сервер фильтрует по доступу пользователя — здесь видим ровно тех агентов,
-            // которых сотрудник может использовать; limit покрывает крупные каталоги компании.
-            const response = await fetch(`${this._host}/flows/api/v1/flows?limit=200`, {
-                headers: { Authorization: `Bearer ${this._apiKey}` },
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const data = await response.json();
-            const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
-            this._agents = items
-                .map((f: Record<string, unknown>) => ({
-                    flow_id: String(f.flow_id ?? ''),
-                    name: String(f.name ?? f.flow_id ?? ''),
-                    description: String(f.description ?? ''),
-                    store_card_image_url: typeof f.store_card_image_url === 'string' && f.store_card_image_url !== '' ? f.store_card_image_url : null,
-                    hidden: f.hidden === true,
-                }))
-                .filter((a: AgentCard) => a.flow_id !== '' && a.hidden !== true)
-                .sort((a: AgentCard, b: AgentCard) => a.name.localeCompare(b.name, 'ru'));
-        } catch {
+            await action();
+        } catch (error) {
+            this._notice = errorText(error);
+        }
+    }
+
+    private async _login() {
+        this._loginBusy = true;
+        await this._act(async () => {
+            this._credentials = await desktopIpc.login();
+            await this._enter();
+        });
+        this._loginBusy = false;
+    }
+
+    private async _logout() {
+        await this._act(async () => {
+            await desktopIpc.logout();
+            this._credentials = null;
+            this._activeFlowId = '';
             this._agents = [];
-        }
-        // Дефолт платформы — сразу чат: последний выбранный агент, иначе Lara.
-        // Picker остаётся в одном клике (кнопка агентов в чате); явный выбор персистентен.
-        const known = new Set(this._agents.map((a) => a.flow_id));
-        const lastPick = storageGet(COMPANION_AGENT_STORAGE_KEY) ?? '';
-        const candidate = known.has(lastPick) ? lastPick : (known.has('lara') ? 'lara' : '');
-        if (candidate !== '') {
-            await this._openAgent(candidate);
-        } else {
-            this._phase = 'picker';
-        }
-        this._startDispatchLoop();
-    }
-
-    private async _startBrowserLogin() {
-        this._loginBusy = true;
-        this._loginError = '';
-        try {
-            const host = this._host || LINNEX_PROD_HOST;
-            this._host = host;
-            await desktopBeginLogin(`${host}/desktop-auth`);
-        } catch (error) {
-            this._loginError = String(error);
-        } finally {
-            this._loginBusy = false;
-        }
-    }
-
-    private async _finishExchange() {
-        if (!this._handoffCode) return;
-        this._loginBusy = true;
-        this._loginError = '';
-        try {
-            await desktopExchangeAuthCode(this._handoffCode);
-            this._handoffCode = '';
-            await this._bootstrap();
-        } catch (error) {
-            this._loginError = String(error);
-        } finally {
-            this._loginBusy = false;
-        }
-    }
-
-    private async _pickWorkspace() {
-        const info = await desktopPickWorkspaceFolder();
-        if (info) {
-            this._workspaceInfo = info;
-            this._workspacePath = info.path;
-            await this._loadAgents();
-        }
-    }
-
-    /** Паспорт рабочей папки уезжает в flow variables: prompt знает ОС/shell/границу локальных tools. */
-    private _flowVariables(): Record<string, unknown> | null {
-        const info = this._workspaceInfo;
-        if (!info) return null;
-        return {
-            workspace_folder: info.path,
-            os_platform: info.os_platform,
-            default_shell: info.default_shell,
-            git_branch: info.git_branch ?? '',
-            workspace_has_agents_md: info.has_agents_md,
-        };
-    }
-
-    private async _openAgent(flowId: string) {
-        this._activeFlowId = flowId;
-        storageSet(COMPANION_AGENT_STORAGE_KEY, flowId);
-        this._phase = 'chat';
-    }
-
-    /** Upload/download в Rust требуют живой контекст: обновляем сессию перед исполнением. */
-    private async _syncActiveSession() {
-        if (!this._apiKey || !this._activeFlowId) return;
-        const ui = this.renderRoot.querySelector('platform-flow-ui') as unknown as { client?: { contextId?: string | null } | null };
-        const contextId = ui?.client?.contextId ?? '';
-        await desktopSetActiveSession({
-            api_key: this._apiKey,
-            files_api_base: `${this._host}/flows/api/v1/files`,
-            flow_id: this._activeFlowId,
-            session_id: `${this._activeFlowId}:${contextId}`,
+            this._phase = 'login';
         });
     }
 
-    /** Стабильное имя устройства для claim-семантики (persisted per install). */
-    private _resolveDeviceName(): string {
-        if (this._deviceName !== '') return this._deviceName;
-        let id = storageGet(COMPANION_DEVICE_STORAGE_KEY) ?? '';
-        if (id === '') {
-            id = Math.random().toString(36).slice(2, 8);
-            storageSet(COMPANION_DEVICE_STORAGE_KEY, id);
-        }
-        const os = this._workspaceInfo?.os_platform ?? 'desktop';
-        this._deviceName = `Linnex Agent · ${os} · ${id}`;
-        return this._deviceName;
+    private async _pickWorkspace() {
+        await this._act(async () => {
+            const picked = await desktopIpc.pickWorkspaceFolder();
+            if (picked !== null) this._workspace = picked;
+        });
     }
 
-    /**
-     * Device-routing: фоновый подхват client-tools волн, припаркованных ЛЮБЫМ клиентом владельца —
-     * в том числе сессией веб-платформы в браузере. Серверный индекс self-healing, claim атомарен,
-     * результаты уходят тем же A2A client_tool_results путём, что и у in-session handler'а.
-     */
-    private _startDispatchLoop(): void {
-        if (this._dispatchTimer !== null) return;
-        const tick = () => { void this._pollDispatch(); };
-        this._dispatchTimer = window.setInterval(tick, 5000);
-        tick();
+    private _openAgent(flowId: string) {
+        this._activeFlowId = flowId;
+        storageSet(AGENT_STORAGE_KEY, flowId);
+        this._phase = 'chat';
     }
 
-    private _openChatContextId(): string {
-        const ui = this.renderRoot.querySelector('platform-flow-ui') as unknown as { client?: { contextId?: string | null } | null };
-        const id = ui?.client?.contextId ?? '';
-        if (id !== '') this._ownedContextIds.add(id);
-        return id;
-    }
-
-    private _pollGateLogged = false;
-    /** Контексты сессий, открытых в этом компаньоне: их волны дренит in-session handler,
-     * dispatch-петля не конкурирует — иначе двойное исполнение в окне до завершения волны. */
-    private _ownedContextIds = new Set<string>();
-
-    private async _pollDispatch(): Promise<void> {
-        if (this._dispatchBusy || !this._apiKey || !this._workspaceInfo) {
-            if (!this._pollGateLogged && !this._dispatchBusy) {
-                this._pollGateLogged = true;
-                console.warn('companion: dispatch gate closed', {
-                    hasKey: this._apiKey !== null && this._apiKey !== '',
-                    hasWorkspace: this._workspaceInfo !== null,
-                });
-            }
-            return;
-        }
-        this._dispatchBusy = true;
-        try {
-            const response = await fetch(`${this._host}/flows/api/v1/client-tools/pending`, {
-                headers: { Authorization: `Bearer ${this._apiKey}` },
-            });
-            if (!response.ok) {
-                console.warn('companion: dispatch pending HTTP', response.status);
-                return;
-            }
-            const data = await response.json() as { items?: { record: Record<string, unknown>; claimed_by: string | null }[] };
-            const items = Array.isArray(data.items) ? data.items : [];
-            const openContext = this._openChatContextId();
-            for (const item of items) {
-                const record = item.record as {
-                    task_id: string; context_id: string; session_id: string; flow_id: string;
-                    calls: { tool_call_id: string; name: string; arguments: Record<string, unknown>; node_id: string }[];
-                };
-                // Открытый в этом компаньоне чат сам дренит свои волны через in-session handler —
-                // dispatch-петля их не дублирует.
-                if (this._ownedContextIds.has(record.context_id)) continue;
-                if (openContext !== '' && record.context_id === openContext) continue;
-                if (item.claimed_by !== null && item.claimed_by !== this._resolveDeviceName()) continue;
-                if (this._activeDispatches.has(record.task_id)) continue;
-                void this._executeDispatch(record);
-            }
-        } catch (error) {
-            // сеть/стек недоступен — следующий тик; warn для диагностики в devtools, не для пользователя
-            console.warn('companion: dispatch poll failed', error);
-        } finally {
-            this._dispatchBusy = false;
-        }
-    }
-
-    private async _executeDispatch(record: {
-        task_id: string; context_id: string; session_id: string; flow_id: string;
-        calls: { tool_call_id: string; name: string; arguments: Record<string, unknown>; node_id: string }[];
-    }): Promise<void> {
-        const device = this._resolveDeviceName();
-        const label = record.calls.map((c) => c.name.replace(/^local_/, '')).join(', ');
-        try {
-            const claimResponse = await fetch(`${this._host}/flows/api/v1/client-tools/claim`, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${this._apiKey}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ task_id: record.task_id, device_name: device }),
-            });
-            if (!claimResponse.ok) {
-                console.warn('companion: dispatch claim HTTP', claimResponse.status, record.task_id);
-                return;
-            }
-            const claim = await claimResponse.json() as { granted: boolean };
-            if (!claim.granted) {
-                console.warn('companion: dispatch claim not granted', record.task_id);
-                return;
-            }
-            console.warn('companion: dispatch claimed', record.task_id);
-
-            this._activeDispatches.set(record.task_id, label);
-            this.requestUpdate();
-            try {
-                // upload/download требуют живого session-контекста исполняемой задачи.
-                await desktopSetActiveSession({
-                    api_key: this._apiKey ?? '',
-                    files_api_base: `${this._host}/flows/api/v1/files`,
-                    flow_id: record.flow_id,
-                    session_id: record.session_id,
-                });
-                const results = await desktopExecuteLocalTools(record.calls.map((c) => ({
-                    tool_call_id: c.tool_call_id,
-                    name: c.name,
-                    arguments: c.arguments,
-                })));
-                const message = buildClientToolResultsMessage({
-                    contextId: record.context_id,
-                    taskId: record.task_id,
-                    results: results.map((r) => ({
-                        tool_call_id: r.tool_call_id,
-                        content: r.content,
-                        is_error: r.is_error === true,
-                        files: r.files ?? [],
-                    })),
-                });
-                const body = buildSendMessageBody(message, { streaming: true });
-                // POST — коммит resume в durable runtime. Стрим дочитываем до конца:
-                // волна живёт в durable runtime независимо, но commit обязан уехать —
-                // fire-and-forget обрывался бы закрытием окна/вкладки до отправки.
-                try {
-                    await consumeA2AStream(
-                        {
-                            url: `${this._host}/flows/api/v1/${record.flow_id}`,
-                            body,
-                            headers: { Authorization: `Bearer ${this._apiKey}` },
-                            credentials: 'omit',
-                        },
-                        () => undefined,
-                    );
-                } catch (error) {
-                    console.warn('companion: dispatch results stream failed', record.task_id, error);
-                }
-            } catch {
-                // локальный сбой исполнения — освобождаем claim для retry другим тиком/устройством
-                await fetch(`${this._host}/flows/api/v1/client-tools/release`, {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${this._apiKey}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ task_id: record.task_id, device_name: device }),
-                }).catch(() => undefined);
-            }
-        } finally {
-            this._activeDispatches.delete(record.task_id);
-            this.requestUpdate();
-        }
-    }
-
-    /** Исполнение клиентских инструментов: interrupt flow-ui → Rust IPC → результаты обратно. */
-    private _onClientTools = async (interrupt: ClientToolsInterruptWire): Promise<ClientToolExecutionOutcome> => {
-        await this._syncActiveSession();
-        const calls = interrupt.calls.map((c: DesktopLocalToolCall) => ({
-            tool_call_id: c.tool_call_id,
-            name: c.name,
-            arguments: c.arguments,
-        }));
-        const results = await desktopExecuteLocalTools(calls);
-        return {
-            results: results.map((r) => ({
-                tool_call_id: r.tool_call_id,
-                content: r.content,
-                is_error: r.is_error === true,
-                files: r.files ?? [],
-            })),
+    /** Паспорт рабочей папки — переменные хода: промпт знает ОС, shell и границу локальных инструментов. */
+    private _flowVariables(): Record<string, unknown> | null {
+        const workspace = this._workspace;
+        if (workspace === null) return null;
+        const variables: Record<string, unknown> = {
+            workspace_folder: workspace.workspace_folder,
+            os_platform: workspace.os_platform,
+            default_shell: workspace.default_shell,
+            workspace_has_agents_md: workspace.workspace_has_agents_md,
         };
-    };
-
-    private async _resolveApproval(id: string, decision: 'approve' | 'approve_always' | 'reject') {
-        this._pendingApprovals.delete(id);
-        if (decision === 'approve_always') {
-            // Rust переключает PermissionMode::AllowAll в той же команде; локальное состояние
-            // догоняем сразу, чтобы бейдж режима появился без гонки перезагрузки.
-            this._permissionMode = 'allow_all';
-        }
-        this.requestUpdate();
-        try {
-            await desktopResolveApproval(id, decision);
-        } catch {
-            // IPC недоступен (веб-превью) — карточка уже скрыта локально
-        }
+        if (workspace.git_branch !== null) variables.git_branch = workspace.git_branch;
+        return variables;
     }
 
-    /** Сброс «разрешить всегда» обратно в режим подтверждений — одним кликом по бейджу. */
+    /** Волна открытого чата исполняется ядром; без папки инструменты вернут агенту ошибку сами. */
+    private async _executeLocalTools(interrupt: ClientToolsInterruptWire) {
+        const chat = this.renderRoot.querySelector('platform-flow-ui');
+        if (!(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
+        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls);
+    }
+
+    private async _resolveApproval(request: ApprovalRequest, decision: ApprovalDecision) {
+        this._approvals = this._approvals.filter((pending) => pending !== request);
+        await this._act(() => desktopIpc.resolveApproval(request.tool_call_id, decision));
+    }
+
     private async _resetPermissionMode() {
-        this._permissionMode = 'ask';
-        this.requestUpdate();
-        try {
-            await desktopSetPermissionMode('ask');
-        } catch {
-            // веб-превью без IPC — режим живёт только в этом рендере
-        }
+        await this._act(async () => {
+            await desktopIpc.setPermissionMode('ask');
+            this._permissionMode = 'ask';
+        });
     }
 
     private _renderLogin(): TemplateResult {
-        return html`
-            <div class="center">
-                <div class="logo">✦</div>
-                <h1>Linnex Agent</h1>
-                <p class="sub">${this.tChrome('login_subtitle')}</p>
-                <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._startBrowserLogin()}>
-                    ${this._loginBusy ? this.tChrome('login_waiting') : this.tChrome('login_cta')}
-                </button>
-                ${this._handoffCode ? html`
-                    <button class="ghost" ?disabled=${this._loginBusy} @click=${() => void this._finishExchange()}>${this.tChrome('login_finish')}</button>
-                ` : nothing}
-                ${this._loginError ? html`<div class="error">${this._loginError}</div>` : nothing}
-            </div>
-        `;
+        return html`<div class="center">
+            <img src=${BRAND_LOGO_PATH} alt="" />
+            <h1>${this._text('login_title')}</h1>
+            <p class="sub">${this._text('login_subtitle')}</p>
+            <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._login()}>
+                ${this._loginBusy ? this._text('login_waiting') : this._text('login_cta')}
+            </button>
+        </div>`;
     }
 
-    private _renderWorkspace(): TemplateResult {
-        return html`
-            <div class="center">
-                <div class="logo">⌂</div>
-                <h1>${this.tChrome('workspace_title')}</h1>
-                <p class="sub">${this.tChrome('workspace_subtitle')}</p>
-                <button class="cta" @click=${() => void this._pickWorkspace()}>${this.tChrome('workspace_cta')}</button>
-            </div>
-        `;
+    private _renderError(): TemplateResult {
+        return html`<div class="center">
+            <p class="error">${this._fatal}</p>
+            <button class="cta" @click=${() => void this._bootstrap()}>${this._text('error_retry')}</button>
+        </div>`;
     }
 
     private _renderPicker(): TemplateResult {
         const query = this._agentFilter.trim().toLowerCase();
         const visible = query === ''
             ? this._agents
-            : this._agents.filter((a) =>
-                a.name.toLowerCase().includes(query) || a.description.toLowerCase().includes(query));
+            : this._agents.filter((agent) => agent.name.toLowerCase().includes(query)
+                || (agent.description !== null && agent.description.toLowerCase().includes(query)));
         return html`
             <div class="pickerhead">
-                <div class="pickertitle">${this.tChrome('picker_title')}</div>
-                <input
-                    class="pickersearch"
-                    type="search"
-                    placeholder=${this.tChrome('picker_search')}
-                    .value=${this._agentFilter}
-                    @input=${(e: InputEvent) => { this._agentFilter = (e.target as HTMLInputElement).value; }}
-                />
+                <div class="pickertitle">${this._text('picker_title')}</div>
+                <input class="search" type="search" placeholder=${this._text('picker_search')} .value=${this._agentFilter}
+                    @input=${(event: InputEvent) => {
+                        if (!(event.target instanceof HTMLInputElement)) throw new Error('companion: search input required');
+                        this._agentFilter = event.target.value;
+                    }} />
             </div>
             <div class="cards">
-                ${visible.length === 0 ? html`<div class="emptyagents">${this._agents.length === 0 ? this.tChrome('picker_empty') : this.tChrome('picker_not_found')}</div>` : nothing}
+                ${visible.length === 0
+                    ? html`<div class="empty">${this._agents.length === 0 ? this._text('picker_empty') : this._text('picker_not_found')}</div>`
+                    : nothing}
                 ${visible.map((agent) => html`
-                    <button class="agent-card" @click=${() => void this._openAgent(agent.flow_id)}>
-                        <div class="avatar">${agent.store_card_image_url ? html`<img src=${agent.store_card_image_url} width="40" height="40" style="border-radius:12px;object-fit:cover" @error=${(e: Event) => { (e.target as HTMLImageElement).style.display = 'none'; }} />` : '✦'}</div>
-                        <div class="meta">
+                    <button class="agent" @click=${() => this._openAgent(agent.flow_id)}>
+                        <span class="avatar">${agent.store_card_image_url === null
+                            ? agent.name.slice(0, 1).toUpperCase()
+                            : html`<img src=${agent.store_card_image_url} alt="" />`}</span>
+                        <span class="meta">
                             <div class="name">${agent.name}</div>
-                            <div class="desc">${agent.description}</div>
-                        </div>
-                    </button>
-                `)}
+                            ${agent.description === null ? nothing : html`<div class="desc">${agent.description}</div>`}
+                        </span>
+                    </button>`)}
+            </div>`;
+    }
+
+    private _renderChat(): TemplateResult {
+        const credentials = this._credentials;
+        if (credentials === null) throw new Error('companion: chat requires a session');
+        const workspace = this._workspace;
+        return html`
+            <div class="bar">
+                <button class="chip" @click=${() => { this._phase = 'picker'; }}>${this._text('chat_agents_button')}</button>
+                <span class="path ${workspace === null ? 'muted' : ''}" title=${workspace === null ? '' : workspace.workspace_folder}>
+                    ${workspace === null ? this._text('workspace_none') : workspace.workspace_folder}
+                </span>
+                <button class="chip" @click=${() => void this._pickWorkspace()}>
+                    ${workspace === null ? this._text('workspace_pick') : this._text('workspace_change')}
+                </button>
+                <button class="chip" @click=${() => void this._logout()}>${this._text('logout')}</button>
             </div>
-        `;
+            <div class="chat"><platform-flow-ui
+                flow-id=${this._activeFlowId}
+                base-url="${credentials.host}/flows"
+                credentials="omit"
+                display="page"
+                theme="auto"
+                locale=${this._locale}
+                model-picker
+                .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
+                .getExtraMetadataVariables=${() => this._flowVariables()}
+                .clientToolsHandler=${this._clientTools}
+            ></platform-flow-ui></div>`;
     }
 
     private _renderApproval(): TemplateResult | typeof nothing {
-        const entries = [...this._pendingApprovals.entries()];
-        const first = entries[0];
-        if (first === undefined) return nothing;
-        const [id, approval] = first;
-        return html`
-            <div class="approval">
-                <div class="card">
-                    <h3 style="margin-top:0">${this.tChrome('approval_title')}</h3>
-                    <div style="font-size:13px;color:rgba(232,236,244,0.75)"><b>${approval.name}</b></div>
-                    ${approval.arguments.command ? html`<pre>${approval.arguments.command}</pre>` : nothing}
-                    ${approval.diff ? html`<pre>${approval.diff}</pre>` : nothing}
-                    ${!approval.diff && !approval.arguments.command ? html`<pre>${JSON.stringify(approval.arguments, null, 2)}</pre>` : nothing}
-                    <div class="row">
-                        <button class="yes" @click=${() => void this._resolveApproval(id, 'approve')}>${this.tChrome('approval_allow')}</button>
-                        <button class="no" @click=${() => void this._resolveApproval(id, 'reject')}>${this.tChrome('approval_deny')}</button>
-                    </div>
-                    <button class="always" title=${this.tChrome('approval_always_hint')} @click=${() => void this._resolveApproval(id, 'approve_always')}>
-                        ${this.tChrome('approval_allow_always')}
-                    </button>
-                </div>
+        const request = this._approvals[0];
+        if (request === undefined) return nothing;
+        const command = request.arguments.command;
+        return html`<div class="approval"><div class="card">
+            <h3>${this._text('approval_title')}</h3>
+            <div class="tool">${request.name}</div>
+            ${request.preview !== null
+                ? html`<pre>${request.preview.unified_diff}</pre>`
+                : typeof command === 'string'
+                    ? html`<pre>${command}</pre>`
+                    : html`<pre>${JSON.stringify(request.arguments, null, 2)}</pre>`}
+            <div class="row">
+                <button class="allow" @click=${() => void this._resolveApproval(request, 'approve')}>${this._text('approval_allow')}</button>
+                <button class="deny" @click=${() => void this._resolveApproval(request, 'reject')}>${this._text('approval_deny')}</button>
             </div>
-        `;
+            <button class="always" title=${this._text('approval_always_hint')}
+                @click=${() => void this._resolveApproval(request, 'approve_always')}>${this._text('approval_allow_always')}</button>
+        </div></div>`;
     }
 
     override render(): TemplateResult {
         return html`
-            <div class="shell">
-                ${this._permissionMode === 'allow_all' ? html`
-                <button class="modebar" title=${this.tChrome('mode_allow_all_hint')} @click=${() => void this._resetPermissionMode()}>
-                    ⚡ ${this.tChrome('mode_allow_all_badge')}
-                </button>` : nothing}
-                ${this._activeDispatches.size > 0 ? html`
-                <div class="dispatchbar" title=${this.tChrome('dispatch_hint')}>
-                    <span class="pulse"></span>
-                    <span>${this.tChrome('dispatch_executing')}: ${[...this._activeDispatches.values()].join(' · ')}</span>
-                </div>` : nothing}
-                <div class="body">
-                    ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this.tChrome('loading')}</p></div>` : nothing}
-                    ${this._phase === 'connecting' ? html`<div class="center"><p class="sub">${this.tChrome('outside_desktop')}</p></div>` : nothing}
-                    ${this._phase === 'login' ? this._renderLogin() : nothing}
-                    ${this._phase === 'workspace' ? this._renderWorkspace() : nothing}
-                    ${this._phase === 'picker' ? this._renderPicker() : nothing}
-                    ${this._phase === 'chat' ? html`
-                        <div class="workspacebar">
-                            <span class="path">${this._workspacePath}</span>
-                            <button @click=${() => { this._phase = 'picker'; }}>${this.tChrome('chat_agents_button')}</button>
-                        </div>
-                        <div class="chatwrap"><platform-flow-ui
-                            flow-id=${this._activeFlowId}
-                            base-url="${this._host}/flows"
-                            credentials="omit"
-                            display="page"
-                            theme="auto"
-                            locale=${this._locale()}
-                            .getRequestHeaders=${() => ({ Authorization: `Bearer ${this._apiKey}` })}
-                            .getExtraMetadataVariables=${() => this._flowVariables()}
-                            .clientToolsHandler=${this._onClientTools}
-                        ></platform-flow-ui></div>
-                    ` : nothing}
-                </div>
+            ${this._installedVersion !== '' ? html`<div class="banner update">
+                <span>${this._text('update_ready', { version: this._installedVersion })}</span>
+                <button class="chip" @click=${() => void this._act(() => desktopIpc.restartApp())}>${this._text('update_restart')}</button>
+            </div>` : nothing}
+            ${this._permissionMode === 'allow_all' ? html`<button class="banner mode" title=${this._text('mode_allow_all_hint')}
+                @click=${() => void this._resetPermissionMode()}><span>${this._text('mode_allow_all_badge')}</span></button>` : nothing}
+            ${this._notice !== '' ? html`<div class="banner notice">
+                <span>${this._notice}</span>
+                <button class="chip" @click=${() => { this._notice = ''; }}>${this._text('notice_dismiss')}</button>
+            </div>` : nothing}
+            <div class="body">
+                ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this._text('loading')}</p></div>` : nothing}
+                ${this._phase === 'error' ? this._renderError() : nothing}
+                ${this._phase === 'login' ? this._renderLogin() : nothing}
+                ${this._phase === 'picker' ? this._renderPicker() : nothing}
+                ${this._phase === 'chat' ? this._renderChat() : nothing}
             </div>
             ${this._renderApproval()}
         `;

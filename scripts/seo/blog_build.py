@@ -18,15 +18,18 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
 
 import markdown
 import yaml
+from pydantic import BaseModel, Field, TypeAdapter
 
+from core.types import JsonObject, require_json_object
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +41,7 @@ SEO_BASE_URL = seo_base_url()
 PLATFORM_NAME = platform_name()
 OG_IMAGE_URL = f"{SEO_BASE_URL}/static/frontend/assets/images/main_img.png"
 _LOGO_URL = f"{SEO_BASE_URL}/static/core/assets/service_logos/frontend_logo.svg"
+_TRANSLATIONS_DIR = REPO_ROOT / "core" / "i18n" / "translations"
 
 _MD_EXTENSIONS = ["fenced_code", "tables", "attr_list", "sane_lists"]
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -71,6 +75,20 @@ _MONTHS_EN = (
     "November",
     "December",
 )
+_JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
+_YAML_LOAD: Callable[[str], object] = yaml.safe_load
+
+
+def _blog_cta(locale: str, key: str, platform: str) -> str:
+    if locale not in {"ru", "en"}:
+        raise ValueError(f"blog shell: unsupported locale {locale!r}")
+    bundle_path = _TRANSLATIONS_DIR / locale / "landing.json"
+    bundle = _JSON_OBJECT_ADAPTER.validate_json(bundle_path.read_text(encoding="utf-8"))
+    section = require_json_object(bundle["blog_cta"], f"{bundle_path}: blog_cta")
+    value = section[key]
+    if not isinstance(value, str) or value == "":
+        raise ValueError(f"{bundle_path}: blog_cta.{key} must be a non-empty string")
+    return value.replace("{platformName}", platform)
 
 
 @dataclass(frozen=True)
@@ -86,11 +104,23 @@ class PostSource:
     body_html: str
 
 
-def _str_dict(value: object, field: str) -> dict[str, object]:
-    """mapping из YAML-шапки с нормализацией ключей — isinstance(dict) дал бы Unknown."""
-    if not isinstance(value, dict):
-        raise ValueError(f"YAML-шапка не mapping: {field}")
-    return {str(k): v for k, v in value.items()}
+class PostFrontmatter(BaseModel):
+    title: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    date: date | str
+    updated: date | str | None = None
+    author: str = Field(default=PLATFORM_NAME, min_length=1)
+    tags: tuple[str, ...] = ()
+    draft: bool = False
+
+
+def _date_text(value: date | str) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    text = value.strip()
+    if text == "":
+        raise ValueError("Дата публикации не может быть пустой")
+    return text
 
 
 def _parse_post(path: Path, slug: str) -> PostSource:
@@ -98,30 +128,24 @@ def _parse_post(path: Path, slug: str) -> PostSource:
     match = _FRONTMATTER_RE.match(raw)
     if match is None:
         raise ValueError(f"{path}: нет YAML-шапки (--- ... ---)")
-    meta = _str_dict(yaml.safe_load(match.group(1)), str(path))
+    meta = PostFrontmatter.model_validate(_YAML_LOAD(match.group(1)))
     body = raw[match.end() :]
-    title = str(meta.get("title") or "").strip()
-    summary = str(meta.get("summary") or "").strip()
-    if not title or not summary:
-        raise ValueError(f"{path}: в шапке обязательны title и summary")
-    date = str(meta.get("date") or "").strip()
-    if not date:
-        raise ValueError(f"{path}: в шапке обязателен date")
-    updated = str(meta.get("updated") or date).strip()
+    title = meta.title.strip()
+    summary = meta.summary.strip()
+    publication_date = _date_text(meta.date)
+    updated = publication_date if meta.updated is None else _date_text(meta.updated)
     body_html = markdown.markdown(body, extensions=_MD_EXTENSIONS).strip()
     if not body_html:
         raise ValueError(f"{path}: пустое тело после frontmatter")
-    tags_raw = meta.get("tags") or []
-    tags = tuple(str(t) for t in tags_raw) if isinstance(tags_raw, list) else ()
     return PostSource(
         slug=slug,
         title=title,
         summary=summary,
-        date=date,
+        date=publication_date,
         updated=updated,
-        author=str(meta.get("author") or PLATFORM_NAME).strip(),
-        tags=tags,
-        draft=bool(meta.get("draft") or False),
+        author=meta.author.strip(),
+        tags=meta.tags,
+        draft=meta.draft,
         body_html=body_html,
     )
 
@@ -236,15 +260,9 @@ def _render_shell(post: PostSource, *, locale: str, has_en: bool) -> str:
         "NAV_PRODUCTS": "Products" if is_en else "Продукты",
         "NAV_BLOG": "Blog" if is_en else "Блог",
         "FOOTER_POLICY": "Privacy policy" if is_en else "Политика конфиденциальности",
-        "CTA_TITLE": (
-            f"Try {platform} for your business" if is_en else f"Попробуйте {platform} для бизнеса"
-        ),
-        "CTA_TEXT": (
-            "AI agents, knowledge base, NetWorkle graph, chat and documents — in one platform."
-            if is_en
-            else "AI-агенты, база знаний, граф NetWorkle, чат и документы — в одной платформе."
-        ),
-        "CTA_BUTTON": "Start for free" if is_en else "Начать бесплатно",
+        "CTA_TITLE": _blog_cta(locale, "title", platform),
+        "CTA_TEXT": _blog_cta(locale, "text", platform),
+        "CTA_BUTTON": _blog_cta(locale, "button", platform),
     }
     html = template
     for key, value in tokens.items():

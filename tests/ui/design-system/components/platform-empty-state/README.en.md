@@ -1,12 +1,60 @@
 # Empty state
 
-Platform component `platform-empty-state`.
+`platform-empty-state` is imported from `@platform/lib/components/platform-empty-state.js`. Contract sources: `core/frontend/static/lib/components/platform-empty-state.ts`, `manifest.yaml`, and `contract.spec.ts`.
 
-Documentation status: **backlog**.
+## Purpose
+
+The component provides the shared platform interface for empty state. The implementation renders a `platform-spinner` and its related child elements.
+
+## When to use
+
+- Use `platform-empty-state` for the empty state interface; it is the canonical implementation shared by all SPAs.
+- Import `@platform/lib/components/platform-empty-state.js` and select a variant declared in `manifest.yaml`.
+
+## When not to use
+
+- Do not use `platform-empty-state` for data that cannot be expressed by the listed public properties.
+- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
+- Do not duplicate its template in an application-local component.
+
+## Public contract
+
+- Public reactive properties: `icon`, `title`, `hint`, `loading`.
+- The implementation emits no component-specific DOM events.
+- Significant rendered elements: `platform-spinner`, `platform-icon`.
+
+## Variants and states
+
+- `default` — the manifest passes no properties; scenarios: `render`.
+
+Contract checks:
+
+- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+
+## Keyboard and accessibility
+
+The implementation declares no `keydown`/`keyup` handler and creates no custom tab stop. Keyboard interaction belongs to rendered interactive children, when present. The implementation sets no component-specific `role`/`aria-*` attributes.
+
+## Mobile
+
+The implementation contains responsive rules for `(prefers-reduced-motion: reduce)`. Those conditions change CSS layout only; properties and events remain the same.
+
+## Short example
+
+```js
+const element = document.createElement('platform-empty-state');
+container.append(element);
+```
+
+The example uses only properties of the `default` variant from `manifest.yaml`.
+
+## Visual demonstration
+
+`playwright.spec.py` loads the `default` variant through the UIKDS playground, waits for a visible root, and records two named RU/EN steps through `ComponentDocRecorder`.
 
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-empty-state/contract.spec.ts
+npm run test:ui-kit -- tests/ui/design-system/components/platform-empty-state/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-empty-state/playwright.spec.py -v
 ```

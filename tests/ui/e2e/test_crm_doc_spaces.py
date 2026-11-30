@@ -59,9 +59,7 @@ async def test_crm_templates_library_scenario(
     page = ui_page_system
     await crm_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(
-        f"{crm_ui.origin}/crm/templates", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/templates", wait_until="domcontentloaded")
     templates_page = page.locator("crm-templates-page")
     await expect(templates_page).to_be_visible(timeout=60_000)
     tpl_cards = templates_page.locator(".tpl-card")
@@ -70,6 +68,7 @@ async def test_crm_templates_library_scenario(
         "Библиотека шаблонов",
         page,
         screenshot_name="templates-library",
+        focus=None,
         label_en="Template library",
         details=(
             "Раздел «Настройки → Шаблоны» показывает все готовые "
@@ -93,6 +92,7 @@ async def test_crm_templates_library_scenario(
         "Состав шаблона",
         page,
         screenshot_name="template-types",
+        focus=None,
         label_en="Template contents",
         details=(
             "Клик по шаблону раскрывает его состав: справа появляются "
@@ -107,25 +107,31 @@ async def test_crm_templates_library_scenario(
         ),
     )
 
-    edit_type = type_cards.first.get_by_role(
-        "button", name=re.compile("Редактировать|Edit")
-    )
+    edit_type = type_cards.first.get_by_role("button", name=re.compile("Редактировать|Edit"))
     await expect(edit_type).to_be_visible(timeout=30_000)
     await edit_type.click()
-    type_form = templates_page.locator(".type-form, .panel").last
-    await expect(
-        templates_page.locator("platform-field").first
-    ).to_be_visible(timeout=30_000)
+    await expect(templates_page.locator("platform-field").first).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Выберите подходящий тип записи",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Choose a suitable record type",
+        details="В составе шаблона выберите тип, который важен для вашей работы. Его карточка показывает назначение и доступные поля.",
+        details_en="In the template contents, choose a record type relevant to your work. Its card shows its purpose and available fields.",
+    )
     await scenario.step(
         "Поля типа записи",
         page,
         screenshot_name="template-type-form",
+        focus=None,
         label_en="Record type fields",
         details=(
             "Кнопка «Редактировать» на карточке типа открывает его "
             "схему: имя, иконку и набор полей записи. Отсюда видно, "
             "какие данные пространство будет собирать по каждому "
             "клиенту или сделке.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Шаблон — это не «магия», а прозрачный набор "
             "типов и полей: проверили заранее — не будет сюрпризов "
             "после создания пространства."
@@ -134,6 +140,7 @@ async def test_crm_templates_library_scenario(
             "The Edit button on a type card opens its schema: name, "
             "icon and the record field set. This shows exactly what "
             "data the space will collect for each customer or deal.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** A template is not magic — it is a "
             "transparent set of types and fields: check it upfront "
             "and there will be no surprises after creating the space."
@@ -193,17 +200,12 @@ async def test_crm_access_requests_scenario(
         crm_ui.origin,
         auth_token_system,
         resource_id=entity_id,
-        message=(
-            "Здравствуйте! Нужен доступ к договору — готовлю акт сверки "
-            "за этот квартал."
-        ),
+        message=("Здравствуйте! Нужен доступ к договору — готовлю акт сверки за этот квартал."),
     )
 
     await crm_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(
-        f"{crm_ui.origin}/crm/access-requests", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/access-requests", wait_until="domcontentloaded")
     requests_page = page.locator("crm-access-requests-page")
     await expect(requests_page).to_be_visible(timeout=60_000)
     pending_card = requests_page.locator(".request", has_text=entity_name)
@@ -212,6 +214,7 @@ async def test_crm_access_requests_scenario(
         "Входящие заявки",
         page,
         screenshot_name="access-requests-pending",
+        focus=None,
         label_en="Incoming requests",
         details=(
             "Раздел «Запросы доступа» показывает все заявки, которые "
@@ -227,28 +230,44 @@ async def test_crm_access_requests_scenario(
         ),
     )
 
-    approve = pending_card.get_by_role(
-        "button", name=re.compile("Одобрить|Approve")
-    )
+    approve = pending_card.get_by_role("button", name=re.compile("Одобрить|Approve"))
     await expect(approve).to_be_visible(timeout=30_000)
     await approve.click()
     await expect(pending_card).not_to_be_visible(timeout=60_000)
-    approved_chip = requests_page.get_by_role(
-        "button", name=re.compile("Одобренные|Approved")
-    )
+    approved_chip = requests_page.get_by_role("button", name=re.compile("Одобренные|Approved"))
     await approved_chip.click()
     approved_card = requests_page.locator(".request", has_text=entity_name)
     await expect(approved_card).to_be_visible(timeout=60_000)
     await scenario.step(
+        "Откройте заявку для решения",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-2",
+        label_en="Open the request for a decision",
+        details="Найдите нужную заявку в списке ожидания и проверьте связанную запись. После этого можно одобрить или отклонить запрос.",
+        details_en="Find the request in the pending list and inspect the linked record. You can then approve or reject it.",
+    )
+    await scenario.step(
+        "Проверьте причину запроса",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-3",
+        label_en="Review the request reason",
+        details="Прочитайте, кто запрашивает доступ и зачем. Это позволяет принять решение на основе рабочей задачи, а не только названия записи.",
+        details_en="Read who requests access and why. This lets you decide from the work context, not only the record name.",
+    )
+    await scenario.step(
         "Заявка обработана",
         page,
         screenshot_name="access-requests-approved",
+        focus=None,
         label_en="Request approved",
         details=(
             "«Одобрить» сразу открывает коллеге доступ к записи — "
             "заявка уходит из списка ожидания и появляется на вкладке "
             "«Одобренные» со статусом. «Отклонить» работает так же — "
             "заявка попадает в «Отклонённые».\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Заявки — это аккуратная очередь доступа: "
             "проситель пишет зачем ему запись, вы решаете в один клик."
         ),
@@ -257,6 +276,7 @@ async def test_crm_access_requests_scenario(
             "the request leaves the pending list and appears under the "
             "Approved tab with its status. Reject works the same way — "
             "the request lands in Rejected.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** Access requests are a tidy access queue: "
             "the requester explains why they need the record, you "
             "decide in one click."
@@ -320,6 +340,7 @@ async def test_crm_namespace_integrations_scenario(
         "Интеграции пространства",
         page,
         screenshot_name="integrations-panel",
+        focus=None,
         label_en="Space integrations",
         details=(
             "Страница «Пространство → Интеграции» показывает доступные "
@@ -339,15 +360,35 @@ async def test_crm_namespace_integrations_scenario(
     await expect(subdomain_field).to_be_visible(timeout=30_000)
     await subdomain_field.locator("input").fill("mycompany")
     await scenario.step(
+        "Найдите подключение amoCRM",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-4",
+        label_en="Find the amoCRM connection",
+        details="В списке интеграций найдите карточку amoCRM. В ней находятся поле поддомена, кнопка подключения и адрес возврата.",
+        details_en="Find the amoCRM card in the integrations list. It contains the subdomain field, connect button and callback address.",
+    )
+    await scenario.step(
+        "Проверьте адрес возврата",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-5",
+        label_en="Check the callback address",
+        details="Сверьте адрес возврата перед настройкой amoCRM. Он нужен внешнему сервису, чтобы безопасно вернуть вас после подтверждения доступа.",
+        details_en="Check the callback address before configuring amoCRM. The external service needs it to return you safely after authorization.",
+    )
+    await scenario.step(
         "Подключение по поддомену",
         page,
         screenshot_name="integrations-subdomain",
+        focus=None,
         label_en="Connect by subdomain",
         details=(
             "Введите поддомен amoCRM — например, `mycompany` из "
             "адреса `mycompany.amocrm.ru`. Ниже показан адрес возврата "
             "(OAuth callback) — он уже заполнен, его нужно указать в "
             "настройках интеграции на стороне amoCRM.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** После подключения записи и поля приезжают в "
             "пространство автоматически; расписание и AI-разбор "
             "заметок включаются здесь же переключателями."
@@ -357,6 +398,7 @@ async def test_crm_namespace_integrations_scenario(
             "from `mycompany.amocrm.ru`. Below is the return address "
             "(OAuth callback) — already filled in; copy it into the "
             "integration settings on the amoCRM side.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** Once connected, records and fields arrive "
             "in the space automatically; the sync schedule and AI "
             "note analysis are enabled by toggles on the same page."

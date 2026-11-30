@@ -37,12 +37,13 @@ const COOKIE_CONSENT_STORAGE_KEY = platformStorageKey('frontend', 'cookie_consen
 const PUBLIC_BANNER_ROUTES = new Set([
     'landing',
     'search',
+    'product-linnex-agent', 'product-worktracker', 'product-stock',
     'product-agents', 'product-crm', 'product-sync', 'product-documents',
     'product-geo', 'product-wiki', 'product-shop',
     'policy', 'terms', 'cookies', 'cookie-consent', 'support',
     'digital-workers',
     'blog', 'blog-post', 'about', 'roadmap',
-    'login', 'join', 'select-company',
+    'login', 'join', 'select-company', 'desktop-auth',
 ]);
 
 export class CookieConsentBanner extends PlatformElement {
@@ -138,12 +139,33 @@ export class CookieConsentBanner extends PlatformElement {
                 }
             }
             @media (max-width: 480px) {
+                .panel {
+                    width: calc(100% - 16px);
+                    margin-bottom: 8px;
+                    padding: var(--space-3);
+                    max-height: min(46vh, 390px);
+                    overflow-y: auto;
+                }
+                .body {
+                    font-size: var(--text-xs);
+                    line-height: 1.4;
+                }
+                .links {
+                    gap: var(--space-3);
+                    margin-bottom: var(--space-3);
+                }
                 .actions {
-                    flex-direction: column;
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
                 .actions .cosmic-btn {
                     flex: 0 0 auto;
                     width: 100%;
+                    min-height: 44px;
+                }
+                .actions .cosmic-btn--primary:only-child,
+                .actions .cosmic-btn--primary:first-child {
+                    grid-column: 1 / -1;
                 }
             }
         `,

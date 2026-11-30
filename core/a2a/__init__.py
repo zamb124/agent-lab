@@ -41,12 +41,16 @@ from core.a2a.codec import (
     value_from_json,
 )
 from core.a2a.client_tools import (
+    CLIENT_TOOL_CANCELLED_CONTENT,
+    CLIENT_TOOL_REJECTED_CONTENT,
     CLIENT_TOOL_RESULTS_MEDIA_TYPE,
     CLIENT_TOOL_SUPERSEDED_CONTENT,
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
     ClientToolCallSpec,
+    ClientToolOutcome,
     ClientToolResultItem,
     ClientToolResultsMessage,
+    client_tool_result_content,
     client_tool_results_from_message,
 )
 from core.a2a.errors import A2A_ERROR_CODE_NAMES, A2AApplicationError, A2AErrorCode
@@ -97,12 +101,16 @@ __all__ = [
     "A2AErrorCode",
     "A2AApplicationError",
     "A2A_ERROR_CODE_NAMES",
+    "CLIENT_TOOL_CANCELLED_CONTENT",
+    "CLIENT_TOOL_REJECTED_CONTENT",
     "CLIENT_TOOL_RESULTS_MEDIA_TYPE",
     "CLIENT_TOOL_SUPERSEDED_CONTENT",
     "CLIENT_TOOL_USER_CANCELLED_CONTENT",
     "ClientToolCallSpec",
+    "ClientToolOutcome",
     "ClientToolResultItem",
     "ClientToolResultsMessage",
+    "client_tool_result_content",
     "client_tool_results_from_message",
     "ArtifactAccumulationError",
     "ArtifactAccumulator",

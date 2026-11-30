@@ -18,9 +18,17 @@ Clicking a template unfolds its contents: the right panel lists all record types
 
 ![Template contents](templates-library--02-template-types.png)
 
-## Step 3. Record type fields
+## Step 3. Choose a suitable record type
+
+In the template contents, choose a record type relevant to your work. Its card shows its purpose and available fields.
+
+![Choose a suitable record type](templates-library--03-template-type-form.png)
+
+## Step 4. Record type fields
 
 The Edit button on a type card opens its schema: name, icon and the record field set. This shows exactly what data the space will collect for each customer or deal.
+
+**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** A template is not magic — it is a transparent set of types and fields: check it upfront and there will be no surprises after creating the space.
 

@@ -72,6 +72,7 @@ def _llm_node_deps(di):
         "text_transform_service": di.node_constructor.text_transform_service,
         "emitter_factory": di.node_constructor.emitter_factory,
         "llm_runtime": di.node_constructor.llm_runtime,
+        "llm_models_service": di.node_constructor.llm_models_service,
     }
 
 
@@ -101,6 +102,7 @@ def runner_with_hooks(flow_config, di):
         redis_client=di.node_constructor.redis_client,
         tool_registry=di.tool_registry,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
 
@@ -131,6 +133,7 @@ def runner_without_hooks(flow_config, di):
         redis_client=di.node_constructor.redis_client,
         tool_registry=di.tool_registry,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
 

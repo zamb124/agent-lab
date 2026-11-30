@@ -2,6 +2,13 @@
 //! Это reference-client уровня 1 матрицы тестирования — гарантирует корректность
 //! для всех IDE разом (они говорят одним протоколом), без IDE на машине разработчика.
 
+// Интеграционный тест: clippy.toml разрешает unwrap только в `#[cfg(test)]` модулях крейта.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::let_underscore_must_use
+)]
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -25,7 +32,10 @@ impl AcpHarness {
             .join(format!("linnex-golden-no-creds-{}", std::process::id()))
             .join("credentials.json");
         let mut cmd = Command::new(bin);
-        cmd.env("LINNEX_CREDENTIALS_FILE", isolated_creds.to_string_lossy().to_string());
+        cmd.env(
+            "LINNEX_CREDENTIALS_FILE",
+            isolated_creds.to_string_lossy().to_string(),
+        );
         for (k, v) in extra_env {
             cmd.env(k, v);
         }
@@ -210,7 +220,7 @@ fn spawn_full_mock_platform() -> (u16, std::sync::mpsc::Receiver<String>) {
                     let _ = tx.send(head.clone());
                     let first_line = head.lines().next().unwrap_or("").to_string();
                     let (status, body) = if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         let frames = [
                             serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"working"}}}}),
@@ -219,6 +229,8 @@ fn spawn_full_mock_platform() -> (u16, std::sync::mpsc::Receiver<String>) {
                         ];
                         let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
                         ("200 OK", sse)
+                    } else if let Some(body) = mock_registry_body(&first_line) {
+                        ("200 OK", body)
                     } else {
                         ("404 Not Found", "not found".to_string())
                     };
@@ -253,9 +265,13 @@ fn golden_live_platform_roundtrip_streams_to_ide() {
     let mut frames_read = 0;
     while frames_read < 60 && !prompt_answered {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = serde_json::to_string(&frame).unwrap_or_default();
             if update.contains("Ответ платформы") {
@@ -268,11 +284,53 @@ fn golden_live_platform_roundtrip_streams_to_ide() {
         }
     }
     assert!(prompt_answered, "prompt must complete within frame budget");
-    assert!(saw_platform_text, "IDE must receive platform response text as stream");
+    assert!(
+        saw_platform_text,
+        "IDE must receive platform response text as stream"
+    );
 }
 
-
 // ---------- Capstone фазы 3: client-tools wave → permission → исполнение в jail ----------
+
+/// Каталог моделей пуст: сессия создаётся, пикер показывает модель компании.
+fn mock_registry_body(request_line: &str) -> Option<String> {
+    if request_line.contains("/registry/providers/values")
+        || request_line.contains("/registry/models/values")
+    {
+        Some(r#"{"items":[]}"#.to_string())
+    } else {
+        None
+    }
+}
+
+/// Pending-ответ контракта `ClientToolPendingItem`: у вызова есть `node_id`, у записи — владелец.
+fn pending_wave(mut calls: serde_json::Value) -> serde_json::Value {
+    if let Some(items) = calls.as_array_mut() {
+        for call in items {
+            if let Some(object) = call.as_object_mut() {
+                object
+                    .entry("node_id")
+                    .or_insert_with(|| serde_json::json!("main"));
+            }
+        }
+    }
+    serde_json::json!({
+        "items": [{
+            "record": {
+                "task_id": "task-1",
+                "context_id": "ctx-1",
+                "session_id": "s-1",
+                "flow_id": "lara-flow",
+                "user_id": "user-1",
+                "company_id": "company-1",
+                "device_name": linnex_core::device::device_name(),
+                "calls": calls,
+                "created_at": "2026-01-01T00:00:00Z"
+            },
+            "claimed_by": null
+        }]
+    })
+}
 
 /// Mock-платформа с припаркованной client-tools волной: первый prompt отвечает
 /// input-required, pending отдаёт волну с local_write, после результатов — completed.
@@ -292,7 +350,10 @@ fn spawn_wave_mock_with_calls(wave_path: &std::path::Path, calls: serde_json::Va
     listener.set_nonblocking(true).unwrap();
     let target = wave_path.join("wave-created.txt");
     let claimed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     std::thread::spawn(move || {
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -312,23 +373,12 @@ fn spawn_wave_mock_with_calls(wave_path: &std::path::Path, calls: serde_json::Va
                     let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(std::sync::atomic::Ordering::SeqCst) {
                         ("200 OK", serde_json::json!({"items": []}).to_string())
                     } else if first_line.contains("/client-tools/pending") {
-                        let record = serde_json::json!({
-                            "items": [{
-                                "record": {
-                                    "task_id": "task-1", "context_id": "ctx-1",
-                                    "session_id": "s-1", "flow_id": "lara-flow",
-                                    "calls": calls,
-                                    "created_at": "2026-01-01T00:00:00Z"
-                                },
-                                "claimed_by": null
-                            }]
-                        });
-                        ("200 OK", record.to_string())
+                        ("200 OK", pending_wave(calls.clone()).to_string())
                     } else if first_line.contains("/client-tools/claim") {
                         claimed.store(true, std::sync::atomic::Ordering::SeqCst);
                         ("200 OK", serde_json::json!({"granted": true}).to_string())
                     } else if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         let frames = if head.contains("client-tool-results") {
                             // Результаты прибыли — волна завершается.
@@ -344,6 +394,8 @@ fn spawn_wave_mock_with_calls(wave_path: &std::path::Path, calls: serde_json::Va
                         };
                         let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
                         ("200 OK", sse)
+                    } else if let Some(body) = mock_registry_body(&first_line) {
+                        ("200 OK", body)
                     } else {
                         ("404 Not Found", "not found".to_string())
                     };
@@ -374,9 +426,13 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
     let mut frames_read = 0;
     while frames_read < 120 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
 
         // Отвечаем на permission-запросы как IDE: разрешаем однократно.
         if frame["method"] == "session/request_permission" {
@@ -400,7 +456,10 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
     }
 
     assert!(prompt_done, "prompt must complete, frames={frames_read}");
-    assert!(permission_requested, "IDE must receive session/request_permission for local_write");
+    assert!(
+        permission_requested,
+        "IDE must receive session/request_permission for local_write"
+    );
     assert!(
         workspace.path().join("wave-created.txt").exists(),
         "wave must execute in jail: file created in workspace cwd"
@@ -409,7 +468,10 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
         std::fs::read_to_string(workspace.path().join("wave-created.txt")).unwrap(),
         "wave-executed"
     );
-    assert!(continuation_streamed, "wave continuation must stream into IDE");
+    assert!(
+        continuation_streamed,
+        "wave continuation must stream into IDE"
+    );
 }
 
 /// Накопленные факты взаимодействия IDE-терминала harness'а.
@@ -424,7 +486,12 @@ struct IdeTerminal {
 /// Отвечает как IDE на permission и terminal/* запросы агента — единая реализация
 /// роли IDE для всех сценариев сьюта. hang_on_wait=true имитирует интерактивный
 /// процесс: wait_for_exit остаётся без ответа, output отдаёт пустоту без exitStatus.
-fn answer_as_ide_terminal(h: &mut CancelHarness, frame: &serde_json::Value, term: &mut IdeTerminal, hang_on_wait: bool) {
+fn answer_as_ide_terminal(
+    h: &mut CancelHarness,
+    frame: &serde_json::Value,
+    term: &mut IdeTerminal,
+    hang_on_wait: bool,
+) {
     let method = frame["method"].as_str().unwrap_or("");
     let id = frame["id"].clone();
     match method {
@@ -437,9 +504,14 @@ fn answer_as_ide_terminal(h: &mut CancelHarness, frame: &serde_json::Value, term
         "terminal/create" => {
             term.created = true;
             let cmd = frame["params"]["command"].as_str().unwrap_or("");
-            assert!(cmd.contains("sh") || cmd.contains("bash") || cmd.contains("powershell"),
-                "shell resolve must produce platform shell, got: {cmd}");
-            assert!(frame["params"]["cwd"].as_str().unwrap_or("").len() > 1, "cwd must be set");
+            assert!(
+                cmd.contains("sh") || cmd.contains("bash") || cmd.contains("powershell"),
+                "shell resolve must produce platform shell, got: {cmd}"
+            );
+            assert!(
+                frame["params"]["cwd"].as_str().unwrap_or("").len() > 1,
+                "cwd must be set"
+            );
             h.send(&serde_json::json!({
                 "jsonrpc": "2.0", "id": id,
                 "result": { "terminalId": "term-1" }
@@ -492,9 +564,13 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
 
     while frames_read < 120 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
 
         // Отвечаем как IDE на все клиентские запросы агента.
         if frame["method"] == "session/request_permission" {
@@ -509,7 +585,10 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
             ide_write_received = true;
             // Контракт: путь абсолютный внутри workspace проекта, контент из вызова.
             assert!(
-                frame["params"]["path"].as_str().unwrap_or("").contains("wave-created.txt"),
+                frame["params"]["path"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("wave-created.txt"),
                 "IDE write must carry resolved workspace path: {frame}"
             );
             assert_eq!(frame["params"]["content"], "wave-executed");
@@ -523,14 +602,16 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
     }
 
     assert!(prompt_done, "prompt must complete, frames={frames_read}");
-    assert!(ide_write_received, "write must be delegated to IDE when fs capability is on");
+    assert!(
+        ide_write_received,
+        "write must be delegated to IDE when fs capability is on"
+    );
     // Ключевой инвариант гибрида: исполнитель — IDE, jail файл НЕ создаёт.
     assert!(
         !workspace.path().join("wave-created.txt").exists(),
         "jail must NOT write when IDE executes — single executor semantics"
     );
 }
-
 
 /// Terminal-делегирование: local_shell при caps.terminal исполняется живым терминалом
 /// IDE — create/wait/output/release цикл. Harness исполняет роль терминала редактора.
@@ -550,9 +631,13 @@ fn golden_hybrid_shell_delegates_to_ide_terminal() {
 
     while frames_read < 160 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         answer_as_ide_terminal(&mut h, &frame, &mut term, false);
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
             prompt_done = true;
@@ -560,11 +645,19 @@ fn golden_hybrid_shell_delegates_to_ide_terminal() {
     }
 
     assert!(prompt_done, "prompt must complete, frames={frames_read}");
-    assert!(term.created, "shell must create IDE terminal when caps.terminal");
-    assert!(term.output_read, "output must be read back from IDE terminal");
-    assert!(term.released, "terminal must be released — no resource leak in IDE");
+    assert!(
+        term.created,
+        "shell must create IDE terminal when caps.terminal"
+    );
+    assert!(
+        term.output_read,
+        "output must be read back from IDE terminal"
+    );
+    assert!(
+        term.released,
+        "terminal must be released — no resource leak in IDE"
+    );
 }
-
 
 /// Интерактивная команда, вечно ждущая stdin (корнер-кейс #9): waitForExit не отвечает,
 /// timeout срабатывает, агент шлёт kill — волна не висит. Честный timeout вместо
@@ -587,19 +680,25 @@ fn golden_hybrid_shell_timeout_kills_terminal() {
     // как интерактивная команда; волна обязана уйти по таймауту с kill.
     while frames_read < 160 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         answer_as_ide_terminal(&mut h, &frame, &mut term, true);
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
             prompt_done = true;
         }
     }
 
-    assert!(prompt_done, "wave must NOT hang on interactive command — timeout path, frames={frames_read}");
+    assert!(
+        prompt_done,
+        "wave must NOT hang on interactive command — timeout path, frames={frames_read}"
+    );
     assert!(term.killed, "hung terminal must be killed after timeout");
 }
-
 
 #[test]
 fn golden_session_new_advertises_modes() {
@@ -745,9 +844,13 @@ fn run_wave_with_mode(
     send(initialize_frame_with_fs(1, false));
     while frames_read < 120 && !prompt_done {
         let mut line = String::new();
-        if stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
 
         if frame["method"] == "session/request_permission" {
             permission_requested = true;
@@ -774,7 +877,10 @@ fn run_wave_with_mode(
             continue;
         }
         if frame.get("id").and_then(|v| v.as_u64()) == Some(2) {
-            session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            session_id = frame["result"]["sessionId"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             if !sent_mode {
                 sent_mode = true;
                 send(serde_json::json!({
@@ -806,6 +912,7 @@ fn run_wave_with_mode(
         }
     }
     let _ = child.kill();
+    let _ = child.wait();
     WaveModeRun {
         permission_requested,
         mode_update_notification,
@@ -849,7 +956,10 @@ fn golden_allow_always_flips_mode_and_notifies_ide() {
     let workspace = tempfile::tempdir().unwrap();
     let run = run_wave_with_mode(workspace.path(), None, "allow_always");
     assert!(run.prompt_done, "prompt must complete after allow_always");
-    assert!(run.permission_requested, "first call in ask mode must still ask");
+    assert!(
+        run.permission_requested,
+        "first call in ask mode must still ask"
+    );
     assert!(
         run.mode_update_notification,
         "allow_always flip must emit current_mode_update so IDE refreshes its mode indicator"
@@ -901,7 +1011,12 @@ fn golden_config_options_advertised_and_v2_set_roundtrip() {
     let (resp, _) = h.read_response(3);
     let updated = &resp["result"]["configOptions"];
     assert!(
-        updated.as_array().map(|a| a.iter().any(|o| o["id"] == "mode" && o["currentValue"] == "allow_all")).unwrap_or(false),
+        updated
+            .as_array()
+            .map(|a| a
+                .iter()
+                .any(|o| o["id"] == "mode" && o["currentValue"] == "allow_all"))
+            .unwrap_or(false),
         "set_config_option response must carry updated full state, got: {resp}"
     );
 
@@ -913,7 +1028,10 @@ fn golden_config_options_advertised_and_v2_set_roundtrip() {
         "params": { "sessionId": session_id, "configId": "turbo", "value": "x" }
     }));
     let (resp, _) = h.read_response(4);
-    assert!(resp["error"].is_object(), "unknown config option must error, got: {resp}");
+    assert!(
+        resp["error"].is_object(),
+        "unknown config option must error, got: {resp}"
+    );
 }
 
 #[test]
@@ -939,9 +1057,13 @@ fn golden_mid_turn_mode_switch_applies_from_next_tool_call() {
 
     while frames_read < 140 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
 
         if frame["method"] == "session/request_permission" {
             permission_count += 1;
@@ -980,15 +1102,23 @@ fn golden_mid_turn_mode_switch_applies_from_next_tool_call() {
     }
 
     assert!(prompt_done, "prompt must complete, frames={frames_read}");
-    assert!(mode_switch_confirmed, "mid-turn set_mode must be processed during wave");
+    assert!(
+        mode_switch_confirmed,
+        "mid-turn set_mode must be processed during wave"
+    );
     assert_eq!(
         permission_count, 1,
         "exactly the first call must ask — second call executes under allow_all from mid-turn switch"
     );
-    assert!(workspace.path().join("wave-created.txt").exists(), "first file written");
-    assert!(workspace.path().join("second.txt").exists(), "second file written without asking");
+    assert!(
+        workspace.path().join("wave-created.txt").exists(),
+        "first file written"
+    );
+    assert!(
+        workspace.path().join("second.txt").exists(),
+        "second file written without asking"
+    );
 }
-
 
 #[test]
 fn golden_permission_card_carries_native_diff_preview() {
@@ -1013,9 +1143,13 @@ fn golden_permission_card_carries_native_diff_preview() {
 
     while frames_read < 140 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             let content = &frame["params"]["toolCall"]["content"];
             if let Some(arr) = content.as_array() {
@@ -1037,18 +1171,30 @@ fn golden_permission_card_carries_native_diff_preview() {
     }
 
     assert!(prompt_done, "prompt must complete, frames={frames_read}");
-    assert_eq!(diffs.len(), 2, "both write calls must carry diff preview, got: {diffs:?}");
-    let edit_diff = diffs.iter().find(|d| d["path"] == "existing.txt").expect("edit diff");
-    assert_eq!(edit_diff["oldText"], "line-old\n", "existing file shows real old content");
+    assert_eq!(
+        diffs.len(),
+        2,
+        "both write calls must carry diff preview, got: {diffs:?}"
+    );
+    let edit_diff = diffs
+        .iter()
+        .find(|d| d["path"] == "existing.txt")
+        .expect("edit diff");
+    assert_eq!(
+        edit_diff["oldText"], "line-old\n",
+        "existing file shows real old content"
+    );
     assert_eq!(edit_diff["newText"], "line-new\n");
-    let new_diff = diffs.iter().find(|d| d["path"] == "wave-created.txt").expect("new-file diff");
+    let new_diff = diffs
+        .iter()
+        .find(|d| d["path"] == "wave-created.txt")
+        .expect("new-file diff");
     assert_eq!(new_diff["newText"], "fresh\n");
     assert!(
         new_diff.get("oldText").map(|v| v.is_null()).unwrap_or(true),
         "new file must have no oldText — contract of native diff creation"
     );
 }
-
 
 /// Сериализация тестов, зависящих от process-wide env LINNEX_CREDENTIALS_FILE:
 /// реестр сессий и креды клиента живут по пути из этой переменной, а дочерний
@@ -1063,23 +1209,35 @@ fn lock_creds_env() -> std::sync::MutexGuard<'static, ()> {
 /// без prompt — сценарии каталога сессий (list/load) стартуют из чистого состояния.
 /// Вызывающий обязан держать lock_creds_env() — env process-wide.
 fn booted_agent(port: u16, state_dir: &std::path::Path) -> CancelHarness {
-    std::env::set_var("LINNEX_CREDENTIALS_FILE", state_dir.join("credentials.json"));
-    let profile = linnex_core::auth_store::AuthProfile {
+    std::env::set_var(
+        "LINNEX_CREDENTIALS_FILE",
+        state_dir.join("credentials.json"),
+    );
+    let credentials = linnex_core::auth_store::Credentials {
         host: format!("http://127.0.0.1:{port}"),
-        company_id: "company-1".to_string(),
-        company_name: "Test Co".to_string(),
-        company_subdomain: "test".to_string(),
-        user_id: "user-1".to_string(),
-        user_name: "Tester".to_string(),
+        account: linnex_core::contract::DesktopAuthExchanged {
+            api_key: "test-key".to_string(),
+            company_id: "company-1".to_string(),
+            company_name: "Test Co".to_string(),
+            company_subdomain: Some("test".to_string()),
+            user_id: "user-1".to_string(),
+            user_name: "Tester".to_string(),
+        },
     };
-    linnex_core::auth_store::save_credentials(&profile, "test-key").expect("creds saved");
+    linnex_core::auth_store::save(&credentials).expect("creds saved");
     // Ребёнку — ЯВНО state-dir теста (не случайный из spawn_agent): catalog-сценарии
     // проверяют shared registry между родительской записью и чтением агента.
     let bin = env!("CARGO_BIN_EXE_linnex-agent");
     let mut child = Command::new(bin)
         .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
-        .env("LINNEX_CREDENTIALS_FILE", state_dir.join("credentials.json").to_string_lossy().to_string())
+        .env(
+            "LINNEX_CREDENTIALS_FILE",
+            state_dir
+                .join("credentials.json")
+                .to_string_lossy()
+                .to_string(),
+        )
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::piped())
@@ -1106,11 +1264,18 @@ fn booted_agent(port: u16, state_dir: &std::path::Path) -> CancelHarness {
     let mut frames = 0;
     while frames < 20 {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(2) {
-            h.session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            h.session_id = frame["result"]["sessionId"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             break;
         }
     }
@@ -1151,9 +1316,11 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                         .and_then(|v| v["method"].as_str().map(|s| s.to_string()))
                         .unwrap_or_default();
 
-                    let (status, content_type, body) = if first_line.contains("/flows/api/v1/flows") {
+                    let (status, content_type, body) = if let Some(body) = mock_registry_body(&first_line) {
+                        ("200 OK", "application/json", body)
+                    } else if first_line.contains("/flows/api/v1/flows") {
                         ("200 OK", "application/json",
-                         serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                         serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
                     } else if first_line.starts_with("POST") && first_line.contains("/worktracker/api/v1/work-items") {
                         // REST-mirror создания задачи: платформа отвечает объектом WorkItem.
                         let title = serde_json::from_str::<serde_json::Value>(&body_raw)
@@ -1162,17 +1329,17 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                             .unwrap_or_default();
                         sends.lock().unwrap().push(format!("create-work-item:{title}"));
                         ("201 Created", "application/json", serde_json::json!({
-                            "id": "wi-42", "title": title, "state": "backlog"
+                            "work_item_id": "wi-42", "title": title, "state": "backlog"
                         }).to_string())
                     } else if first_line.starts_with("GET") && first_line.contains("/worktracker/api/v1/work-items") {
                         ("200 OK", "application/json", serde_json::json!({"items": [
-                            {"id": "wi-1", "title": "Починить CI", "state": "in_progress"},
-                            {"id": "wi-2", "title": "Обновить документацию", "state": "backlog"}
+                            {"work_item_id": "wi-1", "title": "Починить CI", "state": "in_progress"},
+                            {"work_item_id": "wi-2", "title": "Обновить документацию", "state": "backlog"}
                         ], "total": 2}).to_string())
                     } else if first_line.starts_with("GET") && first_line.contains("/office/api/v1/documents") {
                         ("200 OK", "application/json", serde_json::json!({"items": [
-                            {"id": "doc-1", "title": "Спецификация API"},
-                            {"id": "doc-2", "title": "Руководство пользователя"}
+                            {"file_id": "doc-1", "title": "Спецификация API"},
+                            {"file_id": "doc-2", "title": "Руководство пользователя"}
                         ]}).to_string())
                     } else if method == "ListTasks" {
                         // Два разговора пользователя: ctx-1 будет привязан на устройстве,
@@ -1194,10 +1361,10 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                                 "id": "task-1", "contextId": "ctx-1",
                                 "status": { "state": "completed", "timestamp": "2026-01-02T10:00:00Z" },
                                 "history": [
-                                    { "role": "user", "parts": [{ "kind": "text", "text": "собери проект" }] },
-                                    { "role": "agent", "parts": [{ "kind": "text", "text": "собираю, подождите" }] },
-                                    { "role": "user", "parts": [{ "kind": "text", "text": "и тесты тоже" }] },
-                                    { "role": "agent", "parts": [{ "kind": "text", "text": "тесты зелёные" }] }
+                                    { "role": "ROLE_USER", "parts": [{ "kind": "text", "text": "собери проект" }] },
+                                    { "role": "ROLE_AGENT", "parts": [{ "kind": "text", "text": "собираю, подождите" }] },
+                                    { "role": "ROLE_USER", "parts": [{ "kind": "text", "text": "и тесты тоже" }] },
+                                    { "role": "ROLE_AGENT", "parts": [{ "kind": "text", "text": "тесты зелёные" }] }
                                 ]
                             }
                         }).to_string())
@@ -1236,13 +1403,12 @@ fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
     // Привязка пишется через реальный механизм реестра с той же изоляцией env.
     // Guard общий для всех creds-зависимых тестов — env process-wide.
     let _guard = lock_creds_env();
-    std::env::set_var("LINNEX_CREDENTIALS_FILE", state_dir.path().join("credentials.json"));
-    linnex_core::session_registry::bind_session(
-        "lara-flow:ctx-1",
-        workspace.path(),
-        "1735732800",
-    )
-    .unwrap();
+    std::env::set_var(
+        "LINNEX_CREDENTIALS_FILE",
+        state_dir.path().join("credentials.json"),
+    );
+    linnex_core::session_registry::bind_session("lara-flow:ctx-1", workspace.path(), "1735732800")
+        .unwrap();
     linnex_core::session_registry::set_title_once("lara-flow:ctx-1", "собери проект").unwrap();
 
     let mut h = booted_agent(port, state_dir.path());
@@ -1254,13 +1420,25 @@ fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
     let mut frames = 0;
     loop {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { panic!("stdout closed before list response"); }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            panic!("stdout closed before list response");
+        }
         frames += 1;
-        if frames > 40 { panic!("session/list response never arrived"); }
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        if frames > 40 {
+            panic!("session/list response never arrived");
+        }
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(5) {
-            let sessions = frame["result"]["sessions"].as_array().expect("sessions array");
-            assert_eq!(sessions.len(), 1, "only device-bound sessions listed, got: {sessions:?}");
+            let sessions = frame["result"]["sessions"]
+                .as_array()
+                .expect("sessions array");
+            assert_eq!(
+                sessions.len(),
+                1,
+                "only device-bound sessions listed, got: {sessions:?}"
+            );
             assert_eq!(sessions[0]["sessionId"], "lara-flow:ctx-1");
             assert_eq!(sessions[0]["title"], "собери проект");
             assert_eq!(sessions[0]["updatedAt"], "2026-01-02T10:00:00Z");
@@ -1301,9 +1479,13 @@ fn golden_session_load_replays_history_and_continues_same_context() {
     let mut frames = 0;
     while frames < 60 && !load_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             let kind = update["sessionUpdate"].as_str().unwrap_or("").to_string();
@@ -1327,10 +1509,19 @@ fn golden_session_load_replays_history_and_continues_same_context() {
     assert_eq!(
         updates,
         vec![
-            ("user_message_chunk".to_string(), "собери проект".to_string()),
-            ("agent_message_chunk".to_string(), "собираю, подождите".to_string()),
+            (
+                "user_message_chunk".to_string(),
+                "собери проект".to_string()
+            ),
+            (
+                "agent_message_chunk".to_string(),
+                "собираю, подождите".to_string()
+            ),
             ("user_message_chunk".to_string(), "и тесты тоже".to_string()),
-            ("agent_message_chunk".to_string(), "тесты зелёные".to_string()),
+            (
+                "agent_message_chunk".to_string(),
+                "тесты зелёные".to_string()
+            ),
         ],
         "replay must preserve exact order and content"
     );
@@ -1344,21 +1535,32 @@ fn golden_session_load_replays_history_and_continues_same_context() {
     frames = 0;
     while frames < 60 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(7) {
-            assert_eq!(frame["result"]["stopReason"], "end_turn", "continuation must complete");
+            assert_eq!(
+                frame["result"]["stopReason"], "end_turn",
+                "continuation must complete"
+            );
             prompt_done = true;
         }
     }
-    assert!(prompt_done, "continuation prompt must complete, frames={frames}");
+    assert!(
+        prompt_done,
+        "continuation prompt must complete, frames={frames}"
+    );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
         let recorded = sends.lock().unwrap();
         if let Some(body) = recorded.iter().find(|b| b.contains("деплой")) {
             assert!(
-                body.contains("\"contextId\":\"ctx-1\"") || body.contains("\"contextId\": \"ctx-1\""),
+                body.contains("\"contextId\":\"ctx-1\"")
+                    || body.contains("\"contextId\": \"ctx-1\""),
                 "continuation must bind same context — cross-surface invariant violated"
             );
             assert!(
@@ -1377,18 +1579,29 @@ fn golden_session_load_replays_history_and_continues_same_context() {
 
 // ---------- Матрица отмены: инварианты once-claimed-always-committed, kill, stale-gating ----------
 
+/// Тела запросов, которые мок-платформа приняла от агента.
+type RecordedBodies = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
 /// Wave-мок с записью тел коммитов — единственный способ end-to-end проверить
 /// инвариант доставки cancelled-результатов, а не только внешние эффекты.
-fn spawn_wave_mock_recording(wave_path: &std::path::Path, calls: serde_json::Value) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-    let commits: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let cancels: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+fn spawn_wave_mock_recording(
+    wave_path: &std::path::Path,
+    calls: serde_json::Value,
+) -> (u16, RecordedBodies, RecordedBodies) {
+    let commits: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let cancels: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let cancels_writer = cancels.clone();
     let commits_writer = commits.clone();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let claimed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let target = wave_path.join("wave-created.txt");
     std::thread::spawn(move || {
         rt.block_on(async move {
@@ -1410,22 +1623,12 @@ fn spawn_wave_mock_recording(wave_path: &std::path::Path, calls: serde_json::Val
                     let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(std::sync::atomic::Ordering::SeqCst) {
                         ("200 OK", serde_json::json!({"items": []}).to_string())
                     } else if first_line.contains("/client-tools/pending") {
-                        ("200 OK", serde_json::json!({
-                            "items": [{
-                                "record": {
-                                    "task_id": "task-1", "context_id": "ctx-1",
-                                    "session_id": "s-1", "flow_id": "lara-flow",
-                                    "calls": calls,
-                                    "created_at": "2026-01-01T00:00:00Z"
-                                },
-                                "claimed_by": null
-                            }]
-                        }).to_string())
+                        ("200 OK", pending_wave(calls.clone()).to_string())
                     } else if first_line.contains("/client-tools/claim") {
                         claimed.store(true, std::sync::atomic::Ordering::SeqCst);
                         ("200 OK", serde_json::json!({"granted": true}).to_string())
                     } else if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         if head.contains("\"method\":\"CancelTask\"") || head.contains("\"method\": \"CancelTask\"") {
                             // Единая серверная точка отмены — верифицируется end-to-end:
@@ -1459,6 +1662,8 @@ fn spawn_wave_mock_recording(wave_path: &std::path::Path, calls: serde_json::Val
                         };
                         let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
                         ("200 OK", sse)
+                    } else if let Some(body) = mock_registry_body(&first_line) {
+                        ("200 OK", body)
                     } else {
                         ("404 Not Found", "not found".to_string())
                     };
@@ -1487,7 +1692,11 @@ fn spawn_agent(port: u16) -> std::process::Child {
     let mut cmd = Command::new(bin);
     cmd.env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
-        .env("LINNEX_CREDENTIALS_FILE", creds.to_string_lossy().to_string())
+        .env("LINNEX_CONFIG_DIR", state.path())
+        .env(
+            "LINNEX_CREDENTIALS_FILE",
+            creds.to_string_lossy().to_string(),
+        )
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::piped())
@@ -1538,10 +1747,17 @@ impl CancelHarness {
         let mut frames = 0;
         while frames < 30 {
             let mut line = String::new();
-            if self.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+            if self.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+                break;
+            }
             frames += 1;
-            let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-            if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(1) && !sent_session {
+            let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+                continue;
+            };
+            if frame.get("method").is_none()
+                && frame.get("id").and_then(|v| v.as_u64()) == Some(1)
+                && !sent_session
+            {
                 sent_session = true;
                 let cwd = cwd.to_string();
                 self.send(&serde_json::json!({
@@ -1550,8 +1766,31 @@ impl CancelHarness {
                 }));
                 continue;
             }
-            if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(2) {
-                self.session_id = frame["result"]["sessionId"].as_str().unwrap_or("").to_string();
+            if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(2)
+            {
+                self.session_id = frame["result"]["sessionId"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                // Команды рекламируются следом за ответом: забираем кадр, чтобы он не смешался со сценарием.
+                for _ in 0..10 {
+                    let mut extra = String::new();
+                    if self.stdout.read_line(&mut extra).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let Ok(note) = serde_json::from_str::<serde_json::Value>(extra.trim()) else {
+                        continue;
+                    };
+                    if note.get("method").is_none() {
+                        break;
+                    }
+                    let advertised = note["params"]["update"]["sessionUpdate"].as_str()
+                        == Some("available_commands_update");
+                    self.boot_notifications.push(note);
+                    if advertised {
+                        break;
+                    }
+                }
                 return;
             }
             if frame.get("method").is_some() {
@@ -1623,7 +1862,12 @@ fn golden_slash_commands_advertised_on_session_new() {
         .find(|f| {
             f["params"]["update"]["sessionUpdate"].as_str() == Some("available_commands_update")
         })
-        .unwrap_or_else(|| panic!("available_commands_update must arrive at session creation, got: {:?}", h.boot_notifications));
+        .unwrap_or_else(|| {
+            panic!(
+                "available_commands_update must arrive at session creation, got: {:?}",
+                h.boot_notifications
+            )
+        });
     let names: Vec<&str> = commands["params"]["update"]["availableCommands"]
         .as_array()
         .expect("commands array")
@@ -1631,7 +1875,10 @@ fn golden_slash_commands_advertised_on_session_new() {
         .filter_map(|c| c["name"].as_str())
         .collect();
     for expected in ["agents", "agent", "mode", "help"] {
-        assert!(names.contains(&expected), "command {expected} advertised, got: {names:?}");
+        assert!(
+            names.contains(&expected),
+            "command {expected} advertised, got: {names:?}"
+        );
     }
 }
 
@@ -1657,9 +1904,13 @@ fn golden_slash_mode_switches_and_notifies_without_llm() {
     let mut frames = 0;
     while frames < 40 && !done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             match update["sessionUpdate"].as_str().unwrap_or("") {
@@ -1716,9 +1967,13 @@ fn golden_slash_agents_lists_and_unknown_shows_help() {
     let mut frames = 0;
     while frames < 40 && !agents_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             if update["sessionUpdate"] == "agent_message_chunk" {
@@ -1730,8 +1985,14 @@ fn golden_slash_agents_lists_and_unknown_shows_help() {
         }
     }
     assert!(agents_done, "/agents must complete, frames={frames}");
-    assert!(agents_text.contains("lara-flow"), "catalog lists Lara, got: {agents_text}");
-    assert!(agents_text.contains("Lara"), "human names shown, got: {agents_text}");
+    assert!(
+        agents_text.contains("lara-flow"),
+        "catalog lists Lara, got: {agents_text}"
+    );
+    assert!(
+        agents_text.contains("Lara"),
+        "human names shown, got: {agents_text}"
+    );
 
     h.send(&serde_json::json!({
         "jsonrpc": "2.0", "id": 5, "method": "session/prompt",
@@ -1740,9 +2001,13 @@ fn golden_slash_agents_lists_and_unknown_shows_help() {
     frames = 0;
     while frames < 40 && !help_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             if update["sessionUpdate"] == "agent_message_chunk" {
@@ -1754,7 +2019,10 @@ fn golden_slash_agents_lists_and_unknown_shows_help() {
         }
     }
     assert!(help_done, "unknown command must complete, frames={frames}");
-    assert!(help_text.contains("/agents"), "usage lists commands, got: {help_text}");
+    assert!(
+        help_text.contains("/agents"),
+        "usage lists commands, got: {help_text}"
+    );
 }
 
 #[test]
@@ -1775,9 +2043,13 @@ fn golden_slash_agent_switch_rebinds_and_rejects_unknown() {
     let mut frames = 0;
     while frames < 40 && !done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             if update["sessionUpdate"] == "agent_message_chunk" {
@@ -1789,8 +2061,14 @@ fn golden_slash_agent_switch_rebinds_and_rejects_unknown() {
         }
     }
     assert!(done, "switch attempt must complete, frames={frames}");
-    assert!(rejection.contains("не найден"), "honest rejection, got: {rejection}");
-    assert!(rejection.contains("lara-flow"), "available agents listed, got: {rejection}");
+    assert!(
+        rejection.contains("не найден"),
+        "honest rejection, got: {rejection}"
+    );
+    assert!(
+        rejection.contains("lara-flow"),
+        "available agents listed, got: {rejection}"
+    );
 }
 
 #[test]
@@ -1812,9 +2090,13 @@ fn golden_slash_agent_valid_switch_confirms_and_context_resets() {
     let mut frames = 0;
     while frames < 40 && !done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             if update["sessionUpdate"] == "agent_message_chunk" {
@@ -1827,7 +2109,10 @@ fn golden_slash_agent_valid_switch_confirms_and_context_resets() {
         }
     }
     assert!(done, "valid switch must complete, frames={frames}");
-    assert!(confirmation.contains("Lara"), "confirmation names the agent, got: {confirmation}");
+    assert!(
+        confirmation.contains("Lara"),
+        "confirmation names the agent, got: {confirmation}"
+    );
 
     // После переключения обычный prompt идёт в платформу штатно — свежий контекст.
     h.send(&serde_json::json!({
@@ -1838,15 +2123,22 @@ fn golden_slash_agent_valid_switch_confirms_and_context_resets() {
     frames = 0;
     while frames < 60 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(5) {
             assert_eq!(frame["result"]["stopReason"], "end_turn");
             prompt_done = true;
         }
     }
-    assert!(prompt_done, "prompt after switch must complete against platform");
+    assert!(
+        prompt_done,
+        "prompt after switch must complete against platform"
+    );
 }
 
 /// Mock-платформа со стримом plan-affecting вызовов: metadata tool_calls несёт
@@ -1856,7 +2148,10 @@ fn spawn_plan_stream_mock() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     std::thread::spawn(move || {
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -1870,7 +2165,7 @@ fn spawn_plan_stream_mock() -> u16 {
                     let head = String::from_utf8_lossy(&buf[..n]).to_string();
                     let first_line = head.lines().next().unwrap_or("").to_string();
                     let (status, body) = if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string())
+                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         // Честный канон сервера: emit_tool_call/emit_tool_result — артефакты
                         // tool_call:{id}/tool_result:{id} с data-part {tool, args|result, tool_call_id}.
@@ -1909,13 +2204,15 @@ fn spawn_plan_stream_mock() -> u16 {
                             })),
                             // Handoff субагенту — вложенность работы видна в IDE человеческим заголовком.
                             artifact("tool_call:tc-handoff-1", serde_json::json!({
-                                "tool":"handoff_to_flow","args":{"flow_id":"researcher-flow","task":"исследуй конкурентов"},
+                                "tool":"handoff_to_flow","args":{"target_flow_id":"researcher-flow","task":"исследуй конкурентов"},
                                 "tool_call_id":"tc-handoff-1","react_role":"standard"
                             })),
                             serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"statusUpdate":{"taskId":"task-1","contextId":"ctx-1","final":true,"status":{"state":"completed"}}}}),
                         ];
                         let sse: String = frames.iter().map(|f| format!("data: {}\n\n", serde_json::to_string(f).unwrap())).collect();
                         ("200 OK", sse)
+                    } else if let Some(body) = mock_registry_body(&first_line) {
+                        ("200 OK", body)
                     } else {
                         ("404 Not Found", "not found".to_string())
                     };
@@ -1932,7 +2229,6 @@ fn spawn_plan_stream_mock() -> u16 {
     port
 }
 
-
 #[test]
 fn golden_agent_plan_write_streams_native_acp_plan() {
     // Plan integration — протокольный тип: agent_plan_write платформы переводится
@@ -1948,10 +2244,16 @@ fn golden_agent_plan_write_streams_native_acp_plan() {
     let mut frames = 0;
     while frames < 60 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-        if frame["method"] == "session/update" && frame["params"]["update"]["sessionUpdate"] == "plan" {
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
+        if frame["method"] == "session/update"
+            && frame["params"]["update"]["sessionUpdate"] == "plan"
+        {
             plans.push(frame["params"]["update"].clone());
         }
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
@@ -1959,7 +2261,11 @@ fn golden_agent_plan_write_streams_native_acp_plan() {
         }
     }
     assert!(prompt_done, "prompt must complete, frames={frames}");
-    assert_eq!(plans.len(), 2, "exactly two distinct plans — dedup swallowed the repeat, got: {plans:?}");
+    assert_eq!(
+        plans.len(),
+        2,
+        "exactly two distinct plans — dedup swallowed the repeat, got: {plans:?}"
+    );
 
     let first = &plans[0]["entries"];
     assert_eq!(first.as_array().unwrap().len(), 2);
@@ -1990,9 +2296,13 @@ fn golden_server_tool_lifecycle_visible_with_handoff_title() {
     let mut frames = 0;
     while frames < 60 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/update" {
             let update = &frame["params"]["update"];
             match update["sessionUpdate"].as_str().unwrap_or("") {
@@ -2007,20 +2317,37 @@ fn golden_server_tool_lifecycle_visible_with_handoff_title() {
     }
     assert!(prompt_done, "prompt must complete, frames={frames}");
     // Три server-side вызова плана из мока — все видны in_progress с rawInput.
-    assert_eq!(calls.len(), 4, "every server tool call visible, got: {calls:?}");
-    let handoff = calls.iter().find(|c| c["toolCallId"] == "srv-tc-handoff-1").expect("handoff card");
+    assert_eq!(
+        calls.len(),
+        4,
+        "every server tool call visible, got: {calls:?}"
+    );
+    let handoff = calls
+        .iter()
+        .find(|c| c["toolCallId"] == "srv-tc-handoff-1")
+        .expect("handoff card");
     assert!(
-        handoff["title"].as_str().unwrap_or("").contains("researcher-flow"),
+        handoff["title"]
+            .as_str()
+            .unwrap_or("")
+            .contains("researcher-flow"),
         "handoff shows target agent humanly, got: {handoff}"
     );
-    assert!(calls.iter().all(|c| c["status"] == "in_progress"), "all start in_progress");
+    assert!(
+        calls.iter().all(|c| c["status"] == "in_progress"),
+        "all start in_progress"
+    );
     let first_call = &calls[0];
     assert!(
         first_call["rawInput"]["steps"].is_array(),
         "rawInput carries full args — IDE can render details, got: {first_call}"
     );
     // Один результат в моке — ровно один completed update с превью.
-    assert_eq!(updates.len(), 1, "result completes lifecycle, got: {updates:?}");
+    assert_eq!(
+        updates.len(),
+        1,
+        "result completes lifecycle, got: {updates:?}"
+    );
     assert_eq!(updates[0]["status"], "completed");
     assert_eq!(
         updates[0]["toolCallId"], calls[0]["toolCallId"],
@@ -2032,9 +2359,15 @@ fn golden_server_tool_lifecycle_visible_with_handoff_title() {
         first["_meta"]["platform"]["host"].is_string(),
         "tool call carries platform provenance, got: {first}"
     );
-    let links = updates[0]["_meta"]["platform"]["deepLinks"].as_array().cloned().unwrap_or_default();
+    let links = updates[0]["_meta"]["platform"]["deepLinks"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert!(
-        links.iter().any(|l| l.as_str().unwrap_or("").contains("/worktracker/api/v1/work-items/wi-77")),
+        links.iter().any(|l| l
+            .as_str()
+            .unwrap_or("")
+            .contains("/worktracker/api/v1/work-items/wi-77")),
         "canonical object deep-link extracted from result, got: {links:?}"
     );
 }
@@ -2054,12 +2387,26 @@ fn golden_platform_slash_commands_hit_canonical_rest_mirrors() {
         let mut out = String::new();
         for _ in 0..60 {
             let mut line = String::new();
-            if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
-            let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-            if frame["method"] == "session/update" && frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk" {
-                out.push_str(frame["params"]["update"]["content"]["text"].as_str().unwrap_or(""));
+            if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+                break;
             }
-            if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(prompt_id) { break; }
+            let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+                continue;
+            };
+            if frame["method"] == "session/update"
+                && frame["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+            {
+                out.push_str(
+                    frame["params"]["update"]["content"]["text"]
+                        .as_str()
+                        .unwrap_or(""),
+                );
+            }
+            if frame.get("method").is_none()
+                && frame.get("id").and_then(|v| v.as_u64()) == Some(prompt_id)
+            {
+                break;
+            }
         }
         out
     };
@@ -2067,17 +2414,33 @@ fn golden_platform_slash_commands_hit_canonical_rest_mirrors() {
     // /tasks — список открытых задач с id и состояниями.
     h.send(&serde_json::json!({"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":h.session_id.clone(),"prompt":[{"type":"text","text":"/tasks"}]}}));
     let joined = drain_until(&mut h, 10);
-    assert!(joined.contains("Починить CI"), "tasks listed, got: {joined}");
+    assert!(
+        joined.contains("Починить CI"),
+        "tasks listed, got: {joined}"
+    );
     assert!(joined.contains("wi-1"), "task ids visible, got: {joined}");
-    assert!(joined.contains("in_progress"), "states visible, got: {joined}");
+    assert!(
+        joined.contains("in_progress"),
+        "states visible, got: {joined}"
+    );
 
     // /task <заголовок> — создание: вся строка заголовок, мок подтверждает canonical POST.
     h.send(&serde_json::json!({"jsonrpc":"2.0","id":11,"method":"session/prompt","params":{"sessionId":h.session_id.clone(),"prompt":[{"type":"text","text":"/task развернуть staging окружение"}]}}));
     let joined = drain_until(&mut h, 11);
-    assert!(joined.contains("Задача создана"), "creation confirmed, got: {joined}");
-    assert!(joined.contains("wi-42"), "new task id surfaced, got: {joined}");
     assert!(
-        sends.lock().unwrap().iter().any(|s| s == "create-work-item:развернуть staging окружение"),
+        joined.contains("Задача создана"),
+        "creation confirmed, got: {joined}"
+    );
+    assert!(
+        joined.contains("wi-42"),
+        "new task id surfaced, got: {joined}"
+    );
+    assert!(
+        sends
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s == "create-work-item:развернуть staging окружение"),
         "canonical REST-mirror POST with full-line title, got: {:?}",
         sends.lock().unwrap()
     );
@@ -2085,8 +2448,14 @@ fn golden_platform_slash_commands_hit_canonical_rest_mirrors() {
     // /docs — последние документы office.
     h.send(&serde_json::json!({"jsonrpc":"2.0","id":12,"method":"session/prompt","params":{"sessionId":h.session_id.clone(),"prompt":[{"type":"text","text":"/docs"}]}}));
     let joined = drain_until(&mut h, 12);
-    assert!(joined.contains("Спецификация API"), "documents listed, got: {joined}");
-    assert!(joined.contains("doc-1"), "document ids visible, got: {joined}");
+    assert!(
+        joined.contains("Спецификация API"),
+        "documents listed, got: {joined}"
+    );
+    assert!(
+        joined.contains("doc-1"),
+        "document ids visible, got: {joined}"
+    );
 }
 
 #[test]
@@ -2107,9 +2476,13 @@ fn golden_cancel_during_permission_commits_cancelled_results() {
     let started = std::time::Instant::now();
     while frames < 120 && !cancelled_stop {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             // Не отвечаем на карточку — вместо этого отменяем turn. Агент обязан
             // выйти из ожидания permission САМ по флагу, не дожидаясь резолва IDE.
@@ -2124,7 +2497,10 @@ fn golden_cancel_during_permission_commits_cancelled_results() {
             cancelled_stop = true;
         }
     }
-    assert!(cancelled_stop, "prompt must complete after cancel, frames={frames}");
+    assert!(
+        cancelled_stop,
+        "prompt must complete after cancel, frames={frames}"
+    );
     assert!(
         started.elapsed() < std::time::Duration::from_secs(10),
         "cancel must be prompt, not hang on permission resolution"
@@ -2136,7 +2512,7 @@ fn golden_cancel_during_permission_commits_cancelled_results() {
     // Инвариант once-claimed-always-committed — верификация тела коммита.
     let recorded = commits.lock().unwrap();
     assert!(
-        recorded.iter().any(|body| body.contains("[cancelled]")),
+        recorded.iter().any(|body| body.contains("\"cancelled\"")),
         "platform must receive cancelled results — wave must not hang server-side, commits: {}",
         recorded.len()
     );
@@ -2147,7 +2523,10 @@ fn golden_cancel_during_permission_commits_cancelled_results() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         let server_cancels = cancels.lock().unwrap();
-        if server_cancels.iter().any(|body| body.contains("CancelTask") && body.contains("task-1")) {
+        if server_cancels
+            .iter()
+            .any(|body| body.contains("CancelTask") && body.contains("task-1"))
+        {
             break;
         }
         drop(server_cancels);
@@ -2183,9 +2562,13 @@ fn golden_interruption_by_new_prompt_cancels_old_turn_and_starts_immediately() {
     let started = std::time::Instant::now();
     while frames < 200 && !(first_cancelled && second_end_turn) {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             if !first_permission_seen {
                 // Первый permission НЕ отвечаем — вместо этого перебиваем новым prompt'ом.
@@ -2222,8 +2605,14 @@ fn golden_interruption_by_new_prompt_cancels_old_turn_and_starts_immediately() {
         }
     }
     assert!(second_prompt_sent, "scenario must reach interruption");
-    assert!(first_cancelled, "перебитый turn обязан завершиться, frames={frames}");
-    assert!(second_end_turn, "перебивающий turn обязан завершиться end_turn, frames={frames}");
+    assert!(
+        first_cancelled,
+        "перебитый turn обязан завершиться, frames={frames}"
+    );
+    assert!(
+        second_end_turn,
+        "перебивающий turn обязан завершиться end_turn, frames={frames}"
+    );
     assert!(
         started.elapsed() < std::time::Duration::from_secs(15),
         "перебивание обязано быть мгновенным — никакого ожидания очереди"
@@ -2236,11 +2625,18 @@ fn golden_interruption_by_new_prompt_cancels_old_turn_and_starts_immediately() {
     // Единая серверная отмена: перебитый task получил CancelTask — генерация не жжёт токены.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
-        if cancels.lock().unwrap().iter().any(|b| b.contains("CancelTask")) {
+        if cancels
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|b| b.contains("CancelTask"))
+        {
             break;
         }
         if std::time::Instant::now() > deadline {
-            panic!("interruption must fire server-side CancelTask — unified cancellation invariant");
+            panic!(
+                "interruption must fire server-side CancelTask — unified cancellation invariant"
+            );
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
@@ -2264,9 +2660,13 @@ fn golden_cancel_during_terminal_execution_kills_process() {
     let mut frames = 0;
     while frames < 140 && !cancelled_stop {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         let method = frame["method"].as_str().unwrap_or("");
         match method {
             "session/request_permission" => {
@@ -2314,8 +2714,14 @@ fn golden_cancel_during_terminal_execution_kills_process() {
         }
     }
     assert!(cancel_sent, "test must reach terminal wait before cancel");
-    assert!(cancelled_stop, "prompt must complete after cancel, frames={frames}");
-    assert!(kill_sent, "cancelled terminal process must be killed — no orphans on user machine");
+    assert!(
+        cancelled_stop,
+        "prompt must complete after cancel, frames={frames}"
+    );
+    assert!(
+        kill_sent,
+        "cancelled terminal process must be killed — no orphans on user machine"
+    );
 }
 
 #[test]
@@ -2351,9 +2757,13 @@ fn golden_stale_cancel_outside_turn_is_dropped() {
     let mut frames = 0;
     while frames < 120 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             let id = frame["id"].clone();
             h.send(&serde_json::json!({
@@ -2368,7 +2778,10 @@ fn golden_stale_cancel_outside_turn_is_dropped() {
         }
     }
     assert!(prompt_done, "prompt must complete, frames={frames}");
-    assert!(end_turn, "stale cancel must NOT kill the turn — end_turn expected");
+    assert!(
+        end_turn,
+        "stale cancel must NOT kill the turn — end_turn expected"
+    );
     assert!(
         workspace.path().join("wave-created.txt").exists(),
         "wave must execute fully — stale cancel is dropped constructively"
@@ -2391,9 +2804,13 @@ fn golden_double_cancel_is_benign() {
     let mut frames = 0;
     while frames < 120 && !cancelled_stop {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             h.send_cancel();
             h.send_cancel();
@@ -2404,7 +2821,10 @@ fn golden_double_cancel_is_benign() {
             cancelled_stop = true;
         }
     }
-    assert!(cancelled_stop, "double cancel must resolve cleanly, frames={frames}");
+    assert!(
+        cancelled_stop,
+        "double cancel must resolve cleanly, frames={frames}"
+    );
 }
 
 #[test]
@@ -2422,9 +2842,13 @@ fn golden_tool_call_status_lifecycle_streamed_to_ide() {
     let mut frames = 0;
     while frames < 140 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame["method"] == "session/request_permission" {
             let id = frame["id"].clone();
             h.send(&serde_json::json!({
@@ -2447,7 +2871,10 @@ fn golden_tool_call_status_lifecycle_streamed_to_ide() {
         }
     }
     assert!(prompt_done, "prompt must complete, frames={frames}");
-    assert!(saw_in_progress, "IDE must see tool call start as in_progress");
+    assert!(
+        saw_in_progress,
+        "IDE must see tool call start as in_progress"
+    );
     assert!(saw_completed, "IDE must see tool call completion");
 }
 
@@ -2457,7 +2884,10 @@ fn spawn_hanging_stream_mock() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     std::thread::spawn(move || {
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -2470,8 +2900,16 @@ fn spawn_hanging_stream_mock() -> u16 {
                     if n == 0 { return; }
                     let head = String::from_utf8_lossy(&buf[..n]).to_string();
                     let first_line = head.lines().next().unwrap_or("").to_string();
+                    if let Some(body) = mock_registry_body(&first_line) {
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                            body.len(), body
+                        );
+                        socket.write_all(response.as_bytes()).await.ok();
+                        return;
+                    }
                     if first_line.contains("/flows/api/v1/flows") {
-                        let body = serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara"}]}).to_string();
+                        let body = serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string();
                         let response = format!(
                             "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                             body.len(), body
@@ -2517,9 +2955,13 @@ fn golden_cancel_during_initial_stream_returns_promptly() {
     let mut frames = 0;
     while frames < 60 && !prompt_done {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 { break; }
+        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
         frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
         if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
             assert_eq!(frame["result"]["stopReason"], "cancelled", "got: {frame}");
             prompt_done = true;
@@ -2535,9 +2977,13 @@ fn golden_cancel_during_initial_stream_returns_promptly() {
         }
     }
     assert!(cancel_sent, "test must inject cancel during streaming");
-    assert!(prompt_done, "cancelled prompt must complete — not hang on infinite stream, frames={frames}");
+    assert!(
+        prompt_done,
+        "cancelled prompt must complete — not hang on infinite stream, frames={frames}"
+    );
     assert!(
         started.elapsed() < std::time::Duration::from_secs(8),
-        "cancel must interrupt generation promptly, took {:?}", started.elapsed()
+        "cancel must interrupt generation promptly, took {:?}",
+        started.elapsed()
     );
 }

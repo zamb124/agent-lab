@@ -681,7 +681,7 @@ export class LandingHero extends PlatformElement {
     }
 
     _handleCTA = () => {
-        this.navigate('digital-workers');
+        this.openModal('auth.login');
     };
 
     _isMode(value: unknown) {

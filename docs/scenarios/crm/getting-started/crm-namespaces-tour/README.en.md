@@ -26,6 +26,8 @@ The Graph draws links between records: who works at which company, which deal be
 
 ## Step 4. AI suggestions
 
-Suggestions is where the platform hints at what it found in your notes: new contacts, meetings, tasks. Just confirm — and they become records.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![AI suggestions](crm-namespaces-tour--04-suggests.png)

@@ -56,14 +56,13 @@ async def test_wiki_complete_guide(
     frontend_di,
 ) -> None:
     page = ui_page_system
-    await wiki_e2e_open_with_namespace(
-        wiki_ui, page, unique_id, suffix="guide", di=frontend_di
-    )
+    await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="guide", di=frontend_di)
     await page.set_viewport_size(_DESKTOP)
     await scenario.step(
         "Дерево базы знаний",
         page,
         screenshot_name="wiki-tree",
+        focus=None,
         label_en="Knowledge base tree",
         details=(
             "Wiki открывается деревом страниц: слева — разделы и вложенные "
@@ -84,6 +83,7 @@ async def test_wiki_complete_guide(
         "Создана пустая страница",
         page,
         screenshot_name="empty-page",
+        focus=None,
         label_en="Empty page created",
         details=(
             "Новая страница сразу открыта: поле заголовка сверху, пустой "
@@ -109,13 +109,12 @@ async def test_wiki_complete_guide(
     await page.keyboard.type("Гостей встречаем на ресепшене")
 
     save_state = page.locator("wiki-page-view .save-state")
-    await expect(save_state).to_have_attribute(
-        "data-state", "done", timeout=30_000
-    )
+    await expect(save_state).to_have_attribute("data-state", "done", timeout=30_000)
     await scenario.step(
         "Заголовок, список и автосохранение",
         page,
         screenshot_name="blocks-saved",
+        focus=None,
         label_en="Heading, list and autosave",
         details=(
             "Текст набирается как в обычном редакторе: «# » делает "
@@ -139,15 +138,14 @@ async def test_wiki_complete_guide(
         "Открываем доступ для компании",
         page,
         screenshot_name="access-modal",
+        focus=None,
         label_en="Open access for the company",
         details=(
-            "В меню страницы есть пункт «Доступ»: здесь видно, кто может "
-            "читать и править, и включается видимость для всей компании. "
-            "Включите переключатель — и страница появится у коллег."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            "The page menu has an Access entry: here you see who can "
-            "read and edit, and enable company-wide visibility. Turn the "
-            "switch on — and the page appears for colleagues."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

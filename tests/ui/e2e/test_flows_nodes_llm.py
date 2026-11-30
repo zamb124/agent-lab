@@ -79,8 +79,7 @@ async def test_flows_add_agent_tools(
             flow_id,
             name=GREEN_GARDEN_AGENT_NAME,
             prompt=(
-                "Помогай покупателю «Зелёного сада». Если нужна арифметика — "
-                "вызови calculator."
+                "Помогай покупателю «Зелёного сада». Если нужна арифметика — вызови calculator."
             ),
         ),
     )
@@ -104,12 +103,13 @@ async def test_flows_add_agent_tools(
             "tools. Skills (procedures) are a separate section nearby; attaching them is "
             "covered in the Skills guide."
         ),
+        focus=None,
     )
 
     await flows_click_llm_output_mode(page, "tools")
-    tools_section = page.locator("flows-llm-node-editor").get_by_text(
-        re.compile(r"Инструменты|Tools")
-    ).first
+    tools_section = (
+        page.locator("flows-llm-node-editor").get_by_text(re.compile(r"Инструменты|Tools")).first
+    )
     await expect(tools_section).to_be_visible(timeout=15_000)
     await scenario.step(
         "Переключите ноду в режим инструментов",
@@ -124,12 +124,15 @@ async def test_flows_add_agent_tools(
             "In Output mode choose Tools. In this mode the agent can call operations. "
             "Structured mode is not for tools or Skills."
         ),
+        focus=tools_section,
     )
 
     await flows_llm_add_named_tool_from_library(page, "calculator")
-    tool_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(r"calculator", re.I)
-    ).first
+    tool_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(r"calculator", re.I))
+        .first
+    )
     await expect(tool_chip).to_be_visible(timeout=30_000)
     await scenario.step(
         "Добавьте инструмент из библиотеки",
@@ -144,6 +147,7 @@ async def test_flows_add_agent_tools(
             "Click From library and pick calculator. After selection it appears as a "
             "chip in the node tool list."
         ),
+        focus=tool_chip,
     )
 
     await flows_publish_editor(page)
@@ -159,9 +163,11 @@ async def test_flows_add_agent_tools(
         ]
     )
     await flows_execution_send_message(page, "Посчитай 2+2 для скидки")
-    reply = page.locator("flows-execution-panel platform-flow-ui").get_by_text(
-        re.compile(r"4|Сумма"), exact=False
-    ).first
+    reply = (
+        page.locator("flows-execution-panel platform-flow-ui")
+        .get_by_text(re.compile(r"4|Сумма"), exact=False)
+        .first
+    )
     await expect(reply).to_be_visible(timeout=120_000)
     await scenario.step(
         "Запустите агента и увидьте вызов инструмента",
@@ -180,6 +186,7 @@ async def test_flows_add_agent_tools(
             "**Summary.** You can enable tools mode, add a library tool, and verify the "
             "call in a test run."
         ),
+        focus=None,
     )
 
 
@@ -242,6 +249,7 @@ async def test_flows_structured_answer(
             "In the node editor find the Output mode block. It decides whether the reply "
             "is plain text with tools or strict JSON."
         ),
+        focus=None,
     )
 
     await flows_click_llm_output_mode(page, "structured")
@@ -266,6 +274,7 @@ async def test_flows_structured_answer(
             "section is hidden in this mode — procedures and meta-tools work only in "
             "Tools mode."
         ),
+        focus=skills_heading,
     )
 
     await flows_set_selected_llm_prompt(
@@ -285,6 +294,7 @@ async def test_flows_structured_answer(
             "Review the output schema and extend the instruction with the fields the "
             "store needs. This tells the agent what JSON the next graph step expects."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -310,4 +320,5 @@ async def test_flows_structured_answer(
             "**Summary.** You can enable structured replies and define a response schema "
             "for automatic order data processing."
         ),
+        focus=None,
     )

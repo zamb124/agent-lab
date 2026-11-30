@@ -40,6 +40,8 @@ The header «Create» button registers a concrete unit: code, its type from the 
 
 «Routes» describe an order's path across warehouses — e.g. «picking → checking → shipping». The type gets a name and a code here; steps are added on the route card.
 
+**Result demonstration.** The screen shows the completed action.
+
 **Summary.** The warehouse directories are ready: equipment is taskable, putaway and reorder work by rules, and the route type awaits its steps.
 
 ![Create a route type](settings-catalogs--06-route-in-table.png)

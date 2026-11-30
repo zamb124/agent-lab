@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability
+from core.models import StrictBaseModel
 
 AILatencyPreference = Literal["lowest", "balanced", "quality"]
 AIQualityPreference = Literal["lowest", "balanced", "highest"]
@@ -35,6 +36,13 @@ class AISelection(BaseModel):
     @property
     def is_explicit(self) -> bool:
         return self.provider is not None or self.model is not None
+
+
+class LLMSelection(StrictBaseModel):
+    """Модель, выбранная пользователем в чате: ``metadata.llm_selection`` A2A-сообщения."""
+
+    provider: str = Field(..., min_length=1)
+    model: str = Field(..., min_length=1)
 
 
 def requirement_rejection_reasons(

@@ -1,0 +1,49 @@
+name: desktop-toolchain
+description: Node, uv и Rust для сборки Linnex Agent; версии берутся из package.json и desktop/rust-toolchain.toml.
+
+inputs:
+  rust-targets:
+    description: Дополнительные target triple через пробел (кросс-сборка и universal macOS)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: package.json
+        cache: npm
+
+    - name: npm ci
+      shell: bash
+      run: npm ci --no-audit --no-fund
+
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+    - name: Rust из desktop/rust-toolchain.toml
+      shell: bash
+      working-directory: desktop
+      run: |
+        rustup toolchain install
+        for target in ${{ inputs.rust-targets }}; do
+          rustup target add "$target"
+        done
+        rustc -vV
+
+    - name: Системные библиотеки Tauri и Secret Service (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev patchelf
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          desktop/target/
+        key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rust-targets }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
+        restore-keys: desktop-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rust-targets }}-

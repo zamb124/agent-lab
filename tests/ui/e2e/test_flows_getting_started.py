@@ -86,17 +86,22 @@ async def test_flows_home_tour(
             "Open Flows. The welcome block and quick actions are in the center; your "
             "agent catalog is on the left."
         ),
+        focus=page.locator("flows-home-page"),
     )
 
     hero_actions = page.locator("flows-home-page .hero-actions").first
     await expect(hero_actions).to_be_visible(timeout=15_000)
-    operator_button = hero_actions.locator("platform-button").filter(
-        has_text=re.compile(r"Оператор|Operator|HITL")
-    ).first
+    operator_button = (
+        hero_actions.locator("platform-button")
+        .filter(has_text=re.compile(r"Оператор|Operator|HITL"))
+        .first
+    )
     await expect(operator_button).to_be_visible(timeout=15_000)
-    sessions_button = hero_actions.locator("platform-button").filter(
-        has_text=re.compile(r"Сессии|Sessions")
-    ).first
+    sessions_button = (
+        hero_actions.locator("platform-button")
+        .filter(has_text=re.compile(r"Сессии|Sessions"))
+        .first
+    )
     await sessions_button.locator("button").first.click()
     sessions_modal = page.locator("flows-sessions-modal").first
     await expect(sessions_modal).to_be_visible(timeout=30_000)
@@ -113,15 +118,14 @@ async def test_flows_home_tour(
             "Sessions opens recent agent conversations. Use the list to resume a dialog "
             "or see which agents ran recently."
         ),
+        focus=sessions_modal,
     )
     await page.keyboard.press("Escape")
     await expect(sessions_modal).to_be_hidden(timeout=15_000)
 
     connect_grid = page.locator("flows-home-page .connect-grid").first
     await expect(connect_grid).to_be_visible(timeout=15_000)
-    skills_card = connect_grid.locator(".connect-card").filter(
-        has_text=re.compile(r"Skills")
-    ).first
+    skills_card = connect_grid.locator(".connect-card").filter(has_text=re.compile(r"Skills")).first
     await expect(skills_card).to_be_visible(timeout=15_000)
     await skills_card.scroll_into_view_if_needed()
     await scenario.step(
@@ -138,6 +142,7 @@ async def test_flows_home_tour(
             "In the connections block, Skills opens the agents' procedure library. "
             "The built-in Lara assistant is available from chat."
         ),
+        focus=skills_card,
     )
 
     catalog = page.locator("flows-catalog-list").first
@@ -171,6 +176,7 @@ async def test_flows_home_tour(
             "Type part of the name into catalog search. The narrowed list shows the "
             "Green Garden Assistant card."
         ),
+        focus=card,
     )
 
     await card.hover()
@@ -190,6 +196,7 @@ async def test_flows_home_tour(
         details_en=(
             "Hover over the agent card. Chat tests the agent; Editor configures its graph."
         ),
+        focus=chat_button,
     )
     await chat_button.click(force=True)
     await expect(page.locator("flows-chat-page platform-flow-ui")).to_be_visible(timeout=30_000)
@@ -206,6 +213,7 @@ async def test_flows_home_tour(
         details_en=(
             "Click Chat on the card. The dialog lets you test the assistant as a customer."
         ),
+        focus=page.locator("flows-chat-page platform-flow-ui"),
     )
 
     await flows_chat_send_message(page, "Здравствуйте! Подскажите про доставку.")
@@ -229,6 +237,7 @@ async def test_flows_home_tour(
             "**Summary.** You can now navigate the Flows home, use quick actions and "
             "sessions, find an agent in the catalog, and open a working chat with it."
         ),
+        focus=None,
     )
 
 
@@ -280,6 +289,7 @@ async def test_flows_create_first_agent(
             "On the Flows home, the agent catalog is on the left. Here you can not only "
             "search existing assistants but also create a new one."
         ),
+        focus=page.locator("flows-home-page"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first
@@ -300,6 +310,7 @@ async def test_flows_create_first_agent(
             "The creation wizard opens. Pick the plain agent template — it already "
             "contains an answer node, so the agent can reply to customers immediately."
         ),
+        focus=modal,
     )
     preset = modal.locator("platform-picker-card[value='react']").first
     await expect(preset).to_be_visible(timeout=15_000)
@@ -313,9 +324,7 @@ async def test_flows_create_first_agent(
     if await fields.count() > 1:
         await flows_set_platform_field(fields.nth(1), GREEN_GARDEN_AGENT_NAME)
     if await fields.count() > 2:
-        await flows_set_platform_field(
-            fields.nth(2), "Помощник интернет-магазина садовых товаров"
-        )
+        await flows_set_platform_field(fields.nth(2), "Помощник интернет-магазина садовых товаров")
     await scenario.step(
         "Заполните название и описание",
         page,
@@ -331,12 +340,11 @@ async def test_flows_create_first_agent(
             "description. The identifier is for the system, while the name and "
             "description are what colleagues see in the catalog."
         ),
+        focus=fields.first,
     )
 
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role(
-        "group", name=re.compile(r"Agent editor sections", re.I)
-    )
+    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
     canvas = page.locator("flows-flow-canvas").first
     try:
         await expect(studio_sections.first).to_be_visible(timeout=15_000)
@@ -367,6 +375,7 @@ async def test_flows_create_first_agent(
             "**Summary.** You can create an agent from a template and recognize which "
             "editor opened."
         ),
+        focus=None,
     )
 
 
@@ -421,6 +430,7 @@ async def test_flows_chat_with_lara(
             "Start from Flows home. From here open chat and launch the built-in Lara "
             "platform assistant."
         ),
+        focus=page.locator("flows-home-page"),
     )
 
     await flows_e2e_open_lara_chat(page, flows_ui)
@@ -443,6 +453,7 @@ async def test_flows_chat_with_lara(
             "built-in platform assistant opens — it answers product questions, not store "
             "orders."
         ),
+        focus=drawer,
     )
 
     await flows_seed_mock_llm(
@@ -469,6 +480,7 @@ async def test_flows_chat_with_lara(
             "Ask a simple question, for example about Skills. Lara replies in the "
             "platform assistant drawer."
         ),
+        focus=None,
     )
 
     await flows_chat_send_message(
@@ -493,6 +505,7 @@ async def test_flows_chat_with_lara(
             "the platform assistant works.\n\n"
             "**Summary.** You can open Lara and ask platform questions."
         ),
+        focus=None,
     )
 
 
@@ -526,7 +539,5 @@ async def test_lara_is_attached_in_all_platform_spa_shells(
         else:
             await page.goto(f"{app_ui.origin}{path_override}", wait_until="domcontentloaded")
         await expect(page.locator(shell_selector)).to_be_visible(timeout=30_000)
-        chat = page.locator(
-            f'platform-flow-ui[flow-id="lara"][branch-id="{branch_id}"]'
-        ).first
+        chat = page.locator(f'platform-flow-ui[flow-id="lara"][branch-id="{branch_id}"]').first
         await expect(chat).to_be_attached(timeout=30_000)

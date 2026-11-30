@@ -19,7 +19,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_click_clear,
     flows_chat_echo_payload,
     flows_chat_send_message,
-    flows_click_platform_button,
     flows_close_floating_panel,
     flows_continue_breakpoint,
     flows_doc_flow_id,
@@ -103,6 +102,7 @@ async def test_flows_test_agent_in_chat(
             "and the input field is at the bottom. This is the same interface a "
             "customer sees."
         ),
+        focus=None,
     )
 
     question = "Здравствуйте! Подскажите про доставку по Воронежу."
@@ -122,6 +122,7 @@ async def test_flows_test_agent_in_chat(
             "and send it. This tests the agent on a typical "
             f"{GREEN_GARDEN_STORE_EN} store request."
         ),
+        focus=None,
     )
 
     reply = page.get_by_text(re.compile(r"chat-ok:"), exact=False).first
@@ -139,6 +140,7 @@ async def test_flows_test_agent_in_chat(
             "Wait until the reply appears in the chat feed. A streaming reply shows "
             "the agent is processing the message in real time."
         ),
+        focus=reply,
     )
 
     await flows_chat_click_clear(page)
@@ -160,6 +162,7 @@ async def test_flows_test_agent_in_chat(
             "like a customer after a previous request. Skill load chips in the dialog "
             "are covered in a separate guide."
         ),
+        focus=page.get_by_text(re.compile(r"chat-ok:"), exact=False),
     )
 
     await flows_chat_send_message(page, "Ещё раз: когда доставка в Воронеж?")
@@ -173,15 +176,16 @@ async def test_flows_test_agent_in_chat(
         details=(
             "**Демонстрация результата.** После нового сообщения в ленте снова появился "
             "ответ агента — диалог работает для «Помощника Зелёного сада».\n\n"
-            f"**Итог.** Теперь вы умеете открыть чат агента «{GREEN_GARDEN_STORE}», "
+            "**Итог.** Теперь вы умеете открыть чат агента «Зелёного сада», "
             "отправить вопрос и начать новый диалог."
         ),
         details_en=(
             "**Result demonstration.** After the new message an agent reply appears "
             "again — the Green Garden Assistant dialog works.\n\n"
-            f"**Summary.** You can open the {GREEN_GARDEN_STORE_EN} agent chat, send a "
+            "**Summary.** You can open the Green Garden agent chat, send a "
             "question, and start a new conversation."
         ),
+        focus=None,
     )
 
 
@@ -263,11 +267,10 @@ async def test_flows_reflection_result_in_chat(
             "against your rules. The review result chooses the next path on the graph "
             "(approved / blocked) and what a person sees in chat."
         ),
+        focus=reflection_node,
     )
 
-    await flows_e2e_set_show_reflection(
-        flows_ui.origin, auth_token_system, flow_id, enabled=True
-    )
+    await flows_e2e_set_show_reflection(flows_ui.origin, auth_token_system, flow_id, enabled=True)
     await scenario.step(
         "Включите показ проверки в настройках чата",
         page,
@@ -290,6 +293,7 @@ async def test_flows_reflection_result_in_chat(
             "for debugging. For customer chat keep it on for transparency, or turn "
             "it off if chips are distracting."
         ),
+        focus=None,
     )
 
     await flows_publish_editor(page)
@@ -352,6 +356,7 @@ async def test_flows_reflection_result_in_chat(
             "the fields you can close the panel — the published settings are enough "
             "for the test chat."
         ),
+        focus=editor,
     )
 
     # Редактор ноды может пометить черновик «грязным»; для Run берём опубликованную
@@ -374,6 +379,7 @@ async def test_flows_reflection_result_in_chat(
             "Switch to **Run**. The same chat you use before publishing for Green "
             "Garden customers opens on the right."
         ),
+        focus=run_chat,
     )
 
     await flows_seed_mock_llm(
@@ -433,14 +439,13 @@ async def test_flows_reflection_result_in_chat(
             "too vague, no delivery dates).\n\n"
             "The chip label matches the canvas exit name (here — Blocked)."
         ),
+        focus=chip,
     )
 
     detail = run_chat.locator(".reflection-detail").first
     await expect(detail).to_be_visible(timeout=15_000)
     await expect(detail).to_contain_text(summary_text)
-    await expect(detail).to_contain_text(
-        re.compile(r"Нет конкретной даты доставки", re.I)
-    )
+    await expect(detail).to_contain_text(re.compile(r"Нет конкретной даты доставки", re.I))
     await scenario.step(
         "Раскройте детали и исправьте ответ по замечаниям",
         page,
@@ -470,6 +475,7 @@ async def test_flows_reflection_result_in_chat(
             "visibility toggle, then read the chip and details to see whether the "
             "reply passed quality control."
         ),
+        focus=None,
     )
 
 
@@ -533,6 +539,7 @@ async def test_flows_debug_with_breakpoints(
             "In the Green Garden Assistant editor, enable a breakpoint on the answer "
             "block. On the next run, execution stops here so you can inspect the state."
         ),
+        focus=None,
     )
 
     await flows_switch_editor_mode(page, "run")
@@ -549,6 +556,7 @@ async def test_flows_debug_with_breakpoints(
             "Choose Run mode in the editor header. A chat panel opens on the right "
             "for a test dialog with breakpoints."
         ),
+        focus=None,
     )
 
     await flows_execution_send_message(page, "Проверка точки останова")
@@ -567,6 +575,7 @@ async def test_flows_debug_with_breakpoints(
             "Send a test message. Execution stops at the breakpoint block — the block "
             "is highlighted on the canvas and a Continue button appears in the chat."
         ),
+        focus=None,
     )
 
     await flows_continue_breakpoint(page)
@@ -581,16 +590,17 @@ async def test_flows_debug_with_breakpoints(
             "**Демонстрация результата.** Нажмите «Продолжить» — агент завершит шаг "
             "и вернёт ответ в чате запуска. Значит вы контролируете выполнение "
             "пошагово.\n\n"
-            f"**Итог.** Теперь вы умеете ставить точки останова и отлаживать агента "
-            f"«{GREEN_GARDEN_STORE}» прямо в редакторе."
+            "**Итог.** Теперь вы умеете ставить точки останова и отлаживать агента "
+            "«Зелёного сада» прямо в редакторе."
         ),
         details_en=(
             "**Result demonstration.** Click Continue — the agent finishes the step "
             "and returns a reply in the run chat. You are controlling execution step "
             "by step.\n\n"
-            f"**Summary.** You can now set breakpoints and debug the "
-            f"{GREEN_GARDEN_STORE_EN} agent directly in the editor."
+            "**Summary.** You can now set breakpoints and debug the "
+            "Green Garden agent directly in the editor."
         ),
+        focus=None,
     )
 
 
@@ -651,6 +661,7 @@ async def test_flows_inspect_traces_logs(
             "Open the Green Garden Assistant chat. After each reply, trace and log "
             "buttons are available under the message."
         ),
+        focus=None,
     )
 
     user_line = "Нужна помощь с заказом садовых товаров"
@@ -671,6 +682,7 @@ async def test_flows_inspect_traces_logs(
             "Send a customer question and wait for the reply. Each answer can be "
             "inspected with traces and logs."
         ),
+        focus=page.get_by_text(f"chat-ok:{user_line}", exact=False).first,
     )
 
     tracing_modal = await flows_open_tracing_from_chat(page)
@@ -689,6 +701,7 @@ async def test_flows_inspect_traces_logs(
             "Under the agent reply, click the trace icon. A step tree opens showing "
             "which blocks ran and how long each step took."
         ),
+        focus=tracing_modal,
     )
     await page.keyboard.press("Escape")
     await expect(page.locator("flows-tracing-modal")).to_be_hidden(timeout=5_000)
@@ -704,16 +717,17 @@ async def test_flows_inspect_traces_logs(
             "**Демонстрация результата.** Нажмите значок логов рядом с тем же "
             "ответом — откроется журнал системных записей для этого прогона. Трейс "
             "и логи вместе помогают понять, что произошло внутри агента.\n\n"
-            f"**Итог.** Теперь вы умеете разбирать ответы «{GREEN_GARDEN_STORE}» "
+            "**Итог.** Теперь вы умеете разбирать ответы «Зелёного сада» "
             "через трейсы и логи после каждого диалога."
         ),
         details_en=(
             "**Result demonstration.** Click the logs icon next to the same reply — "
             "the system log for that run opens. Traces and logs together show what "
             "happened inside the agent.\n\n"
-            f"**Summary.** You can now analyze {GREEN_GARDEN_STORE_EN} replies using "
+            "**Summary.** You can now analyze Green Garden replies using "
             "traces and logs after each dialog."
         ),
+        focus=None,
     )
 
 
@@ -773,6 +787,7 @@ async def test_flows_time_travel_history(
             "Open the Green Garden Assistant chat. Execution history is available "
             "for dialogs that have run at least once."
         ),
+        focus=None,
     )
 
     user_line = "Проверка истории выполнения"
@@ -793,6 +808,7 @@ async def test_flows_time_travel_history(
             "Send a message and wait for the reply. After the run completes, the "
             "system stores the event chain you can navigate."
         ),
+        focus=page.get_by_text(f"chat-ok:{user_line}", exact=False).first,
     )
 
     history_modal = await flows_open_durable_history_modal(page)
@@ -812,6 +828,7 @@ async def test_flows_time_travel_history(
             "Click the execution history button in the chat or choose the menu item. "
             "A modal opens with the event chain from the last run."
         ),
+        focus=events,
     )
 
     await scenario.step(
@@ -822,15 +839,16 @@ async def test_flows_time_travel_history(
         details=(
             "**Демонстрация результата.** В списке видны события последнего прогона — "
             "по ним можно выбрать момент для переигрывания или ответвления.\n\n"
-            f"**Итог.** Теперь вы умеете просматривать историю выполнения агента "
-            f"«{GREEN_GARDEN_STORE}» и находить нужный шаг."
+            "**Итог.** Теперь вы умеете просматривать историю выполнения агента "
+            "«Зелёного сада» и находить нужный шаг."
         ),
         details_en=(
             "**Result demonstration.** The list shows events from the last run — you "
             "can pick a moment to replay or branch from.\n\n"
-            f"**Summary.** You can now review {GREEN_GARDEN_STORE_EN} agent execution "
+            "**Summary.** You can now review Green Garden agent execution "
             "history and find the step you need."
         ),
+        focus=None,
     )
 
 
@@ -895,6 +913,7 @@ async def test_flows_find_past_sessions(
             "Open the Green Garden Assistant chat and send a message. This creates "
             "a session you can later find in the past dialogs list."
         ),
+        focus=page.get_by_text(f"chat-ok:{marker}", exact=False).first,
     )
 
     await flows_open_editor(page, flows_ui, flow_id)
@@ -911,6 +930,7 @@ async def test_flows_find_past_sessions(
             "Go to the same agent editor. The sessions list is available from the "
             "overflow menu in the header."
         ),
+        focus=None,
     )
 
     sessions_modal = await flows_open_sessions_modal(page, flows_ui)
@@ -927,9 +947,9 @@ async def test_flows_find_past_sessions(
             "с датой последней активности."
         ),
         details_en=(
-            "In the ⋯ menu choose Sessions. A table of past dialogs opens with "
-            "last activity dates."
+            "In the ⋯ menu choose Sessions. A table of past dialogs opens with last activity dates."
         ),
+        focus=session_rows,
     )
 
     await expect(session_rows.first).to_be_visible(timeout=30_000)
@@ -943,13 +963,14 @@ async def test_flows_find_past_sessions(
         details=(
             "**Демонстрация результата.** В таблице есть хотя бы одна строка с недавней "
             "активностью — значит, тестовая сессия сохранилась и её можно открыть снова.\n\n"
-            f"**Итог.** Теперь вы умеете находить прошлые диалоги «{GREEN_GARDEN_STORE}» "
+            "**Итог.** Теперь вы умеете находить прошлые диалоги «Зелёного сада» "
             "и возвращаться к ним из редактора."
         ),
         details_en=(
             "**Result demonstration.** The table has at least one row with recent activity — "
             "your test session was saved and you can reopen it.\n\n"
-            f"**Summary.** You can now find past {GREEN_GARDEN_STORE_EN} dialogs and "
+            "**Summary.** You can now find past Green Garden dialogs and "
             "return to them from the editor."
         ),
+        focus=None,
     )

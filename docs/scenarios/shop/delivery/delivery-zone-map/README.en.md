@@ -26,6 +26,8 @@ If the address is not suggested, the customer opens the map next to the address 
 
 ## Step 4. Address checked against the zone
 
-The storefront checked the point against the polygon — the green Deliver badge means the order can be placed and delivered.
+**Result demonstration.** The storefront checked the point against the polygon — the green Deliver badge means the order can be placed and delivered.
+
+**Summary.** You can now open the zone editor and verify a customer address on the map.
 
 ![Address checked against the zone](delivery-zone-map--04-storefront-zone-ok.png)

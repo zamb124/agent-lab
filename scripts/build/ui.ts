@@ -29,7 +29,7 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -40,6 +40,8 @@ const CORE_STATIC = path.join(ROOT, 'core', 'frontend', 'static');
 const argv = process.argv.slice(2);
 const DEV = argv.includes('--dev');
 const WATCH = argv.includes('--watch');
+/** Только бандл окна Linnex Agent — для сборки и линта `desktop/` без всего фронтенда. */
+const DESKTOP_ONLY = argv.includes('--desktop');
 const appsArg = argv.find((a) => a.startsWith('--apps='));
 const APPS_FILTER: Set<string> | null = appsArg ? new Set(appsArg.slice('--apps='.length).split(',')) : null;
 
@@ -301,7 +303,44 @@ async function buildPageModules() {
     console.log(`[build-ui] page modules: ${entries.length}`);
 }
 
+/**
+ * Окно Linnex Agent (`frontendDist` Tauri): только companion, его чанки и core-ассеты,
+ * на которые он ссылается абсолютными `/static/core/assets/...` (токены, шрифты, иконки, логотип).
+ */
+const DESKTOP_DIST = path.join(ROOT, 'desktop', 'ui-dist');
+const COMPANION_UI_DIR = path.join(APPS_DIR, 'frontend', 'ui');
+const DESKTOP_CORE_ASSET_DIRS = ['css', 'fonts', 'icons', 'service_logos'];
+
+function desktopApp(): UiApp {
+    return {
+        svc: 'desktop',
+        uiDir: COMPANION_UI_DIR,
+        entries: [path.join(COMPANION_UI_DIR, 'companion.ts')],
+        outDir: DESKTOP_DIST,
+    };
+}
+
+function copyDesktopAssets() {
+    mkdirSync(DESKTOP_DIST, { recursive: true });
+    copyFileSync(path.join(COMPANION_UI_DIR, 'companion.html'), path.join(DESKTOP_DIST, 'companion.html'));
+    for (const dir of DESKTOP_CORE_ASSET_DIRS) {
+        cpSync(path.join(CORE_STATIC, 'assets', dir), path.join(DESKTOP_DIST, 'static', 'core', 'assets', dir), { recursive: true });
+    }
+}
+
+async function buildDesktop() {
+    rmSync(DESKTOP_DIST, { recursive: true, force: true });
+    const result = await esbuild.build(buildOptions(desktopApp()));
+    copyDesktopAssets();
+    const bytes = Object.values(result.metafile.outputs).reduce((sum, o) => sum + o.bytes, 0);
+    console.log(`[build-ui] desktop: ${(bytes / 1024).toFixed(0)} KiB js → ${path.relative(ROOT, DESKTOP_DIST)}`);
+}
+
 async function main(): Promise<void> {
+    if (DESKTOP_ONLY) {
+        await buildDesktop();
+        return;
+    }
     await buildEmbed();
     await buildPageModules();
     const apps = discoverApps();
@@ -325,12 +364,22 @@ async function main(): Promise<void> {
         for (const app of apps) {
             copyUnbundledAssets(app.uiDir, app.outDir, null);
         }
+        const desktopCtx = await esbuild.context({
+            ...buildOptions(desktopApp()),
+            minify: false,
+            sourcemap: 'inline',
+            metafile: false,
+        });
+        await desktopCtx.watch();
+        copyDesktopAssets();
+        console.log('[build-ui] watching desktop');
         return;
     }
     for (const app of apps) {
         await buildApp(app);
     }
-    console.log(`[build-ui] OK: ${apps.length} apps`);
+    await buildDesktop();
+    console.log(`[build-ui] OK: ${apps.length} apps + desktop`);
 }
 
 await main();

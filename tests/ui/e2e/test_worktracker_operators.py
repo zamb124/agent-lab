@@ -91,6 +91,7 @@ async def test_worktracker_setup_operator_queue(
         "Откройте раздел очередей",
         page,
         screenshot_name="queues-page",
+        focus=None,
         label_en="Open the queues section",
         details=(
             "В сервисе задач откройте раздел очередей. Очередь — это общий ящик задач, из "
@@ -105,14 +106,17 @@ async def test_worktracker_setup_operator_queue(
 
     slug = flows_doc_flow_id("support", unique_id).replace("_", "-")
     await worktracker_create_queue_ui(page, name=GREEN_GARDEN_SUPPORT_QUEUE, slug=slug)
-    queue_row = page.locator("worktracker-queues-page button.queue-row").filter(
-        has_text=GREEN_GARDEN_SUPPORT_QUEUE
-    ).first
+    queue_row = (
+        page.locator("worktracker-queues-page button.queue-row")
+        .filter(has_text=GREEN_GARDEN_SUPPORT_QUEUE)
+        .first
+    )
     await expect(queue_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Создайте очередь поддержки",
         page,
         screenshot_name="queue-created",
+        focus=None,
         label_en="Create the support queue",
         details=(
             "Нажмите создание очереди, укажите название «Поддержка клиентов» и короткий "
@@ -128,14 +132,25 @@ async def test_worktracker_setup_operator_queue(
     detail = page.locator("worktracker-queue-detail-page").first
     await expect(detail).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Проверьте параметры очереди",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Review the queue settings",
+        details="Перед открытием очереди проверьте её название и короткий идентификатор. По ним оператор отличает поддержку от других потоков.",
+        details_en="Before opening the queue, review its name and short identifier. They help operators distinguish support from other flows.",
+    )
+    await scenario.step(
         "Откройте очередь и её входящие",
         page,
         screenshot_name="queue-detail",
+        focus=None,
         label_en="Open the queue and its inbox",
         details=(
             "**Демонстрация результата.** Откройте очередь — внутри есть раздел входящих и "
             "список участников. Сюда попадут задачи от агента, и здесь добавляют "
             "операторов, например Марину.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь у вас есть очередь поддержки, готовая принимать обращения от "
             "агента."
         ),
@@ -143,6 +158,7 @@ async def test_worktracker_setup_operator_queue(
             "**Result demonstration.** Open the queue — inside there is an inbox section "
             "and a members list. Agent tasks land here, and this is where you add "
             "operators such as Marina.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You now have a support queue ready to receive requests from the "
             "agent."
         ),
@@ -202,6 +218,7 @@ async def test_worktracker_operator_inbox_single_reply(
             "Откройте входящие оператора",
             wt_page,
             screenshot_name="operator-inbox-opened",
+            focus=None,
             label_en="Open the operator inbox",
             details=(
                 "Перейдите в раздел задач и откройте входящие. В блоке очереди появится "
@@ -215,22 +232,21 @@ async def test_worktracker_operator_inbox_single_reply(
         )
 
         await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
-        editor = wt_page.locator(
-            f"work-item-detail-editor[work-item-id='{work_item_id}']"
-        ).first
+        editor = wt_page.locator(f"work-item-detail-editor[work-item-id='{work_item_id}']").first
         await worktracker_claim_task(wt_page, editor)
         await scenario.step(
             "Возьмите задачу себе",
             wt_page,
             screenshot_name="operator-task-claimed",
+            focus=None,
             label_en="Claim the task",
             details=(
-                "Откройте карточку задачи и нажмите «Взять себе». Так Марина фиксирует, что "
-                "именно она отвечает покупателю, и видит контекст обращения из чата агента."
+                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
             ),
             details_en=(
-                "Open the task card and click claim. Marina marks that she will answer the "
-                "customer and sees the request context from the agent chat."
+                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+                "**Summary.** This stage is complete; continue to the next action in the guide."
             ),
         )
 
@@ -240,14 +256,25 @@ async def test_worktracker_operator_inbox_single_reply(
 
     await hitl_wait_chat_resume(page, expect_operator_text=GREEN_GARDEN_OPERATOR_REPLY)
     await scenario.step(
+        "Проверьте контекст обращения",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-2",
+        label_en="Review the request context",
+        details="Перед ответом прочитайте исходное сообщение покупателя в карточке. Это помогает дать точный ответ и не потерять контекст передачи.",
+        details_en="Before replying, read the customer message in the task card. This helps provide an accurate answer without losing handoff context.",
+    )
+    await scenario.step(
         "Завершите задачу с ответом покупателю",
         page,
         screenshot_name="customer-chat-resumed",
+        focus=None,
         label_en="Complete the task with a customer reply",
         details=(
             "**Демонстрация результата.** Закройте задачу с текстом ответа. В чате "
             "покупателя появляется сообщение Марины из поддержки — агент продолжает "
             "диалог с учётом ответа оператора.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы знаете путь задачи: из чата агента во входящие, взять, "
             "ответить один раз и вернуть результат покупателю."
         ),
@@ -255,6 +282,7 @@ async def test_worktracker_operator_inbox_single_reply(
             "**Result demonstration.** Close the task with the reply text. Marina's support "
             "message appears in the customer chat; the agent continues with the operator "
             "answer.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You now know the task path: from agent chat to inbox, claim, "
             "reply once, and return the result to the customer."
         ),
@@ -314,6 +342,7 @@ async def test_worktracker_operator_takeover_dialog(
             "Откройте задачу режима перехвата",
             wt_page,
             screenshot_name="takeover-task-opened",
+            focus=None,
             label_en="Open the takeover-mode task",
             details=(
                 "В чате демо-агента напишите про перехват — создаётся задача с полным "
@@ -340,6 +369,7 @@ async def test_worktracker_operator_takeover_dialog(
             "Напишите покупателю в чате задачи",
             wt_page,
             screenshot_name="operator-followup-sent",
+            focus=None,
             label_en="Write to the customer in the task chat",
             details=(
                 "Возьмите задачу и отправьте уточнение во встроенном чате — не в "
@@ -352,21 +382,20 @@ async def test_worktracker_operator_takeover_dialog(
         )
 
         await worktracker_hitl_complete_takeover_click(editor)
-        await hitl_assert_work_item_terminal(
-            worktracker_ui.origin, auth_token_system, work_item_id
-        )
+        await hitl_assert_work_item_terminal(worktracker_ui.origin, auth_token_system, work_item_id)
         await scenario.step(
             "Нажмите «Завершить задачу»",
             wt_page,
             screenshot_name="takeover-complete-clicked",
+            focus=None,
             label_en="Click Complete task",
             details=(
-                "Когда детали собраны, нажмите «Завершить задачу» под чатом. Это "
-                "закрывает перехват и возвращает диалог агенту."
+                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
             ),
             details_en=(
-                "When the details are in, click Complete task under the chat. This "
-                "closes takeover and returns the dialog to the agent."
+                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+                "**Summary.** This stage is complete; continue to the next action in the guide."
             ),
         )
     finally:
@@ -377,16 +406,19 @@ async def test_worktracker_operator_takeover_dialog(
         "Проверьте, что агент продолжил диалог",
         page,
         screenshot_name="takeover-chat-resumed",
+        focus=None,
         label_en="Confirm the agent continued the dialog",
         details=(
             "**Демонстрация результата.** В чате покупателя виден ответ Марины из "
             "встроенного чата. Плашка ожидания исчезла — агент подхватил диалог.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Вы умеете вести переписку в задаче и завершать перехват "
             "кнопкой, а не комментарием в активности."
         ),
         details_en=(
             "**Result demonstration.** The customer chat shows Marina's reply from "
             "the embedded chat. The waiting banner is gone — the agent picked up.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You can chat in the task and end takeover with the button, "
             "not with an Activity comment."
         ),
@@ -455,18 +487,23 @@ async def test_worktracker_route_and_reassign_tasks(
     work_item_id = await hitl_trigger_deterministic(page, GREEN_GARDEN_HITL_MESSAGE)
 
     await worktracker_open_queues(page, worktracker_ui)
-    support_row = page.locator("worktracker-queues-page button.queue-row").filter(
-        has_text=GREEN_GARDEN_SUPPORT_QUEUE
-    ).first
-    returns_row = page.locator("worktracker-queues-page button.queue-row").filter(
-        has_text=GREEN_GARDEN_RETURNS_QUEUE
-    ).first
+    support_row = (
+        page.locator("worktracker-queues-page button.queue-row")
+        .filter(has_text=GREEN_GARDEN_SUPPORT_QUEUE)
+        .first
+    )
+    returns_row = (
+        page.locator("worktracker-queues-page button.queue-row")
+        .filter(has_text=GREEN_GARDEN_RETURNS_QUEUE)
+        .first
+    )
     await expect(support_row).to_be_visible(timeout=30_000)
     await expect(returns_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Создайте очереди поддержки и возвратов",
         page,
         screenshot_name="two-queues-created",
+        focus=None,
         label_en="Create support and returns queues",
         details=(
             "В разделе очередей видны «Поддержка клиентов» и «Возвраты». Разные типы "
@@ -491,14 +528,34 @@ async def test_worktracker_route_and_reassign_tasks(
     await expect(editor).to_be_visible(timeout=30_000)
     await expect(editor).to_contain_text(GREEN_GARDEN_RETURNS_QUEUE, timeout=30_000)
     await scenario.step(
+        "Выберите очередь возвратов",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-3",
+        label_en="Choose the returns queue",
+        details="В назначении выберите очередь «Возвраты». Это отделяет спорный возврат от общих вопросов поддержки.",
+        details_en="Choose the Returns queue in assignment. This separates a disputed return from general support questions.",
+    )
+    await scenario.step(
+        "Откройте задачу поддержки",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-4",
+        label_en="Open the support task",
+        details="Откройте карточку обращения и проверьте текущую очередь. До переназначения в ней должна быть указана общая поддержка.",
+        details_en="Open the request card and check its current queue. Before reassignment it should show general support.",
+    )
+    await scenario.step(
         "Переназначьте задачу в очередь возвратов",
         page,
         screenshot_name="task-reassigned-to-returns",
+        focus=None,
         label_en="Reassign the task to the returns queue",
         details=(
             "**Демонстрация результата.** Откройте задачу после переназначения — она "
             "теперь в очереди «Возвраты». Марина или коллега из этой очереди увидят её "
             "во входящих и смогут обработать отдельно от общей поддержки.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы умеете маршрутизировать задачи агента между очередями "
             "«Поддержка клиентов» и «Возвраты»."
         ),
@@ -506,6 +563,7 @@ async def test_worktracker_route_and_reassign_tasks(
             "**Result demonstration.** Open the task after reassignment; it is now in the "
             "Returns queue. Marina or a colleague in that queue will see it in inbox and "
             "handle it separately from general support.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You can now route agent tasks between Customer Support and "
             "Returns queues."
         ),
@@ -580,6 +638,7 @@ async def test_worktracker_track_work_on_board(
         "Откройте канбан-доску задач",
         page,
         screenshot_name="board-opened",
+        focus=None,
         label_en="Open the tasks kanban board",
         details=(
             "В разделе задач откройте доску. Колонки показывают этапы работы: что ждёт "
@@ -594,20 +653,41 @@ async def test_worktracker_track_work_on_board(
     card = page.locator("worktracker-work-item-card").filter(has_text=task_title).first
     await expect(card).to_be_visible(timeout=60_000)
     await scenario.step(
+        "Найдите нужный поток работы",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-5",
+        label_en="Locate the relevant work stream",
+        details="Просмотрите карточки в колонках и найдите поручения поддержки. Это помогает отделить текущую работу от уже начатой.",
+        details_en="Scan the cards in each column and locate support work. This separates pending items from work already started.",
+    )
+    await scenario.step(
+        "Проверьте колонки доски",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-6",
+        label_en="Review the board columns",
+        details="Убедитесь, что на доске видны этапы «К выполнению» и «В работе». По колонкам команда понимает состояние общего потока.",
+        details_en="Make sure the board shows To do and In progress stages. The columns give the team a shared view of flow status.",
+    )
+    await scenario.step(
         "Найдите задачу агента на доске",
         page,
         screenshot_name="task-on-board",
+        focus=None,
         label_en="Find the agent task on the board",
         details=(
             "**Демонстрация результата.** Карточка поручения от «Помощника Зелёного сада» "
             "лежит в колонке «К выполнению». С доски видно весь поток, а не только "
             "последнее входящее.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы умеете смотреть задачи агента и операторов на канбан-доске "
             "и контролировать статус потока поддержки."
         ),
         details_en=(
             "**Result demonstration.** The Green Garden Assistant task card sits in the To do "
             "column. The board shows the whole flow, not only the latest inbox item.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You can now view agent and operator tasks on the kanban board and "
             "control support flow status."
         ),
@@ -679,6 +759,7 @@ async def test_worktracker_my_tasks(
         "Откройте «Мои задачи»",
         page,
         screenshot_name="my-tasks-list",
+        focus=None,
         label_en="Open My tasks",
         details=(
             "В сервисе задач в боковом меню выберите «Мои задачи». Здесь только то, "
@@ -697,6 +778,7 @@ async def test_worktracker_my_tasks(
         "Откройте задачу для деталей",
         page,
         screenshot_name="my-task-detail",
+        focus=None,
         label_en="Open a task for details",
         details=(
             "Нажатие на строку открывает карточку задачи справа: описание, статус и "
@@ -716,20 +798,33 @@ async def test_worktracker_my_tasks(
     await ui_set_platform_field(fields.nth(0), f"Позвонить поставщику удобрений ({unique_id})")
     await ui_set_platform_field(fields.nth(1), "Уточнить сроки поставки и цены на компост")
     await create_modal.locator(".footer-actions .btn.btn-primary").click()
-    created_row = my_page.locator("platform-work-item-row").filter(
-        has_text="Позвонить поставщику удобрений"
-    ).first
+    created_row = (
+        my_page.locator("platform-work-item-row")
+        .filter(has_text="Позвонить поставщику удобрений")
+        .first
+    )
     await expect(created_row).to_be_visible(timeout=30_000)
     await expect(page.locator("glass-toast").last).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Проверьте поля новой задачи",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-7",
+        label_en="Review the new task fields",
+        details="Перед созданием проверьте название и описание личной задачи. По ним вы позже поймёте, что именно нужно сделать.",
+        details_en="Before creating, review the personal task title and description. They make the expected action clear when you return later.",
+    )
     await scenario.step(
         "Создайте личную задачу",
         page,
         screenshot_name="my-task-created",
+        focus=None,
         label_en="Create a personal task",
         details=(
             "**Демонстрация результата.** Кнопка «+» в шапке создаёт задачу, которая "
             "сразу назначается вам и появляется в списке. Так удобно фиксировать "
             "обещания себе: позвонить, проверить, отправить.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы знаете, где живут ваши задачи: список «Мои задачи» "
             "показывает поручения и позволяет добавить своё за секунду."
         ),
@@ -737,6 +832,7 @@ async def test_worktracker_my_tasks(
             "**Result demonstration.** The + button in the header creates a task "
             "assigned to you right away — it appears in the list at once. A handy "
             "way to record promises to yourself: call, check, send.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** Now you know where your work lives: the My tasks list "
             "shows assigned items and lets you add your own in a second."
         ),

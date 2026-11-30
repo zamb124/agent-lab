@@ -10,6 +10,7 @@ service_order:
   - rag
   - frontend
   - office
+  - desktop
   - wiki
   - shop
   - stock
@@ -29,9 +30,9 @@ learning_paths:
       - label_ru: Основные инструкции — вход, Dashboard и меню
         label_en: Platform basics — sign-in, Dashboard, and user menu
         href: scenarios/platform/main-dashboard-user-menu/
-      - label_ru: Sync — полная инструкция по чату
-        label_en: Sync — complete chat guide
-        href: scenarios/sync/sync-complete-guide/
+      - label_ru: Sync — создать тематический канал
+        label_en: Sync — create a topic channel
+        href: scenarios/sync/create-topic-channel/
 
   - id: developer
     label_ru: Разработчик
@@ -65,24 +66,20 @@ learning_paths:
     label_ru: Команда в Sync
     label_en: Team in Sync
     intro_ru: >-
-      Для команд, которые работают в чате: сначала длинная инструкция по сервису,
-      затем короткие маршруты по каналам, сообщениям и звонкам.
+      Для команд, которые работают в чате: создайте канал, отправьте сообщение
+      и настройте ссылку на звонок.
     intro_en: >-
-      For teams using chat: start with the full service guide, then short routes
-      for channels, messages, and calls.
+      For teams using chat: create a channel, send a message, and schedule a call link.
     steps:
-      - label_ru: Sync — полная инструкция
-        label_en: Sync — complete guide
-        href: scenarios/sync/sync-complete-guide/
       - label_ru: Создание канала
         label_en: Create a channel
         href: scenarios/sync/create-topic-channel/
       - label_ru: Отправка сообщения
         label_en: Send a message
         href: scenarios/sync/send-message-in-channel/
-      - label_ru: Звонок из канала
-        label_en: Start a channel call
-        href: scenarios/sync/channel-call-overlay/
+      - label_ru: Ссылка на запланированный звонок
+        label_en: Schedule a call link
+        href: scenarios/sync/scheduled-call-link/
 
   - id: flows
     label_ru: Flows — агенты и графы
@@ -259,12 +256,8 @@ services:
       упоминания, настройки и звонки.
     intro_en: >-
       Team chat: spaces, channels, direct messages, threads, files, mentions, settings, and calls.
-    featured_slug: sync-complete-guide
+    featured_slug: create-topic-channel
     tags:
-      general:
-        label_ru: Краткие маршруты
-        label_en: Short routes
-        order: 0
       spaces:
         label_ru: Пространства
         label_en: Spaces
@@ -281,30 +274,14 @@ services:
         label_ru: Личные сообщения
         label_en: Direct messages
         order: 4
-      threads:
-        label_ru: Треды
-        label_en: Threads
-        order: 5
       files:
         label_ru: Файлы
         label_en: Files
         order: 6
-      settings:
-        label_ru: Настройки и профиль
-        label_en: Settings and profile
-        order: 7
       calls:
         label_ru: Звонки
         label_en: Calls
         order: 8
-      navigation:
-        label_ru: Навигация и ссылки
-        label_en: Navigation and links
-        order: 9
-      mobile:
-        label_ru: Мобильный интерфейс
-        label_en: Mobile UI
-        order: 10
 
   flows:
     label_ru: Flows
@@ -401,10 +378,6 @@ services:
         label_ru: С чего начать
         label_en: Getting started
         order: 0
-      general:
-        label_ru: Общее
-        label_en: General
-        order: 1
       tasks:
         label_ru: Задачи
         label_en: Tasks
@@ -437,10 +410,6 @@ services:
         label_ru: С чего начать
         label_en: Getting started
         order: 0
-      general:
-        label_ru: Общее
-        label_en: General
-        order: 1
       search:
         label_ru: Поиск
         label_en: Search
@@ -519,10 +488,6 @@ services:
         label_ru: Семантический поиск
         label_en: Semantic search
         order: 8
-      trash:
-        label_ru: Корзина
-        label_en: Trash
-        order: 9
       public:
         label_ru: Публичные ссылки
         label_en: Public links
@@ -531,6 +496,23 @@ services:
         label_ru: Мобильная версия
         label_en: Mobile
         order: 11
+
+  desktop:
+    label_ru: Linnex Desktop
+    label_en: Linnex Desktop
+    intro_ru: >-
+      Десктопный компаньон: первый запуск, выбор рабочей папки,
+      подтверждение действий агента и работа с локальными файлами.
+    intro_en: >-
+      Desktop companion: first launch, workspace selection,
+      agent action approval, and local file workflows.
+    featured_slug: desktop-companion-first-run
+    tags:
+      getting-started:
+        label_ru: Первые шаги
+        label_en: Getting started
+        order: 0
+
   wiki:
     label_ru: Wiki
     label_en: Wiki
@@ -642,50 +624,14 @@ services:
         label_ru: Настройки склада
         label_en: Warehouse settings
         order: 7
-      tsd:
-        label_ru: ТСД-сканер
-        label_en: Scanner (TSD)
-        order: 8
       tsd-receive:
         label_ru: "ТСД: приёмка"
         label_en: "Scanner (TSD): receiving"
         order: 9
-      tsd-putaway:
-        label_ru: "ТСД: размещение"
-        label_en: "Scanner (TSD): putaway"
-        order: 10
-      tsd-move:
-        label_ru: "ТСД: перемещение"
-        label_en: "Scanner (TSD): move"
-        order: 11
-      tsd-container-move:
-        label_ru: "ТСД: перемещение контейнера"
-        label_en: "Scanner (TSD): container move"
-        order: 12
-      tsd-count:
-        label_ru: "ТСД: инвентаризация"
-        label_en: "Scanner (TSD): counting"
-        order: 13
-      tsd-document-pick:
-        label_ru: "ТСД: подбор по документу"
-        label_en: "Scanner (TSD): document picking"
-        order: 14
-      tsd-document-pack:
-        label_ru: "ТСД: упаковка по документу"
-        label_en: "Scanner (TSD): document packing"
-        order: 15
-      tsd-document-ship:
-        label_ru: "ТСД: отгрузка по документу"
-        label_en: "Scanner (TSD): document shipping"
-        order: 16
       tsd-document-exception:
         label_ru: "ТСД: расхождения по документу"
         label_en: "Scanner (TSD): document exception"
         order: 17
-      tsd-document:
-        label_ru: "ТСД: карточка документа"
-        label_en: "Scanner (TSD): document card"
-        order: 18
       tsd-context-chips:
         label_ru: "ТСД: контекстные подсказки"
         label_en: "Scanner (TSD): context chips"
@@ -694,30 +640,6 @@ services:
         label_ru: Полный цикл склада
         label_en: Full warehouse lifecycle
         order: 20
-      tsd-receive-multiline:
-        label_ru: "ТСД: приёмка нескольких позиций"
-        label_en: "Scanner (TSD): multi-line receiving"
-        order: 21
-      tsd-count-zero:
-        label_ru: "ТСД: пересчёт до нуля"
-        label_en: "Scanner (TSD): count to zero"
-        order: 22
-      tsd-hid-scan:
-        label_ru: "ТСД: HID-сканер"
-        label_en: "Scanner (TSD): HID scanner"
-        order: 23
-      tsd-offline-outbox:
-        label_ru: "ТСД: офлайн-очередь"
-        label_en: "Scanner (TSD): offline outbox"
-        order: 24
-      tsd-inquiry:
-        label_ru: "ТСД: свободный осмотр"
-        label_en: "Scanner (TSD): free inquiry"
-        order: 25
-      tsd-document-container-move:
-        label_ru: "ТСД: тара по документу"
-        label_en: "Scanner (TSD): document container move"
-        order: 26
       tsd-task-switch:
         label_ru: "ТСД: смена задания"
         label_en: "Scanner (TSD): task switching"

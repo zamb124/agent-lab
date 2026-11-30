@@ -18,8 +18,16 @@ Published — the permanent public link appeared. Send it to customers or print 
 
 ![Storefront published](publish-storefront--02-published-link.png)
 
-## Step 3. Storefront is live
+## Step 3. Check the public link
 
-The link opens a live storefront: menu, cart, checkout — everything the customer sees.
+Find the link on the published shop card. It is permanent, so you can copy it into messages, social media or a QR code.
 
-![Storefront is live](publish-storefront--03-storefront-live.png)
+![Check the public link](publish-storefront--03-public-link-ready.png)
+
+## Step 4. Storefront is live
+
+**Result demonstration.** The link opens a live storefront: menu, cart and checkout — everything the customer sees.
+
+**Summary.** You can now publish a shop, find its permanent link and verify that the storefront is available.
+
+![Storefront is live](publish-storefront--04-storefront-live.png)

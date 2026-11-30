@@ -78,6 +78,7 @@ async def test_publish_storefront(
     await scenario.step(
         "Магазин готов к публикации",
         page,
+        focus=page.locator(".publish-cta platform-button").first,
         screenshot_name="ready-to-publish",
         label_en="Ready to publish",
         details=(
@@ -97,6 +98,7 @@ async def test_publish_storefront(
     await scenario.step(
         "Витрина опубликована",
         page,
+        focus=link,
         screenshot_name="published-link",
         label_en="Storefront published",
         details=(
@@ -109,7 +111,23 @@ async def test_publish_storefront(
         ),
     )
 
-    _ = href
+    await expect(link).to_have_attribute("href", href)
+    await scenario.step(
+        "Проверьте публичную ссылку",
+        page,
+        focus=link,
+        screenshot_name="public-link-ready",
+        label_en="Check the public link",
+        details=(
+            "Найдите ссылку на карточке опубликованного магазина. Она постоянна: "
+            "её можно скопировать в сообщения, социальные сети или QR-код."
+        ),
+        details_en=(
+            "Find the link on the published shop card. It is permanent, so "
+            "you can copy it into messages, social media or a QR code."
+        ),
+    )
+
     await page.goto(
         f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
     )
@@ -117,14 +135,19 @@ async def test_publish_storefront(
     await scenario.step(
         "Витрина открыта покупателям",
         page,
+        focus=None,
         screenshot_name="storefront-live",
         label_en="Storefront is live",
         details=(
-            "По ссылке открывается живая витрина: меню, корзина, "
-            "оформление заказа — всё, что видит покупатель."
+            "**Демонстрация результата.** По ссылке открывается живая витрина: "
+            "меню, корзина и оформление заказа — всё, что видит покупатель.\n\n"
+            "**Итог.** Теперь вы умеете опубликовать магазин, найти его "
+            "постоянную ссылку и проверить доступность витрины."
         ),
         details_en=(
-            "The link opens a live storefront: menu, cart, checkout — "
-            "everything the customer sees."
+            "**Result demonstration.** The link opens a live storefront: "
+            "menu, cart and checkout — everything the customer sees.\n\n"
+            "**Summary.** You can now publish a shop, find its permanent "
+            "link and verify that the storefront is available."
         ),
     )

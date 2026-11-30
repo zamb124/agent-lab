@@ -3,13 +3,15 @@
 
 from __future__ import annotations
 
-import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
+from pydantic import TypeAdapter
 
+from core.types import JsonObject
 from scripts.gates.kit import REPO_ROOT as ROOT
 
 DS_ROOT = ROOT / "tests" / "ui" / "design-system"
@@ -19,6 +21,36 @@ LIB_COMPONENTS = ROOT / "core" / "frontend" / "static" / "lib" / "components"
 
 REQUIRED_FILES = ("README.md", "README.en.md", "manifest.yaml", "playwright.spec.py")
 CONTRACT_SPEC_NAMES = ("contract.spec.ts", "contract.spec.js")
+FORBIDDEN_README_BOILERPLATE = (
+    "задачи, закреплённой его именем",
+    "когда нужен единый платформенный компонент этой задачи",
+    "Ориентируйтесь на нативную семантику",
+    "Проверяйте вариант в playground на узкой ширине",
+    "the task represented by its name",
+    "when this task needs the shared platform component",
+    "Follow native semantics",
+    "Check the variant in the playground at a narrow viewport",
+)
+REQUIRED_RU_SECTIONS = (
+    "## Назначение",
+    "## Когда использовать",
+    "## Когда не использовать",
+    "## Варианты и состояния",
+    "## Клавиатура и доступность",
+    "## Мобильные устройства",
+    "## Короткий пример",
+    "## Визуальная демонстрация",
+)
+REQUIRED_EN_SECTIONS = (
+    "## Purpose",
+    "## When to use",
+    "## When not to use",
+    "## Variants and states",
+    "## Keyboard and accessibility",
+    "## Mobile",
+    "## Short example",
+    "## Visual demonstration",
+)
 
 _DEFINE_RE = re.compile(
     r"customElements\.define\s*\(\s*['\"](platform-[a-z0-9-]+)['\"]",
@@ -26,20 +58,19 @@ _DEFINE_RE = re.compile(
 )
 
 ERRORS: list[str] = []
+_JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
+_YAML_LOAD: Callable[[str], object] = yaml.safe_load
 
 
 def fail(message: str) -> None:
     ERRORS.append(message)
 
 
-def _load_manifest_schema() -> dict[str, object]:
-    raw = json.loads(MANIFEST_SCHEMA_PATH.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("manifest.schema.json must be a JSON object")
-    return raw
+def _load_manifest_schema() -> JsonObject:
+    return _JSON_OBJECT_ADAPTER.validate_json(MANIFEST_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
-def _validate_manifest_schema(manifest: dict[str, object], schema: dict[str, object], path: Path) -> None:
+def _validate_manifest_schema(manifest: JsonObject, schema: JsonObject, path: Path) -> None:
     required = schema.get("required")
     if not isinstance(required, list):
         raise ValueError("manifest schema missing required list")
@@ -59,15 +90,15 @@ def _discover_registered_components() -> set[str]:
     return names
 
 
-def _load_catalog() -> dict[str, object]:
+def _load_catalog() -> JsonObject:
     if not CATALOG_PATH.is_file():
         fail(f"missing catalog: {CATALOG_PATH}")
         return {"components": []}
-    raw = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
+    raw = _YAML_LOAD(CATALOG_PATH.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         fail("catalog.yaml root must be a mapping")
         return {"components": []}
-    return raw
+    return _JSON_OBJECT_ADAPTER.validate_python(raw)
 
 
 def main() -> int:
@@ -78,7 +109,7 @@ def main() -> int:
         fail("catalog.yaml components must be a list")
         return 1
 
-    catalog_by_name: dict[str, dict[str, object]] = {}
+    catalog_by_name: dict[str, JsonObject] = {}
     for entry in entries:
         if not isinstance(entry, dict):
             fail("catalog entry must be a mapping")
@@ -107,16 +138,31 @@ def main() -> int:
         for filename in REQUIRED_FILES:
             if not (folder / filename).is_file():
                 fail(f"#31 {component}: missing {filename}")
+        for filename, headings in (
+            ("README.md", REQUIRED_RU_SECTIONS),
+            ("README.en.md", REQUIRED_EN_SECTIONS),
+        ):
+            readme_path = folder / filename
+            if not readme_path.is_file():
+                continue
+            readme_text = readme_path.read_text(encoding="utf-8")
+            for heading in headings:
+                if heading not in readme_text:
+                    fail(f"#31 {component}: {filename} missing {heading!r}")
+            for phrase in FORBIDDEN_README_BOILERPLATE:
+                if phrase in readme_text:
+                    fail(f"#31 {component}: {filename} contains boilerplate phrase {phrase!r}")
         if not any((folder / name).is_file() for name in CONTRACT_SPEC_NAMES):
             fail(f"#31 {component}: missing contract.spec.ts/.js")
         manifest_path = folder / "manifest.yaml"
         if manifest_path.is_file():
-            manifest_raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+            manifest_raw = _YAML_LOAD(manifest_path.read_text(encoding="utf-8"))
             if not isinstance(manifest_raw, dict):
                 fail(f"#31 {component}: manifest.yaml must be a mapping")
             else:
-                _validate_manifest_schema(manifest_raw, schema, manifest_path)
-                manifest_component = manifest_raw.get("component")
+                manifest = _JSON_OBJECT_ADAPTER.validate_python(manifest_raw)
+                _validate_manifest_schema(manifest, schema, manifest_path)
+                manifest_component = manifest.get("component")
                 if manifest_component != component:
                     fail(f"#31 {component}: manifest component mismatch ({manifest_component!r})")
 
@@ -147,6 +193,8 @@ def main() -> int:
         pw_text = pw_path.read_text(encoding="utf-8")
         if "@pytest.mark.skip" in pw_text and "backlog" in pw_text:
             fail(f"#33 {component}: production must not use backlog-skipped Playwright spec")
+        if "focus=None" not in pw_text or "focus=root" not in pw_text or "full_page=False" not in pw_text:
+            fail(f"#33 {component}: playwright.spec.py должен задать обзорный focus=None и рамку focus=root")
 
     if ERRORS:
         for err in ERRORS:

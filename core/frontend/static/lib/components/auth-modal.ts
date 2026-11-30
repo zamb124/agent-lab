@@ -2,7 +2,7 @@
  * auth-modal — окно входа в платформу.
  *
  * Открытие: dispatch CoreEvents.UI_MODAL_OPEN { kind: 'auth.login',
- *                                               props: { returnPath?, plan? } }.
+ *                                               props: { returnPath? } }.
  * Закрытие: this.close() (dispatch CoreEvents.UI_MODAL_CLOSE).
  *
  * Логика входа: модалка только диспатчит auth/oauth/start_requested и
@@ -59,13 +59,11 @@ export class AuthModal extends PlatformModal {
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
         returnPath: { type: String, attribute: 'return-path' },
-        plan: { type: String },
         loading: { state: true },
         error: { state: true },
         _demoPassword: { state: true },
     };
     declare returnPath: string;
-    declare plan: string;
     declare loading: boolean;
     declare error: string;
     declare _demoPassword: string;
@@ -141,7 +139,6 @@ export class AuthModal extends PlatformModal {
     constructor() {
         super();
         this.returnPath = '';
-        this.plan = '';
         this.loading = false;
         this.error = '';
         this._demoPassword = '';
@@ -152,8 +149,8 @@ export class AuthModal extends PlatformModal {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        const demo: AuthState['demo'] = this._demoSel.value || { enabled: false, email: null, loaded: false };
-        const providers: AuthProvidersState = this._providersSel.value || { list: [], loading: false, error: null };
+        const demo = this._demoSel.value;
+        const providers = this._providersSel.value;
         if (!demo.loaded) {
             this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
         }
@@ -162,17 +159,19 @@ export class AuthModal extends PlatformModal {
         }
         this.useEvent(CoreAuthEvents.OAUTH_FAILED, (event) => {
             this.loading = false;
-            this.error = payloadMessage(event.payload) || (this.t('auth.oauth_error') || 'OAuth error');
+            const message = payloadMessage(event.payload);
+            this.error = message === undefined ? this.t('auth.oauth_error') : message;
         });
         this.useEvent(CoreAuthEvents.DEMO_LOGIN_FAILED, (event) => {
             this.loading = false;
-            this.error = payloadMessage(event.payload) || (this.t('auth.demo_error') || 'Demo login error');
+            const message = payloadMessage(event.payload);
+            this.error = message === undefined ? this.t('auth.demo_error') : message;
         });
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        this.title = this.t('auth.title') || 'auth.title';
+        this.title = this.t('auth.title');
         if (changed.has('open') && this.open) {
             this.loading = false;
             this.error = '';
@@ -185,8 +184,7 @@ export class AuthModal extends PlatformModal {
         this.loading = true;
         this.error = '';
         const returnPath = (typeof this.returnPath === 'string' && this.returnPath !== '') ? this.returnPath : undefined;
-        const plan = (typeof this.plan === 'string' && this.plan !== '') ? this.plan : undefined;
-        this.startOAuth(provider, { returnPath, plan });
+        this.startOAuth(provider, { returnPath });
     }
 
     _openSupport() {
@@ -212,10 +210,10 @@ export class AuthModal extends PlatformModal {
     _handleDemoSubmit(e: Event): void {
         e.preventDefault();
         if (this.loading) return;
-        const demo = this._demoSel.value || { enabled: false, email: null, loaded: false };
+        const demo = this._demoSel.value;
         const email = typeof demo.email === 'string' ? demo.email.trim() : '';
         if (!email || !this._demoPassword) {
-            this.error = this.t('auth.demo_error') || 'Email and password required';
+            this.error = this.t('auth.demo_error');
             return;
         }
         this.loading = true;
@@ -229,7 +227,7 @@ export class AuthModal extends PlatformModal {
     _providerLabel(name: string): string {
         const key = providerI18nKey(name);
         if (typeof key === 'string') {
-            return this.t(key) || key;
+            return this.t(key);
         }
         return name;
     }
@@ -254,7 +252,7 @@ export class AuthModal extends PlatformModal {
     }
 
     _renderProviders(): TemplateResult[] {
-        const providers = this._providersSel.value || { list: [], loading: false, error: null };
+        const providers = this._providersSel.value;
         const list = providers.list;
         if (list.length > 0) {
             return list.map((item: { name?: string }) => {
@@ -275,15 +273,15 @@ export class AuthModal extends PlatformModal {
     }
 
     _renderDemoSlot(): TemplateResult {
-        const demo = this._demoSel.value || { enabled: false, email: null, loaded: false };
+        const demo = this._demoSel.value;
         if (!demo.loaded) {
             return html`
                 <div class="demo-slot" aria-hidden="true">
-                    <p class="demo-title">${this.t('auth.demo_title') || 'auth.demo_title'}</p>
+                    <p class="demo-title">${this.t('auth.demo_title')}</p>
                     <div class="demo-form">
-                        <span class="demo-label">${this.t('auth.demo_email_label') || 'auth.demo_email_label'}</span>
+                        <span class="demo-label">${this.t('auth.demo_email_label')}</span>
                         <div class="demo-input"></div>
-                        <span class="demo-label">${this.t('auth.demo_password_label') || 'auth.demo_password_label'}</span>
+                        <span class="demo-label">${this.t('auth.demo_password_label')}</span>
                         <div class="demo-input"></div>
                         <div class="provider-button provider-button--skeleton">
                             <span class="provider-skeleton-bar"></span>
@@ -298,17 +296,17 @@ export class AuthModal extends PlatformModal {
         const email = typeof demo.email === 'string' ? demo.email : '';
         return html`
             <div class="demo-slot">
-                <p class="demo-title">${this.t('auth.demo_title') || 'auth.demo_title'}</p>
+                <p class="demo-title">${this.t('auth.demo_title')}</p>
                 <form class="demo-form" @submit=${(e: Event) => this._handleDemoSubmit(e)}>
-                    <label class="demo-label" for="demo-email">${this.t('auth.demo_email_label') || 'auth.demo_email_label'}</label>
+                    <label class="demo-label" for="demo-email">${this.t('auth.demo_email_label')}</label>
                     <input id="demo-email" class="demo-input" type="email" name="username" autocomplete="username"
                         .value=${email} disabled />
-                    <label class="demo-label" for="demo-password">${this.t('auth.demo_password_label') || 'auth.demo_password_label'}</label>
+                    <label class="demo-label" for="demo-password">${this.t('auth.demo_password_label')}</label>
                     <input id="demo-password" class="demo-input" type="password" name="password" autocomplete="current-password"
                         .value=${this._demoPassword}
                         @input=${(ev: InputEvent) => { this._demoPassword = inputValue(ev); }} />
                     <button type="submit" class="provider-button" ?disabled=${this.loading}>
-                        ${this.t('auth.demo_submit') || 'auth.demo_submit'}
+                        ${this.t('auth.demo_submit')}
                     </button>
                 </form>
             </div>
@@ -317,7 +315,7 @@ export class AuthModal extends PlatformModal {
 
     override renderBody(): TemplateResult {
         return html`
-            <p class="modal-subtitle">${this.t('auth.subtitle') || 'auth.subtitle'}</p>
+            <p class="modal-subtitle">${this.t('auth.subtitle')}</p>
             <div class="providers">
                 ${this._renderProviders()}
             </div>

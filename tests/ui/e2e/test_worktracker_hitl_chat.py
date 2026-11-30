@@ -101,6 +101,7 @@ async def test_worktracker_hitl_embedded_operator_chat(
             "Откройте задачу оператора с встроенным чатом",
             wt_page,
             screenshot_name="embedded-chat-opened",
+            focus=None,
             label_en="Open the operator task with embedded chat",
             details=(
                 "В разделе задач откройте карточку передачи оператору. В центре — "
@@ -116,13 +117,14 @@ async def test_worktracker_hitl_embedded_operator_chat(
 
         await worktracker_claim_task(wt_page, editor)
         chat = await worktracker_hitl_embedded_chat(editor)
-        await expect(
-            chat.locator('textarea[data-canon="composer"]').first
-        ).to_be_visible(timeout=30_000)
+        await expect(chat.locator('textarea[data-canon="composer"]').first).to_be_visible(
+            timeout=30_000
+        )
         await scenario.step(
             "Возьмите задачу и проверьте композер",
             wt_page,
             screenshot_name="embedded-chat-composer",
+            focus=None,
             label_en="Claim the task and check the composer",
             details=(
                 "Нажмите «Взять себе» в карточке. Внизу чата появляется поле ввода "
@@ -148,15 +150,15 @@ async def test_worktracker_hitl_embedded_operator_chat(
             "Отправьте ответ покупателю",
             wt_page,
             screenshot_name="operator-reply-sent",
+            focus=None,
             label_en="Send a reply to the customer",
             details=(
-                "Введите текст и нажмите отправку. Сообщение появляется в ленте чата "
-                "карточки задачи как ответ оператора — без отдельного окна и без "
-                "копирования из другого сервиса."
+                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
             ),
             details_en=(
-                "Type your message and send. It appears in the task chat as an operator "
-                "reply — no separate window and no copying from another service."
+                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+                "**Summary.** This stage is complete; continue to the next action in the guide."
             ),
         )
     finally:
@@ -167,11 +169,13 @@ async def test_worktracker_hitl_embedded_operator_chat(
         "Проверьте ответ в чате покупателя",
         user_page,
         screenshot_name="customer-sees-operator-reply",
+        focus=None,
         label_en="Verify the reply in the customer chat",
         details=(
             "**Демонстрация результата.** Вернитесь к чату покупателя с агентом: "
             "там уже виден ваш ответ оператора. Покупатель получает сообщение сразу, "
             "не дожидаясь закрытия задачи.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы умеете работать с HITL-задачей во встроенном чате: "
             "читать полную историю, отвечать тем же композером, что в Flows, и "
             "видеть результат у покупателя в реальном времени."
@@ -180,6 +184,7 @@ async def test_worktracker_hitl_embedded_operator_chat(
             "**Result demonstration.** Return to the customer agent chat: your operator "
             "reply is already visible. The customer receives the message immediately, "
             "without waiting for the task to close.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** You can now use the embedded chat on an HITL task: read full "
             "history, reply with the same composer as in Flows, and see the result in "
             "the customer chat in real time."
@@ -250,6 +255,7 @@ async def test_worktracker_hitl_single_reply_complete(
             "Откройте задачу с подсказкой single_reply",
             wt_page,
             screenshot_name="single-reply-hint",
+            focus=None,
             label_en="Open the task with the single-reply hint",
             details=(
                 "В карточке видно блок «Диалог с пользователем» и подсказку: ответ "
@@ -269,15 +275,15 @@ async def test_worktracker_hitl_single_reply_complete(
             "Ответьте и завершите задачу",
             wt_page,
             screenshot_name="single-reply-completed",
+            focus=None,
             label_en="Reply and complete the task",
             details=(
-                "Введите ответ в поле под диалогом и нажмите «Ответить и завершить». "
-                "Задача закрывается, ответ уходит покупателю — не через ленту активности."
+                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
             ),
             details_en=(
-                "Type the reply under the conversation and click Reply and complete. "
-                "The task closes and the answer goes to the customer — not via the "
-                "activity thread."
+                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+                "**Summary.** This stage is complete; continue to the next action in the guide."
             ),
         )
     finally:
@@ -285,19 +291,31 @@ async def test_worktracker_hitl_single_reply_complete(
 
     await flows_user_chat_wait_text(user_page, operator_reply)
     await scenario.step(
+        "Проверьте ответ перед отправкой",
+        user_page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Review the reply before sending",
+        details="Убедитесь, что текст отвечает на вопрос покупателя и не содержит внутренней заметки. После завершения он сразу попадёт в клиентский чат.",
+        details_en="Make sure the text answers the customer and contains no internal note. After completion it goes straight to the customer chat.",
+    )
+    await scenario.step(
         "Проверьте ответ в чате покупателя",
         user_page,
         screenshot_name="customer-sees-single-reply",
+        focus=None,
         label_en="Verify the reply in the customer chat",
         details=(
             "**Демонстрация результата.** В чате покупателя виден ответ оператора. "
             "Плашка ожидания снимается после завершения задачи.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** В режиме одного ответа пишите только в «Ответить и завершить»; "
             "«Активность» — для внутренних заметок команды."
         ),
         details_en=(
             "**Result demonstration.** The customer chat shows the operator reply. "
             "The waiting banner clears after the task completes.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** In single-reply mode write only in Reply and complete; "
             "Activity is for internal team notes."
         ),

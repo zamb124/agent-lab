@@ -69,6 +69,7 @@ from apps.flows.src.durable_execution.models import WorkflowConcurrencyError
 from apps.flows.src.files.state_file_refs import upsert_state_file
 from apps.flows.src.flow_ui.action import apply_flow_ui_action, validate_flow_ui_action
 from apps.flows.src.mapping import MappingResolver
+from apps.flows.src.models.client_tool_dispatch import ClientToolPendingRecord
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.observability.flow_timing import (
@@ -76,11 +77,7 @@ from apps.flows.src.observability.flow_timing import (
     record_flow_task_enqueued,
 )
 from apps.flows.src.observability.handoff_timing import record_handoff_initiated
-from apps.flows.src.services.client_tool_dispatch import (
-    ClientToolDispatchStore,
-    ClientToolPendingCall,
-    ClientToolPendingRecord,
-)
+from apps.flows.src.services.client_tool_dispatch import ClientToolDispatchStore
 from apps.flows.src.services.execution_identity import resolve_execution_context
 from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layers_to_context
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
@@ -126,6 +123,7 @@ from core.a2a import (
     message_to_json_dict,
     set_task_status_state,
 )
+from core.ai.requirements import LLMSelection
 from core.auth.errors import PermissionDeniedA2AError
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
@@ -211,6 +209,28 @@ def _requested_branch_id(metadata: JsonObject | None) -> str | None:
     return branch_id or None
 
 
+def _requested_llm_selection(metadata: JsonObject | None) -> LLMSelection | None:
+    """Модель, выбранная пользователем в чате на этот ход; None — ход выбора не несёт."""
+    if not metadata:
+        return None
+    raw = metadata.get("llm_selection")
+    if raw is None:
+        return None
+    return LLMSelection.model_validate(require_json_object(raw, "metadata.llm_selection"))
+
+
+def _requested_device_name(metadata: JsonObject | None) -> str | None:
+    """Клиент сессии, который сам исполняет local_* этого хода; None — исполнитель любой."""
+    if not metadata:
+        return None
+    raw = metadata.get("device_name")
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("metadata.device_name must be a non-empty string")
+    return raw.strip()
+
+
 class PermissionDenied(Exception):
     """
     Исключение для отсутствия прав доступа.
@@ -267,7 +287,7 @@ class BaseChannel(ABC):
         self._mail_service: MailService = mail_service
         # Redis-scoped helper по прецеденту CancellationToken: stateless логика + схема ключей,
         # собирается в точке использования из уже инжектированного redis_client.
-        self._client_tool_dispatch = ClientToolDispatchStore(redis_client)
+        self._client_tool_dispatch: ClientToolDispatchStore = ClientToolDispatchStore(redis_client)
 
     # === Универсальный метод отправки сообщения ===
 
@@ -442,45 +462,33 @@ class BaseChannel(ABC):
     async def _reconcile_client_tool_dispatch(self, state: ExecutionState) -> None:
         """Проецирует финальный interrupt state в dispatch-индекс устройств.
 
-        Инвариант: kind=client_tools → запись pending для подхвата компаньоном владельца;
+        Инвариант: kind=client_tools → запись pending для подхвата устройством владельца;
         любой другой исход (completed/canceled/HITL/breakpoint/handback) → очистка.
-        Индекс — ephemeral проекция: сбой Redis не должен ронять пользовательский flow.
         """
-        try:
-            interrupt = state.interrupt
-            body = interrupt.body if interrupt is not None else None
-            if isinstance(body, ClientToolsInterrupt):
-                ctx = self.context
-                if ctx is None or ctx.active_company is None:
-                    logger.warning(
-                        "flows.client_tools.dispatch.no_company_context",
-                        task_id=state.task_id,
-                    )
-                    return
-                record = ClientToolPendingRecord(
-                    task_id=state.task_id,
-                    context_id=state.context_id,
-                    session_id=state.session_id,
-                    flow_id=self.flow_id,
-                    user_id=state.user_id,
-                    company_id=ctx.active_company.company_id,
-                    question=body.question,
-                    calls=[
-                        ClientToolPendingCall(
-                            tool_call_id=spec.tool_call_id,
-                            name=spec.name,
-                            arguments=spec.arguments,
-                            node_id=spec.node_id,
-                        )
-                        for spec in body.calls
-                    ],
-                    created_at=utcnow().isoformat(),
-                )
-                await self._client_tool_dispatch.mark_pending(record)
-            else:
-                await self._client_tool_dispatch.clear_pending(state.task_id)
-        except Exception:
-            logger.exception("flows.client_tools.dispatch.reconcile_failed", task_id=state.task_id)
+        interrupt = state.interrupt
+        body = interrupt.body if interrupt is not None else None
+        # Отмена и ошибка оставляют interrupt в state: волна ждёт клиента только
+        # при terminal input-required.
+        if state.terminal_task_state != "input-required" or not isinstance(body, ClientToolsInterrupt):
+            await self._client_tool_dispatch.clear_pending(state.task_id)
+            return
+        ctx = self.context
+        if ctx is None or ctx.active_company is None:
+            raise ValueError("client tools dispatch requires active_company in the channel context")
+        await self._client_tool_dispatch.mark_pending(
+            ClientToolPendingRecord(
+                task_id=state.task_id,
+                context_id=state.context_id,
+                session_id=state.session_id,
+                flow_id=self.flow_id,
+                user_id=state.user_id,
+                company_id=ctx.active_company.company_id,
+                question=body.question,
+                calls=list(body.calls),
+                device_name=state.device_name,
+                created_at=utcnow().isoformat(),
+            )
+        )
 
     async def _save_terminal_state(
         self,
@@ -580,6 +588,10 @@ class BaseChannel(ABC):
         handoff_child_branch_id: str | None = None
 
         requested_branch_id = _requested_branch_id(metadata)
+        # Невалидный выбор модели или устройства отклоняется ответом на запрос
+        # (invalid params), а не падением Task в worker.
+        _ = _requested_llm_selection(metadata)
+        _ = _requested_device_name(metadata)
         if state is None:
             branch_id = requested_branch_id or "default"
             is_resume = False
@@ -674,7 +686,7 @@ class BaseChannel(ABC):
             if unknown_ids:
                 raise ValueError(
                     f"client-tool-results: unknown tool_call_id(s) {sorted(set(unknown_ids))!r} "
-                    "for the active client_tools interrupt"
+                    + "for the active client_tools interrupt"
                 )
 
         return PreparedTaskParams(
@@ -973,6 +985,9 @@ class BaseChannel(ABC):
                     raise ValueError(f"metadata.breakpoints[{key!r}] must be bool")
                 breakpoints[key] = value
 
+        llm_selection = _requested_llm_selection(params.metadata)
+        device_name = _requested_device_name(params.metadata)
+
         # Mock Control System: deterministic ответы для tool/node/flow/llm из metadata.__mock__.
         # Очереди ответов и манифест пишутся в Redis со scope по session_id, поэтому
         # runtime (в т.ч. в worker при async) подставляет mock вместо реальных вызовов.
@@ -1028,6 +1043,10 @@ class BaseChannel(ABC):
         state.user_groups = user_groups
         state.ui_action = None
         state.client_tool_results = None
+        # Выбор модели и клиент-исполнитель относятся к ходу, а не к сессии:
+        # ход без ключа не наследует значение прошлого хода.
+        state.llm_selection = llm_selection
+        state.device_name = device_name
 
         pinned_version = saved_state.flow_config_version if saved_state else None
         runtime_flow = await self._flow_factory.get_flow(

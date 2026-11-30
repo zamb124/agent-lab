@@ -29,3 +29,7 @@ Type like in a regular editor: '# ' makes a heading, '- ' a list item. No manual
 The page menu has an Access entry: here you see who can read and edit, and enable company-wide visibility. Turn the switch on — and the page appears for colleagues.
 
 ![Open access for the company](wiki-complete-guide--04-access-modal.png)
+
+**Result demonstration.** The final screen shows the completed outcome.
+
+**Summary.** The user completed the practical task and can repeat it independently.

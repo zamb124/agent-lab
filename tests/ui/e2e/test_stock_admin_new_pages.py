@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 
 import pytest
 from playwright.async_api import Page, expect
@@ -30,7 +29,7 @@ def _expiry(days: int) -> str:
     return (datetime.now(UTC) + timedelta(days=days)).date().isoformat()
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="transfers",
     doc_slug="stock-admin-waves",
@@ -205,7 +204,7 @@ async def test_stock_admin_waves(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="locations",
     doc_slug="stock-admin-lots",
@@ -322,7 +321,9 @@ async def test_stock_admin_lots(
     new2_row = lots_page.locator("tr", has_text=f"LOT-NEW2-{unique_id[:6]}")
     await expect(new2_row).to_be_visible(timeout=20_000)
     lots = await stock_rest(page, "GET", f"/lots?product_id={product['product_id']}")
-    assert f"LOT-NEW2-{unique_id[:6]}" in {l["name"] for l in lots["items"]}
+    assert f"LOT-NEW2-{unique_id[:6]}" in {
+        lot["name"] for lot in lots["items"]
+    }
     await scenario.step(
         "Заведите партию через форму",
         page,
@@ -349,7 +350,7 @@ async def test_stock_admin_lots(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="settings",
     doc_slug="stock-admin-operation-types",
@@ -473,7 +474,7 @@ async def test_stock_admin_operation_types(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="settings",
     doc_slug="stock-admin-decisions",

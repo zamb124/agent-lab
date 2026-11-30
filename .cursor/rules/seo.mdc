@@ -49,3 +49,9 @@ alwaysApply: false
 ## Исключения
 
 - Исключение: хендлеры `apps/frontend/api/public_serving.py` без `op_*` — протокольная раздача XML/txt/HTML и SPA catch-all — `PROTOCOL_HANDLERS` (`scripts/gates/backend/rest_handlers_call_ops.py`).
+
+## Гейты
+
+- `scripts/gates/repo/public_pages_canon.py` (`make lint`) — реестр страниц, маршруты, анонимность и обязательные ru/en SEO-ключи.
+- `scripts/gates/frontend/public_copy.py` (`make lint`) — публичное ценовое обещание и паритет ключей → `frontend.mdc` § Дизайн.
+- `python -m scripts.seo.seo_smoke` — robots, sitemap, canonical, noindex, снапшоты, блог и documentation на живом хосте.

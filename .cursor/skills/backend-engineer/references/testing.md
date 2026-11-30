@@ -182,7 +182,7 @@ uv run playwright install chromium
 
 - После правок `apps/*/ui/index.html`, import map, базовых классов (`PlatformElement`, `PlatformModal`, `*App`) или массовой замены импортов — `make test-frontend-core-browser`; затронуты shell или маршруты SPA — `uv run pytest tests/ui/`. Быстрый статический контроль — `make check-ui-canon`.
 - Каждый прогон `tests/ui/e2e` пишет perf-отчёт (`tests/ui/perf/`): `artifacts/ui-perf/<worker>/<nodeid>.json` и `artifacts/ui-perf/SUMMARY.md` (медленные тесты, API paths, long tasks, 4xx/5xx); `make test-ui` и `make test-ui-chat` чистят каталог перед прогоном. Порогов нет — отчёт для поиска hotspots.
-- Скриншоты шагов подсвечивают цель клика (`install_click_highlight_on_context`, `tests/ui/click_highlight.py`).
+- Скриншоты шагов получают явный `focus` в `ScenarioRecorder.step`; движок временно рисует рамку цели и удаляет её после полного viewport-снимка (`tests/ui/scenario_doc.py`).
 - `README.en.md` сценария без E2E-прогона — `uv run python -m scripts.docs.regenerate_scenario_readme_en`; отключить генерацию документации — `UI_SCENARIO_DOCS=0`; авторский стандарт инструкции — скил `documentator`, UI Kit docs → `ui_components.mdc`. Гайд — `tests/ui/README.md`.
 - Сборка документации — `make doc`; опубликованный URL сценария — `/documentation/scenarios/<service>/<slug>/` (теги схлопываются, группировка — на hub-странице сервиса).
 

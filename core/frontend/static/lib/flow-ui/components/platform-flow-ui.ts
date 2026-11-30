@@ -5,8 +5,8 @@
  *
  * Внешний контракт: атрибуты ``flow-id``/``branch-id``/``embed-id``/``context-id``/``base-url``/``display``/
  * ``profile``/``theme``/``locale``/``readonly``/``credentials``/``work-item-id``/``company-id``/``voice-base-url``/
- * ``platform-ui-origin``/``assistant-title``; свойства ``initialDocument``, ``interactionPolicy``,
- * ``getRequestHeaders``, ``getExtraMetadataVariables``, ``getBreakpoints``; методы ``startNewContext``, ``cancelActiveTask``,
+ * ``platform-ui-origin``/``assistant-title``/``model-picker``; свойства ``initialDocument``, ``interactionPolicy``,
+ * ``getRequestHeaders``, ``getExtraMetadataVariables``, ``getBreakpoints``, ``clientToolsHandler``; методы ``startNewContext``, ``cancelActiveTask``,
  * ``navigate``, ``applyA2AFrame``, ``createShare``, ``revokeShare``, ``stopVoice``, ``toggleVoiceSession``;
  * события ``flow-ui-ready``/``flow-ui-error``/``flow-ui-a2a-frame``/``flow-ui-submit-start``/``flow-ui-submit-end``/
  * ``flow-ui-state-changed``/``flow-ui-navigation``/``flow-ui-file-progress``/``flow-ui-share-created``/
@@ -24,9 +24,12 @@ import type { VoiceAgentBridge } from '../../voice/voice-agent-bridge.js';
 import type { VoiceMediaSession } from '../../voice/voice-media-session.js';
 import { normalizeFlowUIBranchId } from '../../a2a/a2a-codec.js';
 import { flowUIIsAbortError } from '../../a2a/a2a-stream.js';
+import type { LLMSelection } from '../../a2a/contract.gen.js';
+import { storageGetJson, storageRemove, storageSetJson } from '../../utils/platform-storage.js';
+import { platformStorageKey } from '../../utils/storage-keys.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { sessionFiles } from '../runtime/conversation.js';
-import type { ClientToolExecutionOutcome, ClientToolsInterruptWire, FlowUiSendInput } from '../runtime/flow-ui-client.js';
+import type { ClientToolsHandler, FlowUiModelOption, FlowUiSendInput } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { FlowUIClient } from '../runtime/flow-ui-client.js';
 import type { FlowUiBlock, FlowUiDocument, FlowUiHostLike, FlowUiPage, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -60,6 +63,18 @@ import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
 import './flow-ui-run-trace.js';
 import '../../components/platform-agent-plan.js';
+
+/** Последняя модель, выбранная в композере: следующий чат начинается с неё. */
+const LLM_SELECTION_STORAGE_KEY = platformStorageKey('core', 'flow_ui.llm_selection');
+
+function storedLlmSelection(): LLMSelection | null {
+    const stored = storageGetJson(LLM_SELECTION_STORAGE_KEY);
+    if (stored === null) return null;
+    if (!isPlainRecord(stored) || typeof stored.provider !== 'string' || typeof stored.model !== 'string') {
+        throw new Error('platform-flow-ui: stored llm selection must be {provider, model}');
+    }
+    return { provider: stored.provider, model: stored.model };
+}
 
 /** HTTP-статус из A2aError (interface/open/shape), иначе undefined. */
 function flowUIInterfaceStatus(error: unknown): number | undefined {
@@ -99,13 +114,16 @@ export class PlatformFlowUI extends LitElement {
     declare pageId: string;
     declare sampleState: FlowUiRecord | null;
     declare voiceSessionActive: boolean;
+    declare modelPicker: boolean;
     declare _status: FlowUiStatus;
     declare _hostComposerText: string;
     declare _hostComposerFiles: File[];
+    declare _modelOptions: FlowUiModelOption[];
+    declare _llmSelection: LLMSelection | null;
     store: FlowUIStore;
     client: FlowUIClient | null;
-    /** Хук клиентских инструментов (desktop companion): flow-ui передаёт его внутреннему FlowUIClient. */
-    clientToolsHandler: ((interrupt: ClientToolsInterruptWire) => Promise<ClientToolExecutionOutcome>) | null;
+    /** Исполнитель локальных инструментов (окно Linnex Agent): flow-ui передаёт его внутреннему FlowUIClient. */
+    clientToolsHandler: ClientToolsHandler | null;
     private _error: unknown;
     private _hitl: FlowUIHitlTransport | null;
     private _generation: number;
@@ -143,9 +161,12 @@ export class PlatformFlowUI extends LitElement {
         pageId: { type: String, attribute: 'page-id' },
         sampleState: { attribute: false },
         voiceSessionActive: { state: true },
+        modelPicker: { type: Boolean, attribute: 'model-picker' },
         _status: { state: true },
         _hostComposerText: { state: true },
         _hostComposerFiles: { state: true },
+        _modelOptions: { state: true },
+        _llmSelection: { state: true },
     };
 
     static override styles = platformFlowUIStyles;
@@ -178,6 +199,9 @@ export class PlatformFlowUI extends LitElement {
         this.pageId = '';
         this.sampleState = null;
         this.voiceSessionActive = false;
+        this.modelPicker = false;
+        this._modelOptions = [];
+        this._llmSelection = null;
         this.store = new FlowUIStore();
         this.client = null;
         this.clientToolsHandler = null;
@@ -311,7 +335,8 @@ export class PlatformFlowUI extends LitElement {
                 getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
                 getVariables: () => (typeof this.getExtraMetadataVariables === 'function' ? this.getExtraMetadataVariables() : null),
                 getBreakpoints: () => (typeof this.getBreakpoints === 'function' ? this.getBreakpoints() : null),
-                onClientTools: this.clientToolsHandler,
+                clientTools: this.clientToolsHandler,
+                getLlmSelection: () => this._llmSelection,
                 store: this.store,
             });
             client.on('frame', (frame) => this._emit('flow-ui-a2a-frame', { contextId: client.contextId, frame }));
@@ -331,6 +356,7 @@ export class PlatformFlowUI extends LitElement {
             } else {
                 const trimmedContextId = this.contextId.trim();
                 await client.open({ contextId: trimmedContextId.length === 0 ? null : trimmedContextId, document: this.initialDocument });
+                if (this.modelPicker) await this._loadModelOptions(client);
             }
             if (generation !== this._generation || this.client !== client) return;
             this.contextId = client.contextId === null ? '' : client.contextId;
@@ -352,6 +378,32 @@ export class PlatformFlowUI extends LitElement {
             this._status = 'error';
             this._emit('flow-ui-error', { error });
         }
+    }
+
+    /** Каталог моделей компании; сохранённый выбор, которого больше нет в каталоге, забывается. */
+    private async _loadModelOptions(client: FlowUIClient) {
+        const options = await client.listChatModels();
+        const stored = storedLlmSelection();
+        const known = stored !== null && options.some((option) =>
+            option.selection.provider === stored.provider && option.selection.model === stored.model);
+        if (stored !== null && !known) storageRemove(LLM_SELECTION_STORAGE_KEY);
+        this._modelOptions = options;
+        this._llmSelection = known ? stored : null;
+    }
+
+    get modelOptions(): FlowUiModelOption[] {
+        return this._modelOptions;
+    }
+
+    get llmSelection(): LLMSelection | null {
+        return this._llmSelection;
+    }
+
+    /** `null` — модель компании по умолчанию. */
+    selectLlm(selection: LLMSelection | null) {
+        this._llmSelection = selection;
+        if (selection === null) storageRemove(LLM_SELECTION_STORAGE_KEY);
+        else storageSetJson(LLM_SELECTION_STORAGE_KEY, selection);
     }
 
     private _assertHitlConfig() {

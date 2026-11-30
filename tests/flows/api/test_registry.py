@@ -10,11 +10,14 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.registry_operations import (
-    _custom_provider_models,
     _custom_provider_options,
     _platform_provider_options,
 )
-from core.ai.company_settings import CompanyAIProviders, CompanyCustomOpenAICompatibleProvider
+from core.ai.company_settings import (
+    METADATA_KEY,
+    CompanyAIProviders,
+    CompanyCustomOpenAICompatibleProvider,
+)
 from core.ai.free_pool import (
     PLATFORM_FREE_MODELS_CACHE_KEY,
     PlatformFreeModelRecord,
@@ -52,26 +55,51 @@ from core.config.models import (
     YandexLLMProviderConfig,
     ZAIProviderConfig,
 )
+from core.context import reset_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
 
 
-def test_registry_custom_provider_options_use_label_and_custom_ref():
-    aip = CompanyAIProviders(
-        custom_providers=[
-            CompanyCustomOpenAICompatibleProvider(
-                id="corp",
-                label="Corp LLM",
-                base_url="https://llm.example.test/v1",
-                api_key_encrypted="encrypted",
-                capabilities=["llm_chat"],
-                model_by_capability={"llm_chat": "chat-model"},
-            )
-        ]
+@pytest.mark.asyncio
+async def test_registry_custom_provider_catalog_uses_label_ref_and_capability_model(
+    di: FlowsDi,
+    unique_id: str,
+) -> None:
+    """Custom-провайдер компании: опция с label и ссылкой custom:<id>, модель — model_by_capability."""
+    company = Company(
+        company_id=f"registry-custom-{unique_id}",
+        name="Registry custom",
+        metadata={
+            METADATA_KEY: CompanyAIProviders(
+                custom_providers=[
+                    CompanyCustomOpenAICompatibleProvider(
+                        id="corp",
+                        label="Corp LLM",
+                        base_url="https://llm.example.test/v1",
+                        api_key_encrypted="encrypted",
+                        capabilities=["llm_chat"],
+                        model_by_capability={"llm_chat": "chat-model"},
+                    )
+                ]
+            ).to_metadata_dict()
+        },
     )
-    assert [
-        item.model_dump(mode="json", exclude_none=True)
-        for item in _custom_provider_options(aip, AICapability.LLM_CHAT)
-    ] == [{"value": "custom:corp", "label": "Corp LLM", "kind": "custom", "custom_id": "corp"}]
-    assert _custom_provider_models(aip, "custom:corp", AICapability.LLM_CHAT) == ["chat-model"]
+    user = User(user_id=f"registry-user-{unique_id}", name="User", active_company_id=company.company_id)
+    token = set_context(Context(user=user, active_company=company, channel="test"))
+    try:
+        catalog = di.llm_models_service
+        assert [
+            item.model_dump(mode="json", exclude_none=True)
+            for item in _custom_provider_options(
+                catalog.get_company_custom_providers_by_capability(AICapability.LLM_CHAT)
+            )
+        ] == [{"value": "custom:corp", "label": "Corp LLM", "kind": "custom", "custom_id": "corp"}]
+        assert catalog.get_company_custom_providers_by_capability(AICapability.LLM_VISION) == []
+        assert await catalog.get_company_model_ids_by_capability(
+            AICapability.LLM_CHAT, "custom:corp"
+        ) == ["chat-model"]
+    finally:
+        reset_context(token)
 
 
 def test_registry_platform_provider_options_labels_linnex_llm():

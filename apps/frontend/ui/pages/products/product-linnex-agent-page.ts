@@ -18,14 +18,16 @@ export class ProductLinnexAgentPage extends ProductLandingPage {
     static override galleryImages: ProductLandingGalleryImage[] = [
         { src: `${LAND_IMAGE_BASE}/linnex-agent-approval.png`, altKey: 'gallery_2_alt' },
     ];
-    // releases/latest/download — стабильная ссылка на ассет последнего релиза:
-    // имена ассетов фиксированы таргетами CI matrix, версия не зашита в страницу.
-    // единое приложение Linnex Agent для каждой ОС — CLI встроен и ставится автоматически
+    // Имена ассетов задаёт releaseAssetNamePattern в .github/workflows/desktop-release.yml;
+    // releases/latest/download ведёт на последний релиз, версия в страницу не зашита.
     static override downloadTargets: ProductLandingDownloadTarget[] = [
-        { os: 'macos-arm64', url: `${RELEASE_LATEST}/linnex-agent-macos-arm64.dmg` },
-        { os: 'macos-x64', url: `${RELEASE_LATEST}/linnex-agent-macos-x64.dmg` },
+        { os: 'macos', url: `${RELEASE_LATEST}/linnex-agent-macos-universal.dmg` },
         { os: 'windows-x64', url: `${RELEASE_LATEST}/linnex-agent-windows-x64-setup.exe` },
-        { os: 'linux-x64', url: `${RELEASE_LATEST}/linnex-agent-linux-x64.AppImage` },
+        { os: 'windows-arm64', url: `${RELEASE_LATEST}/linnex-agent-windows-arm64-setup.exe` },
+        { os: 'linux-x64', url: `${RELEASE_LATEST}/linnex-agent-linux-amd64.AppImage` },
+        { os: 'linux-arm64', url: `${RELEASE_LATEST}/linnex-agent-linux-aarch64.AppImage` },
+        { os: 'linux-x64-deb', url: `${RELEASE_LATEST}/linnex-agent-linux-amd64.deb` },
+        { os: 'linux-arm64-deb', url: `${RELEASE_LATEST}/linnex-agent-linux-arm64.deb` },
     ];
 }
 

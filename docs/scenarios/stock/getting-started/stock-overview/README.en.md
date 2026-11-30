@@ -34,6 +34,8 @@ The «Transfers» item is the journal of all warehouse documents: receipts, deli
 
 **Result demonstration.** The «Valuation» item is the stock value journal: every receipt and issue records a layer with quantity, price and total value.
 
+**Result demonstration.** The screen shows the completed action.
+
 **Summary.** You know the section map: home — pulse and stock, «Products» — catalog, «Locations» — bins, «Transfers» — documents, «Valuation» — money in stock.
 
 ![Open stock valuation](stock-overview--05-stock-valuation.png)

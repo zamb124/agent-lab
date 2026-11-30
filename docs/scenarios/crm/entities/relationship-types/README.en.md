@@ -18,10 +18,16 @@ Add type unfolds a form: identifier (latin, e.g. `supplier`), a friendly name, a
 
 ![New link type](relationship-types--02-relationship-type-form.png)
 
-## Step 3. Type created
+## Step 3. Review the link type settings
 
-Поставщик dc0c43 now sits in the catalogue next to built-in types — ready to pick when adding a link on a record card.
+Before creating, review the name, description and direction. This keeps the label clear on cards and in the graph.
 
-**Summary.** Custom link types make the card index sharper: every link reads in your business's own words.
+![Review the link type settings](relationship-types--03-relationship-type-created.png)
+
+## Step 4. Type created
+
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Type created](relationship-types--03-relationship-type-created.png)

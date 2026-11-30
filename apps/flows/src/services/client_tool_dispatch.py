@@ -1,9 +1,10 @@
 """Client-tool dispatch index: проекция parked ClientToolsInterrupt для подхвата устройствами.
 
 Durable truth — interrupt в ExecutionState ledger. Этот Redis-индекс — ephemeral
-routing projection: компаньон пользователя (Linnex Desktop) поллит pending-задачи,
-claim'ит их атомарно и исполняет локальные инструменты на своём устройстве, даже
-когда сессия ведётся из веб-платформы в браузере.
+routing projection: приложение Linnex Agent пользователя поллит pending-волны без
+устройства-исполнителя (сессии веб-платформы в браузере), claim'ит их атомарно и
+исполняет локальные инструменты на своей машине. Волну сессии, чей клиент сам
+исполняет инструменты, помечает ``device_name`` — её подхватывает только этот клиент.
 
 Инвариант reconcile: канал после каждого run сверяет индекс с финальным state —
 interrupt kind=client_tools → mark_pending, любой другой исход → clear_pending.
@@ -12,16 +13,17 @@ interrupt kind=client_tools → mark_pending, любой другой исход
 
 from __future__ import annotations
 
-import json
-from datetime import timedelta
 from typing import Protocol
 
-from pydantic import Field
-
+from apps.flows.src.models.client_tool_dispatch import (
+    ClientToolClaimResponse,
+    ClientToolPendingItem,
+    ClientToolPendingRecord,
+    ClientToolReleaseResponse,
+)
+from core.errors.boundary import PlatformNotFoundError
 from core.logging import get_logger
-from core.models import StrictBaseModel
-from core.types import JsonObject
-from core.utils.time import utcnow
+from core.pagination import ListResponse
 
 logger = get_logger(__name__)
 
@@ -43,29 +45,6 @@ class ClientToolDispatchRedisClient(Protocol):
     async def srem(self, key: str, *members: str) -> int: ...
 
     async def smembers(self, key: str) -> set[str]: ...
-
-
-class ClientToolPendingCall(StrictBaseModel):
-    """Один вызов parked-волны — ровно wire-форма ClientToolCallSpec для компаньона."""
-
-    tool_call_id: str = Field(..., min_length=1)
-    name: str = Field(..., min_length=1)
-    arguments: JsonObject = Field(default_factory=dict)
-    node_id: str = Field(..., min_length=1)
-
-
-class ClientToolPendingRecord(StrictBaseModel):
-    """Пarked client-tools волна, доступная для подхвата устройством владельца."""
-
-    task_id: str = Field(..., min_length=1)
-    context_id: str = Field(..., min_length=1)
-    session_id: str = Field(..., min_length=1)
-    flow_id: str = Field(..., min_length=1)
-    user_id: str = Field(..., min_length=1)
-    company_id: str = Field(..., min_length=1)
-    question: str = ""
-    calls: list[ClientToolPendingCall] = Field(..., min_length=1)
-    created_at: str = Field(..., min_length=1)
 
 
 class ClientToolDispatchStore:
@@ -92,8 +71,8 @@ class ClientToolDispatchStore:
     async def mark_pending(self, record: ClientToolPendingRecord) -> None:
         """Проецирует parked-волну в индекс (идемпотентно по task_id — перезапись теми же данными)."""
         payload = record.model_dump_json()
-        await self._redis.setex(self._task_key(record.task_id), self._ttl_seconds, payload)
-        await self._redis.sadd(self._user_key(record.company_id, record.user_id), record.task_id)
+        _ = await self._redis.setex(self._task_key(record.task_id), self._ttl_seconds, payload)
+        _ = await self._redis.sadd(self._user_key(record.company_id, record.user_id), record.task_id)
         logger.info(
             "flows.client_tools.dispatch.marked",
             task_id=record.task_id,
@@ -107,23 +86,19 @@ class ClientToolDispatchStore:
         keys = [self._task_key(task_id), self._claim_key(task_id)]
         _ = await self._redis.delete(*keys)
         if raw is not None:
-            try:
-                record = ClientToolPendingRecord.model_validate_json(raw)
-                await self._redis.srem(self._user_key(record.company_id, record.user_id), task_id)
-            except (ValueError, TypeError):
-                logger.warning("flows.client_tools.dispatch.clear.malformed", task_id=task_id)
+            record = ClientToolPendingRecord.model_validate_json(raw)
+            _ = await self._redis.srem(self._user_key(record.company_id, record.user_id), task_id)
 
     async def get_pending(self, task_id: str) -> ClientToolPendingRecord | None:
         raw = await self._redis.get(self._task_key(task_id))
         if raw is None:
             return None
-        try:
-            return ClientToolPendingRecord.model_validate_json(raw)
-        except (ValueError, TypeError):
-            return None
+        return ClientToolPendingRecord.model_validate_json(raw)
 
-    async def list_pending(self, *, company_id: str, user_id: str) -> list[ClientToolPendingRecord]:
-        """Список parked-волн пользователя; протухшие ссылки самосливаются из user-set."""
+    async def list_pending_by_created_at_asc(
+        self, *, company_id: str, user_id: str
+    ) -> list[ClientToolPendingRecord]:
+        """Parked-волны пользователя в порядке парковки; протухшие ссылки самосливаются из user-set."""
         user_key = self._user_key(company_id, user_id)
         task_ids = await self._redis.smembers(user_key)
         records: list[ClientToolPendingRecord] = []
@@ -135,7 +110,7 @@ class ClientToolDispatchStore:
                 continue
             records.append(record)
         if stale:
-            await self._redis.srem(user_key, *stale)
+            _ = await self._redis.srem(user_key, *stale)
         records.sort(key=lambda r: r.created_at)
         return records
 
@@ -156,17 +131,69 @@ class ClientToolDispatchStore:
         _ = await self._redis.delete(self._claim_key(task_id))
         return True
 
-    def expires_at_iso(self) -> str:
-        return (utcnow() + timedelta(seconds=self._ttl_seconds)).isoformat()
 
-    @staticmethod
-    def now_iso() -> str:
-        return utcnow().isoformat()
+class ClientToolDispatchService:
+    """Pending-волны пользователя, claim и release устройством владельца."""
 
-    @staticmethod
-    def encode(record: ClientToolPendingRecord) -> str:
-        return record.model_dump_json()
+    def __init__(self, store: ClientToolDispatchStore) -> None:
+        self._store: ClientToolDispatchStore = store
 
-    @staticmethod
-    def decode(raw: str) -> ClientToolPendingRecord:
-        return ClientToolPendingRecord.model_validate(json.loads(raw))
+    async def list_pending(self, *, company_id: str, user_id: str) -> ListResponse[ClientToolPendingItem]:
+        """Parked-волны только этого пользователя в компании, с текущим claim каждой."""
+        records = await self._store.list_pending_by_created_at_asc(company_id=company_id, user_id=user_id)
+        items = [
+            ClientToolPendingItem(
+                record=record,
+                claimed_by=await self._store.claimed_device(record.task_id),
+            )
+            for record in records
+        ]
+        return ListResponse[ClientToolPendingItem](items=items)
+
+    async def claim(
+        self,
+        *,
+        company_id: str,
+        user_id: str,
+        task_id: str,
+        device_name: str,
+    ) -> ClientToolClaimResponse:
+        """Атомарный claim: первое устройство выигрывает; волну клиента сессии берёт только он сам."""
+        record = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
+        if record.device_name is not None and record.device_name != device_name:
+            return ClientToolClaimResponse(
+                granted=False,
+                claimed_by=await self._store.claimed_device(task_id),
+            )
+        granted = await self._store.claim(task_id, device_name=device_name)
+        return ClientToolClaimResponse(
+            granted=granted,
+            claimed_by=await self._store.claimed_device(task_id),
+        )
+
+    async def release(
+        self,
+        *,
+        company_id: str,
+        user_id: str,
+        task_id: str,
+        device_name: str,
+    ) -> ClientToolReleaseResponse:
+        """Освобождение claim после локального сбоя устройства — волна снова доступна для claim."""
+        _ = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
+        released = await self._store.release_claim(task_id, device_name=device_name)
+        return ClientToolReleaseResponse(released=released)
+
+    async def _require_owned(
+        self,
+        *,
+        company_id: str,
+        user_id: str,
+        task_id: str,
+    ) -> ClientToolPendingRecord:
+        # Чужая волна неотличима от отсутствующей: существование задачи другого
+        # пользователя не раскрывается.
+        record = await self._store.get_pending(task_id)
+        if record is None or record.user_id != user_id or record.company_id != company_id:
+            raise PlatformNotFoundError("Client tools task not found")
+        return record

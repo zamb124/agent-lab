@@ -26,7 +26,7 @@ A short code arrives by SMS — type it into the field. The code is one-time and
 
 ## Step 4. Signed in — order accepted
 
-After the number is confirmed the order goes to work and gets a number. Next time no sign-in is needed — the storefront remembers you.
+**Result demonstration.** After the number is confirmed the order goes to work and gets a number. Next time no sign-in is needed — the storefront remembers you.
 
 **Summary.** The phone is both the account and the confirmation: the customer signs in passwordless and the order is bound to them right away.
 

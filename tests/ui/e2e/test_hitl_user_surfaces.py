@@ -99,6 +99,7 @@ async def test_hitl_user_takeover_append(
             "In Flows open the demo agent chat. This is the same screen the customer "
             "uses to write to the store."
         ),
+        focus=None,
     )
     work_item_id = await hitl_trigger_deterministic(page, GREEN_GARDEN_TAKEOVER_MESSAGE)
     host = hitl_user_flow_ui(page, surface="spa")
@@ -117,6 +118,7 @@ async def test_hitl_user_takeover_append(
             "Write about a disputed return that needs takeover. A waiting banner "
             "appears, but the input stays enabled — this is takeover, not single-reply."
         ),
+        focus=None,
     )
     await flows_chat_send_message(page, followup)
     await hitl_api_assert_turn_role(
@@ -132,12 +134,9 @@ async def test_hitl_user_takeover_append(
         page,
         screenshot_name="customer-followup-sent",
         label_en="Send a follow-up while the task is open",
-        details=(
-            "Введите номер заказа и отправьте. Сообщение сразу видно в ленте чата."
-        ),
-        details_en=(
-            "Type the order number and send. The message appears in the chat thread."
-        ),
+        details=("Введите номер заказа и отправьте. Сообщение сразу видно в ленте чата."),
+        details_en=("Type the order number and send. The message appears in the chat thread."),
+        focus=None,
     )
     await flows_user_chat_wait_text(page, followup)
     await scenario.step(
@@ -158,6 +157,7 @@ async def test_hitl_user_takeover_append(
             "**Summary.** In takeover you can write from the customer chat while the "
             "operator handles the case."
         ),
+        focus=None,
     )
 
 
@@ -233,11 +233,28 @@ async def test_hitl_embed_single_reply_wait(
                 "On the store page click the widget button. The same agent chat as in "
                 "Flows opens, embedded on the site."
             ),
+            focus=None,
+        )
+        await hitl_assert_composer_editable(host)
+        await scenario.step(
+            "Найдите поле сообщения в виджете",
+            page,
+            screenshot_name="embed-composer-ready",
+            label_en="Find the message field in the widget",
+            details=(
+                "Внизу открытого виджета найдите доступное поле сообщения. До передачи "
+                "оператору покупатель может свободно описать свою проблему."
+            ),
+            details_en=(
+                "At the bottom of the open widget find the enabled message field. Before "
+                "handoff, the customer can freely describe the problem."
+            ),
+            focus=host,
         )
         await hitl_host_send(host, GREEN_GARDEN_HITL_MESSAGE)
-        await expect(
-            host.get_by_text(GREEN_GARDEN_HITL_MESSAGE).first
-        ).to_be_visible(timeout=15_000)
+        await expect(host.get_by_text(GREEN_GARDEN_HITL_MESSAGE).first).to_be_visible(
+            timeout=15_000
+        )
         await scenario.step(
             "Опишите спорный возврат",
             page,
@@ -251,6 +268,7 @@ async def test_hitl_embed_single_reply_wait(
                 "Write that you need an operator for a return without a receipt. The "
                 "agent routes the case to the support queue."
             ),
+            focus=host.get_by_text(GREEN_GARDEN_HITL_MESSAGE).first,
         )
         await hitl_wait_host_input_required(host)
         await hitl_assert_composer_readonly(host)
@@ -263,6 +281,8 @@ async def test_hitl_embed_single_reply_wait(
                 "В виджете появляется плашка, что запрос у оператора, а поле ввода "
                 "становится недоступным — в режиме одного ответа покупатель не может "
                 "отправить ещё одно сообщение.\n\n"
+                "**Демонстрация результата.** Плашка ожидания и заблокированное поле "
+                "показывают, что обращение передано оператору.\n\n"
                 "**Итог.** На сайте магазина HITL выглядит так же, как в кабинете: "
                 "плашка ожидания и заблокированный ввод."
             ),
@@ -270,9 +290,12 @@ async def test_hitl_embed_single_reply_wait(
                 "The widget shows a banner that an operator has the request and the "
                 "composer becomes read-only — in single-reply mode the customer "
                 "cannot send another message.\n\n"
+                "**Result demonstration.** The waiting banner and locked composer show "
+                "that the request has reached the operator.\n\n"
                 "**Summary.** On the store site HITL looks the same as in the "
                 "product: a waiting banner and a locked composer."
             ),
+            focus=None,
         )
 
 
@@ -401,6 +424,7 @@ async def test_hitl_test_run_single_reply_wait(
             "From the agent list open the Green Garden demo agent. The canvas shows "
             "the graph with operator handoff."
         ),
+        focus=None,
     )
     await flows_open_execution_panel(page)
     await scenario.step(
@@ -416,6 +440,7 @@ async def test_hitl_test_run_single_reply_wait(
             "In the editor header choose Run. The right-hand panel opens with the "
             "same chat the customer sees."
         ),
+        focus=None,
     )
     await flows_execution_send_message(page, GREEN_GARDEN_HITL_MESSAGE)
     host = hitl_user_flow_ui(page, surface="run")
@@ -433,6 +458,7 @@ async def test_hitl_test_run_single_reply_wait(
             "In the run panel write about a return without a receipt. The agent "
             "pauses the dialog until an operator replies."
         ),
+        focus=None,
     )
     await hitl_assert_composer_readonly(host)
     await scenario.step(
@@ -452,6 +478,7 @@ async def test_hitl_test_run_single_reply_wait(
             "**Summary.** You can verify HITL in Test Run without opening a separate "
             "chat tab."
         ),
+        focus=None,
     )
 
 
@@ -484,8 +511,6 @@ async def test_hitl_test_run_takeover_user_send(
         followup,
         "user",
     )
-    item = await worktracker_api_get_work_item(
-        flows_ui.origin, auth_token_system, work_item_id
-    )
+    item = await worktracker_api_get_work_item(flows_ui.origin, auth_token_system, work_item_id)
     if str(item.get("state") or "") in {"done", "cancelled", "failed"}:
         raise AssertionError("takeover Test Run must keep the work item open")

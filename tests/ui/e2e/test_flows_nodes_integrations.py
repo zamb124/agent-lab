@@ -99,6 +99,7 @@ async def test_flows_process_with_code(
             "Drag a Code node from the left palette onto the canvas. Use it for precise "
             "calculations and data transforms between agent steps."
         ),
+        focus=None,
     )
 
     _ = await flows_open_node_editor(page, code_node_id)
@@ -125,6 +126,7 @@ async def test_flows_process_with_code(
             "On the Code tab define run: it reads input and writes the result to "
             "state['response'] so the next node gets a ready value."
         ),
+        focus=code_editor,
     )
 
     await flows_open_node_editor(page, code_node_id)
@@ -142,6 +144,7 @@ async def test_flows_process_with_code(
             "Reopen the code node and confirm the echo logic is still there. "
             "This verifies the draft before saving to the published version."
         ),
+        focus=page.locator("flows-code-workbench").first,
     )
 
     await flows_publish_editor(page)
@@ -166,6 +169,7 @@ async def test_flows_process_with_code(
             "**Summary.** You can add a code node and write data processing inside "
             "the Green Garden agent."
         ),
+        focus=None,
     )
 
 
@@ -226,6 +230,7 @@ async def test_flows_call_order_tracking_api(
             "Drag an External API node onto the canvas. Through it the agent calls "
             "HTTP services such as an order tracker."
         ),
+        focus=None,
     )
 
     panel = await flows_open_node_editor(page, api_node_id)
@@ -247,6 +252,7 @@ async def test_flows_call_order_tracking_api(
             "Enter the tracking service URL. You can insert variables in curly braces, "
             "for example the order number from the chat."
         ),
+        focus=url_field,
     )
 
     await expect(
@@ -265,6 +271,7 @@ async def test_flows_call_order_tracking_api(
             "Confirm the address includes the {order_id} placeholder — the agent will "
             "insert the order number from the chat when calling the delivery service."
         ),
+        focus=editor.locator("platform-field[input-type='url']").get_by_role("textbox"),
     )
 
     await flows_publish_editor(page)
@@ -289,6 +296,7 @@ async def test_flows_call_order_tracking_api(
             "**Summary.** You can add an external API node and configure a delivery "
             "service call."
         ),
+        focus=None,
     )
 
 
@@ -348,9 +356,7 @@ async def test_flows_connect_mcp_tool(
     await expect(catalog_card).to_be_visible(timeout=30_000)
     await flows_click_platform_button(catalog_card, "Установить", "Install")
     await expect(
-        catalog_card.locator(".mcp-chip").filter(
-            has_text=re.compile(r"Installed|Установлен")
-        ).first
+        catalog_card.locator(".mcp-chip").filter(has_text=re.compile(r"Installed|Установлен")).first
     ).to_be_visible(timeout=30_000)
     await search.evaluate(
         """
@@ -380,6 +386,7 @@ async def test_flows_connect_mcp_tool(
             "On the Flows home open MCP, go to the catalog, find the server and click "
             "Install. Its tools then become available in the editor."
         ),
+        focus=modal.get_by_text(server_id, exact=True),
     )
 
     await flows_api_sync_mcp_server(flows_ui.origin, auth_token_system, server_id)
@@ -409,6 +416,7 @@ async def test_flows_connect_mcp_tool(
             "In the editor drop MCP onto the canvas and pick a tool in the library "
             "dialog. A dedicated MCP node with that tool appears on the graph."
         ),
+        focus=page.locator("flows-flow-canvas g.node[data-node-type='mcp']"),
     )
 
     # The new picker selects the created node and opens its floating properties
@@ -429,6 +437,7 @@ async def test_flows_connect_mcp_tool(
             "After choosing the tool, review the properties panel that opens automatically. "
             "It shows which server tool is wired into the graph."
         ),
+        focus=page.locator("flows-mcp-node-editor, flows-base-node-editor").first,
     )
 
     await flows_publish_editor(page)
@@ -452,6 +461,7 @@ async def test_flows_connect_mcp_tool(
             "**Summary.** You can install an MCP server and add its tools to the "
             "Green Garden agent."
         ),
+        focus=None,
     )
 
 
@@ -513,6 +523,7 @@ async def test_flows_notify_in_telegram(
             "Drag a Channel node and open its settings. Here you choose how to deliver "
             "the reply — Telegram, email, or webhook."
         ),
+        focus=None,
     )
 
     panel = await flows_open_node_editor(page, channel_node_id)
@@ -537,6 +548,7 @@ async def test_flows_notify_in_telegram(
             f"Keep Telegram as the channel and set the bot token (in this tutorial — "
             f"«{GREEN_GARDEN_TELEGRAM_BOT}»). The agent then knows where to send notifications."
         ),
+        focus=editor.locator("platform-variable-input").first,
     )
 
     panel = await flows_open_node_editor(page, channel_node_id)
@@ -559,6 +571,7 @@ async def test_flows_notify_in_telegram(
             "Reopen the channel node and confirm Telegram is selected with the token "
             "via a variable — replies will route to the store bot."
         ),
+        focus=editor,
     )
 
     await flows_publish_editor(page)
@@ -582,6 +595,7 @@ async def test_flows_notify_in_telegram(
             "the agent can send replies to the store bot.\n\n"
             "**Summary.** You can add a channel node and configure Telegram message delivery."
         ),
+        focus=None,
     )
 
 
@@ -642,6 +656,7 @@ async def test_flows_call_remote_agent(
             "Drag a Remote agent node and open its settings. It calls another company's "
             "agent by URL or identifier."
         ),
+        focus=None,
     )
 
     panel = await flows_open_node_editor(page, remote_node_id)
@@ -668,6 +683,9 @@ async def test_flows_call_remote_agent(
             "In URL mode enter the partner agent address and branch if needed. "
             "Your agent then knows where to forward the customer request."
         ),
+        focus=editor.locator(".remote-flow-endpoint-stack platform-field").first.get_by_role(
+            "textbox"
+        ),
     )
 
     panel = await flows_open_node_editor(page, remote_node_id)
@@ -687,6 +705,9 @@ async def test_flows_call_remote_agent(
         details_en=(
             "Reopen the node and confirm the partner URL is in the draft — "
             "the graph is ready to delegate requests to an external agent."
+        ),
+        focus=editor.locator(".remote-flow-endpoint-stack platform-field").first.get_by_role(
+            "textbox"
         ),
     )
 
@@ -712,4 +733,5 @@ async def test_flows_call_remote_agent(
             "**Summary.** You can add a remote_flow node and configure an external "
             "agent call over A2A."
         ),
+        focus=None,
     )

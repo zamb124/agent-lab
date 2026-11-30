@@ -1,30 +1,31 @@
 /**
- * Страница /desktop-auth — подтверждение 1-click входа Linnex Agent.
+ * Страница /desktop-auth — подтверждение входа Linnex Agent через браузер.
  *
- * Пользователь уже залогинен в браузере (иначе — auth modal): один клик
- * создаёт одноразовый PKCE-handoff и редиректит в linnex://auth/callback.
- * Fallback — ручное копирование кода, если deep-link не сработал.
+ * Клиент устройства открывает страницу со своим PKCE challenge, state,
+ * loopback-портом и именем устройства. Сотрудник с сессией подтверждает вход
+ * командой `frontend/desktop_auth_approve`; адрес возврата в клиент берётся
+ * только из ответа сервера.
  */
 import { css, html, type CSSResultGroup, type TemplateResult } from 'lit';
-import type { PropertyDeclarations } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { AuthStatus } from '@platform/lib/events/reducers/auth.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-spinner.js';
+import { desktopAuthApproveRequest, type DesktopAuthApproveRequest } from '../_helpers/desktop-auth-request.js';
 
 export class DesktopAuthPage extends PlatformPage {
-    static override properties: PropertyDeclarations = {
-        _status: { state: true },
-        _code: { state: true },
-        _error: { state: true },
-    };
-
-    declare private _status: 'idle' | 'busy' | 'redirecting' | 'done' | 'error';
-    declare private _code: string;
-    declare private _error: string;
+    private readonly _approve: ControllerFor<'frontend/desktop_auth_approve'>;
+    private readonly _authStatus: SelectController<AuthStatus>;
+    private readonly _search: SelectController<string>;
 
     constructor() {
         super();
-        this._status = 'idle';
-        this._code = '';
-        this._error = '';
+        this._approve = this.useOp('frontend/desktop_auth_approve');
+        this._authStatus = this.select((s) => s.auth.status);
+        this._search = this.select((s) => s.router.search);
     }
 
     static override styles: CSSResultGroup = [
@@ -33,129 +34,109 @@ export class DesktopAuthPage extends PlatformPage {
             :host {
                 display: block;
                 min-height: 100vh;
-                background: radial-gradient(1200px 600px at 70% -10%, rgba(129, 140, 248, 0.16), transparent),
-                    radial-gradient(900px 500px at 10% 110%, rgba(56, 189, 248, 0.12), transparent),
-                    #0a0e1a;
-                color: #e8ecf4;
-                font-family: 'Inter', system-ui, sans-serif;
+                background:
+                    radial-gradient(1200px 600px at 70% -10%, var(--marketing-cosmic-nebula-b), transparent),
+                    radial-gradient(900px 500px at 10% 110%, var(--marketing-cosmic-nebula-a), transparent),
+                    var(--marketing-cosmic-bg);
+                color: var(--marketing-cosmic-text);
+                font-family: var(--font-sans);
             }
             .wrap {
                 min-height: 100vh;
+                box-sizing: border-box;
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                padding: 24px;
+                padding: var(--space-6);
             }
             .card {
                 width: 100%;
                 max-width: 420px;
-                background: rgba(17, 21, 42, 0.72);
-                border: 1px solid rgba(120, 150, 255, 0.22);
-                border-radius: 24px;
-                padding: 36px 32px;
+                box-sizing: border-box;
+                padding: var(--space-8);
                 text-align: center;
-                backdrop-filter: blur(18px);
-                box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+                background: var(--marketing-cosmic-panel-bg);
+                border: 1px solid var(--marketing-cosmic-panel-border);
+                border-radius: var(--radius-2xl);
+                box-shadow: var(--marketing-cosmic-panel-shadow);
             }
             .logo {
-                width: 64px; height: 64px; margin: 0 auto 18px;
-                border-radius: 18px;
-                background: conic-gradient(from 210deg, #38bdf8, #818cf8, #c084fc, #38bdf8);
-                display: flex; align-items: center; justify-content: center;
-                font-size: 30px;
-                box-shadow: 0 0 36px rgba(129, 140, 248, 0.4);
+                width: 64px;
+                height: 64px;
+                margin: 0 auto var(--space-5);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: var(--radius-lg);
+                background: var(--marketing-cosmic-grad);
+                color: var(--marketing-cosmic-ink);
             }
-            h1 { font-size: 20px; margin: 0 0 10px; font-weight: 600; }
-            p { color: rgba(232, 236, 244, 0.65); font-size: 13px; line-height: 1.55; margin: 0 0 22px; }
-            .cta {
-                width: 100%;
-                background: linear-gradient(120deg, #38bdf8, #818cf8);
-                color: #0b0f1c; border: none; padding: 13px; border-radius: 12px;
-                font-size: 15px; font-weight: 600; cursor: pointer;
-                box-shadow: 0 6px 24px rgba(56, 189, 248, 0.3);
+            h1 {
+                margin: 0 0 var(--space-3);
+                font-size: var(--text-xl);
+                font-weight: 600;
             }
-            .cta:disabled { opacity: var(--opacity-disabled); cursor: default; }
-            .code {
-                margin-top: 16px;
-                font-family: ui-monospace, monospace;
-                background: rgba(0, 0, 0, 0.45);
-                border-radius: 10px;
-                padding: 12px;
-                font-size: 13px;
-                word-break: break-all;
-                color: #a5f3fc;
-                user-select: all;
+            p {
+                margin: 0 0 var(--space-6);
+                color: var(--marketing-cosmic-muted);
+                font-size: var(--text-sm);
+                line-height: var(--leading-normal);
             }
-            .hint { font-size: 12px; color: rgba(232, 236, 244, 0.5); margin-top: 12px; }
-            .error { color: #fca5a5; font-size: 13px; margin-top: 12px; }
+            p.error {
+                margin: var(--space-4) 0 0;
+                color: var(--error);
+            }
         `,
     ];
 
-    private async _approve(): Promise<void> {
-        this._status = 'busy';
-        this._error = '';
-        const params = new URLSearchParams(window.location.search);
-        const challenge = params.get('challenge') ?? '';
-        const stateParam = params.get('state') ?? '';
-        const callbackPort = params.get('callback_port');
-        try {
-            const response = await fetch('/api/desktop-auth/approve', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    code_challenge: challenge,
-                    handoff_state: stateParam,
-                    ...(callbackPort ? { callback_port: Number(callbackPort) } : {}),
-                }),
-                credentials: 'include',
-            });
-            if (response.status === 401 || response.status === 403) {
-                this._status = 'error';
-                this._error = 'Сначала войдите в аккаунт — после входа вернитесь на эту страницу.';
-                this.openModal('auth.login', { returnPath: window.location.pathname + window.location.search });
-                return;
-            }
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-            const data = await response.json();
-            const code = String(data.handoff_code ?? '');
-            if (code === '') {
-                throw new Error('empty handoff code');
-            }
-            this._code = code;
-            this._status = 'redirecting';
-            // redirect_url формирует сервер: deep-link linnex:// для компаньона,
-            // loopback http://127.0.0.1:{port} для terminal login headless CLI.
-            const redirectUrl = String(data.redirect_url ?? '')
-                || `linnex://auth/callback?code=${encodeURIComponent(code)}`;
-            window.location.href = redirectUrl;
-            window.setTimeout(() => {
-                if (this._status === 'redirecting') this._status = 'done';
-            }, 1500);
-        } catch (error) {
-            this._status = 'error';
-            this._error = String(error);
+    private _openLogin(): void {
+        this.openModal('auth.login', { returnPath: window.location.pathname + window.location.search });
+    }
+
+    private _renderApprove(request: DesktopAuthApproveRequest): TemplateResult {
+        const busy = this._approve.busy;
+        const error = this._approve.error;
+        return html`
+            <p>${this.t('desktop_auth.description')}</p>
+            <platform-button variant="primary" ?loading=${busy} @click=${() => void this._approve.run(request)}>
+                ${busy ? this.t('desktop_auth.busy') : this.t('desktop_auth.approve')}
+            </platform-button>
+            ${error === null
+                ? ''
+                : html`<p class="error" role="alert">${this.t('desktop_auth.approval_failed', { detail: error })}</p>`}
+        `;
+    }
+
+    private _renderBody(): TemplateResult {
+        const request = desktopAuthApproveRequest(this._search.value);
+        if (request === null) {
+            return html`<p class="error" role="alert">${this.t('desktop_auth.link_invalid')}</p>`;
         }
+        const status = this._authStatus.value;
+        if (status === 'unknown' || status === 'validating') {
+            return html`<platform-spinner size="md" .text=${this.t('desktop_auth.session_checking')}></platform-spinner>`;
+        }
+        if (status !== 'authenticated') {
+            return html`
+                <p>${this.t('desktop_auth.login_required')}</p>
+                <platform-button variant="primary" @click=${() => this._openLogin()}>
+                    ${this.t('desktop_auth.login_cta')}
+                </platform-button>
+            `;
+        }
+        if (this._approve.lastResult !== null) {
+            return html`<p>${this.t('desktop_auth.opening')}</p>`;
+        }
+        return this._renderApprove(request);
     }
 
     override render(): TemplateResult {
         return html`
             <div class="wrap">
                 <div class="card">
-                    <div class="logo">✦</div>
-                    <h1>Вход в Linnex Agent</h1>
-                    ${this._status === 'done' || this._status === 'redirecting' ? html`
-                        <p>Приложение открывается… Если ничего не произошло — скопируйте код и вставьте его в окно Linnex Agent:</p>
-                        <div class="code">${this._code}</div>
-                        <div class="hint">Код одноразовый и живёт 60 секунд.</div>
-                    ` : html`
-                        <p>Один клик — и desktop-приложение получит доступ к вашему пространству. Никаких паролей в приложении.</p>
-                        <button class="cta" ?disabled=${this._status === 'busy'} @click=${() => void this._approve()}>
-                            ${this._status === 'busy' ? 'Создаём ключ…' : 'Разрешить вход'}
-                        </button>
-                    `}
-                    ${this._error ? html`<div class="error">${this._error}</div>` : ''}
+                    <div class="logo"><platform-icon name="sparkle" size="28"></platform-icon></div>
+                    <h1>${this.t('desktop_auth.title')}</h1>
+                    ${this._renderBody()}
                 </div>
             </div>
         `;

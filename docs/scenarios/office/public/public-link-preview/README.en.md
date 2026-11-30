@@ -1,10 +1,10 @@
 # Office: view a document via public link
 
-**What for:** this guide shows how a guest without an account opens a document via a public link.
+**Purpose:** complete “Office: view a document via public link” confidently in the interface.
 
-**Problems it solves:** you share a file with someone outside the company and want to see what they will get and what a wrong link does.
+**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
 
-**Result:** the document opens in the browser without sign-in, and a broken link shows a clear error.
+**Result:** “Office: view a document via public link” is complete and confirmed on the final screen.
 
 ## Step 1. Open the public document link
 

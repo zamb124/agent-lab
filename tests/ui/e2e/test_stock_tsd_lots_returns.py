@@ -133,6 +133,7 @@ async def test_stock_tsd_receive_lots(
     await scenario.step(
         "Отсканируйте партийный товар",
         page,
+        focus=None,
         screenshot_name="tsd-lot-product-card",
         label_en="Scan a lot-tracked product",
         details=(
@@ -165,6 +166,7 @@ async def test_stock_tsd_receive_lots(
     await scenario.step(
         "Введите номер партии и «годен до»",
         page,
+        focus=lot_panel.locator(".lot-ok"),
         screenshot_name="tsd-lot-entry",
         label_en="Enter the lot number and expiry",
         details=(
@@ -190,6 +192,7 @@ async def test_stock_tsd_receive_lots(
     await scenario.step(
         "Проверьте строку приёмки",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-lot-line-review",
         label_en="Check the receiving line",
         details=(
@@ -230,12 +233,16 @@ async def test_stock_tsd_receive_lots(
     lots = await stock_rest(
         page, "GET", f"/lots?product_id={product_1['product_id']}"
     )
-    lot_m = next(l for l in lots["items"] if l["name"] == f"LOT-M-{unique_id[:6]}")
+    lot_m = next(
+        lot for lot in lots["items"] if lot["name"] == f"LOT-M-{unique_id[:6]}"
+    )
     assert lot_m["expiration_at"] is not None
     lots_2 = await stock_rest(
         page, "GET", f"/lots?product_id={product_2['product_id']}"
     )
-    lot_c = next(l for l in lots_2["items"] if l["name"] == f"LOT-C-{unique_id[:6]}")
+    lot_c = next(
+        lot for lot in lots_2["items"] if lot["name"] == f"LOT-C-{unique_id[:6]}"
+    )
     assert lot_c["expiration_at"] is not None
     qty_1 = await stock_quant_qty(page, warehouse_id, product_1["product_id"], bin_a["location_id"])
     qty_2 = await stock_quant_qty(page, warehouse_id, product_2["product_id"], bin_b["location_id"])
@@ -248,6 +255,7 @@ async def test_stock_tsd_receive_lots(
     await scenario.step(
         "Отсканируйте ячейку — остаток принят по партии",
         page,
+        focus=None,
         screenshot_name="tsd-lot-bin-contents",
         label_en="Scan the bin — stock received under the lot",
         details=(
@@ -274,7 +282,7 @@ async def test_stock_tsd_receive_lots(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-receive",
     doc_slug="stock-tsd-serials",
@@ -408,7 +416,7 @@ async def test_stock_tsd_serials(
     lots = await stock_rest(
         page, "GET", f"/lots?product_id={product['product_id']}"
     )
-    lot_by_name = {l["name"]: l["lot_id"] for l in lots["items"]}
+    lot_by_name = {lot["name"]: lot["lot_id"] for lot in lots["items"]}
     serials = {f"SN-{n}-{unique_id[:6]}" for n in (1, 2, 3)}
     assert serials <= set(lot_by_name)
     quants = await stock_rest(
@@ -449,7 +457,7 @@ async def test_stock_tsd_serials(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document",
     doc_slug="stock-tsd-return",
@@ -616,7 +624,7 @@ async def test_stock_tsd_return(
     )
 
 
-@pytest.mark.scenario(
+@pytest.mark.technical_smoke(
     service="stock",
     tag="tsd-document-pick",
     doc_slug="stock-tsd-fefo-pick",
@@ -738,7 +746,7 @@ async def test_stock_doc_fefo_pick(
         },
     )
     # Отгрузка на 2 шт: FEFO обязан зарезервировать LOT-OLD.
-    transfer = await tsd_seed_document(
+    await tsd_seed_document(
         page,
         warehouse_id,
         unique_id,
@@ -754,9 +762,17 @@ async def test_stock_doc_fefo_pick(
     lines = await stock_rest(
         page, "POST", "/move-lines/queue", {"warehouse_id": warehouse_id, "limit": 50}
     )
-    line = next(l for l in lines["items"] if l["product_id"] == product["product_id"])
+    line = next(
+        line
+        for line in lines["items"]
+        if line["product_id"] == product["product_id"]
+    )
     lots = await stock_rest(page, "GET", f"/lots?product_id={product['product_id']}")
-    lot_old = next(l for l in lots["items"] if l["name"] == f"LOT-OLD-{unique_id[:6]}")
+    lot_old = next(
+        lot
+        for lot in lots["items"]
+        if lot["name"] == f"LOT-OLD-{unique_id[:6]}"
+    )
     assert line["lot_id"] == lot_old["lot_id"], (
         f"FEFO должен взять раннюю партию: {line} vs {lots}"
     )
@@ -823,7 +839,11 @@ async def test_stock_doc_fefo_pick(
         "GET",
         f"/quants?warehouse_id={warehouse_id}&product_id={product['product_id']}",
     )
-    lot_new = next(l for l in lots["items"] if l["name"] == f"LOT-NEW-{unique_id[:6]}")
+    lot_new = next(
+        lot
+        for lot in lots["items"]
+        if lot["name"] == f"LOT-NEW-{unique_id[:6]}"
+    )
     by_lot = {q["lot_id"]: Decimal(str(q["quantity"])) for q in quants["items"]}
     assert by_lot.get(lot_old["lot_id"]) == Decimal("2"), by_lot
     assert by_lot.get(lot_new["lot_id"]) == Decimal("6"), by_lot

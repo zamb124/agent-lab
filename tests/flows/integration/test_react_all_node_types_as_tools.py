@@ -128,6 +128,7 @@ class TestReactToolsModifyState:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run pipeline")
@@ -200,6 +201,7 @@ class TestReactToolsModifyState:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="Process list")
@@ -272,6 +274,7 @@ class TestCodeNodeWithNamedParams:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="Test params")
@@ -379,6 +382,7 @@ class TestAgentSkillsAsTools:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="Use skills")
@@ -429,6 +433,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
@@ -475,6 +480,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
@@ -540,6 +546,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         result = await run_react_node(react, make_state(content="test"))
@@ -590,6 +597,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 text_transform_service=di.node_constructor.text_transform_service,
                 emitter_factory=di.node_constructor.emitter_factory,
                 llm_runtime=di.node_constructor.llm_runtime,
+                llm_models_service=di.node_constructor.llm_models_service,
                 image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
@@ -638,6 +646,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 text_transform_service=di.node_constructor.text_transform_service,
                 emitter_factory=di.node_constructor.emitter_factory,
                 llm_runtime=di.node_constructor.llm_runtime,
+                llm_models_service=di.node_constructor.llm_models_service,
                 image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
@@ -687,6 +696,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 text_transform_service=di.node_constructor.text_transform_service,
                 emitter_factory=di.node_constructor.emitter_factory,
                 llm_runtime=di.node_constructor.llm_runtime,
+                llm_models_service=di.node_constructor.llm_models_service,
                 image_gen=get_settings().image_gen,
             )
             result = await run_react_node(react, make_state(content="test"))
@@ -969,6 +979,7 @@ class TestParallelToolExecution:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run parallel")
@@ -1050,6 +1061,7 @@ class TestParallelToolExecution:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         state = make_state(content="test")
@@ -1120,6 +1132,7 @@ class TestParallelToolExecution:
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
         result = await run_react_node(llm_node, make_state(content="test"))

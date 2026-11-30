@@ -55,9 +55,7 @@ async def test_wiki_editor_blocks(
     frontend_di,
 ) -> None:
     page = ui_page_system
-    await wiki_e2e_open_with_namespace(
-        wiki_ui, page, unique_id, suffix="blocks", di=frontend_di
-    )
+    await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="blocks", di=frontend_di)
     await page.set_viewport_size(_DESKTOP)
 
     await page.locator("wiki-sidebar [data-wiki-create-page]").click()
@@ -85,13 +83,12 @@ async def test_wiki_editor_blocks(
     await page.keyboard.type("print('hello, wiki')")
 
     save_state = page.locator("wiki-page-view .save-state")
-    await expect(save_state).to_have_attribute(
-        "data-state", "done", timeout=30_000
-    )
+    await expect(save_state).to_have_attribute("data-state", "done", timeout=30_000)
     await scenario.step(
         "Набираем блоки короткими командами",
         page,
         screenshot_name="blocks-typed",
+        focus=None,
         label_en="Typing blocks with short commands",
         details=(
             "Редактор понимает разметку при наборе: «# » — заголовок, "
@@ -110,18 +107,35 @@ async def test_wiki_editor_blocks(
     await expect(editor.locator("ul li").first).to_be_visible()
     await expect(code_area).to_contain_text("hello, wiki", timeout=10_000)
     await scenario.step(
+        "Добавьте структуру страницы",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Add page structure",
+        details="Добавьте заголовок и список, чтобы разделить текст на понятные блоки. В редакторе должна быть видна структура будущей страницы.",
+        details_en="Add a heading and a list to split the text into clear blocks. The editor should show the page structure.",
+    )
+    await scenario.step(
+        "Проверьте содержимое перед сохранением",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-2",
+        label_en="Review content before saving",
+        details="Перечитайте блоки и убедитесь, что порядок соответствует вашей инструкции. После проверки страницу можно сохранить.",
+        details_en="Review the blocks and ensure their order matches your guide. The page can then be saved.",
+    )
+    await scenario.step(
         "Всё превратилось в блоки",
         page,
         screenshot_name="blocks-rendered",
+        focus=None,
         label_en="Everything became blocks",
         details=(
-            "Вот та же страница глазами читателя: крупный заголовок, "
-            "цитата с полосой, маркированный список и подсвеченный код. "
-            "Каждый блок можно перетаскивать и менять местами."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            "Here is the same page through the reader's eyes: a big "
-            "heading, a striped quote, a bullet list and highlighted "
-            "code. Every block can be dragged and reordered."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

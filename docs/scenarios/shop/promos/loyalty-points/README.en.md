@@ -12,16 +12,22 @@ The customer opens the storefront and sees a loyalty card on the Orders tab: how
 
 ![Reward on the Orders tab](loyalty-points--01-loyalty-card.png)
 
-## Step 2. Applying the reward with one tap
+## Step 2. Find the reward in the cart
+
+Add an item and open the cart. The loyalty program row shows the available reward before checkout.
+
+![Find the reward in the cart](loyalty-points--02-loyalty-reward-ready.png)
+
+## Step 3. Applying the reward with one tap
 
 At checkout the customer flips the reward toggle — the total instantly recalculates with the discount. No promo codes or cards needed.
 
-![Applying the reward with one tap](loyalty-points--02-loyalty-toggle.png)
+![Applying the reward with one tap](loyalty-points--03-loyalty-toggle.png)
 
-## Step 3. Discount in the order details
+## Step 4. Discount in the order details
 
-In the order details the discount shows as a separate «Loyalty reward» line — the customer always knows why they paid less.
+**Result demonstration.** In the order details the discount shows as a separate «Loyalty reward» line — the customer always knows why they paid less.
 
 **Summary.** Loyalty brings customers back: the reward accrues by itself and is spent in one tap.
 
-![Discount in the order details](loyalty-points--03-loyalty-order-detail.png)
+![Discount in the order details](loyalty-points--04-loyalty-order-detail.png)

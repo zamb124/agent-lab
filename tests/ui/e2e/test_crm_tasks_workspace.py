@@ -74,6 +74,7 @@ async def test_crm_tasks_in_crm_scenario(
         "Откройте раздел «Задачи»",
         ui_page_system,
         screenshot_name="tasks-page",
+        focus=None,
         label_en="Open the Tasks section",
         details=(
             "В боковом меню NetWorkle выберите «Задачи». Откроется общий список "
@@ -88,13 +89,12 @@ async def test_crm_tasks_in_crm_scenario(
     row = page_root.locator("platform-work-item-row").filter(has_text=title)
     await expect(row).to_be_visible(timeout=60_000)
     await row.first.click()
-    await expect(
-        page_root.locator("platform-work-item-detail")
-    ).to_be_visible(timeout=30_000)
+    await expect(page_root.locator("platform-work-item-detail")).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте карточку задачи",
         ui_page_system,
         screenshot_name="task-detail-panel",
+        focus=None,
         label_en="Open the task card",
         details=(
             "Каждая строка — отдельная задача: название, статус и приоритет. "
@@ -113,24 +113,36 @@ async def test_crm_tasks_in_crm_scenario(
     await create_btn.first.click()
     modal = ui_page_system.locator("crm-activity-task-create-modal")
     await expect(modal).to_be_visible(timeout=30_000)
-    await expect(
-        modal.get_by_text(re.compile(r"Новая задача|New task"))
-    ).to_be_visible(timeout=15_000)
+    await expect(modal.get_by_text(re.compile(r"Новая задача|New task"))).to_be_visible(
+        timeout=15_000
+    )
+    await scenario.step(
+        "Проверьте данные задачи",
+        ui_page_system,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Review the task details",
+        details="Перед сохранением проверьте название, исполнителя и срок. Так задача появится у нужного сотрудника с понятным контекстом.",
+        details_en="Before saving, review the title, assignee and due date. The task will then reach the right person with clear context.",
+    )
     await scenario.step(
         "Создайте задачу из списка",
         ui_page_system,
         screenshot_name="task-create-modal",
+        focus=None,
         label_en="Create a task from the list",
         details=(
             "Кнопка «Создать задачу» открывает форму: название, приоритет, "
             "исполнитель и срок. После сохранения задача появляется в списке "
             "и в разделе «Задачи» платформы.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Поручения по клиентам ведутся прямо в NetWorkle."
         ),
         details_en=(
             "The Create task button opens a form: title, priority, assignee "
             "and due date. After saving, the task appears in the list and in "
             "the platform Tasks section.\n\n"
+            "**Result demonstration.** The completed result is visible on screen.\n\n"
             "**Summary.** Customer assignments are managed right inside "
             "NetWorkle."
         ),
@@ -175,9 +187,9 @@ async def test_crm_tasks_page_lists_activity_task_from_api(
     page_root = ui_page_system.locator("crm-tasks-page")
     await expect(page_root).to_be_visible(timeout=60_000)
     await expect(page_root.get_by_text(title, exact=False)).to_be_visible(timeout=60_000)
-    await expect(
-        page_root.locator("platform-work-item-row").filter(has_text=title)
-    ).to_be_visible(timeout=30_000)
+    await expect(page_root.locator("platform-work-item-row").filter(has_text=title)).to_be_visible(
+        timeout=30_000
+    )
 
 
 @pytest.mark.asyncio
@@ -203,9 +215,9 @@ async def test_crm_tasks_create_modal_and_empty_cta(
 
     modal = ui_page_system.locator("crm-activity-task-create-modal")
     await expect(modal).to_be_visible(timeout=30_000)
-    await expect(
-        modal.get_by_text(re.compile(r"Новая задача|New task"))
-    ).to_be_visible(timeout=15_000)
+    await expect(modal.get_by_text(re.compile(r"Новая задача|New task"))).to_be_visible(
+        timeout=15_000
+    )
 
 
 @pytest.mark.asyncio

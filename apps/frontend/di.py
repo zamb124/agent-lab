@@ -4,6 +4,7 @@ from typing import Annotated
 
 from apps.frontend.services.authz_explorer_service import AuthzExplorerService
 from apps.frontend.services.cookie_consent_service import CookieConsentService
+from apps.frontend.services.desktop_auth_service import DesktopAuthService
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
@@ -21,6 +22,7 @@ class FrontendDi(PlatformDi):
     authz_explorer_service: AuthzExplorerService
     cookie_consent_service: CookieConsentService
     company_storage_service: CompanyStorageService
+    desktop_auth_service: DesktopAuthService
     payment_service: PaymentService
     seo_snapshot_service: SeoSnapshotService
     service_client: ServiceClient

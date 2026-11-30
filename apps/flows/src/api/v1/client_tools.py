@@ -1,6 +1,6 @@
 """REST-зеркало client-tools dispatch: pending-индекс и claim устройствами.
 
-Компаньон (Linnex Desktop) поллит эти endpoint'ы с device API-ключом пользователя:
+Приложение Linnex Agent поллит эти endpoint'ы с device API-ключом пользователя:
 pending → claim → исполнение в workspace jail устройства → результаты обычным
 A2A client_tool_results путём в ту же durable-сессию.
 """
@@ -16,18 +16,19 @@ from apps.flows.realtime.client_tool_operations import (
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
     ClientToolClaimResponse,
-    ClientToolPendingResponse,
+    ClientToolPendingItem,
     ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
 from core.context import require_context
+from core.pagination import ListResponse
 from core.websocket import EmptyPayload
 
 router = APIRouter(tags=["client-tools"])
 
 
-@router.get("/pending", response_model=ClientToolPendingResponse)
-async def list_pending(di: Di) -> ClientToolPendingResponse:
+@router.get("/pending", response_model=ListResponse[ClientToolPendingItem])
+async def list_pending(di: Di) -> ListResponse[ClientToolPendingItem]:
     return await op_flows_client_tools_pending(
         EmptyPayload(),
         user=require_context().user,

@@ -87,6 +87,7 @@ async def test_stock_overview(
     await scenario.step(
         "Откройте раздел «Склад»",
         page,
+        focus=None,
         screenshot_name="stock-home",
         label_en="Open the Warehouse section",
         details=(
@@ -107,6 +108,7 @@ async def test_stock_overview(
     await scenario.step(
         "Посмотрите каталог товаров",
         page,
+        focus=None,
         screenshot_name="stock-products",
         label_en="Browse the product catalog",
         details=(
@@ -125,6 +127,7 @@ async def test_stock_overview(
     await scenario.step(
         "Откройте карту ячеек склада",
         page,
+        focus=None,
         screenshot_name="stock-locations",
         label_en="Open the warehouse bin map",
         details=(
@@ -145,6 +148,7 @@ async def test_stock_overview(
     await scenario.step(
         "Загляните в журнал документов",
         page,
+        focus=None,
         screenshot_name="stock-transfers",
         label_en="Look into the documents journal",
         details=(
@@ -163,12 +167,14 @@ async def test_stock_overview(
     await scenario.step(
         "Откройте денежную оценку запасов",
         page,
+        focus=None,
         screenshot_name="stock-valuation",
         label_en="Open stock valuation",
         details=(
             "**Демонстрация результата.** Пункт «Оценка» — журнал стоимости "
             "запасов: каждый приход и расход записывает слой с количеством, "
             "ценой и итоговой стоимостью.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Вы знаете карту раздела: главная — пульс и остатки, "
             "«Товары» — справочник, «Локации» — ячейки, «Переводы» — "
             "документы, «Оценка» — деньги в запасах."
@@ -177,6 +183,7 @@ async def test_stock_overview(
             "**Result demonstration.** The «Valuation» item is the stock "
             "value journal: every receipt and issue records a layer with "
             "quantity, price and total value.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** You know the section map: home — pulse and stock, "
             "«Products» — catalog, «Locations» — bins, «Transfers» — "
             "documents, «Valuation» — money in stock."

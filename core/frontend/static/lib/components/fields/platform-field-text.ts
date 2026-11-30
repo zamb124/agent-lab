@@ -11,12 +11,14 @@ export class PlatformFieldText extends PlatformElement {
         mode: { type: String },
         disabled: { type: Boolean },
         placeholder: { type: String },
+        ariaLabel: { type: String, attribute: 'aria-label' },
     };
 
     declare value: string | null;
     declare mode: string;
     declare disabled: boolean;
     declare placeholder: string;
+    declare ariaLabel: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -34,6 +36,7 @@ export class PlatformFieldText extends PlatformElement {
         this.mode = 'view';
         this.disabled = false;
         this.placeholder = '';
+        this.ariaLabel = '';
     }
 
     _onInput(e: InputEvent): void {
@@ -61,6 +64,7 @@ export class PlatformFieldText extends PlatformElement {
                 class="field-pill-textarea"
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}
+                aria-label=${this.ariaLabel}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}
             ></textarea>

@@ -117,6 +117,7 @@ Return JSON with next_action and reason.""",
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -259,6 +260,7 @@ async def run(args, state):
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -398,6 +400,7 @@ async def run(args, state):
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -517,6 +520,7 @@ async def run(args, state):
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -660,6 +664,7 @@ async def run(args, state):
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 
@@ -849,6 +854,7 @@ async def run(args, state):
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
+            llm_models_service=di.node_constructor.llm_models_service,
             image_gen=get_settings().image_gen,
         )
 

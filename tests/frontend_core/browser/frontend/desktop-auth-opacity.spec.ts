@@ -1,68 +1,86 @@
 /**
- * Вход в desktop: кнопка подтверждения в работе на общей непрозрачности.
- * Отказ входа и пустой код оставляют карточку на месте и объясняют причину.
+ * Вход Linnex Agent через браузер: ссылка клиента без параметра — ошибка ссылки,
+ * без сессии — приглашение войти, сотрудник подтверждает вход командой с device_name;
+ * кнопка в работе гаснет общей непрозрачностью, отказ сервера показывает причину на месте.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import { _resetPlatformWsForTests } from '@platform/lib/events/effects/ws.effect.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { desktopAuthApproveOp } from '../../../../apps/frontend/ui/events/resources/desktop-auth.resource.js';
+import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
 import '../../../../apps/frontend/ui/pages/desktop-auth-page.js';
 
+const LINK = '?challenge=chal-1&state=st-1&callback_port=9&device_name=Linnex%20Agent%20%C2%B7%20box';
+const LINK_WITHOUT_DEVICE = '?challenge=chal-1&state=st-1&callback_port=9';
+const LINK_SHOT = '/tmp/desktop-auth-link-invalid.png';
+const LOGIN_SHOT = '/tmp/desktop-auth-login.png';
 const READY_SHOT = '/tmp/desktop-auth-ready.png';
 const BUSY_SHOT = '/tmp/desktop-auth-busy.png';
 const ERROR_SHOT = '/tmp/desktop-auth-error.png';
-const CODE_SHOT = '/tmp/desktop-auth-code.png';
 
-type DesktopPage = HTMLElement & {
-    _status: string;
-    _code: string;
-    _error: string;
-    updateComplete: Promise<boolean>;
-};
-
-function isDesktopPage(el: Element): el is DesktopPage {
-    return el instanceof HTMLElement
-        && '_status' in el
-        && typeof el._status === 'string'
-        && '_code' in el
-        && '_error' in el
-        && 'updateComplete' in el
-        && el.updateComplete instanceof Promise;
+/** Bootstrap грузит platform-бандл асинхронно и перезаписал бы засеянный frontend — ждём его. */
+async function seedFrontendI18n(): Promise<void> {
+    const bus = getPlatformBus();
+    await waitUntil(
+        () => {
+            const i18n = bus.getState().i18n;
+            const bundle = i18n.translations[i18n.locale];
+            return !i18n.loading && bundle !== undefined && 'platform' in bundle;
+        },
+        'platform i18n bootstrap loaded',
+        { timeout: 15_000 },
+    );
+    const prevEn = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...prevEn, frontend: frontendEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'en', default_namespace: null }, { source: 'system' });
 }
 
-function approveFields(raw: string): { code_challenge: string; handoff_state: string; callback_port: number } {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) {
-        throw new Error('desktop auth approve body required');
-    }
-    if (!('code_challenge' in parsed) || !('handoff_state' in parsed) || !('callback_port' in parsed)) {
-        throw new Error('desktop auth approve fields required');
-    }
-    const codeChallenge = parsed.code_challenge;
-    const handoffState = parsed.handoff_state;
-    const callbackPort = parsed.callback_port;
-    if (typeof codeChallenge !== 'string' || typeof handoffState !== 'string' || typeof callbackPort !== 'number') {
-        throw new Error('desktop auth approve fields required');
-    }
-    return { code_challenge: codeChallenge, handoff_state: handoffState, callback_port: callbackPort };
+function openLink(search: string): void {
+    history.replaceState(null, '', `/desktop-auth${search}`);
+    getPlatformBus().dispatch(
+        CoreEvents.ROUTER_ROUTE_CHANGED,
+        { routeKey: 'desktop-auth', params: {}, pathname: '/desktop-auth', search },
+        { source: 'router' },
+    );
 }
 
-function page(): DesktopPage {
+function page(): TestEl {
     const el = document.querySelector('desktop-auth-page');
-    if (el === null || !isDesktopPage(el)) throw new Error('desktop auth page required');
+    if (!(el instanceof HTMLElement)) throw new Error('desktop auth page required');
     return el;
 }
 
-function cardOf(root: DesktopPage): HTMLElement {
+function cardOf(root: TestEl): HTMLElement {
     const card = shadow(root).querySelector('.card');
     if (!(card instanceof HTMLElement)) throw new Error('desktop auth card required');
     return card;
 }
 
-function cta(root: DesktopPage): HTMLButtonElement {
-    const button = shadow(root).querySelector('button.cta');
-    if (!(button instanceof HTMLButtonElement)) throw new Error('desktop auth button required');
+function textOf(root: TestEl, selector: string): string {
+    const el = shadow(root).querySelector(selector);
+    if (!(el instanceof HTMLElement) || el.textContent === null) throw new Error(`desktop auth ${selector} required`);
+    return el.textContent.trim();
+}
+
+function ctaHost(root: TestEl): HTMLElement {
+    const host = shadow(root).querySelector('platform-button');
+    if (!(host instanceof HTMLElement)) throw new Error('desktop auth cta required');
+    return host;
+}
+
+function ctaButton(root: TestEl): HTMLButtonElement {
+    const button = shadow(ctaHost(root)).querySelector('button');
+    if (!(button instanceof HTMLButtonElement)) throw new Error('desktop auth cta button required');
     return button;
 }
 
@@ -80,127 +98,117 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
     });
 }
 
-describe('desktop auth opacity', function () {
+async function mountPage(): Promise<TestEl> {
+    await fixture<TestEl>(html`
+        <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
+        <desktop-auth-page></desktop-auth-page>
+    `);
+    const root = page();
+    await elementUpdated(root);
+    return root;
+}
+
+describe('desktop auth page', function () {
     this.timeout(20_000);
-    let restoreFetch = (): void => {};
     const startUrl = window.location.pathname + window.location.search;
 
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus();
+        setDefaultI18nNamespace('frontend');
+        bootstrapTestBus({ factories: [desktopAuthApproveOp] });
+        await seedFrontendI18n();
         await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
-        history.replaceState(null, '', '/desktop-auth?challenge=chal-1&state=st-1&callback_port=9');
     });
 
     afterEach(() => {
-        restoreFetch();
+        _resetPlatformWsForTests();
         history.replaceState(null, '', startUrl);
         fixtureCleanup();
     });
 
-    it('создание ключа гасит подтверждение общей непрозрачностью', async () => {
-        let fetches = 0;
-        let lastBody = '';
-        const resolvers: Array<(response: Response) => void> = [];
-        const realFetch = window.fetch.bind(window);
-        window.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
-            fetches += 1;
-            if (!init || typeof init.body !== 'string') {
-                throw new Error('desktop auth approve body required');
-            }
-            lastBody = init.body;
-            return new Promise((resolve) => {
-                resolvers.push(resolve);
-            });
-        };
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+    it('ссылка без device_name показывает ошибку ссылки и не даёт подтвердить вход', async () => {
+        openLink(LINK_WITHOUT_DEVICE);
+        getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1' } }, { source: 'system' });
+        const root = await mountPage();
 
-        await fixture<TestEl>(html`
-            <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
-            <desktop-auth-page></desktop-auth-page>
-        `);
+        expect(textOf(root, 'h1')).to.equal(frontendEn.desktop_auth.title);
+        expect(textOf(root, 'p.error')).to.equal(frontendEn.desktop_auth.link_invalid);
+        expect(shadow(root).querySelector('platform-button')).to.equal(null);
+        await shoot(cardOf(root), LINK_SHOT);
+    });
+
+    it('без сессии предлагает войти и открывает окно входа с возвратом на ссылку', async () => {
+        openLink(LINK);
+        const root = await mountPage();
+        expect(shadow(root).querySelector('platform-spinner')).to.not.equal(null);
+
+        getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { source: 'system' });
+        await waitUntil(() => shadow(root).querySelector('platform-button') !== null, 'login cta', { timeout: 3000 });
+        expect(textOf(root, 'p')).to.equal(frontendEn.desktop_auth.login_required);
+        expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.login_cta);
+        const opened: PlatformEvent[] = [];
+        const unsubscribe = getPlatformBus().subscribeType(CoreEvents.UI_MODAL_OPEN, (event) => opened.push(event));
+        ctaButton(root).click();
+        unsubscribe();
+
+        expect(opened.map((event) => event.payload)).to.deep.equal([
+            { kind: 'auth.login', props: { returnPath: `/desktop-auth${LINK}` } },
+        ]);
+        await shoot(cardOf(root), LOGIN_SHOT);
+    });
+
+    it('подтверждение шлёт payload ссылки с device_name, кнопка в работе гаснет, отказ показывает причину', async () => {
+        openLink(LINK);
+        getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1' } }, { source: 'system' });
+        const root = await mountPage();
         const muted = document.querySelector('#muted');
         if (!(muted instanceof HTMLElement)) throw new Error('desktop auth opacity probe required');
         const mutedOpacity = getComputedStyle(muted).opacity;
-        const root = page();
-        await elementUpdated(root);
+        expect(textOf(root, 'p')).to.equal(frontendEn.desktop_auth.description);
+        expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
+        expect(getComputedStyle(ctaButton(root)).opacity).to.equal('1');
+        await shoot(cardOf(root), READY_SHOT);
 
-        const wrap = shadow(root).querySelector('.wrap');
-        if (!(wrap instanceof HTMLElement)) throw new Error('desktop auth wrap required');
-        expect(getComputedStyle(wrap).paddingTop).to.equal('24px');
-        const card = cardOf(root);
-        expect(getComputedStyle(card).paddingTop).to.equal('36px');
-        expect(getComputedStyle(card).paddingLeft).to.equal('32px');
-        expect(getComputedStyle(card).borderRadius).to.equal('24px');
-        const title = shadow(root).querySelector('h1');
-        if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('desktop auth title required');
-        expect(title.textContent.trim()).to.equal('Вход в Linnex Desktop');
-        expect(getComputedStyle(title).fontSize).to.equal('20px');
-        const button = cta(root);
-        expect(button.disabled).to.equal(false);
-        expect(button.textContent?.trim()).to.equal('Разрешить вход');
-        expect(getComputedStyle(button).opacity).to.equal('1');
-        expect(shadow(root).querySelector('.code')).to.equal(null);
-        await shoot(card, READY_SHOT);
+        const requested: PlatformEvent[] = [];
+        const unsubscribe = getPlatformBus().subscribeType(
+            desktopAuthApproveOp.events.REQUESTED,
+            (event) => requested.push(event),
+        );
+        ctaButton(root).click();
+        unsubscribe();
+        await waitUntil(() => ctaButton(root).disabled, 'desktop auth busy', { timeout: 3000 });
+        expect(requested.map((event) => event.payload)).to.deep.equal([
+            { code_challenge: 'chal-1', handoff_state: 'st-1', callback_port: 9, device_name: 'Linnex Agent · box' },
+        ]);
+        expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.busy);
+        // platform-button анимирует opacity: ждём конец перехода, а не промежуточный кадр.
+        await waitUntil(
+            () => getComputedStyle(ctaButton(root)).opacity === mutedOpacity,
+            'desktop auth busy opacity',
+            { timeout: 3000 },
+        );
+        await shoot(cardOf(root), BUSY_SHOT);
 
-        button.click();
-        await waitUntil(() => cta(root).disabled === true, 'desktop auth busy', { timeout: 3000 });
-        expect(fetches).to.equal(1);
-        const sent = approveFields(lastBody);
-        expect(sent.code_challenge).to.equal('chal-1');
-        expect(sent.handoff_state).to.equal('st-1');
-        expect(sent.callback_port).to.equal(9);
-        expect(cta(root).textContent?.trim()).to.equal('Создаём ключ…');
-        expect(getComputedStyle(cta(root)).opacity).to.equal(mutedOpacity);
-        expect(getComputedStyle(cta(root)).cursor).to.equal('default');
-        cta(root).click();
-        expect(fetches).to.equal(1);
-        await shoot(card, BUSY_SHOT);
-
-        const busyResolve = resolvers[0];
-        if (busyResolve === undefined) throw new Error('desktop auth request required');
-        busyResolve(new Response(JSON.stringify({ detail: 'login required' }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/json' },
-        }));
-        await waitUntil(() => cta(root).disabled === false, 'desktop auth rejected', { timeout: 3000 });
-        const error = shadow(root).querySelector('.error');
-        if (!(error instanceof HTMLElement) || error.textContent === null) throw new Error('desktop auth error required');
-        expect(error.textContent.trim()).to.equal('Сначала войдите в аккаунт — после входа вернитесь на эту страницу.');
-        expect(getComputedStyle(cta(root)).opacity).to.equal('1');
-        expect(cta(root).textContent?.trim()).to.equal('Разрешить вход');
-        await shoot(card, ERROR_SHOT);
-
-        cta(root).click();
-        await waitUntil(() => fetches === 2, 'desktop auth retry', { timeout: 3000 });
-        const retryResolve = resolvers[1];
-        if (retryResolve === undefined) throw new Error('desktop auth retry required');
-        retryResolve(new Response(JSON.stringify({ handoff_code: '' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        }));
-        await waitUntil(() => root._status === 'error', 'empty handoff', { timeout: 3000 });
-        const emptyError = shadow(root).querySelector('.error');
-        if (!(emptyError instanceof HTMLElement) || emptyError.textContent === null) throw new Error('empty code error required');
-        expect(emptyError.textContent).to.contain('empty handoff code');
-        expect(cta(root).disabled).to.equal(false);
-
-        root._status = 'redirecting';
-        root._code = 'handoff-7f3a';
-        root._error = '';
-        await elementUpdated(root);
-        expect(shadow(root).querySelector('button.cta')).to.equal(null);
-        const code = shadow(root).querySelector('.code');
-        if (!(code instanceof HTMLElement) || code.textContent === null) throw new Error('handoff code required');
-        expect(code.textContent.trim()).to.equal('handoff-7f3a');
-        const hint = shadow(root).querySelector('.hint');
-        if (!(hint instanceof HTMLElement) || hint.textContent === null) throw new Error('handoff hint required');
-        expect(hint.textContent.trim()).to.equal('Код одноразовый и живёт 60 секунд.');
-        await shoot(cardOf(root), CODE_SHOT);
+        const [approveRequest] = requested;
+        if (approveRequest === undefined) throw new Error('desktop auth request required');
+        getPlatformBus().dispatch(
+            desktopAuthApproveOp.events.FAILED,
+            { message: 'Access denied', code: 'forbidden' },
+            { causation_id: approveRequest.id, source: 'ws' },
+        );
+        await waitUntil(() => !ctaButton(root).disabled, 'desktop auth rejected', { timeout: 3000 });
+        expect(textOf(root, 'p.error')).to.equal(
+            frontendEn.desktop_auth.approval_failed.replace('{{detail}}', 'Access denied'),
+        );
+        expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
+        await waitUntil(
+            () => getComputedStyle(ctaButton(root)).opacity === '1',
+            'desktop auth rejected opacity',
+            { timeout: 3000 },
+        );
+        await shoot(cardOf(root), ERROR_SHOT);
     });
 });

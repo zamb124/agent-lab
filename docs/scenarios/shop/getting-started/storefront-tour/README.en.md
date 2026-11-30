@@ -20,8 +20,14 @@ Clicking an item opens its card: photo, description and choice options — for e
 
 ## Step 3. Cart at the bottom of the screen
 
-After adding, a cart appears at the bottom — it always shows the item count and the total. Tapping it opens checkout.
+After adding, a cart appears at the bottom — it always shows the item count and the total. Tap it to open checkout.
+
+![Cart at the bottom of the screen](storefront-tour--03-cart-bar.png)
+
+## Step 4. Check the checkout
+
+**Result demonstration.** The checkout sheet shows the selected item, total and fulfillment methods. This confirms the customer can move from the catalog to placing an order.
 
 **Summary.** The storefront link is a full-fledged shop: the customer picks items, adds them to the cart and checks out on their own.
 
-![Cart at the bottom of the screen](storefront-tour--03-cart-bar.png)
+![Check the checkout](storefront-tour--04-checkout-opened.png)

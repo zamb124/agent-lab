@@ -26,6 +26,8 @@ The promo appeared in the list with its discount description. The switch on the 
 
 ## Step 4. Discount visible to the customer
 
-The customer adds an item — the cart shows a Savings line with the promo name and the new total. Nothing to configure on the storefront.
+**Result demonstration.** The customer adds an item — the cart shows a Savings line with the promo name and the new total. Nothing to configure on the storefront.
+
+**Summary.** You can now create a percentage promo and verify its application in the customer's cart.
 
 ![Discount visible to the customer](promo-create--04-storefront-savings.png)

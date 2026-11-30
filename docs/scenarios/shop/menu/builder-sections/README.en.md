@@ -18,8 +18,16 @@ Switching Loyalty on opens the editor: every 2nd order earns a reward. The rewar
 
 ![Loyalty program editor](builder-sections--02-loyalty-editor.png)
 
-## Step 3. Reward condition in the cart
+## Step 3. Save the loyalty program
 
-The customer opens the cart and sees the program condition: "Every 2nd order — a 10% discount". Once the reward is earned, the storefront offers to apply it with a switch.
+Press the primary save button. Its disabled state confirms the goal and reward type are stored and ready for the storefront.
 
-![Reward condition in the cart](builder-sections--03-storefront-loyalty-hint.png)
+![Save the loyalty program](builder-sections--03-loyalty-saved.png)
+
+## Step 4. Reward condition in the cart
+
+**Result demonstration.** The customer opens the cart and sees the program condition: "Every 2nd order — a 10% discount". Once the reward is earned, the storefront offers to apply it with a switch.
+
+**Summary.** You can now enable a loyalty program, save it and verify its reward condition on the storefront.
+
+![Reward condition in the cart](builder-sections--04-storefront-loyalty-hint.png)

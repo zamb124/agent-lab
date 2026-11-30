@@ -1,11 +1,60 @@
 # Field Shell
 
-Платформенный компонент `platform-field-shell` — единая pill-обёртка поля:
-floating label с notch в бордере (`<fieldset>`/`<legend>`), фокус-ринг,
-hint и error-сообщение. Внутри него живут `<platform-field>` и core-виджеты
-полей; приложения рендерят его напрямую только для кастомных контролов.
+`platform-field-shell` импортируется из `@platform/lib/components/fields/platform-field-shell.js`. Источник контракта: `core/frontend/static/lib/components/fields/platform-field-shell.ts`, `manifest.yaml` и `contract.spec.ts`.
 
-Статус документации: **production**.
+## Назначение
+
+Компонент предоставляет единый платформенный интерфейс для поля оболочки. Реализация строит интерфейс на `platform-help-hint` и связанных дочерних элементах.
+
+## Когда использовать
+
+- Используйте `platform-field-shell` для поля оболочки; это каноническая реализация данного интерфейса во всех SPA.
+- Подключайте модуль `@platform/lib/components/fields/platform-field-shell.js` и выбирайте один из вариантов `manifest.yaml`.
+
+## Когда не использовать
+
+- Не используйте `platform-field-shell` для данных, которые нельзя выразить перечисленными публичными свойствами.
+- Не рассчитывайте на клавиши, события или mobile-перестройку, которых нет в реализации и контрактном тесте.
+- Не дублируйте его шаблон локальным компонентом приложения.
+
+## Публичный контракт
+
+- Публичные реактивные свойства: `label`, `floated`, `density`, `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`.
+- Реализация не отправляет собственных DOM-событий.
+- Значимые элементы шаблона: `platform-help-hint`.
+
+## Варианты и состояния
+
+- `default` — `label` = `"Field label"`, `editable` = `true`; сценарии: `render`.
+- `floated` — `label` = `"Field label"`, `floated` = `true`, `editable` = `true`; сценарии: `render`.
+- `error` — `label` = `"Field label"`, `error` = `"Validation error"`, `editable` = `true`; сценарии: `render`.
+
+Контрактные проверки:
+
+- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+
+## Клавиатура и доступность
+
+Реализация не объявляет `keydown`/`keyup` и не создаёт собственную точку tab-фокуса. Клавиатурное управление принадлежит вложенным интерактивным компонентам, если они перечислены в шаблоне. Доступность в шаблоне закреплена через `aria-label`, `aria-hidden`, `role`, role `alert`.
+
+## Мобильные устройства
+
+В реализации нет `@media`-веток. Компонент использует один DOM и один набор свойств на узких и широких экранах; ширину и переполнение определяют его CSS и контейнер.
+
+## Короткий пример
+
+```js
+const element = document.createElement('platform-field-shell');
+element["label"] = "Field label";
+element["editable"] = true;
+container.append(element);
+```
+
+Пример использует только свойства варианта `default` из `manifest.yaml`.
+
+## Визуальная демонстрация
+
+`playwright.spec.py` загружает вариант `default` через UIKDS playground, ждёт видимый корень и записывает два именованных RU/EN шага через `ComponentDocRecorder`.
 
 ## Запуск тестов
 

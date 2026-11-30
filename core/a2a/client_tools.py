@@ -1,16 +1,21 @@
 """Проводной контракт client-tool-results: исполнение локальных инструментов клиентом.
 
-Клиентский мост (desktop companion, CLI) выполняет инструменты ``local_*`` на своей
-машине, пока ReAct-цикл припаркован серверным ``ClientToolsInterrupt``. Вверх
+Клиент (Linnex Agent: окно и IDE-агент) выполняет инструменты ``local_*`` на машине
+пользователя, пока ReAct-цикл припаркован серверным ``ClientToolsInterrupt``. Вверх
 (client → agent) идёт обычное Message с единственным ``data`` Part
 ``application/vnd.platform.client-tool-results+json`` — батч результатов на все
 вызовы припаркованной волны.
+
+Клиент сообщает типизированный исход вызова; текст, который увидит LLM, пишет только
+сервер (``client_tool_result_content``).
 """
 
 from __future__ import annotations
 
+from enum import StrEnum
+
 from a2a.types import Message
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from core.a2a.codec import get_part_data, part_has_data, part_has_text
 from core.files.file_ref import FileRef
@@ -19,7 +24,18 @@ from core.types import JsonObject
 
 CLIENT_TOOL_RESULTS_MEDIA_TYPE = "application/vnd.platform.client-tool-results+json"
 
-# Синтетические результаты для локальных вызовов, чей батч не был исполнен клиентом:
+# Origin окна Linnex Agent (Tauri): macOS и Linux — tauri://localhost, Windows — http://tauri.localhost.
+# Чат окна ходит в A2A flows из webview, поэтому CORS flows обязан их принимать.
+LINNEX_AGENT_WEBVIEW_ORIGINS: tuple[str, ...] = ("tauri://localhost", "http://tauri.localhost")
+
+CLIENT_TOOL_REJECTED_CONTENT = (
+    "[rejected] Пользователь отклонил выполнение действия на своём компьютере. "
+    "Не повторяй вызов без явной просьбы пользователя."
+)
+CLIENT_TOOL_CANCELLED_CONTENT = (
+    "[cancelled] Выполнение на компьютере пользователя прервано до завершения."
+)
+# Синтетические результаты для вызовов, чей батч клиент не прислал:
 # LLM обязана видеть tool_result на каждый tool_call припаркованной волны.
 CLIENT_TOOL_USER_CANCELLED_CONTENT = (
     "[cancelled] Выполнение на компьютере пользователя отменено: "
@@ -29,6 +45,15 @@ CLIENT_TOOL_SUPERSEDED_CONTENT = (
     "[cancelled] Локальный вызов не выполнен: волна прервана другим прерыванием (HITL). "
     "Если действие всё ещё нужно — вызови инструмент снова."
 )
+
+
+class ClientToolOutcome(StrEnum):
+    """Исход вызова на машине пользователя."""
+
+    OK = "ok"
+    ERROR = "error"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
 
 
 class ClientToolCallSpec(StrictBaseModel):
@@ -45,24 +70,45 @@ class ClientToolCallSpec(StrictBaseModel):
 
 
 class ClientToolResultItem(StrictBaseModel):
-    """Результат одного вызова: текст для LLM и файлы, поднятые клиентом в платформу."""
+    """Результат одного вызова: исход, вывод инструмента и файлы, поднятые клиентом в платформу."""
 
     tool_call_id: str = Field(..., min_length=1)
-    content: str = Field(
-        ...,
-        description="Текст результата для LLM; при is_error — понятное описание ошибки/отказа",
+    outcome: ClientToolOutcome
+    output: str = Field(
+        default="",
+        description="Вывод инструмента при ok, описание ошибки при error; пусто при rejected и cancelled",
     )
-    is_error: bool = False
     files: list[FileRef] = Field(
         default_factory=list,
         description="Файлы, которые клиент поднял в платформенный Files API (local_upload_file)",
     )
+
+    @model_validator(mode="after")
+    def require_outcome_shape(self) -> ClientToolResultItem:
+        if self.outcome == ClientToolOutcome.ERROR and self.output == "":
+            raise ValueError("client tool result: error outcome requires output")
+        if self.outcome in (ClientToolOutcome.REJECTED, ClientToolOutcome.CANCELLED) and self.output != "":
+            raise ValueError(f"client tool result: {self.outcome} outcome carries no output")
+        if self.files and self.outcome != ClientToolOutcome.OK:
+            raise ValueError("client tool result: files require ok outcome")
+        return self
 
 
 class ClientToolResultsMessage(StrictBaseModel):
     """Payload входящего Part ``application/vnd.platform.client-tool-results+json``."""
 
     results: list[ClientToolResultItem] = Field(..., min_length=1)
+
+
+def client_tool_result_content(item: ClientToolResultItem) -> str:
+    """Текст tool_result для LLM по исходу вызова."""
+    if item.outcome == ClientToolOutcome.OK:
+        return item.output
+    if item.outcome == ClientToolOutcome.ERROR:
+        return f"[error] {item.output}"
+    if item.outcome == ClientToolOutcome.REJECTED:
+        return CLIENT_TOOL_REJECTED_CONTENT
+    return CLIENT_TOOL_CANCELLED_CONTENT
 
 
 def client_tool_results_from_message(message: Message) -> ClientToolResultsMessage | None:
@@ -90,11 +136,16 @@ def client_tool_results_from_message(message: Message) -> ClientToolResultsMessa
 
 
 __all__ = [
+    "CLIENT_TOOL_CANCELLED_CONTENT",
+    "CLIENT_TOOL_REJECTED_CONTENT",
     "CLIENT_TOOL_RESULTS_MEDIA_TYPE",
     "CLIENT_TOOL_SUPERSEDED_CONTENT",
     "CLIENT_TOOL_USER_CANCELLED_CONTENT",
+    "LINNEX_AGENT_WEBVIEW_ORIGINS",
     "ClientToolCallSpec",
+    "ClientToolOutcome",
     "ClientToolResultItem",
     "ClientToolResultsMessage",
+    "client_tool_result_content",
     "client_tool_results_from_message",
 ]

@@ -1,0 +1,188 @@
+name: desktop-release
+
+# Релиз Linnex Agent: один установщик на ОС со встроенным IDE-агентом и автообновлением.
+# Версия — `[workspace.package] version` в desktop/Cargo.toml; тег `linnex-agent-v<версия>`
+# создаёт этот workflow, занятый тег — ошибка. Подписи: macOS — Developer ID и нотаризация,
+# обновления — ключ updater; Windows выпускается без подписи кода (desktop.mdc § Исключения).
+# Релиз остаётся черновиком, пока установщики не прошли smoke на чистых машинах.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.cargo.outputs.version }}
+      tag: ${{ steps.cargo.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: cargo
+        name: Версия из desktop/Cargo.toml, тег свободен
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('desktop/Cargo.toml', 'rb'))['workspace']['package']['version'])")
+          tag="linnex-agent-v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+            echo "::error::тег ${tag} уже существует — поднимите версию в desktop/Cargo.toml"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: macOS universal
+            os: macos-latest
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin x86_64-apple-darwin
+            bundles: app,dmg
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust-targets: x86_64-pc-windows-msvc
+            bundles: nsis
+          - name: Windows arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            rust-targets: aarch64-pc-windows-msvc
+            bundles: nsis
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust-targets: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+          - name: Linux arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            rust-targets: aarch64-unknown-linux-gnu
+            bundles: appimage,deb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Секреты подписи заданы
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || missing+=(TAURI_SIGNING_PRIVATE_KEY)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            for name in MACOS_CERTIFICATE_P12 APPLE_ID APPLE_ID_PASSWORD APPLE_TEAM_ID; do
+              [ -n "${!name}" ] || missing+=("$name")
+            done
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::не заданы секреты репозитория: ${missing[*]}"
+            exit 1
+          fi
+
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          rust-targets: ${{ matrix.rust-targets }}
+
+      - name: Сайдкар IDE-агента и бандл окна
+        shell: bash
+        run: |
+          uv run --no-project python -m scripts.build.desktop_sidecar --release --target ${{ matrix.target }}
+          npm run build:desktop-ui
+
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: desktop/src-tauri
+          tauriScript: npx tauri
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: Linnex Agent ${{ needs.version.outputs.version }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+          # Стабильные имена без версии: страница продукта ссылается на releases/latest/download.
+          releaseAssetNamePattern: linnex-agent-[platform]-[arch][setup][ext]
+
+  smoke:
+    name: smoke (${{ matrix.name }})
+    needs: [version, build]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-24.04 }
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - name: macOS — нотаризация, подпись и обе архитектуры
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'linnex-agent-macos-universal.dmg'
+          xcrun stapler validate linnex-agent-macos-universal.dmg
+          hdiutil attach -nobrowse -mountpoint /Volumes/linnex-agent linnex-agent-macos-universal.dmg
+          app="/Volumes/linnex-agent/Linnex Agent.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute --verbose "$app"
+          lipo -archs "$app/Contents/MacOS/linnex-agent" | grep -q arm64
+          lipo -archs "$app/Contents/MacOS/linnex-agent" | grep -q x86_64
+          "$app/Contents/MacOS/linnex-agent" --version
+
+      - name: Windows — тихая установка NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern 'linnex-agent-windows-x64-setup.exe'
+          Start-Process -Wait -FilePath .\linnex-agent-windows-x64-setup.exe -ArgumentList '/S'
+          & (Join-Path $env:LOCALAPPDATA 'Linnex Agent\linnex-agent.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "linnex-agent --version: exit $LASTEXITCODE" }
+
+      - name: Linux — deb и AppImage
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'linnex-agent-linux-amd64.deb' --pattern 'linnex-agent-linux-amd64.AppImage'
+          sudo apt-get update
+          sudo apt-get install -y ./linnex-agent-linux-amd64.deb
+          linnex-agent --version
+          chmod +x linnex-agent-linux-amd64.AppImage
+          ./linnex-agent-linux-amd64.AppImage --appimage-extract >/dev/null
+          squashfs-root/usr/bin/linnex-agent --version
+
+  publish:
+    name: publish
+    needs: [version, smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Черновик → последний релиз
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ needs.version.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --draft=false --latest

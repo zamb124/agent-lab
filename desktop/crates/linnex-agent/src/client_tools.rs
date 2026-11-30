@@ -1,400 +1,476 @@
-//! Исполнение client-tools волн платформы в IDE-сессии: permission через
-//! session/request_permission, исполнение в workspace jail ядра, результаты
-//! обратно в durable runtime — полный цикл «руки агента на машине пользователя».
+//! Волна `local_*` в IDE: хост ACP для `wave::execute_wave` ядра и подхват волны своей сессии.
+//!
+//! Что подтверждать, как исполнять и что вернуть платформе, решает ядро. Здесь — только как
+//! спросить пользователя IDE, как показать ход вызова и какие вызовы исполнит сама IDE.
+
+use std::cell::Cell;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use agent_client_protocol as acp;
-use linnex_core::dispatch::{LocalToolResultWire, CLIENT_TOOL_USER_REJECTED_CONTENT};
-use linnex_core::permission::{tool_requires_confirmation, PermissionMode};
-use linnex_core::platform_client::{A2aClient, ClientToolPendingRecord};
+use linnex_core::contract::{
+    ClientToolCallSpec, ClientToolOutcome, ClientToolPendingRecord, ClientToolResultItem,
+    LocalToolArgs,
+};
+use linnex_core::dispatch::Preview;
+use linnex_core::permission::PermissionMode;
+use linnex_core::platform_client::{CancelFlag, PlatformApi};
+use linnex_core::wave::{Approval, ApprovalDecision, ApprovalRequest, WaveHost};
 use linnex_core::WorkspaceJail;
 
-use agent_client_protocol::Client as _;
-use crate::agent::ConnSlot;
+use crate::ide_exec::IdeExecutor;
+use crate::notifier::Notifier;
+use crate::ClientCaps;
 
-/// Результат одного разрешения: исполнять или синтетическая отмена.
-enum Decision {
-    Execute,
-    /// allow_always — агент владеет remembered decisions: режим сессии переключается.
-    ExecuteAndRemember,
-    Rejected,
-    /// Отмена turn'а во время ожидания permission — синтетика cancelled, не rejected:
-    /// пользователь прервал ход, а не запретил действие; LLM не должна читать это как отказ.
-    Cancelled,
+const ALLOW_ONCE: &str = "allow_once";
+const ALLOW_ALWAYS: &str = "allow_always";
+const REJECT_ONCE: &str = "reject_once";
+
+/// Вывод в карточке IDE: полный вывод уходит платформе, карточка — не терминал.
+const CARD_OUTPUT_CHARS: usize = 4000;
+const CANCEL_POLL: Duration = Duration::from_millis(30);
+
+pub struct AcpWaveHost<'a> {
+    pub client: &'a dyn acp::Client,
+    pub notifier: &'a Notifier,
+    pub session_id: &'a acp::SessionId,
+    pub mode: &'a Cell<PermissionMode>,
+    pub cancel: &'a CancelFlag,
+    pub caps: ClientCaps,
 }
 
-/// Маппинг локальных инструментов на нативные tool-kind ACP для отображения в IDE.
-fn tool_kind(name: &str) -> acp::ToolKind {
-    match name {
-        "local_read" => acp::ToolKind::Read,
-        "local_write" | "local_edit" => acp::ToolKind::Edit,
-        "local_delete" => acp::ToolKind::Delete,
-        "local_move" => acp::ToolKind::Move,
-        "local_glob" | "local_grep" | "local_list_dir" => acp::ToolKind::Search,
-        "local_shell" => acp::ToolKind::Execute,
-        _ => acp::ToolKind::Other,
+impl WaveHost for AcpWaveHost<'_> {
+    fn permission_mode(&self) -> PermissionMode {
+        self.mode.get()
     }
-}
 
-/// Заголовок вызова для карточки разрешения: инструмент + ключевой аргумент.
-fn tool_title(name: &str, args: &serde_json::Value) -> String {
-    let key = match name {
-        "local_shell" => "command",
-        "local_grep" | "local_glob" => "pattern",
-        "local_move" => "from",
-        _ => "path",
-    };
-    let detail = args
-        .get(key)
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    if detail.is_empty() {
-        name.to_string()
-    } else {
-        format!("{name}: {detail}")
+    fn set_permission_mode(&self, mode: PermissionMode) {
+        self.mode.set(mode);
     }
-}
 
-/// Diff-превью для карточки разрешения: пользователь видит ровно то изменение,
-/// которое будет применено, — через ту же compute-логику ядра, что и исполнение.
-/// Не-write/edit инструменты и ошибки вычисления (файл ещё не существует для edit,
-/// sensitive-путь) — честное отсутствие превью, карточка показывает заголовок и input.
-fn preview_diff(
-    jail: &WorkspaceJail,
-    name: &str,
-    args: &serde_json::Value,
-) -> Option<acp::Diff> {
-    let path = args.get("path").and_then(|v| v.as_str())?;
-    match name {
-        "local_write" => {
-            let content = args.get("content").and_then(|v| v.as_str())?;
-            let plan = linnex_core::local_tools::compute_write(
-                jail,
-                path,
-                content,
-                linnex_core::local_tools::LineEnding::Preserve,
-                false,
-            )
-            .ok()?;
-            let diff = acp::Diff::new(path, plan.new_text);
-            Some(if plan.existed {
-                diff.old_text(plan.old_text)
-            } else {
-                diff
-            })
+    /// Карточка `session/request_permission` с diff изменения. Отмена хода, пока карточка
+    /// висит, — `Cancelled`; ошибка транспорта — ошибка вызова, а не молчаливый отказ.
+    async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
+        let args = LocalToolArgs::parse(&request.name, &request.arguments)?;
+        let tool_call = acp::ToolCallUpdate::new(
+            request.tool_call_id.clone(),
+            card_fields(&args, &request.arguments, request.preview.as_ref()),
+        );
+        let permission = acp::RequestPermissionRequest::new(
+            self.session_id.clone(),
+            tool_call,
+            permission_options(),
+        );
+        self.notifier.flush().await.map_err(|err| err.to_string())?;
+        tokio::select! {
+            answered = self.client.request_permission(permission) => {
+                let response = answered
+                    .map_err(|err| format!("session/request_permission: {err}"))?;
+                approval(response.outcome)
+            }
+            () = watch_cancel(self.cancel) => Ok(Approval::Cancelled),
         }
-        "local_edit" => {
-            let old_string = args.get("old_string").and_then(|v| v.as_str())?;
-            let new_string = args.get("new_string").and_then(|v| v.as_str())?;
-            let replace_all = args
-                .get("replace_all")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let plan = linnex_core::local_tools::compute_edit(
-                jail,
-                path,
-                old_string,
-                new_string,
-                replace_all,
-                false,
-            )
-            .ok()?;
-            Some(acp::Diff::new(path, plan.final_text).old_text(plan.old_text))
+    }
+
+    async fn delegate(
+        &self,
+        jail: &WorkspaceJail,
+        args: &LocalToolArgs,
+    ) -> Option<Result<String, String>> {
+        let ide = IdeExecutor {
+            client: self.client,
+            session_id: self.session_id,
+            cancel: self.cancel,
+        };
+        match args {
+            LocalToolArgs::LocalRead(read) if self.caps.fs_read => Some(ide.read(jail, read).await),
+            LocalToolArgs::LocalWrite(write) if self.caps.fs_write => {
+                Some(ide.write(jail, write).await)
+            }
+            LocalToolArgs::LocalShell(shell) if self.caps.terminal => {
+                Some(ide.shell(jail, shell).await)
+            }
+            _ => None,
         }
-        _ => None,
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
+    async fn on_started(&self, call: &ClientToolCallSpec, preview: Option<&Preview>) {
+        let args = match LocalToolArgs::parse(&call.name, &call.arguments) {
+            Ok(args) => args,
+            Err(err) => {
+                tracing::error!(%err, tool_call_id = %call.tool_call_id, "started call has invalid arguments");
+                return;
+            }
+        };
+        let (kind, title) = presentation(&args);
+        let mut tool_call = acp::ToolCall::new(call.tool_call_id.clone(), title)
+            .kind(kind)
+            .status(acp::ToolCallStatus::InProgress)
+            .raw_input(serde_json::Value::Object(call.arguments.clone()));
+        if let Some(preview) = preview {
+            tool_call = tool_call.content(vec![diff(preview)]);
+        }
+        if let Err(err) = self
+            .notifier
+            .send(self.session_id, acp::SessionUpdate::ToolCall(tool_call))
+            .await
+        {
+            tracing::error!(%err, tool_call_id = %call.tool_call_id, "tool call card is not delivered");
+        }
+    }
+
+    /// Итог вызова в карточке. Успешная правка файла оставляет diff — он и есть результат.
+    async fn on_finished(&self, call: &ClientToolCallSpec, result: &ClientToolResultItem) {
+        let edits_file = matches!(
+            LocalToolArgs::parse(&call.name, &call.arguments),
+            Ok(LocalToolArgs::LocalWrite(_) | LocalToolArgs::LocalEdit(_))
+        );
+        let status = match result.outcome {
+            ClientToolOutcome::Ok => acp::ToolCallStatus::Completed,
+            ClientToolOutcome::Error
+            | ClientToolOutcome::Rejected
+            | ClientToolOutcome::Cancelled => acp::ToolCallStatus::Failed,
+        };
+        let mut fields = acp::ToolCallUpdateFields::new().status(status);
+        let keeps_diff = result.outcome == ClientToolOutcome::Ok && edits_file;
+        if !keeps_diff && !result.output.is_empty() {
+            fields = fields.content(vec![acp::ToolCallContent::from(card_output(
+                &result.output,
+            ))]);
+        }
+        let update = acp::ToolCallUpdate::new(call.tool_call_id.clone(), fields);
+        if let Err(err) = self
+            .notifier
+            .send(self.session_id, acp::SessionUpdate::ToolCallUpdate(update))
+            .await
+        {
+            tracing::error!(%err, tool_call_id = %call.tool_call_id, "tool call result is not delivered");
+        }
     }
 }
 
-/// Запрос разрешения у пользователя IDE через session/request_permission.
-/// allow_always переключает режим сессии — агент владеет remembered decisions
-/// по протоколу, scope и срок — семантика ядра: сессия процесса.
-async fn ask_permission(
-    conn: &acp::AgentSideConnection,
-    session_id: &acp::SessionId,
-    jail: &WorkspaceJail,
-    cancel: std::rc::Rc<std::cell::Cell<bool>>,
-    call_id: &str,
-    name: &str,
-    args: &serde_json::Value,
-) -> Decision {
-    let mut fields = acp::ToolCallUpdateFields::new()
-        .kind(tool_kind(name))
-        .title(tool_title(name, args))
-        .raw_input(args.clone());
-    // Нативный diff прямо в карточке разрешения — уровень лучших coding-агентов:
-    // решение принимается по реальному изменению, а не по имени инструмента.
-    if let Some(diff) = preview_diff(jail, name, args) {
-        fields = fields.content(vec![acp::ToolCallContent::Diff(diff)]);
-    }
-    let tool_call = acp::ToolCallUpdate::new(call_id.to_string(), fields);
-    let options = vec![
-        acp::PermissionOption::new("allow_once", "Разрешить", acp::PermissionOptionKind::AllowOnce),
+fn permission_options() -> Vec<acp::PermissionOption> {
+    vec![
         acp::PermissionOption::new(
-            "allow_always",
+            ALLOW_ONCE,
+            "Разрешить",
+            acp::PermissionOptionKind::AllowOnce,
+        ),
+        acp::PermissionOption::new(
+            ALLOW_ALWAYS,
             "Разрешить всегда в этой сессии",
             acp::PermissionOptionKind::AllowAlways,
         ),
-        acp::PermissionOption::new("reject_once", "Отклонить", acp::PermissionOptionKind::RejectOnce),
-    ];
-    let request = acp::RequestPermissionRequest::new(session_id.clone(), tool_call, options);
-    let permission = conn.request_permission(request);
-    tokio::pin!(permission);
-    let response = tokio::select! {
-        r = &mut permission => r,
-        _ = crate::agent::watch_cancel(cancel.clone()) => return Decision::Cancelled,
-    };
-    match response {
-        Ok(response) => match response.outcome {
-            acp::RequestPermissionOutcome::Selected(selected) => {
-                match selected.option_id.to_string().as_str() {
-                    "allow_once" => Decision::Execute,
-                    "allow_always" => Decision::ExecuteAndRemember,
-                    _ => Decision::Rejected,
-                }
-            }
-            // Отмена промпта пользователем — честный отказ исполнения.
-            acp::RequestPermissionOutcome::Cancelled => Decision::Rejected,
-            _ => Decision::Rejected,
+        acp::PermissionOption::new(
+            REJECT_ONCE,
+            "Отклонить",
+            acp::PermissionOptionKind::RejectOnce,
+        ),
+    ]
+}
+
+fn approval(outcome: acp::RequestPermissionOutcome) -> Result<Approval, String> {
+    match outcome {
+        acp::RequestPermissionOutcome::Cancelled => Ok(Approval::Cancelled),
+        acp::RequestPermissionOutcome::Selected(selected) => match &*selected.option_id.0 {
+            ALLOW_ONCE => Ok(Approval::Decided(ApprovalDecision::Approve)),
+            ALLOW_ALWAYS => Ok(Approval::Decided(ApprovalDecision::ApproveAlways)),
+            REJECT_ONCE => Ok(Approval::Decided(ApprovalDecision::Reject)),
+            other => Err(format!("IDE selected unknown permission option: {other}")),
         },
-        Err(err) => {
-            log::warn!("permission request failed, fail-closed: {err}");
-            Decision::Rejected
-        }
+        other => Err(format!("unsupported permission outcome: {other:?}")),
     }
 }
 
-/// Исполнение одной припаркованной волны: claim уже сделан вызывающим.
-/// Возвращает результаты для коммита в платформу.
-pub async fn execute_wave(
-    conn_slot: &ConnSlot,
-    session_id: &acp::SessionId,
-    jail: &WorkspaceJail,
-    mode_cell: std::rc::Rc<std::cell::RefCell<PermissionMode>>,
-    cancel: std::rc::Rc<std::cell::Cell<bool>>,
-    tx: crate::agent::NotificationTx,
-    record: &ClientToolPendingRecord,
-    caps: crate::ClientCaps,
-) -> (Vec<LocalToolResultWire>, Vec<(String, String, bool)>) {
-    let mut results = Vec::new();
-    // (tool_call_id, title, executed) — для tool-call обновлений в IDE.
-    let mut executed_report = Vec::new();
-    let mut calls_iter = record.calls.iter().enumerate();
-    let mut pending_cancel: Option<usize> = None;
-    while let Some((idx, call)) = calls_iter.next() {
-        let title = tool_title(&call.name, &call.arguments);
-        // ГРАНИЦА ОТМЕНЫ перед каждым вызовом: текущий и ВСЕ оставшиеся получают
-        // cancelled-синтетику — LLM обязана видеть tool_result на каждый tool_call,
-        // волна никогда не висит сервером (инвариант once-claimed-always-committed).
-        if cancel.get() {
-            pending_cancel = Some(idx);
-        }
-        if let Some(from) = pending_cancel {
-            for rest in record.calls.iter().skip(from) {
-                results.push(LocalToolResultWire {
-                    tool_call_id: rest.tool_call_id.clone(),
-                    content: linnex_core::dispatch::CLIENT_TOOL_USER_CANCELLED_CONTENT.to_string(),
-                    is_error: true,
-                    files: vec![],
-                });
-                executed_report.push((rest.tool_call_id.clone(), tool_title(&rest.name, &rest.arguments), false));
-            }
-            break;
-        }
-        // Режим перечитывается на каждый вызов: переключение в IDE mid-turn
-        // (или allow_always на предыдущем вызове) действует со СЛЕДУЮЩЕГО tool call —
-        // явная семантика, идентичная лучшим реализациям протокола.
-        let needs_confirmation = {
-            let mode = *mode_cell.borrow();
-            tool_requires_confirmation(&call.name, mode)
-        };
-        let decision = if !needs_confirmation {
-            Decision::Execute
-        } else {
-            let conn = conn_slot.borrow().clone();
-            match conn {
-                Some(conn) => {
-                    ask_permission(
-                        &conn,
-                        session_id,
-                        jail,
-                        cancel.clone(),
-                        &call.tool_call_id,
-                        &call.name,
-                        &call.arguments,
-                    )
-                    .await
-                }
-                None => {
-                    log::error!("no IDE connection for permission — fail-closed");
-                    Decision::Rejected
-                }
-            }
-        };
-        if matches!(decision, Decision::ExecuteAndRemember) {
-            // Решение «всегда» запоминается на сессию — как в компаньоне (in-memory,
-            // перезапуск сбрасывает); дальнейшие вызовы волны идут без подтверждений.
-            // Запись прямо в ячейку сессии — эффект мгновенный и переживает волны turn'а.
-            *mode_cell.borrow_mut() = PermissionMode::AllowAll;
-        }
-        match decision {
-            Decision::Execute | Decision::ExecuteAndRemember => {
-                // Первое представление вызова — полный ToolCall по протоколу (upsert-update
-                // не канон): карточка исполнения живая с diff-контентом permission.
-                let mut initial = acp::ToolCall::new(call.tool_call_id.clone(), title.clone())
-                    .kind(tool_kind(&call.name))
-                    .status(acp::ToolCallStatus::InProgress)
-                    .raw_input(call.arguments.clone());
-                if let Some(diff) = preview_diff(jail, &call.name, &call.arguments) {
-                    initial = initial.content(vec![acp::ToolCallContent::Diff(diff)]);
-                }
-                emit_tool_call(&tx, session_id, initial).await;
-
-                // Гибрид: fs-операции нативно в IDE при capability, остальное — jail.
-                let conn = conn_slot.borrow().clone();
-                let out = crate::ide_exec::execute_one_hybrid(
-                    conn.as_deref(),
-                    session_id,
-                    caps,
-                    jail,
-                    cancel.clone(),
-                    &call.name,
-                    &call.arguments,
-                )
-                .await;
-                let (mut content, mut is_error) = match out {
-                    Ok(text) => (text, false),
-                    Err(err) => (err, true),
-                };
-                // POST-CALL OVERRIDE: отмена перекрывает любой исход в одном месте —
-                // частичный вывод прерванной операции для LLM шум, а не сигнал.
-                if cancel.get() {
-                    content = linnex_core::dispatch::CLIENT_TOOL_USER_CANCELLED_CONTENT.to_string();
-                    is_error = true;
-                }
-                // Финальный статус карточки: completed/failed + вывод (укороченный —
-                // карточка IDE не терминал, полный вывод уходит платформе).
-                let mut preview = content.clone();
-                if preview.chars().count() > 4000 {
-                    preview = preview.chars().take(4000).collect::<String>() + "\n…";
-                }
-                let final_status = if is_error {
-                    acp::ToolCallStatus::Failed
-                } else {
-                    acp::ToolCallStatus::Completed
-                };
-                let final_fields = acp::ToolCallUpdateFields::new()
-                    .status(final_status)
-                    .content(vec![acp::ToolCallContent::from(acp::ContentBlock::Text(
-                        acp::TextContent::new(preview),
-                    ))]);
-                emit_tool_update(&tx, session_id, &call.tool_call_id, final_fields).await;
-
-                results.push(LocalToolResultWire {
-                    tool_call_id: call.tool_call_id.clone(),
-                    content,
-                    is_error,
-                    files: vec![],
-                });
-                executed_report.push((call.tool_call_id.clone(), title, !is_error));
-            }
-            Decision::Rejected => {
-                results.push(LocalToolResultWire {
-                    tool_call_id: call.tool_call_id.clone(),
-                    content: CLIENT_TOOL_USER_REJECTED_CONTENT.to_string(),
-                    is_error: true,
-                    files: vec![],
-                });
-                executed_report.push((call.tool_call_id.clone(), title, false));
-            }
-            Decision::Cancelled => {
-                // Отмена пришла на permission-ожидании: текущий и оставшиеся — cancelled.
-                for rest in record.calls.iter().skip(idx) {
-                    results.push(LocalToolResultWire {
-                        tool_call_id: rest.tool_call_id.clone(),
-                        content: linnex_core::dispatch::CLIENT_TOOL_USER_CANCELLED_CONTENT.to_string(),
-                        is_error: true,
-                        files: vec![],
-                    });
-                    executed_report.push((rest.tool_call_id.clone(), tool_title(&rest.name, &rest.arguments), false));
-                }
-                break;
-            }
-        }
-    }
-    (results, executed_report)
+/// Вид и заголовок карточки по типизированным аргументам вызова.
+pub fn presentation(args: &LocalToolArgs) -> (acp::ToolKind, String) {
+    let (kind, subject) = match args {
+        LocalToolArgs::LocalRead(read) => (acp::ToolKind::Read, read.path.clone()),
+        LocalToolArgs::LocalWrite(write) => (acp::ToolKind::Edit, write.path.clone()),
+        LocalToolArgs::LocalEdit(edit) => (acp::ToolKind::Edit, edit.path.clone()),
+        LocalToolArgs::LocalDelete(delete) => (acp::ToolKind::Delete, delete.path.clone()),
+        LocalToolArgs::LocalMove(moved) => (
+            acp::ToolKind::Move,
+            format!("{} → {}", moved.from, moved.to),
+        ),
+        LocalToolArgs::LocalGlob(glob) => (acp::ToolKind::Search, glob.pattern.clone()),
+        LocalToolArgs::LocalGrep(grep) => (acp::ToolKind::Search, grep.pattern.clone()),
+        LocalToolArgs::LocalListDir(list) => (acp::ToolKind::Search, list.path.clone()),
+        LocalToolArgs::LocalShell(shell) => (acp::ToolKind::Execute, shell.command.clone()),
+        LocalToolArgs::LocalMkdir(mkdir) => (acp::ToolKind::Other, mkdir.path.clone()),
+        LocalToolArgs::LocalUploadFile(upload) => (acp::ToolKind::Other, upload.path.clone()),
+        LocalToolArgs::LocalDownloadFile(download) => (
+            acp::ToolKind::Other,
+            format!("{} → {}", download.file_id, download.path),
+        ),
+    };
+    (kind, format!("{}: {subject}", args.name()))
 }
 
-/// Эмит первого представления tool call — полный объект по протоколу.
-async fn emit_tool_call(
-    tx: &crate::agent::NotificationTx,
-    session_id: &acp::SessionId,
-    tool_call: acp::ToolCall,
-) {
-    let (ack, rx) = tokio::sync::oneshot::channel();
-    let notification = acp::SessionNotification::new(
-        session_id.clone(),
-        acp::SessionUpdate::ToolCall(tool_call),
-    );
-    if tx.send((notification, ack)).is_ok() {
-        let _ = rx.await;
+fn card_fields(
+    args: &LocalToolArgs,
+    arguments: &serde_json::Map<String, serde_json::Value>,
+    preview: Option<&Preview>,
+) -> acp::ToolCallUpdateFields {
+    let (kind, title) = presentation(args);
+    let fields = acp::ToolCallUpdateFields::new()
+        .kind(kind)
+        .title(title)
+        .raw_input(serde_json::Value::Object(arguments.clone()));
+    match preview {
+        Some(preview) => fields.content(vec![diff(preview)]),
+        None => fields,
     }
 }
 
-/// Эмит tool-call обновления через упорядоченный канал нотификаций.
-/// Доставка best-effort: обрыв канала не останавливает исполнение — контракт
-/// коммита результатов в платформу важнее отображения в IDE.
-async fn emit_tool_update(
-    tx: &crate::agent::NotificationTx,
-    session_id: &acp::SessionId,
-    call_id: &str,
-    fields: acp::ToolCallUpdateFields,
-) {
-    let (ack, rx) = tokio::sync::oneshot::channel();
-    let notification = acp::SessionNotification::new(
-        session_id.clone(),
-        acp::SessionUpdate::ToolCallUpdate(acp::ToolCallUpdate::new(call_id.to_string(), fields)),
-    );
-    if tx.send((notification, ack)).is_ok() {
-        let _ = rx.await;
+/// Нативный diff IDE: старый текст отсутствует, когда файл создаётся.
+fn diff(preview: &Preview) -> acp::ToolCallContent {
+    acp::ToolCallContent::Diff(
+        acp::Diff::new(preview.path.clone(), preview.new_text.clone())
+            .old_text(preview.old_text.clone()),
+    )
+}
+
+fn card_output(output: &str) -> String {
+    let mut chars = output.chars();
+    let shown: String = chars.by_ref().take(CARD_OUTPUT_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{shown}\n…")
+    } else {
+        shown
     }
 }
 
-/// Подхват одной припаркованной волны для сессии: find по context_id → claim →
-/// исполнение в jail с разрешениями IDE. НЕ коммитит — результаты возвращаются
-/// вызывающему для стриминг-коммита (продолжение волны видно в IDE вживую).
-pub async fn claim_and_execute_wave(
-    conn_slot: &ConnSlot,
-    client: &A2aClient,
-    session_id: &acp::SessionId,
-    jail: &WorkspaceJail,
-    mode_cell: std::rc::Rc<std::cell::RefCell<PermissionMode>>,
-    cancel: std::rc::Rc<std::cell::Cell<bool>>,
-    tx: crate::agent::NotificationTx,
+/// Ожидание отмены хода: флаг выставляет session/cancel или перебивающий промпт.
+pub async fn watch_cancel(cancel: &CancelFlag) {
+    while !cancel.load(Ordering::SeqCst) {
+        tokio::time::sleep(CANCEL_POLL).await;
+    }
+}
+
+/// Волна разговора сессии, которую платформа отдала этому устройству (метка `device_name`
+/// хода). Claim атомарен: волну исполняет ровно один клиент.
+pub async fn claim_own_wave(
+    api: &PlatformApi,
     context_id: &str,
-    device: &str,
-    executed_tasks: &std::collections::HashSet<String>,
-    caps: crate::ClientCaps,
-) -> Result<Option<(Vec<LocalToolResultWire>, String, String)>, String> {
-    let pending = client.client_tools_pending().await?;
-    // Дедупликация: уже исполненная в этом turn'е волна не исполняется повторно
-    // даже если серверный индекс аномально вернул её снова.
-    let wave = pending
+    device_name: &str,
+) -> Result<Option<ClientToolPendingRecord>, String> {
+    let pending = api.client_tools_pending().await?;
+    let Some(record) = pending
+        .items
         .into_iter()
-        .find(|item| item.record.context_id == context_id && !executed_tasks.contains(&item.record.task_id));
-    let Some(item) = wave else {
+        .map(|item| item.record)
+        .find(|record| {
+            record.context_id == context_id && record.device_name.as_deref() == Some(device_name)
+        })
+    else {
         return Ok(None);
     };
-    let record = item.record;
-    if !client.client_tools_claim(&record.task_id, device).await? {
-        // Подхвачено другим устройством владельца (компаньон/веб) — честный no-op.
+    let claim = api.client_tools_claim(&record.task_id, device_name).await?;
+    if !claim.granted {
+        tracing::info!(
+            task_id = %record.task_id,
+            claimed_by = ?claim.claimed_by,
+            "own wave is already claimed by a previous turn"
+        );
         return Ok(None);
     }
-    let (results, _report) =
-        execute_wave(conn_slot, session_id, jail, mode_cell, cancel, tx, &record, caps).await;
-    Ok(Some((results, record.context_id, record.task_id)))
+    Ok(Some(record))
 }
 
-/// Имя устройства для claim-семантики: стабильное per-install, как у компаньона.
-pub fn device_name() -> String {
-    let host = gethostname::gethostname().to_string_lossy().to_string();
-    format!("linnex-agent@{host}")
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::notifier::Outgoing;
+
+    /// IDE из сценария: ответы на карточки по очереди; `None` — карточка висит без ответа.
+    struct ScriptedIde {
+        answers: RefCell<Vec<Option<acp::Result<acp::RequestPermissionOutcome>>>>,
+        asked: RefCell<Vec<acp::RequestPermissionRequest>>,
+    }
+
+    #[async_trait::async_trait(?Send)]
+    impl acp::Client for ScriptedIde {
+        async fn request_permission(
+            &self,
+            args: acp::RequestPermissionRequest,
+        ) -> acp::Result<acp::RequestPermissionResponse> {
+            self.asked.borrow_mut().push(args);
+            let answer = self.answers.borrow_mut().remove(0);
+            match answer {
+                Some(outcome) => outcome.map(acp::RequestPermissionResponse::new),
+                None => std::future::pending().await,
+            }
+        }
+
+        async fn session_notification(&self, _args: acp::SessionNotification) -> acp::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Доставка очереди уведомлений в тесте: квитанции подтверждаются, обновления копятся.
+    fn drain(mut outgoing: crate::notifier::OutgoingRx) -> Arc<Mutex<Vec<serde_json::Value>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        tokio::spawn(async move {
+            while let Some(message) = outgoing.recv().await {
+                match message {
+                    Outgoing::Update(notification) => sink
+                        .lock()
+                        .unwrap()
+                        .push(serde_json::to_value(notification.update).unwrap()),
+                    Outgoing::Barrier(done) => done.send(()).unwrap(),
+                }
+            }
+        });
+        seen
+    }
+
+    fn selected(option: &str) -> Option<acp::Result<acp::RequestPermissionOutcome>> {
+        Some(Ok(acp::RequestPermissionOutcome::Selected(
+            acp::SelectedPermissionOutcome::new(option.to_string()),
+        )))
+    }
+
+    fn write_request() -> ApprovalRequest {
+        ApprovalRequest {
+            tool_call_id: "tc-1".into(),
+            name: "local_write".into(),
+            arguments: serde_json::json!({"path": "a.txt", "content": "new"})
+                .as_object()
+                .unwrap()
+                .clone(),
+            preview: Some(Preview {
+                path: "a.txt".into(),
+                old_text: Some("old".into()),
+                new_text: "new".into(),
+                unified_diff: String::new(),
+            }),
+        }
+    }
+
+    async fn ask(
+        answers: Vec<Option<acp::Result<acp::RequestPermissionOutcome>>>,
+        cancel: CancelFlag,
+    ) -> (
+        Vec<Result<Approval, String>>,
+        Vec<acp::RequestPermissionRequest>,
+    ) {
+        let ide = ScriptedIde {
+            answers: RefCell::new(answers),
+            asked: RefCell::new(Vec::new()),
+        };
+        let (notifier, outgoing) = Notifier::channel();
+        drain(outgoing);
+        let session_id = acp::SessionId::new("acp-0");
+        let mode = Cell::new(PermissionMode::Ask);
+        let host = AcpWaveHost {
+            client: &ide,
+            notifier: &notifier,
+            session_id: &session_id,
+            mode: &mode,
+            cancel: &cancel,
+            caps: ClientCaps::default(),
+        };
+        let mut decisions = Vec::new();
+        while !ide.answers.borrow().is_empty() {
+            decisions.push(host.approve(&write_request()).await);
+        }
+        (decisions, ide.asked.into_inner())
+    }
+
+    #[tokio::test]
+    async fn permission_options_map_to_core_decisions() {
+        let (decisions, asked) = ask(
+            vec![
+                selected(ALLOW_ONCE),
+                selected(ALLOW_ALWAYS),
+                selected(REJECT_ONCE),
+                Some(Ok(acp::RequestPermissionOutcome::Cancelled)),
+            ],
+            CancelFlag::default(),
+        )
+        .await;
+        assert_eq!(
+            decisions,
+            vec![
+                Ok(Approval::Decided(ApprovalDecision::Approve)),
+                Ok(Approval::Decided(ApprovalDecision::ApproveAlways)),
+                Ok(Approval::Decided(ApprovalDecision::Reject)),
+                Ok(Approval::Cancelled),
+            ]
+        );
+        let card = serde_json::to_value(&asked[0].tool_call).unwrap();
+        assert_eq!(card["kind"], "edit");
+        assert_eq!(card["title"], "local_write: a.txt");
+        assert_eq!(card["content"][0]["type"], "diff");
+        assert_eq!(card["content"][0]["oldText"], "old");
+        assert_eq!(card["content"][0]["newText"], "new");
+    }
+
+    #[tokio::test]
+    async fn unknown_option_and_transport_error_are_errors() {
+        let (decisions, _) = ask(
+            vec![
+                selected("allow_forever"),
+                Some(Err(acp::Error::internal_error())),
+            ],
+            CancelFlag::default(),
+        )
+        .await;
+        assert!(decisions.iter().all(Result::is_err), "{decisions:?}");
+    }
+
+    #[tokio::test]
+    async fn cancelled_turn_releases_hanging_card() {
+        let cancel = CancelFlag::default();
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            trigger.store(true, Ordering::SeqCst);
+        });
+        let (decisions, _) = ask(vec![None], cancel).await;
+        assert_eq!(decisions, vec![Ok(Approval::Cancelled)]);
+    }
+
+    #[test]
+    fn presentation_follows_typed_arguments() {
+        let parse = |name: &str, json: serde_json::Value| {
+            LocalToolArgs::parse(name, json.as_object().unwrap()).unwrap()
+        };
+        let (kind, title) = presentation(&parse(
+            "local_shell",
+            serde_json::json!({"command": "cargo test"}),
+        ));
+        assert_eq!(
+            (kind, title.as_str()),
+            (acp::ToolKind::Execute, "local_shell: cargo test")
+        );
+        let (kind, title) = presentation(&parse(
+            "local_move",
+            serde_json::json!({"from": "a.txt", "to": "b.txt"}),
+        ));
+        assert_eq!(
+            (kind, title.as_str()),
+            (acp::ToolKind::Move, "local_move: a.txt → b.txt")
+        );
+        let (kind, _) = presentation(&parse("local_grep", serde_json::json!({"pattern": "fn"})));
+        assert_eq!(kind, acp::ToolKind::Search);
+    }
+
+    #[test]
+    fn long_output_is_trimmed_for_the_card() {
+        let output = "x".repeat(CARD_OUTPUT_CHARS + 10);
+        let shown = card_output(&output);
+        assert!(shown.ends_with('…'));
+        assert_eq!(shown.chars().count(), CARD_OUTPUT_CHARS + 2);
+        assert_eq!(card_output("short"), "short");
+    }
 }

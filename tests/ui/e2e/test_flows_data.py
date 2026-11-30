@@ -99,6 +99,7 @@ async def test_flows_reuse_with_resources(
             "A shared branch files block appears — a PDF catalog can be reused across "
             "steps. The model context resource (llm context) is covered in a separate guide."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, resource_node_id)
@@ -122,12 +123,15 @@ async def test_flows_reuse_with_resources(
             "and the prefix to “spring-2026”. These fields point the agent to the exact "
             "object-storage folder containing the current catalog."
         ),
+        focus=textboxes.nth(1),
     )
 
     await flows_open_node_editor(page, "agent")
-    resources_heading = page.locator("flows-llm-node-editor").get_by_text(
-        re.compile(r"ресурс|resource", re.I)
-    ).first
+    resources_heading = (
+        page.locator("flows-llm-node-editor")
+        .get_by_text(re.compile(r"ресурс|resource", re.I))
+        .first
+    )
     await expect(resources_heading).to_be_visible(timeout=5_000)
     await scenario.step(
         "Откройте агента и проверьте ресурсы",
@@ -142,6 +146,7 @@ async def test_flows_reuse_with_resources(
             "Open the main agent node and find the resources block. Here you see which "
             "shared files and settings are attached to this graph branch."
         ),
+        focus=resources_heading,
     )
 
     await flows_publish_editor(page)
@@ -164,6 +169,7 @@ async def test_flows_reuse_with_resources(
             "**Summary.** You can add a files resource to the canvas and attach shared "
             "materials to the agent."
         ),
+        focus=None,
     )
 
 
@@ -247,6 +253,7 @@ async def test_flows_parameters_and_secrets(
             "In the editor bottom bar click the variables icon. Here you define values "
             "available to the whole graph via {name} or @var:."
         ),
+        focus=greeting_row,
     )
     await scenario.step(
         "Проверьте переменную в списке",
@@ -261,14 +268,17 @@ async def test_flows_parameters_and_secrets(
             "The greeting variable is already in the modal table. "
             "This confirms the value is available to the whole graph before editing the prompt."
         ),
+        focus=None,
     )
 
     await page.keyboard.press("Escape")
     await expect(modal).to_be_hidden(timeout=5_000)
     studio = await flows_open_node_editor(page, "agent")
-    prompt_field = studio.locator("flows-llm-node-editor").get_by_text(
-        re.compile(r"greeting|@var:", re.I)
-    ).first
+    prompt_field = (
+        studio.locator("flows-llm-node-editor")
+        .get_by_text(re.compile(r"greeting|@var:", re.I))
+        .first
+    )
     await expect(prompt_field).to_be_visible(timeout=5_000)
     await scenario.step(
         "Добавьте переменные и обновите промпт",
@@ -285,6 +295,7 @@ async def test_flows_parameters_and_secrets(
             f"{GREEN_GARDEN_SUPPORT_EMAIL} and secret @var:{secret_key} in the prompt. "
             "Contacts can change without rewriting the whole instruction."
         ),
+        focus=prompt_field,
     )
 
     await flows_publish_editor(page)
@@ -310,6 +321,7 @@ async def test_flows_parameters_and_secrets(
             "**Summary.** You can open flow variables, store secrets via @var:, "
             "and use them in the agent instruction."
         ),
+        focus=None,
     )
 
 
@@ -372,6 +384,7 @@ async def test_flows_llm_context_resource(
             "Open the Green Garden Assistant on the canvas. The model context resource "
             "lives next to files and other branch resources."
         ),
+        focus=None,
     )
 
     resource_node_id = await flows_drop_resource_type(
@@ -395,12 +408,11 @@ async def test_flows_llm_context_resource(
             "From the resources palette drag the model context type. A block appears for "
             "window and profile policies shared across nodes."
         ),
+        focus=None,
     )
 
     await flows_open_node_editor(page, resource_node_id)
-    await expect(page.locator("platform-llm-context-editor").first).to_be_visible(
-        timeout=5_000
-    )
+    await expect(page.locator("platform-llm-context-editor").first).to_be_visible(timeout=5_000)
     await scenario.step(
         "Назовите ресурс и откройте редактор контекста",
         page,
@@ -414,6 +426,7 @@ async def test_flows_llm_context_resource(
             "Set a name such as Green Garden context. Inside you see the context policy "
             "editor — configure the dialog window without editing every node."
         ),
+        focus=page.locator("platform-llm-context-editor").first,
     )
 
     context_key = await page.locator("flows-flow-canvas").evaluate(
@@ -449,9 +462,11 @@ async def test_flows_llm_context_resource(
         raise AssertionError("llm_context resource key missing after attach")
 
     await flows_open_node_editor(page, "agent")
-    context_field = page.locator("flows-llm-node-editor platform-field").filter(
-        has_text=re.compile(r"Ресурс контекста|Context resource", re.I)
-    ).first
+    context_field = (
+        page.locator("flows-llm-node-editor platform-field")
+        .filter(has_text=re.compile(r"Ресурс контекста|Context resource", re.I))
+        .first
+    )
     await expect(context_field).to_be_visible(timeout=5_000)
     await scenario.step(
         "Привяжите ресурс к ноде ответа",
@@ -466,6 +481,7 @@ async def test_flows_llm_context_resource(
             "Open the answer node and in the context block pick Green Garden context. "
             "The node then uses the shared policy explicitly."
         ),
+        focus=context_field,
     )
 
     await flows_publish_editor(page)
@@ -489,4 +505,5 @@ async def test_flows_llm_context_resource(
             "**Summary.** You can add a model context resource and attach it to the "
             "answer node."
         ),
+        focus=None,
     )

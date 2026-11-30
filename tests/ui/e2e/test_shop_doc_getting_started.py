@@ -95,6 +95,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Откройте сервис «Магазин»",
         page,
+        focus=None,
         screenshot_name="shop-home-opened",
         label_en="Open the Shop service",
         details=(
@@ -112,6 +113,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Введите название и создайте магазин",
         page,
+        focus=None,
         screenshot_name="shop-created-menu-opened",
         label_en="Enter a name and create the store",
         details=(
@@ -130,6 +132,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Добавьте раздел меню",
         page,
+        focus=None,
         screenshot_name="menu-category-added",
         label_en="Add a menu section",
         details=(
@@ -148,6 +151,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Добавьте первую позицию",
         page,
+        focus=None,
         screenshot_name="menu-product-added",
         label_en="Add the first item",
         details=(
@@ -167,6 +171,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Отметьте точку магазина на карте",
         page,
+        focus=None,
         screenshot_name="settings-point-on-map",
         label_en="Mark the store point on the map",
         details=(
@@ -185,6 +190,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Опубликуйте витрину",
         page,
+        focus=link,
         screenshot_name="shop-published",
         label_en="Publish the storefront",
         details=(
@@ -216,6 +222,7 @@ async def test_shop_first_store(
     await scenario.step(
         "Откройте витрину и найдите позицию",
         page,
+        focus=None,
         screenshot_name="storefront-product-visible",
         label_en="Open the storefront and find the item",
         details=(
@@ -277,6 +284,7 @@ async def test_storefront_tour(
     await scenario.step(
         "Откройте витрину",
         page,
+        focus=None,
         screenshot_name="storefront-catalog",
         label_en="Open the storefront",
         details=(
@@ -304,6 +312,7 @@ async def test_storefront_tour(
     await scenario.step(
         "Карточка позиции с опциями",
         page,
+        focus=csheet,
         screenshot_name="product-options-sheet",
         label_en="Item card with options",
         details=(
@@ -325,20 +334,41 @@ async def test_storefront_tour(
     await scenario.step(
         "Корзина внизу экрана",
         page,
+        focus=page.locator("#cart"),
         screenshot_name="cart-bar",
         label_en="Cart at the bottom of the screen",
         details=(
             "После добавления внизу появляется корзина — она всегда "
-            "показывает количество позиций и итоговую сумму. Нажатие "
-            "открывает оформление заказа.\n\n"
+            "показывает количество позиций и итоговую сумму. Нажмите "
+            "на неё, чтобы открыть оформление заказа."
+        ),
+        details_en=(
+            "After adding, a cart appears at the bottom — it always "
+            "shows the item count and the total. Tap it to open "
+            "checkout."
+        ),
+    )
+
+    await page.locator("#cart").click()
+    await expect(page.locator("#sheet.show")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Проверьте оформление заказа",
+        page,
+        focus=None,
+        screenshot_name="checkout-opened",
+        label_en="Check the checkout",
+        details=(
+            "**Демонстрация результата.** В листе оформления видны выбранная "
+            "позиция, итоговая сумма и способы получения. Это подтверждает, "
+            "что покупатель может перейти от каталога к заказу.\n\n"
             "**Итог.** Ссылка на витрину — это полноценный магазин: "
             "покупатель сам выбирает, добавляет в корзину и оформляет "
             "заказ без вашего участия."
         ),
         details_en=(
-            "After adding, a cart appears at the bottom — it always "
-            "shows the item count and the total. Tapping it opens "
-            "checkout.\n\n"
+            "**Result demonstration.** The checkout sheet shows the selected "
+            "item, total and fulfillment methods. This confirms the customer "
+            "can move from the catalog to placing an order.\n\n"
             "**Summary.** The storefront link is a full-fledged shop: "
             "the customer picks items, adds them to the cart and "
             "checks out on their own."

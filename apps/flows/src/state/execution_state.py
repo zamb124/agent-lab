@@ -41,6 +41,7 @@ from apps.flows.src.state.mutation_policy import (
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
 from core.a2a.client_tools import ClientToolResultItem
 from core.a2a.codec import messages_from_json_list, messages_to_json_list
+from core.ai.requirements import LLMSelection
 from core.clients.llm.messages import LLMToolCall
 from core.errors import FrozenStateFieldError
 from core.files.file_ref import FileRef
@@ -261,6 +262,7 @@ ExecutionStateValue = (
     | AgentPlan
     | FlowUIAction
     | LLMToolCall
+    | LLMSelection
 )
 
 _GetDefault = TypeVar("_GetDefault", bound=ExecutionStateValue)
@@ -619,6 +621,8 @@ class ExecutionState(FlexibleBaseModel):
         assigned = value
         if name == "interrupt" and assigned is not None and type(assigned) is not InterruptData:
             value = InterruptData.model_validate(require_json_object(assigned, "interrupt"))
+        if name == "llm_selection" and assigned is not None and type(assigned) is not LLMSelection:
+            value = LLMSelection.model_validate(require_json_object(assigned, "llm_selection"))
         if name == "child_workflows" and assigned is not None:
             if isinstance(assigned, dict) and all(
                 isinstance(item, ChildWorkflowLink) for item in assigned.values()
@@ -828,6 +832,15 @@ class ExecutionState(FlexibleBaseModel):
     client_tool_results: list[ClientToolResultItem] | None = Field(
         default=None,
         description="Результаты локальных инструментов текущего хода от клиентского моста (transient input)",
+    )
+    llm_selection: LLMSelection | None = Field(
+        default=None,
+        description="Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)",
+    )
+    device_name: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)",
     )
     ui_slots: dict[str, list[FlowUIBlock]] = Field(
         default_factory=dict,

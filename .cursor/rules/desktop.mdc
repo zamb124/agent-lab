@@ -1,77 +1,86 @@
 ---
-description: "Linnex Desktop: tray-агент на Tauri v2, client-tools мост, workspace jail, desktop auth PKCE. Читать при правке desktop/**, local_* tools и companion UI"
+description: "Linnex Agent — окно и IDE-агент на машине пользователя: один установщик, local_* только у клиента. Читать при правке desktop/**, companion, desktop-auth и desktop-ci"
 globs:
   - "desktop/**"
+  - "core/a2a/client_tools.py"
   - "apps/flows/tools/workspace/**"
+  - "apps/frontend/api/desktop_auth.py"
   - "apps/frontend/services/desktop_auth_service.py"
   - "apps/frontend/realtime/desktop_auth_operations.py"
   - "apps/frontend/ui/companion/**"
+  - "apps/frontend/ui/companion.ts"
+  - "apps/frontend/ui/companion.html"
+  - "apps/frontend/ui/pages/desktop-auth-page.ts"
+  - "apps/frontend/ui/_helpers/desktop-auth-request.ts"
+  - "core/frontend/static/lib/utils/tauri-desktop-bridge.ts"
+  - "tests/ui/desktop/**"
+  - ".github/workflows/desktop-ci.yml"
+  - ".github/workflows/desktop-release.yml"
 alwaysApply: false
 ---
 
-# Linnex Desktop
+# Linnex Agent
 
-Кроссплатформенный tray-компаньон (Windows/macOS/Linux) на Tauri v2: сервер исполняет durable flow, нативный Rust-клиент исполняет локальные инструменты `local_*` на машине пользователя. UI внутри окна — штатный `<platform-flow-ui>` с космической темой, отдельного чата нет.
+Одно приложение на ОС: окно `desktop/src-tauri` и IDE-агент ACP `desktop/crates/linnex-agent`. Логика клиента — `desktop/crates/linnex-core`. Сервер исполняет flow и не исполняет `local_*`. Сборка, подпись и релиз — скил `desktop-engineer`.
 
 ## Модель
 
-- Проводной контракт — `application/vnd.platform.client-tool-results+json` (`core/a2a/client_tools.py`): паркинг волны через `InterruptKind.CLIENT_TOOLS` / `ClientToolsInterrupt` (`apps/flows/src/state/interrupt.py`) и батч результатов одним data Part.
-- Серверные pseudo-tools `local_*` (`apps/flows/tools/workspace/local_tools.py`, тег `workspace`) не исполняются сервером: каждый бросает `FlowInterrupt(ClientToolsInterrupt)` через активный `tool_call_context`.
-- Rust-ядро `desktop/src-tauri/src`: `workspace_jail.rs` (изоляция путей), `local_tools.rs` (read/write/edit/glob/grep/list/move/delete/mkdir), `os_sandbox.rs` (seatbelt/Job Object/Landlock), `auth_store.rs` (keyring + PKCE), `lib.rs` (IPC, tray, deep-link `linnex://`).
-- Подключение — PKCE-handoff 60 секунд: `op_desktop_auth_approve` (сессия в браузере) → deep-link `linnex://auth/callback` → `op_desktop_auth_exchange` (анонимная, одноразовый код + verifier) → `hum_` API-ключ в keychain ОС.
+- Версия — `[workspace.package] version` (`desktop/Cargo.toml`); `tauri.conf.json` версии не несёт.
+- Имя и адрес по умолчанию — `build.rs` ядра из `desktop/src-tauri/tauri.conf.json` и `conf.json` (`brand.rs`).
+- Контракт клиента пишет `scripts/build/wire_types.py` (`--client`): `desktop/crates/linnex-core/src/contract.gen.rs` и `core/frontend/static/lib/a2a/contract.gen.ts`.
+- Исход вызова — `ClientToolOutcome` (`core/a2a/client_tools.py`); текст для модели рендерит сервер.
+- Вход — loopback PKCE (`desktop/crates/linnex-core/src/login.rs`), страница `apps/frontend/ui/pages/desktop-auth-page.ts`.
+- Волна — `execute_wave` и `WaveHost` (`desktop/crates/linnex-core/src/wave.rs`).
 
 ## Инварианты
 
-1. Локальные инструменты исполняются только нативным Rust-кодом внутри процесса Tauri; зависимость от Python/Git/bash/PowerShell как внешних утилит запрещена — `local_shell` идёт через `os_sandbox` с таймаутом и убийством дерева процессов.
-2. `WorkspaceJail` канонизирует каждый путь: выход за корень рабочей папки, symlink/junction-выход, зарезервированные имена устройств Windows и NTFS ADS отклоняются на всех ОС; чувствительные файлы (`.env*`, ключи, сертификаты, `~/.aws/credentials`) требуют явного подтверждения пользователя.
-3. Один батч на волну: все `ClientToolsInterrupt` параллельной волны мержатся в один; текстовый ответ пользователя вместо результатов закрывает висящие вызовы синтетикой `CLIENT_TOOL_USER_CANCELLED_CONTENT`, перебитие HITL — `CLIENT_TOOL_SUPERSEDED_CONTENT`.
-4. `confirmation_floor`: `preview` — write/edit/move/upload/download; `approval` — shell/delete; diff для write/edit вычисляет клиент до исполнения.
-5. Клиентский цикл `onClientTools` в `FlowUIClient` ограничен `maxClientToolRounds` (50); в браузере мост отсутствует — вызовы `local_*` доступны только в desktop/CLI клиенте.
-6. Секреты хранятся только в OS keychain (`auth_store`); `hum_` ключ не пишется в файлы, localStorage и логи.
+1. `local_*` (`apps/flows/tools/workspace/local_tools.py`) только паркуют волну; исполняет клиент на машине пользователя.
+2. Подтверждение — `confirmation_floor` каталога и `PermissionMode` (`desktop/crates/linnex-core/src/permission.rs`); чувствительный путь спрашивает всегда (`workspace_jail.rs`).
+3. `metadata.device_name` помечает волну сессии; фоновый цикл окна берёт только волны без него (`routing.rs`).
+4. `metadata.llm_selection` — модель хода → `ai_models.mdc`.
+5. Shell — seatbelt, Landlock или Job Object (`os_sandbox.rs`); песочницы нет — команда отклоняется.
+6. Окно видно при старте, закрытие прячет в трей, второй запуск открывает то же окно (`desktop/src-tauri/src/lifecycle.rs`).
+7. Чат работает без папки; `local_*` без папки возвращают агенту ошибку.
+8. Ключ — keyring, сервис равен identifier; на Linux запись живёт в Secret Service (`auth_store.rs`).
+9. Продуктовый HTTP-клиент уважает системный прокси (`desktop/crates/linnex-core/src/http.rs`). Тест ядра и e2e-драйвер обнуляют `HTTP_PROXY`/`HTTPS_PROXY` и ставят `NO_PROXY`.
+10. UI окна — `CompanionShell` (`apps/frontend/ui/companion/companion-shell.ts`): данные только через `tauri-desktop-bridge.ts`, строки — бандл `desktop`.
 
-## UI-интеграция и тестирование
+## Контракты
 
-1. `<platform-flow-ui>` — самодостаточный элемент: companion рендерит его каноничными пропсами (`flow-id`, `base-url`, `credentials="omit"`, `.getRequestHeaders`, `.clientToolsHandler`) как `chat-page` платформы; внешний `FlowUIClient` вручную не создаётся и не назначается — внутренний клиент открывает сессию сам. Хук `clientToolsHandler` — точка подключения клиентских инструментов.
-2. `base-url` companion — `${host}/flows` с сегментом сервиса: endpoint строится как `${baseUrl}/api/v1/{flowId}` (a2a-codec); без `/flows` соединение молча не устанавливается.
-3. Скриншот-сценарии (`tests/ui/desktop/`) прогоняют companion в Playwright против реального стека: мок `window.__TAURI__` исполняет IPC-контракт, вход — настоящий PKCE-handoff (approve → exchange → `hum_` ключ), picker показывает реальных агентов. `page.add_init_script` принимает IIFE — строка `() => {...}` без вызова молча не исполняется.
-4. Статическая таблица `core/middleware/auth/route_config.py`: незарегистрированный путь получает 404 от middleware до роутинга, даже если роут существует и виден в OpenAPI; каждый новый endpoint и страница desktop регистрируются там с префиксом `/{segment}` и без.
-5. Переиспользуемый тестовый стек (`scripts/testing/stack.py`) держит granian-процессы между прогонами со старым кодом: после изменения backend-роутов — `python -m scripts.testing.stack down && python -m scripts.testing.stack up`.
+- Команды окна — `tauri::generate_handler!` (`desktop/src-tauri/src/lib.rs`); мост — `core/frontend/static/lib/utils/tauri-desktop-bridge.ts`.
+- REST входа — `apps/frontend/api/desktop_auth.py`. Push у команд окна нет.
+- Установщик один на ОС: universal DMG, NSIS x64 и arm64, AppImage и deb x64 и arm64. IDE-агент — `bundle.externalBin` (`tauri.conf.json`). Обновления — `tauri-plugin-updater` и `latest.json`.
+
+## Интеграции
+
+- A2A и Files — `platform_client.rs` и `file_transfer.rs`.
+- Каталог моделей — `flows/registry/models_list_requested`.
+- Регистрация IDE — `linnex-agent install` при старте окна (`lifecycle.rs`).
+
+## UI
+
+- Окно — `apps/frontend/ui/companion.html`, бандл `desktop/ui-dist` (`scripts/build/ui.ts`).
+- Пикер модели — атрибут `model-picker` у `<platform-flow-ui>` → `flow_ui.mdc`.
+- Страница входа — `/desktop-auth`.
 
 ## Запреты
 
-1. Исполнение `local_*` на сервере, fallback «сервер выполнит, если клиент не ответил».
-2. Второй UI чата вне `<platform-flow-ui>`; отдельный протокол вне A2A data Part.
-3. Хранение API-ключа в plaintext-файле конфигурации.
-4. Копирование реализации read/write/edit/grep между Rust и JS: единственная реализация — Rust, webview не трогает файловую систему напрямую.
+1. Исполнение `local_*` на сервере и второй чат вне `<platform-flow-ui>`.
+2. Второй источник версии, каталога `local_*`, MIME и текстов исхода.
+3. Литерал адреса платформы в клиенте: адрес берётся из `conf.json` и сессии.
+4. Deep-link `linnex://` и отдельные архивы CLI.
+
+## Исключения
+
+- Исключение: Windows выпускается без подписи кода. Job Object не изолирует файлы — shell на Windows идёт через подтверждение (`os_sandbox.rs`).
+- Исключение: `LINNEX_CREDENTIALS_FILE`, `LINNEX_CONFIG_DIR` и `LINNEX_HOST` подменяют хранилище и адрес в тестах (`auth_store.rs`, `paths.rs`, `brand.rs`).
 
 ## Гейты
 
-- `tests/flows/unit/test_client_tools_protocol.py` — проводной контракт: парсинг, дубликаты, mixed parts, файлы в результатах.
-- `cargo test` в `desktop/src-tauri` — jail, инструменты, sandbox, PKCE, диспетчер (матрица ОС — CI runners windows/macos/linux).
-- `scripts/gates/flows/tool_contracts.py` (`make lint`) — строгие схемы параметров `local_*`.
-
-### Resume клиентской волны (invariant)
-
-`flow.run` НЕ очищает `state.interrupt` для `ClientToolsInterrupt` — body читает resume-диспетчер `LlmRunner._handle_client_tools_resume`, который закрывает все вызовы батча (результаты клиента или синтетическая отмена) и сам очищает interrupt. Очистка в flow.run до runner'а делает resume мёртвым кодом (bug, пойман `test_client_tools_mixed_wave.py`). MockLLM parallel: `{"type": "tool_calls", "calls": [...]}` — ключ `calls`, не `tool_calls`. Builtin tool в inline-конфиге — объектная форма `{"tool_id": "local_read"}` без code (строки запрещены). Tool authz gate требует test_context с active company system + `user_id="test_user"` в workflow_state.
-
-### Инсайты сессии 2026-11-28 (живой roundtrip + UI-подсветка)
-
-1. **Result-артефакт затирал подпись local-чипа**: `tool_result:<id>` артефакт не несёт `args` —
-   пересчёт label на каждом артефакте терял путь. Канон: подпись с ключевым аргументом собирается
-   на call-артефакте и наследуется result-артефактом (регрессия — `flow-ui-local-activity.spec.ts`).
-2. **Живой roundtrip-сценарий** (`test_desktop_companion_live_local_tool_roundtrip`): MockLLM очередь
-   `[tool_call local_read, text]` через `setup_mock_responses_redis(scope)` → реальный durable runtime →
-   парковка → `wire_real_local_execution` (Python-исполнение 12 tools в temp-workspace через
-   `page.expose_function`) → resume → финальный ответ и чип `read · documents/отчёт.txt` в ленте.
-   Единственный мок — MockLLM по канону; транспорт/парковка/IPC/файлы настоящие.
-3. **Mock-мост обязан повторять wire-формы Rust**: `get_workspace`/`pick_workspace_folder` возвращают
-   объект `WorkspaceInfo{path,os_platform,default_shell,git_branch,has_agents_md}`, не строку —
-   строковый мок молча ломал `_workspacePath` и variables.
-4. **Паспорт папки в сессию**: companion передаёт `getExtraMetadataVariables` =
-   `{workspace_folder, os_platform, default_shell, git_branch, workspace_has_agents_md}` —
-   prompt workspace_agent интерполирует их; без этого агент не знает ОС/shell пользователя.
-5. **Workspace Agent bundle = все 12 local tools** (регрессия `TestWorkspaceAgentBundle`);
-   prompt перечисляет confirmation-политику каждого и сквозные сценарии upload/download/RAG/worktracker.
-6. **Архитектурный пробел browser→companion routing** (сессия в веб-платформе, исполнение на ноутбуке):
-   дизайн зафиксирован в `~/.devin/plans/plan-94e3d1c8fd8ad31a.md` — discovery endpoint pending-задач,
-   claim компаньоном, тот же user/company, первый claim wins. Resume транспортно-независим уже сегодня.
+- `scripts/gates/desktop/manifests.py` (`make lint`) — версия, зависимости, тулчейн, имя сайдкара, один `Cargo.lock`.
+- `scripts/build/wire_types.py --client --check` (`make lint`) — контракт клиента совпадает с моделями платформы.
+- `scripts/gates/desktop/ipc_contract.py` (`make lint`) — команды и события Rust, мост и мок e2e.
+- `scripts/gates/desktop/server_local_tools.py` (`make lint`) — `local_*` только паркуют волну.
+- `scripts/gates/desktop/ci_workflow.py` (`make lint`) — SHA-пины, тулчейн из файлов, фильтр путей.
+- `scripts/gates/frontend/prod_host_canon.py` (`make lint`) — нет литерала домена в клиенте.
+- `tests/ui/desktop/` — окно против `linnex-core`; `make desktop-test` — `cargo test --workspace` в `desktop/`.

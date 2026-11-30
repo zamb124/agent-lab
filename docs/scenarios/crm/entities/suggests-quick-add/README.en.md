@@ -18,10 +18,16 @@ Before applying, the platform shows exactly what will happen: the note draft unf
 
 ![Apply confirmation](suggests-quick-add--02-suggest-resolve-confirm.png)
 
-## Step 3. Draft records in the card index
+## Step 3. Review the suggestion before applying
 
-The draft is applied: the record Пётр Сидоров bf366e appeared in the card index as a first-class object — you can open it, link it and track tasks against it.
+Review which record the platform will create from the note. This prevents an incorrect draft from entering the card index.
 
-**Summary.** AI suggestions turn notes into a live card index with a single confirmation.
+![Review the suggestion before applying](suggests-quick-add--03-suggest-applied-entity.png)
+
+## Step 4. Draft records in the card index
+
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Draft records in the card index](suggests-quick-add--03-suggest-applied-entity.png)

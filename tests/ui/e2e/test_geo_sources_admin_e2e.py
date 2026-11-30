@@ -48,13 +48,19 @@ async def _open_map_lab(page: Page) -> None:
     timeout_seconds=90,
     title="Geo: хаб источников и регионов",
     description=(
-        "Администратор видит статус конвейера, курсоры и очередь "
-        "обогащения, запускает импорт источника и правит список регионов."
+        "**Для чего:** проверить источники геоданных и настроить регион импорта.\n\n"
+        "**Какие проблемы решает:** администратор видит состояние конвейера, "
+        "может запустить источник и поддерживать актуальный список регионов.\n\n"
+        "**Результат:** источник запущен, а тестовый регион создан, изменён и "
+        "удалён из списка."
     ),
     title_en="Geo: sources and regions hub",
     description_en=(
-        "The administrator sees pipeline status, cursors and the "
-        "enrichment queue, runs a specific source and edits regions."
+        "**Purpose:** inspect geodata sources and configure an import region.\n\n"
+        "**Problems solved:** an administrator can see pipeline health, run a "
+        "source, and keep the region list current.\n\n"
+        "**Result:** the source is started and a test region is created, edited, "
+        "and removed from the list."
     ),
 )
 @pytest.mark.asyncio
@@ -65,7 +71,7 @@ async def test_sources_hub_and_region_crud(
     ui_page_system: Page,
 ) -> None:
     page = ui_page_system
-    await page.add_init_script(
+    _ = await page.add_init_script(
         "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
     )
     await _open_sources(page)
@@ -73,10 +79,20 @@ async def test_sources_hub_and_region_crud(
     await expect(cards).to_have_count(6, timeout=20_000)
     await scenario.step(
         "Хаб источников: конвейер, источники, курсоры, обогащение, "
-        "статистика и регионы",
+        + "статистика и регионы",
         page,
+        screenshot_name="sources-hub",
         label_en="Sources hub: pipeline, sources, cursors, enrichment, "
-        "stats and regions",
+        + "stats and regions",
+        details=(
+            "Откройте раздел «Покрытие». Шесть карточек показывают конвейер, "
+            "источники, курсоры, обогащение, статистику и регионы."
+        ),
+        details_en=(
+            "Open «Coverage». Six cards show the pipeline, sources, cursors, "
+            "enrichment, statistics, and regions."
+        ),
+        focus=None,
     )
 
     # Запуск импорта конкретного источника — кнопка у «osm» ставит тик.
@@ -98,7 +114,17 @@ async def test_sources_hub_and_region_crud(
     await scenario.step(
         "Редактор региона: имя, тип, bbox, экстракты",
         page,
+        screenshot_name="region-editor",
         label_en="Region editor: name, kind, bbox, extracts",
+        details=(
+            "В карточке регионов нажмите добавление. В редакторе задаются имя, "
+            "тип и границы области, которую должен охватывать импорт."
+        ),
+        details_en=(
+            "Click add in the regions card. The editor defines the name, type, "
+            "and bounds of the area covered by the import."
+        ),
+        focus=modal,
     )
 
     fields = modal.locator("platform-field")
@@ -115,7 +141,17 @@ async def test_sources_hub_and_region_crud(
     await scenario.step(
         "Регион создан и виден в таблице регионов",
         page,
+        screenshot_name="region-created",
         label_en="Region created and listed",
+        details=(
+            "Заполните обязательные поля и сохраните регион. Новая строка "
+            "«e2e-region» появляется в таблице и доступна для редактирования."
+        ),
+        details_en=(
+            "Fill the required fields and save the region. The «e2e-region» row "
+            "appears in the table and is available for editing."
+        ),
+        focus=row.first,
     )
 
     # Edit: меняем title через модалку.
@@ -141,7 +177,23 @@ async def test_sources_hub_and_region_crud(
     await scenario.step(
         "Регион отредактирован и удалён — список актуален",
         page,
+        screenshot_name="region-list-updated",
         label_en="Region edited and removed — list is up to date",
+        details=(
+            "**Демонстрация результата.** Измените название региона, сохраните "
+            "его, затем удалите через подтверждение. Строка исчезает из таблицы, "
+            "поэтому список снова содержит только актуальные регионы.\n\n"
+            "**Итог.** Теперь вы умеете контролировать источники и полностью "
+            "управлять регионами импорта."
+        ),
+        details_en=(
+            "**Result demonstration.** Change the region title, save it, then "
+            "delete it through the confirmation dialog. Its row disappears, so "
+            "the list contains only current regions again.\n\n"
+            "**Summary.** You can now monitor sources and fully manage import "
+            "regions."
+        ),
+        focus=page.locator("geo-sources-page .card").nth(5),
     )
 
 
@@ -151,16 +203,20 @@ async def test_sources_hub_and_region_crud(
 async def test_map_feature_admin_close_road(ui_page_system: Page) -> None:
     """Карточка дороги на map-lab → «Закрыть дорогу» → модалка → override."""
     page = ui_page_system
-    await page.add_init_script(
+    _ = await page.add_init_script(
         "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
     )
     await _open_map_lab(page)
     main_map = page.locator("platform-map.main-map")
     await expect(main_map).to_be_visible(timeout=20_000)
     # К дороге micro.osm: ждём фичи слоя roads и кликаем по ней.
-    _ = await main_map.evaluate(
-        "(el) => { el.getMap().jumpTo({ center: [37.6173, 55.7503], zoom: 17 }); return true; }"
+    map_centered = cast(
+        bool,
+        await main_map.evaluate(
+            "(el) => { el.getMap().jumpTo({ center: [37.6173, 55.7503], zoom: 17 }); return true; }"
+        ),
     )
+    assert map_centered
     deadline = time.monotonic() + 20.0
     count = 0
     while time.monotonic() < deadline:

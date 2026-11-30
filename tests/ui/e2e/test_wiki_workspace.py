@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, expect
 
+from apps.frontend.di import FrontendDi
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_activate_namespace_for_next_load,
 )
@@ -17,6 +18,7 @@ from tests.ui.e2e.wiki_e2e_helpers import (
     wiki_e2e_tree_row,
 )
 from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -26,8 +28,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="create-and-edit-page",
     title="Wiki: создание и правка страницы",
     title_en="Wiki: create and edit a page",
-    description="Создание страницы из сайдбара, ввод заголовка и текста, автосохранение.",
-    description_en="Creating a page from the sidebar, typing a title and body, autosave.",
+    description=(
+        "**Для чего:** создать рабочую страницу базы знаний и заполнить её "
+        "заголовком и текстом.\n\n"
+        "**Какие проблемы решает:** вы увидите, где добавить страницу и как "
+        "убедиться, что автосохранение действительно сохранило материал.\n\n"
+        "**Результат:** страница остаётся заполненной после перезагрузки."
+    ),
+    description_en=(
+        "**Purpose:** create a working knowledge-base page and fill in its "
+        "title and body.\n\n"
+        "**Problems solved:** you will see where to add a page and how to "
+        "confirm that autosave preserved the material.\n\n"
+        "**Result:** the page remains filled after a reload."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -36,7 +50,8 @@ async def test_wiki_create_and_edit_page(
     scenario: ScenarioRecorder,
     wiki_ui: AppUI,
     ui_page_system: Page,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     _ = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="edit", di=frontend_di)
@@ -45,6 +60,15 @@ async def test_wiki_create_and_edit_page(
         page,
         label_en="Knowledge base opened",
         screenshot_name="kb-opened",
+        details=(
+            "Откройте Wiki и посмотрите на дерево страниц слева. Здесь создают "
+            "и выбирают материалы базы знаний."
+        ),
+        details_en=(
+            "Open Wiki and review the page tree on the left. This is where "
+            "knowledge-base materials are created and selected."
+        ),
+        focus=None,
     )
 
     await page.locator("wiki-sidebar [data-wiki-create-page]").click()
@@ -55,6 +79,15 @@ async def test_wiki_create_and_edit_page(
         page,
         label_en="Empty page created",
         screenshot_name="empty-page-created",
+        details=(
+            "Нажмите кнопку создания страницы над деревом. В центре откроется "
+            "пустой редактор с полем заголовка."
+        ),
+        details_en=(
+            "Click the create-page button above the tree. An empty editor with "
+            "a title field opens in the centre."
+        ),
+        focus=title_input,
     )
 
     title = f"Регламент {unique_id}"
@@ -71,6 +104,15 @@ async def test_wiki_create_and_edit_page(
         page,
         label_en="Title and text saved",
         screenshot_name="title-text-saved",
+        details=(
+            "Введите название и первый абзац. Индикатор сохранения подтвердит, "
+            "что текст записан и страницу можно безопасно закрыть."
+        ),
+        details_en=(
+            "Enter the title and first paragraph. The save indicator confirms "
+            "that the text is stored and the page can be safely closed."
+        ),
+        focus=editor,
     )
 
     _ = await page.reload(wait_until="domcontentloaded")
@@ -83,6 +125,18 @@ async def test_wiki_create_and_edit_page(
         page,
         label_en="Content persisted after reload",
         screenshot_name="content-after-reload",
+        details=(
+            "**Демонстрация результата.** Перезагрузите страницу: сохранённые "
+            "заголовок и абзац снова видны в редакторе.\n\n"
+            "**Итог.** Теперь вы умеете создать страницу и проверить работу "
+            "автосохранения."
+        ),
+        details_en=(
+            "**Result demonstration.** Reload the page: the saved title and "
+            "paragraph are still visible in the editor.\n\n"
+            "**Summary.** You can now create a page and verify autosave."
+        ),
+        focus=None,
     )
 
 
@@ -93,12 +147,16 @@ async def test_wiki_create_and_edit_page(
     title="Wiki: перемещение страницы в другой раздел",
     title_en="Wiki: move a page to another section",
     description=(
-        "Через меню страницы в дереве её можно перенести в другой раздел "
-        "или в корень пространства."
+        "**Для чего:** перенести страницу в подходящий раздел базы знаний.\n\n"
+        "**Какие проблемы решает:** структура меняется, и материал нужно "
+        "переместить без копирования текста и потери вложенности.\n\n"
+        "**Результат:** страница отображается внутри нового раздела."
     ),
     description_en=(
-        "The page tree menu lets you move a page into another section or "
-        "to the space root."
+        "**Purpose:** move a page into the appropriate knowledge-base section.\n\n"
+        "**Problems solved:** when the structure changes, the material must move "
+        "without copying text or losing its hierarchy.\n\n"
+        "**Result:** the page appears inside the new section."
     ),
 )
 @pytest.mark.asyncio
@@ -109,7 +167,8 @@ async def test_wiki_move_page_to_other_parent(
     wiki_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="move", di=frontend_di)
@@ -125,6 +184,22 @@ async def test_wiki_move_page_to_other_parent(
     )
 
     _ = await page.reload(wait_until="domcontentloaded")
+    await expect(page.locator("wiki-sidebar")).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Откройте дерево разделов",
+        page,
+        label_en="Open the section tree",
+        screenshot_name="sections-tree-opened",
+        details=(
+            "Откройте Wiki и найдите дерево страниц слева. В нём видны "
+            "разделы, между которыми можно переносить материалы."
+        ),
+        details_en=(
+            "Open Wiki and find the page tree on the left. It shows the "
+            "sections between which materials can be moved."
+        ),
+        focus=None,
+    )
     parent_row = wiki_e2e_tree_row(page, parent_id)
     await expect(parent_row).to_be_visible(timeout=30_000)
     await parent_row.locator(f'[data-twisty="{parent_id}"]').click()
@@ -143,6 +218,7 @@ async def test_wiki_move_page_to_other_parent(
             "In the left tree the page is nested under Section A. To move it, "
             "right-click the page row and choose Move."
         ),
+        focus=child_row,
     )
 
     await child_row.click(button="right")
@@ -165,6 +241,7 @@ async def test_wiki_move_page_to_other_parent(
             "In the Move page dialog pick the space and the new parent page — "
             "or To root to put the page at the top level."
         ),
+        focus=modal,
     )
 
     parent_field = modal.locator("platform-field").nth(1)
@@ -191,6 +268,7 @@ async def test_wiki_move_page_to_other_parent(
             "**Summary.** Knowledge base sections can be restructured without "
             "copy-paste."
         ),
+        focus=None,
     )
 
 
@@ -210,8 +288,18 @@ async def other_row_locator_expand(page: Page, other_id: str, child_id: str) -> 
     doc_slug="navigate-tree",
     title="Wiki: навигация по дереву страниц",
     title_en="Wiki: navigating the page tree",
-    description="Раскрытие раздела в дереве и переход к вложенной странице.",
-    description_en="Expanding a section in the tree and opening a nested page.",
+    description=(
+        "**Для чего:** открыть вложенную страницу через дерево Wiki.\n\n"
+        "**Какие проблемы решает:** в большой базе знаний материалы скрыты "
+        "в разделах, и нужно быстро понять их иерархию.\n\n"
+        "**Результат:** выбранная вложенная страница открыта в редакторе."
+    ),
+    description_en=(
+        "**Purpose:** open a nested page through the Wiki tree.\n\n"
+        "**Problems solved:** in a large knowledge base, materials sit inside "
+        "sections and their hierarchy must be easy to follow.\n\n"
+        "**Result:** the selected nested page is open in the editor."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -221,7 +309,8 @@ async def test_wiki_navigate_tree(
     wiki_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="tree", di=frontend_di)
@@ -241,6 +330,22 @@ async def test_wiki_navigate_tree(
     )
 
     _ = await page.reload(wait_until="domcontentloaded")
+    await expect(page.locator("wiki-sidebar")).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Откройте дерево базы знаний",
+        page,
+        label_en="Open the knowledge-base tree",
+        screenshot_name="knowledge-tree-opened",
+        details=(
+            "Откройте Wiki и посмотрите на дерево слева. Свернутые разделы "
+            "показывают, где находятся вложенные материалы."
+        ),
+        details_en=(
+            "Open Wiki and review the tree on the left. Collapsed sections "
+            "show where nested materials are stored."
+        ),
+        focus=None,
+    )
     parent_row = wiki_e2e_tree_row(page, parent_id)
     await expect(parent_row).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -248,6 +353,15 @@ async def test_wiki_navigate_tree(
         page,
         label_en="Section appeared in the tree",
         screenshot_name="tree-section-visible",
+        details=(
+            "Найдите нужный раздел по названию. Стрелка рядом с ним показывает, "
+            "что внутри есть вложенные страницы."
+        ),
+        details_en=(
+            "Find the required section by name. Its arrow shows that nested "
+            "pages are available inside."
+        ),
+        focus=parent_row,
     )
 
     await parent_row.locator(f'[data-twisty="{parent_id}"]').click()
@@ -258,6 +372,15 @@ async def test_wiki_navigate_tree(
         page,
         label_en="Section expanded, nested page visible",
         screenshot_name="nested-page-visible",
+        details=(
+            "Нажмите стрелку у раздела. Под ним появится строка вложенной "
+            "страницы, которую можно открыть."
+        ),
+        details_en=(
+            "Click the section arrow. The nested page row appears below it "
+            "and is ready to open."
+        ),
+        focus=child_row,
     )
 
     await child_row.click()
@@ -269,6 +392,19 @@ async def test_wiki_navigate_tree(
         page,
         label_en="Nested page opened",
         screenshot_name="nested-page-opened",
+        details=(
+            "**Демонстрация результата.** Нажмите вложенную страницу: её "
+            "название появится в редакторе.\n\n"
+            "**Итог.** Теперь вы умеете раскрывать разделы и переходить к "
+            "вложенным материалам."
+        ),
+        details_en=(
+            "**Result demonstration.** Click the nested page: its title appears "
+            "in the editor.\n\n"
+            "**Summary.** You can now expand sections and navigate to nested "
+            "materials."
+        ),
+        focus=None,
     )
 
 
@@ -278,8 +414,18 @@ async def test_wiki_navigate_tree(
     doc_slug="search-pages",
     title="Wiki: поиск по базе знаний",
     title_en="Wiki: searching the knowledge base",
-    description="Поиск страницы по тексту и переход к результату.",
-    description_en="Finding a page by text and opening the result.",
+    description=(
+        "**Для чего:** найти страницу по фрагменту её текста.\n\n"
+        "**Какие проблемы решает:** когда название забыто, поиск помогает "
+        "найти материал по словам из его содержимого.\n\n"
+        "**Результат:** найденная страница открыта из списка результатов."
+    ),
+    description_en=(
+        "**Purpose:** find a page by a fragment of its text.\n\n"
+        "**Problems solved:** when the title is forgotten, search locates the "
+        "material using words from its content.\n\n"
+        "**Result:** the found page is opened from the results list."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -289,7 +435,8 @@ async def test_wiki_search_pages(
     wiki_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="search", di=frontend_di)
@@ -307,13 +454,53 @@ async def test_wiki_search_pages(
     search_input = page.locator("wiki-search-page [data-wiki-search-input]")
     await expect(search_input).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Откройте поиск базы знаний",
+        page,
+        screenshot_name="search-modes-opened",
+        label_en="Open knowledge-base search",
+        details=(
+            "Откройте поиск Wiki. Здесь можно сравнить обычный поиск по словам "
+            "с режимом «Смысл» для запроса другими формулировками."
+        ),
+        details_en=(
+            "Open Wiki search. Here you can compare exact-word search with "
+            "Meaning mode for differently worded queries."
+        ),
+        focus=None,
+    )
+    await scenario.step(
         "Открыт поиск",
         page,
         label_en="Search opened",
         screenshot_name="search-opened",
+        details=(
+            "Откройте раздел поиска Wiki. В центре появится строка, куда можно "
+            "ввести запомнившийся фрагмент текста."
+        ),
+        details_en=(
+            "Open Wiki search. A central field appears where you can enter a "
+            "remembered fragment of text."
+        ),
+        focus=None,
     )
 
     await search_input.fill(marker)
+    await expect(search_input).to_have_value(marker)
+    await scenario.step(
+        "Введите фрагмент текста",
+        page,
+        label_en="Enter a text fragment",
+        screenshot_name="search-query-entered",
+        details=(
+            "Введите редкое слово или фразу из нужного материала. Такой запрос "
+            "сокращает список до подходящих страниц."
+        ),
+        details_en=(
+            "Enter a distinctive word or phrase from the material. This query "
+            "narrows the list to matching pages."
+        ),
+        focus=search_input,
+    )
     hit = page.locator(f'wiki-search-page [data-wiki-hit="{page_id}"]')
     await expect(hit).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -321,6 +508,15 @@ async def test_wiki_search_pages(
         page,
         label_en="Page found by text",
         screenshot_name="page-found-by-text",
+        details=(
+            "Проверьте результат с нужным названием. Совпадение означает, что "
+            "поиск нашёл введённый фрагмент в содержимом страницы."
+        ),
+        details_en=(
+            "Check the result with the expected title. The match means search "
+            "found the entered fragment in the page content."
+        ),
+        focus=hit,
     )
 
     await hit.click()
@@ -332,6 +528,19 @@ async def test_wiki_search_pages(
         page,
         label_en="Search result opened",
         screenshot_name="search-result-opened",
+        details=(
+            "**Демонстрация результата.** Нажмите результат: найденная страница "
+            "откроется с правильным заголовком.\n\n"
+            "**Итог.** Теперь вы умеете находить материал по тексту и сразу "
+            "переходить к нему."
+        ),
+        details_en=(
+            "**Result demonstration.** Click the result: the found page opens "
+            "with the expected title.\n\n"
+            "**Summary.** You can now find material by its text and open it "
+            "directly."
+        ),
+        focus=None,
     )
 
 
@@ -341,8 +550,20 @@ async def test_wiki_search_pages(
     doc_slug="public-link",
     title="Wiki: публичная ссылка на раздел",
     title_en="Wiki: public link to a section",
-    description="Включение публичной ссылки и чтение раздела с подстраницами без входа в систему.",
-    description_en="Enabling a public link and reading a section with subpages without signing in.",
+    description=(
+        "**Для чего:** поделиться разделом Wiki с человеком без аккаунта.\n\n"
+        "**Какие проблемы решает:** внешний участник получает один адрес и "
+        "читает раздел вместе с подстраницами без входа в систему.\n\n"
+        "**Результат:** публичная страница и её вложенный материал доступны "
+        "по одной ссылке."
+    ),
+    description_en=(
+        "**Purpose:** share a Wiki section with someone who has no account.\n\n"
+        "**Problems solved:** an external participant receives one address and "
+        "reads the section and its subpages without signing in.\n\n"
+        "**Result:** the public page and its nested material are available "
+        "through one link."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -353,7 +574,8 @@ async def test_wiki_public_link(
     ui_page_system: Page,
     ui_page_anonymous: Page,
     auth_token_system: str,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="public", di=frontend_di)
@@ -385,6 +607,15 @@ async def test_wiki_public_link(
         page,
         label_en="Access modal opened",
         screenshot_name="access-modal-opened",
+        details=(
+            "Откройте меню страницы и выберите «Доступ». В этом окне "
+            "настраивается ссылка для внешних читателей."
+        ),
+        details_en=(
+            "Open the page menu and choose Access. This dialog configures the "
+            "link for external readers."
+        ),
+        focus=access_modal,
     )
 
     await access_modal.locator("[data-wiki-public-link]").click()
@@ -395,6 +626,15 @@ async def test_wiki_public_link(
         page,
         label_en="Public link enabled",
         screenshot_name="public-link-enabled",
+        details=(
+            "Включите публичную ссылку. После включения появятся готовый адрес "
+            "и кнопка копирования для отправки гостю."
+        ),
+        details_en=(
+            "Enable the public link. The ready address and copy button appear "
+            "so you can send it to a guest."
+        ),
+        focus=access_modal.locator("[data-wiki-copy-link]"),
     )
 
     await wiki_e2e_set_locale_ru(ui_page_anonymous)
@@ -405,6 +645,16 @@ async def test_wiki_public_link(
         "Раздел открыт без входа в систему",
         ui_page_anonymous,
         label_en="Section opened without signing in",
+        screenshot_name="public-section-opened",
+        details=(
+            "Откройте ссылку в окне без авторизации. Текст раздела должен быть "
+            "виден сразу, без формы входа."
+        ),
+        details_en=(
+            "Open the link in a signed-out window. The section text must be "
+            "visible immediately, without a sign-in form."
+        ),
+        focus=None,
     )
 
     await site.locator("platform-tree").get_by_text(child_title).click()
@@ -416,6 +666,20 @@ async def test_wiki_public_link(
         "Подстраница открыта по той же ссылке",
         ui_page_anonymous,
         label_en="Subpage opened via the same link",
+        screenshot_name="public-subpage-opened",
+        details=(
+            "**Демонстрация результата.** Выберите подстраницу в публичном "
+            "дереве: её текст и путь раздела видны без входа.\n\n"
+            "**Итог.** Теперь вы умеете открыть гостевой доступ ко всему разделу "
+            "Wiki одной ссылкой."
+        ),
+        details_en=(
+            "**Result demonstration.** Select a subpage in the public tree: "
+            "its text and section path are visible without signing in.\n\n"
+            "**Summary.** You can now grant guest access to an entire Wiki "
+            "section with one link."
+        ),
+        focus=None,
     )
 
 
@@ -452,7 +716,8 @@ async def test_wiki_semantic_vs_text_search(
     wiki_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
-    unique_id: str, frontend_di,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(
@@ -474,6 +739,21 @@ async def test_wiki_semantic_vs_text_search(
     _ = await page.goto(f"{wiki_ui.origin}/wiki/search")
     search_input = page.locator("wiki-search-page [data-wiki-search-input]")
     await expect(search_input).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Откройте режимы поиска",
+        page,
+        screenshot_name="semantic-search-opened",
+        label_en="Open search modes",
+        details=(
+            "Откройте поиск Wiki. Переключатель над результатами позволяет "
+            "сравнить точное совпадение слов с поиском по смыслу."
+        ),
+        details_en=(
+            "Open Wiki search. The switch above the results lets you compare "
+            "exact-word matching with meaning-based search."
+        ),
+        focus=None,
+    )
 
     # Запрос другими словами: «Страницы» (точный текст) ничего не находят.
     await search_input.fill("как уйти в отпуск")
@@ -494,6 +774,7 @@ async def test_wiki_semantic_vs_text_search(
             "mode looks for exact matches and honestly reports "
             "«Nothing found». That doesn't mean the page is missing."
         ),
+        focus=search_input,
     )
 
     await page.locator("wiki-search-page platform-segmented-control") \
@@ -515,6 +796,7 @@ async def test_wiki_semantic_vs_text_search(
             "leave» is about «annual rest» and shows the right page. "
             "This runs the real semantic index of the knowledge base."
         ),
+        focus=hit,
     )
 
     await hit.click()
@@ -527,17 +809,18 @@ async def test_wiki_semantic_vs_text_search(
         screenshot_name="semantic-page-opened",
         label_en="The page opened",
         details=(
-            "Клик по результату открывает страницу — дальше читаете "
-            "и правите как обычно.\n\n"
+            "**Демонстрация результата.** Клик по смысловому результату "
+            "открывает нужную страницу с заголовком «Ежегодный отдых».\n\n"
             "**Итог.** Не помните точные слова — ищите по смыслу: "
             "база знаний найдёт нужное."
         ),
         details_en=(
-            "Clicking the result opens the page — read and edit as "
-            "usual.\n\n"
+            "**Result demonstration.** Clicking the semantic result opens the "
+            "correct Annual leave page.\n\n"
             "**Summary.** Don't remember exact words — search by "
             "meaning: the knowledge base will find what you need."
         ),
+        focus=None,
     )
 
 
@@ -576,9 +859,9 @@ async def test_wiki_access_roles(
     ui_page_system: Page,
     ui_page_system_member: Page,
     auth_token_system: str,
-    auth_token_system_user2: str,
-    ui_user_system_member,
-    unique_id: str, frontend_di,
+    ui_user_system_member: UiTestUser,
+    unique_id: str,
+    frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(
@@ -597,6 +880,21 @@ async def test_wiki_access_roles(
     await page.locator('platform-menu [data-menu-item="access"]').click()
     access_modal = page.locator("wiki-page-access-modal")
     await expect(access_modal).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте настройки доступа",
+        page,
+        label_en="Open access settings",
+        screenshot_name="access-settings-opened",
+        details=(
+            "В меню страницы выберите «Доступ». Здесь задают видимость "
+            "документа и роли конкретных участников."
+        ),
+        details_en=(
+            "Choose Access from the page menu. This dialog controls document "
+            "visibility and roles for individual members."
+        ),
+        focus=None,
+    )
 
     await access_modal.locator("[data-wiki-visibility]").click()
     await expect(
@@ -616,13 +914,17 @@ async def test_wiki_access_roles(
             "no longer visible to the whole company — only to the owner "
             "and people on the list."
         ),
+        focus=access_modal.locator("[data-wiki-member-add]"),
     )
 
+    member_user_id = ui_user_system_member.user_id
+    if member_user_id is None:
+        raise AssertionError("У тестового участника должен быть user_id")
     member_field = access_modal.locator("platform-field").nth(0)
-    await ui_set_platform_field(member_field, ui_user_system_member.user_id)
+    await ui_set_platform_field(member_field, member_user_id)
     await access_modal.locator("[data-wiki-member-add]").click()
     member_row = access_modal.locator(
-        f'[data-wiki-member="{ui_user_system_member.user_id}"]'
+        f'[data-wiki-member="{member_user_id}"]'
     )
     await expect(member_row).to_be_visible(timeout=15_000)
     await expect(member_row).to_contain_text("Чтение", timeout=15_000)
@@ -641,6 +943,7 @@ async def test_wiki_access_roles(
             "read only, «Editor» — can edit. The colleague appears in "
             "the list with their role."
         ),
+        focus=member_row,
     )
 
     member = ui_page_system_member
@@ -656,15 +959,16 @@ async def test_wiki_access_roles(
         label_en="Viewer opened the page",
         screenshot_name="viewer-opens-page",
         details=(
-            "Участник открывает ту же страницу в своей базе знаний и "
-            "читает документ — остальная компания его не видит.\n\n"
+            "**Демонстрация результата.** Участник открывает ту же страницу "
+            "в своей базе знаний и читает закрытый документ.\n\n"
             "**Итог.** Ограниченная страница доступна только выбранным "
             "людям с нужной ролью."
         ),
         details_en=(
-            "The member opens the same page in their knowledge base and "
-            "reads the document — the rest of the company cannot see it.\n\n"
+            "**Result demonstration.** The selected member opens the same page "
+            "and reads the restricted document in their knowledge base.\n\n"
             "**Summary.** A restricted page is only available to selected "
             "people with the right role."
         ),
+        focus=None,
     )

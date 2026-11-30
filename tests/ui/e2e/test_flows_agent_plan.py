@@ -64,9 +64,7 @@ async def _create_agent_wizard_steps(
     if await fields.count() > 1:
         await flows_set_platform_field(fields.nth(1), GREEN_GARDEN_AGENT_NAME)
     if await fields.count() > 2:
-        await flows_set_platform_field(
-            fields.nth(2), "Помощник интернет-магазина садовых товаров"
-        )
+        await flows_set_platform_field(fields.nth(2), "Помощник интернет-магазина садовых товаров")
     await scenario.step(
         "Создайте агента из шаблона",
         page,
@@ -82,11 +80,10 @@ async def _create_agent_wizard_steps(
             "name it Green Garden Assistant. You get an answer node ready for a "
             "step checklist setup."
         ),
+        focus=None,
     )
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role(
-        "group", name=re.compile(r"Agent editor sections", re.I)
-    )
+    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
     canvas = page.locator("flows-flow-canvas").first
     try:
         await expect(studio_sections.first).to_be_visible(timeout=15_000)
@@ -138,9 +135,7 @@ async def test_flows_agent_plan_via_skill(
     flow_id = flows_doc_flow_id("plan_skill", unique_id)
     await flows_e2e_ensure_platform_skills_seed(flows_ui.origin, auth_token_system)
 
-    await _create_agent_wizard_steps(
-        scenario, page, flows_ui, flow_id=flow_id
-    )
+    await _create_agent_wizard_steps(scenario, page, flows_ui, flow_id=flow_id)
 
     await flows_e2e_open_studio_skills_tools(page)
     await scenario.step(
@@ -156,12 +151,15 @@ async def test_flows_agent_plan_via_skill(
             "In agent Studio open Skills and tools and choose Tools mode. Only here "
             "can you attach the planning Skill."
         ),
+        focus=None,
     )
 
     await flows_e2e_attach_skill_to_llm_node(page, _PLANNING_SKILL_ID)
-    skill_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(re.escape(_PLANNING_SKILL_ID), re.I)
-    ).first
+    skill_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(re.escape(_PLANNING_SKILL_ID), re.I))
+        .first
+    )
     await expect(skill_chip).to_be_visible(timeout=30_000)
     await scenario.step(
         "Добавьте Skill планирования",
@@ -177,6 +175,7 @@ async def test_flows_agent_plan_via_skill(
             "Click Add skill, find agent-planning, and confirm. A Skill chip appears "
             "on the node — with it the agent gets tools to write and read the step plan."
         ),
+        focus=skill_chip,
     )
 
     await flows_publish_editor(page)
@@ -196,6 +195,7 @@ async def test_flows_agent_plan_via_skill(
             "Publish the changes and open the Green Garden Assistant chat. Next the "
             "customer sends a multi-step request — the agent shows the plan in the feed."
         ),
+        focus=chat,
     )
 
     await flows_seed_mock_llm(
@@ -228,6 +228,7 @@ async def test_flows_agent_plan_via_skill(
             "confirm contents). A plan block with steps appears in the feed — that is "
             "the agent's visible progress."
         ),
+        focus=None,
     )
 
     reply = chat.get_by_text(re.compile(r"Заказ найден|доставка завтра", re.I)).first
@@ -251,6 +252,7 @@ async def test_flows_agent_plan_via_skill(
             "**Summary.** You can attach the planning Skill and follow multi-step "
             "progress in chat."
         ),
+        focus=None,
     )
 
 
@@ -294,9 +296,7 @@ async def test_flows_agent_plan_via_tools(
     page = ui_page_system
     flow_id = flows_doc_flow_id("plan_tools", unique_id)
 
-    await _create_agent_wizard_steps(
-        scenario, page, flows_ui, flow_id=flow_id
-    )
+    await _create_agent_wizard_steps(scenario, page, flows_ui, flow_id=flow_id)
 
     await flows_e2e_open_studio_skills_tools(page)
     await scenario.step(
@@ -312,17 +312,22 @@ async def test_flows_agent_plan_via_tools(
             "In Studio open Skills and tools and choose Tools. Here you add library "
             "tools without a Skill."
         ),
+        focus=None,
     )
 
     await flows_llm_add_named_tool_from_library(page, "agent_plan_write")
-    write_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(r"agent_plan_write", re.I)
-    ).first
+    write_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(r"agent_plan_write", re.I))
+        .first
+    )
     await expect(write_chip).to_be_visible(timeout=30_000)
     await flows_llm_add_named_tool_from_library(page, "agent_plan_get")
-    get_chip = page.locator("flows-llm-node-editor .chip").filter(
-        has_text=re.compile(r"agent_plan_get", re.I)
-    ).first
+    get_chip = (
+        page.locator("flows-llm-node-editor .chip")
+        .filter(has_text=re.compile(r"agent_plan_get", re.I))
+        .first
+    )
     await expect(get_chip).to_be_visible(timeout=30_000)
     await expect(write_chip).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -340,6 +345,7 @@ async def test_flows_agent_plan_via_tools(
             "The first writes the full step checklist; the second reads the current "
             "plan. Both appear as chips on the node."
         ),
+        focus=write_chip,
     )
 
     await flows_publish_editor(page)
@@ -359,6 +365,7 @@ async def test_flows_agent_plan_via_tools(
             "Publish the settings and open the assistant chat. Next the same multi-step "
             "customer request — the plan appears without a Skill."
         ),
+        focus=chat,
     )
 
     await flows_seed_mock_llm(
@@ -389,6 +396,7 @@ async def test_flows_agent_plan_via_tools(
             "Send a request with several actions. The agent calls the plan tools, and "
             "a step checklist appears in the feed."
         ),
+        focus=None,
     )
 
     reply = chat.get_by_text(re.compile(r"Заказ найден|доставка завтра", re.I)).first
@@ -410,4 +418,5 @@ async def test_flows_agent_plan_via_tools(
             "**Summary.** You can enable a step plan via library tools and follow "
             "progress in chat."
         ),
+        focus=None,
     )

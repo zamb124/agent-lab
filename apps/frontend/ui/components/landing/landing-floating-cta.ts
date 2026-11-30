@@ -5,7 +5,9 @@ import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { cookieConsentDecisionIsCurrent } from '../../_helpers/cookie-consent-analytics.js';
 
 const SHOW_AFTER_MS = 30_000;
 const SHOW_AFTER_SCROLL_Y = 480;
@@ -102,10 +104,12 @@ export class LandingFloatingCta extends PlatformElement {
         this._telegramUrl = '';
         this._timerElapsed = false;
         this._bundleOp = this.useOp('frontend/public_site_bundle');
+        this._consentSel = this.select((s) => s.frontendCookieConsent);
         this._timerId = null;
         this._onScroll = this._onScroll.bind(this);
     }
     private _bundleOp: OpController;
+    private _consentSel: SelectController<any>;
     private _timerId: number | null = null;
 
 
@@ -151,6 +155,29 @@ export class LandingFloatingCta extends PlatformElement {
         if (this._dismissed) return;
         if (this._telegramUrl === '') return;
         if (typeof window === 'undefined') return;
+        const bundle = this._bundleOp.lastResult;
+        if (!isPlainRecord(bundle)) {
+            throw new Error('landing-floating-cta: public site bundle required');
+        }
+        const version = bundle.cookie_consent_text_version;
+        const analyticsConfigured = bundle.analytics_configured;
+        if (typeof version !== 'string' || version === '') {
+            throw new Error('landing-floating-cta: cookie_consent_text_version required');
+        }
+        if (typeof analyticsConfigured !== 'boolean') {
+            throw new Error('landing-floating-cta: analytics_configured boolean required');
+        }
+        const consent = this._consentSel.value;
+        if (!cookieConsentDecisionIsCurrent({
+            hydrated: consent.hydrated,
+            decision: consent.decision,
+            consentTextVersion: consent.consentTextVersion,
+            analyticsOffered: consent.analyticsOffered,
+            bundleVersion: version,
+            analyticsConfigured,
+        })) {
+            return;
+        }
         const scrolled = window.scrollY >= SHOW_AFTER_SCROLL_Y;
         if (scrolled || this._timerElapsed) {
             this._visible = true;

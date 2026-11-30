@@ -51,7 +51,7 @@ async def _geo_graph_imported(geo_worker: None) -> None:
         state.current_generation = 0
         state.source_modified_at = None
         state.status = GeoImportStatus.IDLE
-        await state.save()
+        _ = await state.save()
     if state is None or edges == 0:
         _ = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
         deadline = time.monotonic() + 120.0
@@ -97,13 +97,17 @@ async def _project(page: Page, lng: float, lat: float) -> tuple[float, float]:
     timeout_seconds=90,
     title="Geo: маршрутная лаборатория",
     description=(
-        "Два клика по карте строят маршрут A→B боевым движком: "
-        "дистанция, время и пересчёт при смене режима движения."
+        "**Для чего:** построить маршрут между двумя точками и сравнить режимы движения.\n\n"
+        "**Какие проблемы решает:** карта рассчитывает дистанцию и время без "
+        "ручных измерений и пересчитывает путь для автомобиля или пешехода.\n\n"
+        "**Результат:** маршрут A→B построен, а пеший режим показывает обновлённые метрики."
     ),
     title_en="Geo: route lab",
     description_en=(
-        "Two map clicks build an A→B route with the real engine: "
-        "distance, duration and recalculation on mode switch."
+        "**Purpose:** build a route between two points and compare travel modes.\n\n"
+        "**Problems solved:** the map calculates distance and duration without "
+        "manual measurements and recalculates for driving or walking.\n\n"
+        "**Result:** the A→B route is built and walking mode shows updated metrics."
     ),
 )
 @pytest.mark.asyncio
@@ -114,7 +118,9 @@ async def test_route_lab_builds_route_and_switches_mode(
     ui_page_system: Page,
 ) -> None:
     page = ui_page_system
-    await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');")
+    _ = await page.add_init_script(
+        "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
+    )
     await _open_route_lab(page)
 
     # Чипы режимов: 4 кнопки, car активен по умолчанию.
@@ -124,17 +130,52 @@ async def test_route_lab_builds_route_and_switches_mode(
     # Подсказка ожидания кликов видна, метрик нет.
     await expect(page.locator("geo-route-lab-page .map-hint")).to_be_visible()
     await expect(page.locator("geo-route-lab-page .map-metrics")).to_have_count(0)
+    await scenario.step(
+        "Откройте маршрутную лабораторию",
+        page,
+        screenshot_name="route-lab-ready",
+        label_en="Open the route lab",
+        details=(
+            "Откройте раздел «Маршруты». Над картой доступны режимы движения, "
+            "а подсказка предлагает поставить начальную и конечную точки."
+        ),
+        details_en=(
+            "Open «Routes». Travel modes are available above the map, and the "
+            "hint asks you to place the start and destination."
+        ),
+        focus=None,
+    )
 
     # Камера на граф micro.osm.
-    _ = await page.locator("platform-map").first.evaluate(
-        "(el) => { el.getMap().jumpTo({ center: [37.6180, 55.7505], zoom: 16 }); return true; }"
+    map_centered = cast(
+        bool,
+        await page.locator("platform-map").first.evaluate(
+            "(el) => { el.getMap().jumpTo({ center: [37.6180, 55.7505], zoom: 16 }); return true; }"
+        ),
     )
+    assert map_centered
     await asyncio.sleep(0.5)
 
     # Клик 1 — точка A: маркер ставится, метрик ещё нет.
     x, y = await _project(page, *_ROAD_A)
     await page.mouse.click(x, y)
     await asyncio.sleep(0.3)
+    await expect(page.locator("geo-route-lab-page .map-hint")).to_be_visible()
+    await scenario.step(
+        "Поставьте начальную точку A",
+        page,
+        screenshot_name="route-start-point",
+        label_en="Place start point A",
+        details=(
+            "Кликните по дороге на карте. Появится точка A, а подсказка предложит "
+            "выбрать место назначения."
+        ),
+        details_en=(
+            "Click a road on the map. Point A appears and the hint asks you to "
+            "choose the destination."
+        ),
+        focus=page.locator("platform-map").first,
+    )
 
     # Клик 2 — точка B: боевой route/calculate → метрики.
     x, y = await _project(page, *_ROAD_B)
@@ -146,7 +187,17 @@ async def test_route_lab_builds_route_and_switches_mode(
     await scenario.step(
         "Маршрут A→B построен: дистанция и время на карте",
         page,
+        screenshot_name="route-built",
         label_en="Route A→B built: distance and duration on the map",
+        details=(
+            "Поставьте точку B вторым кликом. Карта соединит точки, а панель "
+            "метрик покажет длину пути и расчётное время."
+        ),
+        details_en=(
+            "Place point B with the second click. The map connects the points "
+            "and the metrics panel shows distance and estimated duration."
+        ),
+        focus=metrics,
     )
 
     # Смена режима foot → пересчёт, метрики остаются.
@@ -158,7 +209,21 @@ async def test_route_lab_builds_route_and_switches_mode(
     await scenario.step(
         "Режим «пешком» пересчитал маршрут",
         page,
+        screenshot_name="walking-route",
         label_en="Foot mode recalculated the route",
+        details=(
+            "**Демонстрация результата.** Нажмите режим «Пешком». Активный чип "
+            "меняется, а маршрут и метрики остаются на карте с новым расчётом.\n\n"
+            "**Итог.** Теперь вы умеете строить маршрут по двум точкам и "
+            "сравнивать время для разных способов передвижения."
+        ),
+        details_en=(
+            "**Result demonstration.** Click «Walking». The active chip changes "
+            "and the route and metrics remain visible with a new calculation.\n\n"
+            "**Summary.** You can now build a two-point route and compare travel "
+            "times for different modes."
+        ),
+        focus=modes.nth(1),
     )
 
     # Третий клик — сброс: новая точка A, метрики и B убираются.
@@ -175,13 +240,17 @@ async def test_route_lab_builds_route_and_switches_mode(
     timeout_seconds=90,
     title="Geo: матрица времени и оптимальный объезд",
     description=(
-        "Инструменты лаборатории: матрица N×N длительностей по графу и "
-        "оптимальный порядок объезда точек доставки."
+        "**Для чего:** сравнить время между точками и получить порядок объезда.\n\n"
+        "**Какие проблемы решает:** инструменты автоматически строят матрицу "
+        "длительностей и последовательность остановок для доставки.\n\n"
+        "**Результат:** показаны матрица 2×2 и оптимальный порядок двух точек."
     ),
     title_en="Geo: time matrix and optimal order",
     description_en=(
-        "Lab tools: N×N duration matrix over the road graph and optimal "
-        "stop ordering for deliveries."
+        "**Purpose:** compare travel times and obtain a stop order.\n\n"
+        "**Problems solved:** the tools automatically build a duration matrix "
+        "and a delivery stop sequence.\n\n"
+        "**Result:** a 2×2 matrix and an optimal two-point order are displayed."
     ),
 )
 @pytest.mark.asyncio
@@ -192,28 +261,77 @@ async def test_route_lab_matrix_and_order(
     ui_page_system: Page,
 ) -> None:
     page = ui_page_system
-    await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');")
+    _ = await page.add_init_script(
+        "localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');"
+    )
     await _open_route_lab(page)
 
-    _ = await page.locator("platform-map").first.evaluate(
-        "(el) => { el.getMap().jumpTo({ center: [37.6180, 55.7505], zoom: 16 }); return true; }"
+    map_centered = cast(
+        bool,
+        await page.locator("platform-map").first.evaluate(
+            "(el) => { el.getMap().jumpTo({ center: [37.6180, 55.7505], zoom: 16 }); return true; }"
+        ),
     )
+    assert map_centered
     await asyncio.sleep(0.5)
 
     # Инструмент «Матрица»: два клика ставят точки, «Вычислить» — таблица 2×2.
-    await page.locator("geo-route-lab-page .map-tools [data-tool='matrix']").click()
+    matrix_tool = page.locator("geo-route-lab-page .map-tools [data-tool='matrix']")
+    await matrix_tool.click()
+    await scenario.step(
+        "Выберите инструмент «Матрица»",
+        page,
+        screenshot_name="matrix-tool",
+        label_en="Select the Matrix tool",
+        details=(
+            "На панели инструментов выберите «Матрица». Карта перейдёт в режим "
+            "добавления точек для сравнения времени пути."
+        ),
+        details_en=(
+            "Select «Matrix» in the toolbar. The map enters point-selection mode "
+            "for comparing travel times."
+        ),
+        focus=matrix_tool,
+    )
     for pt in (_ROAD_A, _ROAD_B):
         x, y = await _project(page, *pt)
         await page.mouse.click(x, y)
         await asyncio.sleep(0.3)
-    await page.locator("geo-route-lab-page .map-actions [data-action='compute']").click()
+    compute = page.locator("geo-route-lab-page .map-actions [data-action='compute']")
+    await expect(compute).to_be_visible()
+    await scenario.step(
+        "Добавьте точки сравнения",
+        page,
+        screenshot_name="matrix-points",
+        label_en="Add comparison points",
+        details=(
+            "Поставьте на карте две точки. Кнопка вычисления становится доступна, "
+            "когда данных достаточно для матрицы."
+        ),
+        details_en=(
+            "Place two points on the map. The compute button becomes available "
+            "when there is enough data for the matrix."
+        ),
+        focus=compute,
+    )
+    await compute.click()
     panel = page.locator("geo-route-lab-page .map-panel[data-panel='matrix']")
     await expect(panel).to_be_visible(timeout=20_000)
     await expect(panel.locator("tbody tr")).to_have_count(2)
     await scenario.step(
         "Матрица 2×2 длительностей построена боевым движком",
         page,
+        screenshot_name="duration-matrix",
         label_en="2×2 duration matrix computed by the real engine",
+        details=(
+            "Нажмите «Вычислить». В панели появится таблица 2×2 со временем "
+            "поездки между каждой парой выбранных точек."
+        ),
+        details_en=(
+            "Click «Compute». A 2×2 table appears with travel time between each "
+            "pair of selected points."
+        ),
+        focus=panel,
     )
 
     # Инструмент «Объезд»: старт + остановка → оптимальная последовательность.
@@ -229,5 +347,20 @@ async def test_route_lab_matrix_and_order(
     await scenario.step(
         "Оптимальный объезд: последовательность S → P2 и итог маршрута",
         page,
+        screenshot_name="optimal-stop-order",
         label_en="Optimal order: sequence S → P2 with route totals",
+        details=(
+            "**Демонстрация результата.** Переключитесь на «Объезд», поставьте "
+            "старт и остановку и вычислите маршрут. Панель показывает порядок "
+            "S → P2 и итоговые показатели.\n\n"
+            "**Итог.** Теперь вы умеете сравнивать время между точками и получать "
+            "готовую последовательность остановок."
+        ),
+        details_en=(
+            "**Result demonstration.** Switch to «Order», place a start and a "
+            "stop, and compute. The panel shows S → P2 and route totals.\n\n"
+            "**Summary.** You can now compare travel times and obtain a ready "
+            "stop sequence."
+        ),
+        focus=order_panel,
     )

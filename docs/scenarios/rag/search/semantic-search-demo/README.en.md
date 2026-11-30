@@ -12,10 +12,18 @@ Open «Search» in the left menu, pick the space and type the question as you wo
 
 ![Ask in your own words](semantic-search-demo--01-search-query.png)
 
-## Step 2. Read the score and the excerpt
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](semantic-search-demo--02-search-result.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+## Step 4. Read the score and the excerpt
 
 **Result demonstration.** Each card shows a match percentage — how well the passage fits the question — and the document excerpt itself. The percentage tells you whether it is worth opening the file.
 
 **Summary.** Meaning-based search finds things without exact words, and the score tells you which result to trust.
-
-![Read the score and the excerpt](semantic-search-demo--02-search-result.png)

@@ -137,6 +137,7 @@ from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agen
 from apps.flows.tools.tables.tables import TABLES_TOOLS
 from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_mapping
 from core.a2a.submit import submit_a2a_call
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import LLM_CAPABILITY_VALUES
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
@@ -1031,6 +1032,7 @@ class LlmNode(BaseNode):
         workflow_runtime: DurableWorkflowRuntime,
         text_transform_service: TextTransformService,
         llm_runtime: LLMRuntime,
+        llm_models_service: LLMModelsService,
         emitter_factory: EmitterFactory,
         image_gen: ImageGenConfig,
     ):
@@ -1048,6 +1050,7 @@ class LlmNode(BaseNode):
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self.text_transform_service: TextTransformService = text_transform_service
         self.llm_runtime: LLMRuntime = llm_runtime
+        self.llm_models_service: LLMModelsService = llm_models_service
         self.emitter_factory: EmitterFactory = emitter_factory
         self.image_gen: ImageGenConfig = image_gen
         cfg = self.config
@@ -1200,6 +1203,7 @@ class LlmNode(BaseNode):
             memory_store=self.llm_context_memory_store,
             text_transform_service=self.text_transform_service,
             llm_runtime=self.llm_runtime,
+            llm_models_service=self.llm_models_service,
             emitter_factory=self.emitter_factory,
             image_gen=self.image_gen,
             redis_client=self.redis_client,
@@ -1304,14 +1308,18 @@ class LlmNode(BaseNode):
         """Устанавливает tools."""
         self._loaded_tools = tools
 
-    def _create_llm_client(self, state: ExecutionState | None = None):
+    async def _create_llm_client(self, state: ExecutionState | None = None):
         """Возвращает company-aware LLM client для direct node вызовов.
 
         Основной runtime создаёт client внутри runner-а из той же effective config,
         чтобы биллинг и фактический вызов использовали один источник истины.
         """
         base = self._node_config or self._create_default_config()
-        effective = resolve_effective_llm_config_for_node(base)
+        effective = await resolve_effective_llm_config_for_node(
+            base,
+            state.llm_selection if state is not None else None,
+            llm_models_service=self.llm_models_service,
+        )
         logger.info(
             "flows.create_llm_client.node_id.provider.model.source",
             node_id=self.node_id,
@@ -3819,6 +3827,7 @@ class NodeConstructor:
         authz_service: AuthzService,
         text_transform_service: TextTransformService,
         llm_runtime: LLMRuntime,
+        llm_models_service: LLMModelsService,
         image_gen: ImageGenConfig,
         server: ServerConfig,
         handoff_orchestrator_service: HandoffOrchestratorService,
@@ -3841,6 +3850,7 @@ class NodeConstructor:
         self.authz_service: AuthzService = authz_service
         self.text_transform_service: TextTransformService = text_transform_service
         self.llm_runtime: LLMRuntime = llm_runtime
+        self.llm_models_service: LLMModelsService = llm_models_service
         self.image_gen: ImageGenConfig = image_gen
         self.server: ServerConfig = server
         self.handoff_orchestrator_service: HandoffOrchestratorService = handoff_orchestrator_service
@@ -3881,6 +3891,7 @@ class NodeConstructor:
                 workflow_runtime=self.workflow_runtime,
                 text_transform_service=self.text_transform_service,
                 llm_runtime=self.llm_runtime,
+                llm_models_service=self.llm_models_service,
                 emitter_factory=emitter_factory,
                 image_gen=self.image_gen,
             )

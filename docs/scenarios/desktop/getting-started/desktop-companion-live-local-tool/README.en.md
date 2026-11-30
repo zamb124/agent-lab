@@ -12,8 +12,20 @@ The agent called `local_read`; the companion executed it on the computer and ret
 
 ![Live local tool chip](desktop-companion-live-local-tool--01-01-live-local-tool-chip.png)
 
-## Step 2. Final answer from the real file
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](desktop-companion-live-local-tool--02-02-live-final-answer.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+## Step 4. Final answer from the real file
 
 After execution the client automatically returns the result to the same durable platform session, and the agent continues with the file contents. The user does not copy or upload anything manually.
 
-![Final answer from the real file](desktop-companion-live-local-tool--02-02-live-final-answer.png)
+**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+
+**Summary.** You can repeat the route and verify its result in the interface.

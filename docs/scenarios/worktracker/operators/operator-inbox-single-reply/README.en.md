@@ -18,7 +18,13 @@ Open the task card and click claim. Marina marks that she will answer the custom
 
 ![Claim the task](operator-inbox-single-reply--02-operator-task-claimed.png)
 
-## Step 3. Complete the task with a customer reply
+## Step 3. Review the request context
+
+Before replying, read the customer message in the task card. This helps provide an accurate answer without losing handoff context.
+
+![Review the request context](operator-inbox-single-reply--03-customer-chat-resumed.png)
+
+## Step 4. Complete the task with a customer reply
 
 **Result demonstration.** Close the task with the reply text. Marina's support message appears in the customer chat; the agent continues with the operator answer.
 

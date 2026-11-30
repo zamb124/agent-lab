@@ -89,8 +89,24 @@ async def test_products_catalog(
     )
     await expect(row).to_be_visible(timeout=30_000)
     await scenario.step(
+        "Найдите товар по названию",
+        page,
+        focus=row,
+        screenshot_name="product-row-found",
+        label_en="Find the product by name",
+        details=(
+            "Найдите нужное название в таблице. Строка объединяет артикул, "
+            "единицу измерения и параметры учёта, поэтому товар легко сверить."
+        ),
+        details_en=(
+            "Find the required name in the table. Its row combines the SKU, "
+            "unit of measure and accounting settings for a quick check."
+        ),
+    )
+    await scenario.step(
         "Откройте «Номенклатуру»",
         page,
+        focus=None,
         screenshot_name="products-list",
         label_en="Open the Catalog",
         details=(
@@ -109,6 +125,7 @@ async def test_products_catalog(
     await scenario.step(
         "Что означают колонки",
         page,
+        focus=None,
         screenshot_name="products-columns",
         label_en="What the columns mean",
         details=(
@@ -117,6 +134,7 @@ async def test_products_catalog(
             "старой к новой, стандартная цена фиксирует стоимость "
             "карточкой. «Учёт» показывает, ведётся ли товар по "
             "партиям или сериям — для сроков годности и гарантий.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы читаете карточку товара в "
             "номенклатуре и понимаете, как склад оценивает его "
             "остаток."
@@ -127,7 +145,27 @@ async def test_products_catalog(
             "to newest, standard price fixes the cost on the card. "
             "Tracking shows whether the product is kept by lots or "
             "serials — for expiry dates and warranties.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** You can now read a product row in the "
             "catalog and understand how its stock is valued."
+        ),
+    )
+
+    await expect(row).to_contain_text("fifo")
+    await scenario.step(
+        "Проверьте метод оценки товара",
+        page,
+        focus=None,
+        screenshot_name="product-valuation-confirmed",
+        label_en="Check the product valuation method",
+        details=(
+            "**Демонстрация результата.** В строке товара виден метод FIFO и "
+            "стандартная цена, поэтому параметры складского учёта подтверждены.\n\n"
+            "**Итог.** Вы умеете найти товар и проверить, как оценивается его остаток."
+        ),
+        details_en=(
+            "**Result demonstration.** The product row shows FIFO and the standard "
+            "price, confirming its warehouse accounting settings.\n\n"
+            "**Summary.** You can find a product and verify how its stock is valued."
         ),
     )

@@ -15,6 +15,7 @@ SaaS автоматизации средних компаний. Подписк�
 - AI-first: любая операция доступна человеку (UI) и агенту (builtin tool, capability, A2A) через один `op_*` и один контракт. Lara (`flow_id=lara`) — единый ассистент во всех SPA.
 - Всё, за что платит платформа (LLM, embeddings, STT/TTS, LiveKit, guest runtime), проходит billing span → settlement → `UsageRecord` → баланс компании; нет span — нет денег — баг → `billing.mdc`.
 - Мульти-бренд: одна кодовая база, несколько apex-доменов, бренд по `Host` → `configuration.mdc` § Бренды.
+- Linnex Agent — одно приложение для любой ОС: окно ассистента с выбором модели и встроенный IDE-агент ACP; `local_*` исполняет только клиент на машине пользователя → `desktop.mdc`.
 
 ## Владельцы сущностей
 
@@ -42,6 +43,7 @@ SaaS автоматизации средних компаний. Подписк�
 | Расписания | `apps/scheduler` | `core/clients/scheduler_client.py` | `taskiq.mdc` |
 | События | шина `platform:events` (`core/events`) + bus `realtime` | `publish_event*` | `events.mdc` |
 | Деньги | billing spans (`core/tracing` + `core/billing`) | `traced_operation(billing_*)` | `billing.mdc` |
+| Исполнение на машине пользователя | `desktop/` (`linnex-core`) | `local_*`, `CLIENT_TOOL_RESULTS_MEDIA_TYPE` | `desktop.mdc` |
 
 ## Принципы
 
@@ -167,6 +169,7 @@ apps/<svc>/
 | Flow UI, артефакт | `FlowUIDocument`, `page_id`, `block_id`, `slot_id`; `artifact_id` | `flow_ui.mdc`, `a2a.mdc` |
 | Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
 | Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `guest_runtime_id`, `guest_lease_id` | `tools.mdc`, `eval.mdc`, `guest_runtime.mdc` |
+| Выбор модели, клиент сессии, исход client-tool | `llm_selection` `LLMSelection`; `device_name`; `outcome` `ClientToolOutcome` | `ai_models.mdc`, `desktop.mdc` |
 | Файл, документ Documents | `file_id` `FileRecord` `FileRef`; `catalog_id`, `document_type` | `files.mdc`, `office.mdc` |
 | RAG-документ, страница wiki | `document_id` `VectorDocument`; `wiki_page_id` `WikiPage` | `rag.mdc`, `wiki.mdc` |
 | Datasource, склад | `datasource_id`, `connector_id`; `StockMove`, `StockQuant` | `datasources.mdc`, `stock.mdc` |
@@ -279,6 +282,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `tools.mdc` | builtin — thin `@tool`; `parameters_schema` — контракт аргументов |
 | `mcp.mdc` | внешние MCP-серверы во flows |
 | `eval.mdc` | пользовательский код — только `code-runner-*` + capability-gateway |
+| `desktop.mdc` | Linnex Agent: один установщик, логика клиента в `linnex-core`, `local_*` только на машине пользователя |
 | `guest_runtime.mdc` | `code_agent`: дерево в Документах + контейнер фермы |
 | `ai_models.mdc` | любая модель — через `core.ai`; context layer `core/llm_context`; OpenAI LLM proxy |
 | `crm.mdc` | граф CRM; work-семантика задачи — в `WorkItem` |

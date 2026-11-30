@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 from typing import cast
 
@@ -11,9 +10,8 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
-    flows_api_get_flow,
-    flows_code_echo_payload,
     flows_code_caret_after,
+    flows_code_echo_payload,
     flows_code_editor_trigger_completion,
     flows_code_wait_completion_labels,
     flows_code_wait_editor_mounted,
@@ -35,7 +33,6 @@ _MARKED_SOURCE = (
 )
 _STARTER_CARD_TITLE = "HTTP GET и разбор JSON"
 _STARTER_CODE_TOKEN = "https://api.github.com/users/octocat"
-
 
 
 async def _read_doc_stable(page: Page, timeout_ms: int = 15_000) -> str:
@@ -217,6 +214,7 @@ async def test_flows_code_examples_library_scenario(
             "in the right side of the toolbar — next to the docs button. It opens the "
             "library of ready-made verified scenarios for the node's current language."
         ),
+        focus=workbench.locator("platform-button", has_text="Примеры").first,
     )
 
     await _open_examples_modal(page)
@@ -239,6 +237,7 @@ async def test_flows_code_examples_library_scenario(
             "counts for focused navigation, on top — search across names, descriptions, "
             "tags and even the example code itself."
         ),
+        focus=modal.locator(".examples-category").first,
     )
 
     data_category = modal.locator(".examples-category", has_text="Данные").first
@@ -267,6 +266,7 @@ async def test_flows_code_examples_library_scenario(
             "aggregations, reports. The number next to a category shows how many "
             "examples it holds. Return to «All examples» to see the whole library again."
         ),
+        focus=modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first,
     )
     all_category = modal.locator(".examples-category", has_text="Все примеры").first
     await all_category.click()
@@ -281,9 +281,9 @@ async def test_flows_code_examples_library_scenario(
     json_card = modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first
     await expect(json_card).to_be_visible(timeout=15_000)
     # фильтрация честная: карточка без json в тексте/тегах/коде скрыта
-    await expect(
-        modal.locator(".examples-card", has_text="Накопление в state").first
-    ).to_be_hidden(timeout=15_000)
+    await expect(modal.locator(".examples-card", has_text="Накопление в state").first).to_be_hidden(
+        timeout=15_000
+    )
     await scenario.step(
         "Найдите нужный пример живым поиском",
         page,
@@ -301,6 +301,7 @@ async def test_flows_code_examples_library_scenario(
             "names, descriptions, tags and even the example code — no need to remember "
             "where a scenario lives. Clear the field to return to the showcase."
         ),
+        focus=modal.locator(".examples-card", has_text="Накопление в state").first,
     )
     await search_input.fill("")
     await expect(
@@ -335,6 +336,7 @@ async def test_flows_code_examples_library_scenario(
             "inserting it. For instance, «HTTP GET and JSON parsing» queries an external "
             "API through the platform http namespace with SSRF protection."
         ),
+        focus=modal.locator(".examples-code-preview flows-code-editor").first,
     )
 
     insert_button = modal.locator(".examples-detail-actions platform-button").first
@@ -349,7 +351,7 @@ async def test_flows_code_examples_library_scenario(
     marker_end = inserted.index(marker) + len(marker)
     assert inserted[marker_end : marker_end + len("import json")] == "import json", (
         "вставка не в позицию курсора: после маркера ожидался import json, "
-        f"получено {inserted[marker_end:marker_end+80]!r}"
+        f"получено {inserted[marker_end : marker_end + 80]!r}"
     )
 
     await scenario.step(
@@ -372,6 +374,7 @@ async def test_flows_code_examples_library_scenario(
             "immediately, no restart needed. The «Validate» button in the toolbar "
             "checks the result on a live runner."
         ),
+        focus=modal,
     )
 
     # WS4: автоподстановка работает во вставленном примере — LSP-сессия пережила
@@ -405,18 +408,25 @@ async def test_flows_code_examples_library_scenario(
         label_en="The editor suggests platform methods right inside the inserted example",
         screenshot_name="example-completion-in-action",
         details=(
-            "Автоподстановка работает сразу после вставки, без перезапуска: наберите "
+            "**Демонстрация результата.** Автоподстановка работает сразу после вставки, "
+            "без перезапуска: наберите "
             "имя платформенного неймспейса с точкой — например files. — и редактор "
             "покажет доступные методы с краткой справкой, как в обычной IDE. "
             "Подсказки знают все платформенные неймспейсы (files, http, tables, crm, "
-            "wiki и другие) и типизированные args/state вашей ноды."
+            "wiki и другие) и типизированные args/state вашей ноды.\n\n"
+            "**Итог.** Теперь вы умеете вставить готовый пример и проверить доступные "
+            "методы платформы прямо в редакторе."
         ),
         details_en=(
-            "Completion works immediately after insertion, no restart needed: type "
+            "**Result demonstration.** Completion works immediately after insertion, "
+            "with no restart needed: type "
             "a platform namespace with a dot — for example files. — and the editor "
             "lists available methods with short hints, like a regular IDE. "
             "Suggestions cover all platform namespaces (files, http, tables, crm, "
-            "wiki and more) plus your node's typed args/state."
+            "wiki and more) plus your node's typed args/state.\n\n"
+            "**Summary.** You can insert a ready-made example and verify available "
+            "platform methods directly in the editor."
         ),
+        focus=None,
     )
     await page.keyboard.press("Escape")

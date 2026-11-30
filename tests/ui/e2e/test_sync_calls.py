@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.ui.e2e.flows_e2e_helpers import flows_seed_ui_mail_mailbox
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_open_with_namespace,
@@ -35,26 +36,10 @@ async def _ensure_overlay_chat_open(overlay) -> None:
     await expect(chat_input).to_be_visible(timeout=30_000)
 
 
-@pytest.mark.scenario(
-    service="sync",
-    tag="calls",
-    doc_slug="channel-call-overlay",
-    title="Sync: старт звонка из шапки канала",
-    description=(
-        "В topic-канале пользователь нажимает «Звонок в этом канале»; после ответа сервера "
-        "отображается оверлей звонка (атрибут data-call-active на sync-app)."
-    ),
-    title_en="Sync: start a call from the channel header",
-    description_en=(
-        "In a topic channel the user clicks «Call in this channel»; after the server responds "
-        "the call overlay appears (data-call-active on sync-app)."
-    ),
-)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
 async def test_user_starts_channel_call_overlay(
-    scenario: ScenarioRecorder,
     sync_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
@@ -64,11 +49,6 @@ async def test_user_starts_channel_call_overlay(
         ui_page_system,
         unique_id,
         channel_prefix="Канал звонка",
-    )
-    await scenario.step(
-        "Открыт topic-канал",
-        ui_page_system,
-        label_en="Topic channel opened",
     )
 
     await _click_channel_call_button(ui_page_system)
@@ -81,38 +61,16 @@ async def test_user_starts_channel_call_overlay(
         "() => document.querySelector('sync-call-overlay-modal')?._status === 'active'",
         timeout=60_000,
     )
-    await scenario.step(
-        "Отображается оверлей звонка",
-        ui_page_system,
-        label_en="Call overlay is displayed",
-    )
 
 
-@pytest.mark.scenario(
-    service="sync",
-    tag="calls",
-    doc_slug="join-invalid-token",
-    title="Sync: страница входа по недействительной ссылке",
-    description="Публичная страница /sync/join/{token} показывает сообщение об ошибке для несуществующего токена.",
-    title_en="Sync: join page for an invalid link",
-    description_en=(
-        "The public /sync/join/{token} page shows an error message for a nonexistent token."
-    ),
-)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(60)
 async def test_call_join_page_shows_error_for_invalid_token(
-    scenario: ScenarioRecorder,
     sync_ui: AppUI,
     page: Page,
 ) -> None:
     await page.goto(f"{sync_ui.origin}/sync/join/invalid-token-e2e", wait_until="domcontentloaded")
-    await scenario.step(
-        "Открыта страница входа по ссылке звонка",
-        page,
-        label_en="Call join page opened from link",
-    )
     await expect(page.locator("sync-call-join-page .error-text")).to_contain_text(
         re.compile(
             r"Ссылка не найдена или истекла|Не удалось загрузить информацию о звонке|"
@@ -120,33 +78,12 @@ async def test_call_join_page_shows_error_for_invalid_token(
         ),
         timeout=30_000,
     )
-    await scenario.step(
-        "Сообщение об ошибке для неверной ссылки",
-        page,
-        label_en="Error message for invalid join link",
-    )
 
 
-@pytest.mark.scenario(
-    service="sync",
-    tag="calls",
-    doc_slug="call-overlay-chat-sync",
-    title="Sync: чат в оверлее звонка синхронизирован с каналом",
-    description=(
-        "Сообщение из основного чата видно в call-overlay, а сообщение из call-overlay после завершения звонка "
-        "отображается в ленте канала."
-    ),
-    title_en="Sync: call overlay chat stays in sync with the channel",
-    description_en=(
-        "A message from the main chat appears in the call overlay, and a message from the call overlay "
-        "appears in the channel feed after the call ends."
-    ),
-)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_call_overlay_channel_chat_syncs_with_main_chat(
-    scenario: ScenarioRecorder,
     sync_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
@@ -167,11 +104,6 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     await expect(ui_page_system.locator("sync-message-bubble").get_by_text(main_text, exact=True)).to_be_visible(
         timeout=30_000
     )
-    await scenario.step(
-        "Сообщение из основного чата отправлено",
-        ui_page_system,
-        label_en="Message sent from the main chat",
-    )
 
     await _click_channel_call_button(ui_page_system)
     overlay = ui_page_system.locator("sync-call-overlay-modal")
@@ -184,44 +116,18 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     await expect(overlay.locator(".chat-text").get_by_text(overlay_text, exact=True)).to_be_visible(
         timeout=30_000
     )
-    await scenario.step(
-        "Чат в оверлее принимает и отправляет сообщения",
-        ui_page_system,
-        label_en="Call overlay chat accepts and sends messages",
-    )
 
     await overlay.locator("button.ctrl.hangup").click()
     await expect(ui_page_system.locator("sync-app")).not_to_have_attribute("data-call-active", "", timeout=30_000)
     await expect(ui_page_system.locator("sync-message-bubble").get_by_text(overlay_text, exact=True)).to_be_visible(
         timeout=30_000
     )
-    await scenario.step(
-        "Сообщение из оверлея видно в основном чате канала",
-        ui_page_system,
-        label_en="Message from the overlay is visible in the main channel chat",
-    )
 
 
-@pytest.mark.scenario(
-    service="sync",
-    tag="calls",
-    doc_slug="adhoc-call-visible-channel",
-    title="Sync: ad-hoc звонок использует обычный видимый канал",
-    description=(
-        "Кнопка «Создать Sync» создаёт канал встречи с читаемым именем (дата и время), чат в оверлее работает, "
-        "а после переключения каналов сообщения встречи сохраняются в этом канале."
-    ),
-    title_en="Sync: ad-hoc call uses a normal visible channel",
-    description_en=(
-        "The «Create Sync» button creates a meeting channel with a readable name (date and time), "
-        "chat works in the overlay, and after switching channels the meeting messages remain in that channel."
-    ),
-)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
-    scenario: ScenarioRecorder,
     sync_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
@@ -256,11 +162,6 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     ).strip()
     assert not header_title.startswith("meet_")
     assert any(ch.isdigit() for ch in header_title)
-    await scenario.step(
-        "Ad-hoc встреча создала видимый канал с именем по дате/времени",
-        ui_page_system,
-        label_en="Ad-hoc meeting created a visible channel named by date and time",
-    )
 
     await overlay.locator("button.ctrl.hangup").click()
     await expect(ui_page_system.locator("sync-app")).not_to_have_attribute("data-call-active", "", timeout=30_000)
@@ -270,11 +171,6 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     await sync_sidebar_channel_nav(ui_page_system, header_title).click()
     await expect(ui_page_system.locator("sync-message-bubble").get_by_text(adhoc_text, exact=True)).to_be_visible(
         timeout=30_000
-    )
-    await scenario.step(
-        "После переключения каналов сообщения ad-hoc канала сохранены",
-        ui_page_system,
-        label_en="After switching channels, ad-hoc channel messages are preserved",
     )
 
 
@@ -314,10 +210,6 @@ async def test_scheduled_call_link_create_and_edit(
     page = ui_page_system
     await sync_e2e_open_with_namespace(sync_ui, page, unique_id, suffix="sched")
 
-    # Scheduled meeting = platform calendar event kind="meeting", для которого
-    # обязателен mailbox_binding_id: сидим user-mailbox владельца компании.
-    from tests.ui.e2e.flows_e2e_helpers import flows_seed_ui_mail_mailbox
-
     await flows_seed_ui_mail_mailbox(frontend_di, unique_id=unique_id)
 
     await page.goto(f"{sync_ui.origin}/sync/calls/scheduled", wait_until="domcontentloaded")
@@ -337,6 +229,7 @@ async def test_scheduled_call_link_create_and_edit(
             "Open the meetings list from the mobile bottom navigation or via "
             "Calls → Scheduled. The list is empty until you create a meeting."
         ),
+        focus=None,
     )
 
     create_btn = scheduled.locator(".actions-row platform-button").first
@@ -372,6 +265,7 @@ async def test_scheduled_call_link_create_and_edit(
             "Click Create meeting, enter a title, pick the date and time, "
             "and adjust the duration in minutes if needed."
         ),
+        focus=fields.nth(0),
     )
 
     submit = create_modal.locator("platform-button[variant='primary']")
@@ -391,22 +285,34 @@ async def test_scheduled_call_link_create_and_edit(
             "Once created, the meeting appears in the list with its date. "
             "Share the link with guests — they can join without an account."
         ),
+        focus=item,
     )
 
     await item.click()
     edit_modal = page.locator("sync-call-link-edit-modal")
     await expect(edit_modal).to_be_visible(timeout=15_000)
+    await expect(edit_modal.locator("platform-field").first).to_have_attribute(
+        "value",
+        meeting_title,
+    )
     await scenario.step(
-        "Откройте встречу для редактирования",
+        "Проверьте созданную встречу",
         page,
         screenshot_name="edit-modal",
-        label_en="Open the meeting for editing",
+        label_en="Verify the created meeting",
         details=(
-            "Нажмите на встречу в списке — откроются её настройки: можно "
-            "переименовать, перенести время или удалить ссылку."
+            "**Демонстрация результата.** Нажмите на встречу в списке. "
+            "В открывшихся настройках видно сохранённое название; здесь встречу "
+            "можно переименовать, перенести или удалить.\n\n"
+            "**Итог.** Теперь вы умеете создать встречу заранее, найти её в "
+            "списке и открыть сохранённые настройки."
         ),
         details_en=(
-            "Click a meeting in the list to open its settings: rename it, "
-            "move the time, or delete the link."
+            "**Result demonstration.** Click the meeting in the list. Its saved "
+            "title is visible in the settings, where you can rename, reschedule, "
+            "or delete the meeting.\n\n"
+            "**Summary.** You can now schedule a meeting, find it in the list, "
+            "and open its saved settings."
         ),
+        focus=None,
     )

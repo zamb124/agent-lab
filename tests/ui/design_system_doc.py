@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import inspect
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from playwright.async_api import Page
+import pytest
+from playwright.async_api import Locator, Page
 
 from tests.ui.scenario_doc import (
-    _await_screenshot_ready,
-    _normalize_segment,
-    _strip_optional,
+    await_screenshot_ready,
     build_screenshot_filename,
+    hide_focus_overlay,
+    normalize_segment,
     prepare_flat_screenshot_output,
+    show_focus_overlay,
+    strip_optional,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -45,36 +47,26 @@ class ComponentDocRecorder:
     _screenshots_prepared: bool = field(default=False, init=False, repr=False)
 
     @classmethod
-    def from_pytest_node(cls, node) -> ComponentDocRecorder:
+    def from_pytest_node(cls, node: pytest.Function) -> ComponentDocRecorder:
         marker = node.get_closest_marker("ui_component")
         if marker is None:
             raise ValueError("ComponentDocRecorder требует @pytest.mark.ui_component(...)")
 
         component = marker.kwargs.get("component")
         variant = marker.kwargs.get("variant")
-        doc_slug = marker.kwargs.get("doc_slug")
         if not isinstance(component, str) or not component.startswith("platform-"):
             raise ValueError("ui_component marker requires component=platform-*")
         if not isinstance(variant, str) or not variant.strip():
             raise ValueError("ui_component marker requires variant=...")
-        if doc_slug is None:
-            slug = _normalize_segment(component, "doc_slug")
-        else:
-            slug = _normalize_segment(str(doc_slug), "doc_slug")
+        slug_text = strip_optional(marker.kwargs.get("doc_slug"))
+        if slug_text is None:
+            slug_text = component
+        slug = normalize_segment(slug_text, "doc_slug")
 
-        title = _strip_optional(marker.kwargs.get("title"))
-        description = (marker.kwargs.get("description") or "").strip()
-        doc = inspect.getdoc(node.function)
-        if doc:
-            doc = doc.strip()
-            if not title:
-                lines = doc.split("\n", 1)
-                title = lines[0].strip()
-                description = lines[1].strip() if len(lines) > 1 else description
-            elif not description:
-                description = doc
-        if not title:
-            title = node.name.replace("test_", "").replace("_", " ").strip().title() or node.name
+        title = strip_optional(marker.kwargs.get("title"))
+        description = strip_optional(marker.kwargs.get("description"))
+        if title is None or description is None:
+            raise ValueError("ui_component marker requires title and description")
 
         out_dir = _DOCS_ROOT / slug
         return cls(
@@ -107,7 +99,10 @@ class ComponentDocRecorder:
         screenshot_name: str | None = None,
         details: str | None = None,
         details_en: str | None = None,
+        focus: Locator | None = None,
     ) -> None:
+        if focus is not None and full_page:
+            raise ValueError("component_doc.step: focus несовместим с full_page")
         rel: str | None = None
         if page is not None and not self.disabled():
             step_no = len(self.steps) + 1
@@ -119,8 +114,14 @@ class ComponentDocRecorder:
                 label_en=label_en,
                 screenshot_name=screenshot_name,
             )
-            await _await_screenshot_ready(page)
-            await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
+            await await_screenshot_ready(page)
+            if focus is not None:
+                await show_focus_overlay(page, focus, step_no)
+            try:
+                _ = await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
+            finally:
+                if focus is not None:
+                    await hide_focus_overlay(page)
             rel = fname
         self.steps.append(
             _StepRecord(
@@ -159,8 +160,8 @@ class ComponentDocRecorder:
             label_en=last.label_en,
             screenshot_name=screenshot_name,
         )
-        await _await_screenshot_ready(page)
-        await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
+        await await_screenshot_ready(page)
+        _ = await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
         if last.image_rel is None:
             self.steps[-1] = _StepRecord(
                 label=last.label,
@@ -215,5 +216,5 @@ class ComponentDocRecorder:
         if not has_shot:
             raise ValueError(f"ComponentDocRecorder {self.slug}: minimum 1 screenshot required")
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        (self.out_dir / "README.md").write_text(self._render_readme(lang="ru"), encoding="utf-8")
-        (self.out_dir / "README.en.md").write_text(self._render_readme(lang="en"), encoding="utf-8")
+        _ = (self.out_dir / "README.md").write_text(self._render_readme(lang="ru"), encoding="utf-8")
+        _ = (self.out_dir / "README.en.md").write_text(self._render_readme(lang="en"), encoding="utf-8")

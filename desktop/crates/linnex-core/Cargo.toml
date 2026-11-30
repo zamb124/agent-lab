@@ -1,35 +1,37 @@
 [package]
 name = "linnex-core"
-description = "Единое Rust-ядро Linnex: workspace jail, локальные инструменты, sandbox, аутентификация и клиент платформы — общее для компаньона и linnex-agent (ACP/IDE)"
+description = "Ядро Linnex Agent: workspace jail, локальные инструменты, песочница, вход, клиент платформы и волна client-tools — общее для окна и IDE-агента"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "1"
-anyhow = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
 dunce = "1"
 ignore = "0.4"
 globset = "0.4"
 grep-regex = "0.1"
 grep-matcher = "0.1"
-grep-searcher = "0.1"
 similar = "2"
 encoding_rs = "0.8"
-encoding_rs_io = "0.1"
 sha2 = "0.10"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
-reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"], default-features = false }
-tokio = { version = "1", features = ["full"] }
-tracing = "0.1"
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 futures-util = { version = "0.3", default-features = false }
-percent-encoding = "2"
 urlencoding = "2"
 webbrowser = "1"
+gethostname = "0.5"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -45,5 +47,6 @@ windows-sys = { version = "0.59", features = [
 landlock = "0.4"
 
 [dev-dependencies]
-tempfile = "3"
-tiny_http = "0.12.0"
+tempfile.workspace = true
+tiny_http.workspace = true
+ts-rs = { version = "12", features = ["serde-json-impl"] }

@@ -154,6 +154,7 @@ from apps.flows.src.tasks.task_names import TASK_EXECUTE_EVALUATION_RUN
 from apps.flows.src.tools.json_schema_parameters import validate_json_schema_instance
 from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import coerce_usage_token_count, get_part_text, part_has_text
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
@@ -338,6 +339,7 @@ class EvaluationLabService:
         tool_registry: ToolRegistry,
         node_constructor: NodeConstructor,
         llm_runtime: LLMRuntime,
+        llm_models_service: LLMModelsService,
     ):
         self._flow_factory: FlowFactory = flow_factory
         self._node_registry: NodeRegistry = node_registry
@@ -345,6 +347,7 @@ class EvaluationLabService:
         self._tool_registry: ToolRegistry = tool_registry
         self._node_constructor: NodeConstructor = node_constructor
         self._llm_runtime: LLMRuntime = llm_runtime
+        self._llm_models_service: LLMModelsService = llm_models_service
         self._event_locks: dict[str, asyncio.Lock] = {}
 
     async def create_suite(self, request: EvaluationSuiteCreateRequest) -> EvaluationSuite:
@@ -3891,7 +3894,7 @@ class EvaluationLabService:
             return node_config
         raise PlatformNotFoundError(f"Evaluation node not found: {node_id}")
 
-    def _bind_evaluation_llm(
+    async def _bind_evaluation_llm(
         self,
         node_config: NodeConfig | None,
         *,
@@ -3901,7 +3904,13 @@ class EvaluationLabService:
             capability = llm_capability_from_node_config(node_config)
             company_resolved = resolve_ai_model(capability, include_platform_default=False)
             if node_config.llm is not None or company_resolved is not None:
-                effective: EffectiveLLMConfig = resolve_effective_llm_config_for_node(node_config)
+                # Судья и tester оценивают flow на модели своей ноды, а не на выборе
+                # пользователя в чате.
+                effective: EffectiveLLMConfig = await resolve_effective_llm_config_for_node(
+                    node_config,
+                    None,
+                    llm_models_service=self._llm_models_service,
+                )
                 return self._llm_runtime.client_from_call_config(
                     effective.config,
                     variables=state.variables if state is not None else None,
@@ -4045,7 +4054,7 @@ class EvaluationLabService:
         if not str(actx.user.user_id).strip():
             raise EvaluationLabValidationError("user context is required")
         uid = str(actx.user.user_id).strip()
-        llm = self._bind_evaluation_llm(
+        llm = await self._bind_evaluation_llm(
             node_config,
             state=state,
         )
@@ -4239,7 +4248,7 @@ class EvaluationLabService:
         if not str(actx.user.user_id).strip():
             raise EvaluationLabValidationError("user context is required")
         uid = str(actx.user.user_id).strip()
-        llm = self._bind_evaluation_llm(
+        llm = await self._bind_evaluation_llm(
             node_config,
             state=state,
         )

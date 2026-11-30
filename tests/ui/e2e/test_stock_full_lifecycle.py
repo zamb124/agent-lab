@@ -157,6 +157,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Заведите склад — топология соберётся сама",
         page,
+        focus=None,
         screenshot_name="admin-warehouse-create",
         label_en="Register the warehouse — topology builds itself",
         details=(
@@ -192,27 +193,6 @@ async def test_stock_full_lifecycle(
     await stock_e2e_pick_warehouse(wh_page, wh_name)
     op_section = wh_page.locator("tbody tr").filter(has_text="incoming")
     await expect(op_section.first).to_be_visible(timeout=15_000)
-    await scenario.step(
-        "Типы операций склада — готовы из коробки",
-        page,
-        screenshot_name="admin-warehouse-operations",
-        label_en="Warehouse operation types — ready out of the box",
-        details=(
-            "**Демонстрация результата.** Под таблицей складов — типы "
-            "операций выбранного склада: приход, отгрузка, внутренние "
-            "перемещения. Тумблер «auto-validate» и поток сканирования "
-            "«default/pack/ship» правятся прямо в строке — они решают, "
-            "какие экраны увидит оператор на ТСД."
-        ),
-        details_en=(
-            "**Result demonstration.** Below the warehouse table are "
-            "the operation types of the selected warehouse: incoming, "
-            "outgoing, internal moves. The «auto-validate» toggle and "
-            "the «default/pack/ship» scan flow are edited inline — "
-            "they decide which screens the operator gets on the "
-            "handheld."
-        ),
-    )
 
     # --- 2. Тип хранения: стеллаж для ячеек ---
     await stock_e2e_nav(
@@ -224,22 +204,6 @@ async def test_stock_full_lifecycle(
         page,
         st_page.locator("page-header platform-button[data-create]"),
         [wh_id, f"Стеллаж {tag}"],
-    )
-    await scenario.step(
-        "Создайте тип хранения",
-        page,
-        screenshot_name="admin-storage-type-form",
-        label_en="Create a storage type",
-        details=(
-            "«Типы хранения» — это классы ячеек (стеллаж, пол, "
-            "холодильник): у типа — лимиты по таре, весу и период "
-            "инвентаризации. Ячейка потом просто ссылается на тип."
-        ),
-        details_en=(
-            "«Storage types» are bin classes (rack, floor, cold "
-            "room): a type carries container, weight and cycle-count "
-            "limits. A bin then just references a type."
-        ),
     )
     await _save_entity_modal(page)
     await expect(
@@ -260,24 +224,6 @@ async def test_stock_full_lifecycle(
         page,
         ct_page.locator("page-header platform-button[data-create]"),
         [wh_id, f"Паллета {tag}", "pallet", "500"],
-    )
-    await scenario.step(
-        "Создайте тип тары «паллета»",
-        page,
-        screenshot_name="admin-container-type-form",
-        label_en="Create a «pallet» container type",
-        details=(
-            "«Типы тары» — паллеты, короба, тележки. У типа — вид "
-            "(pallet/box/tote/cart), лимит веса и объёма, признак "
-            "многоразовости. Паллета позже станет локацией-контейнером "
-            "и поедет по складу целиком."
-        ),
-        details_en=(
-            "«Container types» are pallets, boxes, carts. A type has "
-            "a kind (pallet/box/tote/cart), weight and volume limits "
-            "and a reusable flag. The pallet later becomes a "
-            "container location and travels the warehouse whole."
-        ),
     )
     await _save_entity_modal(page)
     await expect(
@@ -311,24 +257,6 @@ async def test_stock_full_lifecycle(
         res_page.locator("page-header platform-button[data-create]"),
         [wh_id, f"T-{tag}", resource_type_id, f"RES-{uid6}"],
     )
-    await scenario.step(
-        "Выдайте технике бейдж со штрихкодом",
-        page,
-        screenshot_name="admin-resource-form",
-        label_en="Issue the equipment a barcode badge",
-        details=(
-            "«Ресурсы» — техника и люди-устройства: тележка, погрузчик, "
-            "пикер. У ресурса есть штрихкод-бейдж: оператор сканирует "
-            "его на ТСД и техника привязывается к смене — задания "
-            "фильтруются под её возможности."
-        ),
-        details_en=(
-            "«Resources» are equipment and device-people: carts, "
-            "forklifts, pickers. A resource carries a barcode badge: "
-            "the operator scans it on the handheld and the equipment "
-            "binds to the shift — tasks filter to its capabilities."
-        ),
-    )
     await _save_entity_modal(page)
     await expect(
         res_page.locator("tbody tr").filter(has_text=f"T-{tag}").first
@@ -345,22 +273,6 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(uom_fields.nth(0), f"Упаковка {tag}")
     await ui_set_platform_field(uom_fields.nth(1), "unit")
     await ui_set_platform_field(uom_fields.nth(2), "12")
-    await scenario.step(
-        "Добавьте свою единицу измерения",
-        page,
-        screenshot_name="admin-uom-form",
-        label_en="Add a custom unit of measure",
-        details=(
-            "«ЕИ и упаковки»: своя единица — имя, категория и "
-            "коэффициент к базовой. «Упаковка ×12» позволит принимать "
-            "и отгружать коробами, не пересчитывая в штуки."
-        ),
-        details_en=(
-            "«UoM & packaging»: a custom unit is a name, a category "
-            "and a factor to the base. «Pack ×12» lets you receive "
-            "and ship by the box without converting to pieces."
-        ),
-    )
     await _save_entity_modal(page)
     await expect(
         uoms_page.locator("tbody tr").filter(has_text=f"Упаковка {tag}").first
@@ -377,6 +289,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Заведите первый товар",
         page,
+        focus=None,
         screenshot_name="admin-product-in-table",
         label_en="Register the first product",
         details=(
@@ -426,22 +339,6 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(pkg_fields.nth(1), f"Короб {tag}")
     await ui_set_platform_field(pkg_fields.nth(2), "12")
     await ui_set_platform_field(pkg_fields.nth(3), f"PACK-{uid6}")
-    await scenario.step(
-        "Привяжите упаковку к товару",
-        page,
-        screenshot_name="admin-packaging-form",
-        label_en="Bind a package to the product",
-        details=(
-            "Упаковка — это «короб по 12 шт» со своим штрихкодом: "
-            "скан упаковки на ТСД сам подставит товар и количество. "
-            "Отдельный баркод — отдельная этикетка на коробе."
-        ),
-        details_en=(
-            "A package is a «box of 12» with its own barcode: "
-            "scanning it on the handheld fills product and quantity "
-            "itself. A dedicated barcode — a dedicated box label."
-        ),
-    )
     await _save_entity_modal(page)
     await expect(
         uoms_page.locator("tbody tr").filter(has_text=f"Короб {tag}").first
@@ -462,23 +359,6 @@ async def test_stock_full_lifecycle(
     await view_twisty.click()
     stock_node = tree.locator(f"[data-node-id='{zone_stock['location_id']}']")
     await expect(stock_node).to_be_visible(timeout=15_000)
-    await scenario.step(
-        "Разверните склад на карте локаций",
-        page,
-        screenshot_name="admin-locations-tree",
-        label_en="Expand the warehouse on the location map",
-        details=(
-            "«Локации» — карта склада деревом: пресет «standard» уже "
-            "создал «Receiving / Stock→Pick / Packing / Shipping». "
-            "Дальше добавляем рабочие ячейки внутрь зоны «Stock»."
-        ),
-        details_en=(
-            "«Locations» is the warehouse map as a tree: the "
-            "«standard» preset already made «Receiving / Stock→Pick / "
-            "Packing / Shipping». Now we add working bins inside the "
-            "«Stock» zone."
-        ),
-    )
     await stock_node.click()
     create_child = loc_page.locator("page-header platform-button").nth(1)
     await create_child.locator("button").click()
@@ -492,24 +372,6 @@ async def test_stock_full_lifecycle(
     )
     await ui_set_platform_field(
         loc_modal.locator("[data-location-storage-type]"), storage_type_id
-    )
-    await scenario.step(
-        "Добавьте ячейку хранения",
-        page,
-        screenshot_name="admin-location-bin-form",
-        label_en="Add a storage bin",
-        details=(
-            "«Создать дочернюю» внутри зоны «Stock»: имя ячейки, её "
-            "штрихкод (наклейка на стеллаже) и тип хранения — стеллаж, "
-            "заведённый шагом раньше. Штрихкод — то, что оператор "
-            "будет сканировать на месте."
-        ),
-        details_en=(
-            "«Create child» inside the «Stock» zone: the bin name, "
-            "its barcode (the shelf sticker) and the storage type — "
-            "the rack registered a step ago. The barcode is what the "
-            "operator scans on the floor."
-        ),
     )
     await loc_modal.locator(".header-save-btn").click()
     await expect(loc_modal).to_be_hidden(timeout=15_000)
@@ -543,23 +405,6 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(
         loc_modal.locator("[data-location-container-type]"), container_type_id
     )
-    await scenario.step(
-        "Заведите паллету как контейнер-локацию",
-        page,
-        screenshot_name="admin-location-pallet-form",
-        label_en="Register a pallet as a container location",
-        details=(
-            "Та же «дочерняя» локация, но вид «контейнер»: паллета — "
-            "движимая ячейка, её содержимое едет вместе с ней. Тип — "
-            "паллета из справочника тары, баркод — бирка на борту."
-        ),
-        details_en=(
-            "The same «child» location but «container» usage: a "
-            "pallet is a movable bin — its contents travel with it. "
-            "Type — the pallet from the container directory, barcode "
-            "— the tag on its side."
-        ),
-    )
     await loc_modal.locator(".header-save-btn").click()
     await expect(loc_modal).to_be_hidden(timeout=15_000)
     locations = await stock_rest(page, "GET", f"/locations?warehouse_id={wh_id}&limit=500")
@@ -579,6 +424,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Карта готова: зона, ячейки и паллета",
         page,
+        focus=None,
         screenshot_name="admin-locations-ready",
         label_en="The map is ready: zone, bins and a pallet",
         details=(
@@ -604,22 +450,6 @@ async def test_stock_full_lifecycle(
         put_page.locator("page-header platform-button[data-create]"),
         [wh_id, loc_receiving["location_id"], bin_a["location_id"], product_1["product_id"], "10"],
     )
-    await scenario.step(
-        "Назначьте правило размещения",
-        page,
-        screenshot_name="admin-putaway-rule-form",
-        label_en="Assign a putaway rule",
-        details=(
-            "«Правила размещения» отвечают «куда убрать приехавший "
-            "товар»: из зоны приёмки — в конкретную ячейку. На ТСД "
-            "это правило превратится в подсказку «положите в A-01»."
-        ),
-        details_en=(
-            "«Putaway rules» answer «where does incoming stock go»: "
-            "from the receiving zone into a concrete bin. On the "
-            "handheld this rule becomes the «put into A-01» hint."
-        ),
-    )
     await _save_entity_modal(page)
     await expect(
         put_page.locator("tbody tr").filter(has_text=f"A-01 {tag}").first
@@ -638,22 +468,6 @@ async def test_stock_full_lifecycle(
         reorder_page.locator("page-header platform-button[data-create]"),
         [wh_id, product_1["product_id"], bin_a["location_id"], "5", "20", op_incoming["operation_type_id"]],
     )
-    await scenario.step(
-        "Задайте минимум и максимум запаса ячейки",
-        page,
-        screenshot_name="admin-reorder-rule-form",
-        label_en="Set the bin's min and max stock",
-        details=(
-            "«Правила пополнения» стерегут ячейку: остаток упал ниже "
-            "минимума — система предложит пополнить до максимума "
-            "указанным видом документа."
-        ),
-        details_en=(
-            "«Reorder rules» guard the bin: stock below the minimum "
-            "— the system suggests a replenishment up to the maximum "
-            "with the given document kind."
-        ),
-    )
     await _save_entity_modal(page)
     await expect(
         reorder_page.locator("tbody tr").filter(has_text=f"Кофе зерновой {tag}").first
@@ -671,28 +485,6 @@ async def test_stock_full_lifecycle(
     await expect(
         routes_page.locator("tbody tr").filter(has_text=f"Сборка {tag}").first
     ).to_be_visible(timeout=15_000)
-    await scenario.step(
-        "Настройка закончена — склад готов к смене",
-        page,
-        screenshot_name="admin-setup-done",
-        label_en="Setup complete — the warehouse is shift-ready",
-        details=(
-            "**Демонстрация результата.** Справочники заполнены только "
-            "UI-формами: склад с топологией, типы хранения и тары, "
-            "техника с бейджем, единицы и упаковки, товары с "
-            "штрихкодами, ячейки и паллета, правила размещения и "
-            "пополнения, маршрут.\n\n"
-            "**Дальше** — передаём терминал оператору."
-        ),
-        details_en=(
-            "**Result demonstration.** Every directory was filled "
-            "with UI forms only: a warehouse with topology, storage "
-            "and container types, badged equipment, units and "
-            "packaging, barcoded products, bins and a pallet, "
-            "putaway and reorder rules, a route.\n\n"
-            "**Next** — hand the terminal to the operator."
-        ),
-    )
 
     # ================================================================
     # АКТ 2 — Оператор: полный цикл на ТСД
@@ -703,6 +495,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Возьмите терминал и выберите склад",
         page,
+        focus=None,
         screenshot_name="tsd-warehouse-picked",
         label_en="Take the handheld and pick the warehouse",
         details=(
@@ -726,47 +519,11 @@ async def test_stock_full_lifecycle(
     await expect(sheet).to_have_count(0, timeout=15_000)
     chip = page.locator("stock-tsd-home-page .context-chips .chip").nth(1)
     await expect(chip).to_contain_text(f"T-{tag}", timeout=15_000)
-    await scenario.step(
-        "Скан бейджа техники — смена привязана",
-        page,
-        screenshot_name="tsd-resource-bound",
-        label_en="Badge scan — shift bound to the equipment",
-        details=(
-            "Штрихкод погрузчика открыл карточку ресурса, кнопка "
-            "«привязать» закрепила его за сменой на сервере — чип "
-            "техники показывает код. Пароль не нужен: бейдж и есть "
-            "удостоверение."
-        ),
-        details_en=(
-            "The forklift barcode opened the resource card, the "
-            "«bind» button claimed it for the shift on the server — "
-            "the equipment chip shows the code. No password needed: "
-            "the badge IS the credential."
-        ),
-    )
 
     # --- Карточка товара со скана: фото, остатки, действия ---
     await tsd_scan(page, f"BC-1-{uid6}")
     await expect(sheet).to_be_visible(timeout=15_000)
     await expect(sheet).to_contain_text(f"Кофе зерновой {tag}", timeout=15_000)
-    await scenario.step(
-        "Скан товара — карточка с фото и действиями",
-        page,
-        screenshot_name="tsd-product-card",
-        label_en="Product scan — card with photo and actions",
-        details=(
-            "Скан любого товара с любого экрана — карточка: фото, "
-            "остатки по ячейкам и действия «переместить / принять / "
-            "разместить / пересчитать». Оператору не надо помнить, "
-            "где что лежит."
-        ),
-        details_en=(
-            "Scanning any product from any screen opens its card: "
-            "photo, per-bin stock and «move / receive / putaway / "
-            "count» actions. The operator doesn't need to remember "
-            "where anything is."
-        ),
-    )
 
     # --- Приёмка товара 1: приёмник A-01 ---
     await sheet.locator(".action[data-action='receive']").click()
@@ -780,6 +537,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Приёмка: товар → ячейка → количество → свайп",
         page,
+        focus=None,
         screenshot_name="tsd-receive-review",
         label_en="Receiving: product → bin → qty → slide",
         details=(
@@ -814,22 +572,6 @@ async def test_stock_full_lifecycle(
     await tsd_scan(page, f"BIN-A-{uid6}")
     await expect(sheet).to_be_visible(timeout=15_000)
     await expect(sheet).to_contain_text(f"Кофе зерновой {tag}", timeout=15_000)
-    await scenario.step(
-        "Скан ячейки — остаток на месте",
-        page,
-        screenshot_name="tsd-bin-contents",
-        label_en="Bin scan — the stock is there",
-        details=(
-            "**Демонстрация результата.** Штрихкод ячейки A-01 "
-            "показывает принятый кофе ×8 — приёмка записана леджером. "
-            "Отсюда же доступны действия по ячейке."
-        ),
-        details_en=(
-            "**Result demonstration.** The A-01 bin barcode shows "
-            "the received coffee ×8 — the receipt is in the ledger. "
-            "Bin actions are available right here too."
-        ),
-    )
     await sheet.locator(".action[data-action='count']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     await expect(run).to_be_visible(timeout=15_000)
@@ -840,23 +582,6 @@ async def test_stock_full_lifecycle(
     await tsd_wait_step(page, "quantity")
     await tsd_qty(page, "8")
     await tsd_wait_step(page, "review")
-    await scenario.step(
-        "Пересчёт прямо на месте",
-        page,
-        screenshot_name="tsd-count-review",
-        label_en="Count right on the spot",
-        details=(
-            "Действие «пересчитать» из карточки ячейки: скан товара → "
-            "фактическое количество → проводка. Расхождение система "
-            "зафиксировала бы сама — здесь учёт сошёлся с фактом."
-        ),
-        details_en=(
-            "The «count» action from the bin card: product scan → "
-            "actual quantity → commit. A discrepancy would be "
-            "recorded by the system itself — here books match "
-            "reality."
-        ),
-    )
     await tsd_commit(page)
 
     # --- Перемещение: кофе 3 шт из A-01 в A-02 ---
@@ -871,24 +596,6 @@ async def test_stock_full_lifecycle(
     await tsd_wait_step(page, "quantity")
     await tsd_qty(page, "3")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
-    await scenario.step(
-        "Перемещение: откуда → куда → сколько",
-        page,
-        screenshot_name="tsd-move-review",
-        label_en="Move: from → where → how many",
-        details=(
-            "Поток перемещения повторяет физику: подтвердил ячейку "
-            "отбора сканом, пришёл к целевой ячейке — сканом её, "
-            "ввёл количество. Перепутать направление невозможно — "
-            "источник и приёмник разные сканы."
-        ),
-        details_en=(
-            "The move flow mirrors the physics: confirm the pick "
-            "bin by scan, arrive at the target bin — scan it too, "
-            "enter the quantity. Direction can't flip — source and "
-            "destination are separate scans."
-        ),
-    )
     await tsd_commit(page)
     assert await stock_quant_qty(page, wh_id, product_1["product_id"], bin_a["location_id"]) == Decimal("5")
     assert await stock_quant_qty(page, wh_id, product_1["product_id"], bin_b["location_id"]) == Decimal("3")
@@ -917,6 +624,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Скан накладной — документ в работу",
         page,
+        focus=None,
         screenshot_name="tsd-document-card",
         label_en="Order scan — the document goes to work",
         details=(
@@ -937,22 +645,6 @@ async def test_stock_full_lifecycle(
     await expect(run).to_be_visible(timeout=15_000)
     expected = run.locator(".expected")
     await expect(expected).to_contain_text(f"Кофе зерновой {tag}", timeout=15_000)
-    await scenario.step(
-        "Терминал подсказывает, что собирать",
-        page,
-        screenshot_name="tsd-document-expected",
-        label_en="The terminal suggests what to pick",
-        details=(
-            "Жёлтая полоса — подсказка backend'а из открытой строки "
-            "накладной: ячейка → товар × количество. Оператор идёт к "
-            "указанной ячейке — искать заказ руками не нужно."
-        ),
-        details_en=(
-            "The amber strip is the backend hint from the open "
-            "order line: bin → product × qty. The operator walks to "
-            "that bin — no need to hunt for the order."
-        ),
-    )
 
     # Позиция кофе: ячейка → товар → количество → проводка
     await tsd_scan(page, f"BIN-B-{uid6}")
@@ -971,22 +663,6 @@ async def test_stock_full_lifecycle(
     await tsd_wait_step(page, "quantity")
     await tsd_qty(page, "4")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
-    await scenario.step(
-        "Вторая позиция — документ ведёт сам",
-        page,
-        screenshot_name="tsd-document-line2",
-        label_en="Second line — the document leads itself",
-        details=(
-            "После проводки первой позиции сессия не закрылась — "
-            "backend подсказал следующую строку накладной. Оператор "
-            "не возвращается в очередь между ходками."
-        ),
-        details_en=(
-            "After the first line posted, the session did not "
-            "close — the backend suggested the next order line. No "
-            "queue round-trip between trips."
-        ),
-    )
     await tsd_commit(page)
     assert await stock_quant_qty(page, wh_id, product_2["product_id"], bin_b["location_id"]) == Decimal("1")
 
@@ -1004,23 +680,6 @@ async def test_stock_full_lifecycle(
     await tsd_wait_step(page, "dest")
     await tsd_scan(page, f"BIN-A-{uid6}")
     await tsd_wait_step(page, "review")
-    await scenario.step(
-        "Паллета едет целиком — один скан вместо переноски",
-        page,
-        screenshot_name="tsd-pallet-move",
-        label_en="The pallet travels whole — one scan instead of carrying",
-        details=(
-            "Скан бирки паллеты → «переместить» → скан ячейки-цели: "
-            "всё содержимое (кофе ×6) переезжает вместе с тарой одной "
-            "проводкой. Реальная физика склада — контейнер как единица."
-        ),
-        details_en=(
-            "Scan the pallet tag → «move» → scan the target bin: "
-            "all contents (coffee ×6) travel with the container in "
-            "one posting. Real warehouse physics — the container is "
-            "the unit."
-        ),
-    )
     await tsd_commit(page)
     locations = await stock_rest(page, "GET", f"/locations?warehouse_id={wh_id}&limit=500")
     pallet_after = next(
@@ -1032,6 +691,7 @@ async def test_stock_full_lifecycle(
     await scenario.step(
         "Смена прошла полный цикл",
         page,
+        focus=None,
         screenshot_name="tsd-shift-done",
         label_en="The shift ran the full cycle",
         details=(
@@ -1040,6 +700,7 @@ async def test_stock_full_lifecycle(
             "двух позиций накладной и переезд паллеты — всё одними "
             "сканами и свайпами, на сущностях, которые администратор "
             "создал формами.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** «Настроил склад → отдал терминал → склад "
             "работает» — от регистрации до леджера без единой "
             "строчки кода и без бумажной накладной."
@@ -1049,6 +710,7 @@ async def test_stock_full_lifecycle(
             "count posted, a bin-to-bin move, a two-line order "
             "pick and a pallet move — all with scans and slides, "
             "on entities the admin created through forms.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** «Set up the warehouse → hand over the "
             "terminal → the warehouse runs» — registration to "
             "ledger with no code and no paper."

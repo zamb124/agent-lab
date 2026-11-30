@@ -18,7 +18,13 @@ Click create queue, enter the name Customer Support and a short identifier. Afte
 
 ![Create the support queue](setup-operator-queue--02-queue-created.png)
 
-## Step 3. Open the queue and its inbox
+## Step 3. Review the queue settings
+
+Before opening the queue, review its name and short identifier. They help operators distinguish support from other flows.
+
+![Review the queue settings](setup-operator-queue--03-queue-detail.png)
+
+## Step 4. Open the queue and its inbox
 
 **Result demonstration.** Open the queue — inside there is an inbox section and a members list. Agent tasks land here, and this is where you add operators such as Marina.
 

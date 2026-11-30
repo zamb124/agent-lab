@@ -1,0 +1,53 @@
+# Публикации и регистрации Linnex
+
+Учёт бесплатных карточек и государственных заявок. Правила площадок — в `.cursor/skills/marketer/references/catalogs.md`. Ход заявки пишется здесь.
+
+Общие тексты, реквизиты и логотип — [kit/texts.md](kit/texts.md). Права на код — [kit/rights.md](kit/rights.md). Опись экземпляра для экспертизы — [kit/components.md](kit/components.md).
+
+## Продукты
+
+Десять публичных продуктов:
+
+- AI Studio — конструктор ИИ-агентов
+- NetWorkle — граф связей и умная записная книжка
+- Sync — корпоративный чат и видеозвонки
+- Документы — совместное редактирование Office
+- Wiki — база знаний компании
+- Shop — онлайн-витрина и заказы
+- Задачи — единая очередь работы команды и агентов
+- Склад — WMS с ячейками, партиями и журналом стоимости
+- Geo — маршруты и зоны доставки
+- Linnex Agent — AI-разработчик в IDE
+
+## Заявки
+
+| Волна | Статус | Заявка | Куда |
+|---|---|---|---|
+| 1 | отправлено 2026-11-30, очередь до 60 дней | [AIList](ailist/README.md) | https://ailist.ru/add/ |
+| 1 | форма заполнена, ждёт скриншот | [AIDive](aidive/README.md) | https://aidive.org/ru/submit |
+| 1 | отправлено 2026-11-30, на рассмотрении | [NeyroForge](neyroforge/README.md) | https://neyroforge.store/account/listings/ |
+| 1 | опубликовано 2026-11-30 | [Запустились](zapustilis/README.md) | https://zapustilis.ru/p/linnex |
+| 1 | почта подтверждена 2026-11-30, ждёт кабинет | [pickTech](picktech/README.md) | https://picktech.ru/partners/confirm/ |
+| 1 | ждёт вход | [Spark](spark/README.md) | https://spark.ru/auth?redirect=%2Fstartups%2Fnew&action=signup |
+| 1 | форма заполнена, ждёт капчу | [Startpack](startpack/README.md) | https://startpack.ru/feedback/add-new-service |
+| 1 | не начато | [Soware](soware/README.md) | https://soware.ru/market-solutions/ |
+| 1 | приглашение запрошено 2026-11-30 | [platforms.su](platforms-su/README.md) | https://platforms.su/registration/vendor |
+| 1 | не начато | [Хабр Карьера](habr-career/README.md) | https://career.habr.com/ |
+| 1 | не начато | [ACP Registry](acp-registry/README.md) | https://github.com/agentclientprotocol/registry |
+| 1 | не начато | [GitVerse](gitverse/README.md) | https://gitverse.ru/ |
+| 2 | не начато | [Реестр российского ПО](reestr-po/README.md) | https://reestr.digital.gov.ru/ |
+| 2 | не начато | [Аккредитация ИТ-компании](it-accreditation/README.md) | https://www.gosuslugi.ru/ |
+| 2 | не начато | [Московский инновационный кластер](i-moscow/README.md) | https://i.moscow/mic |
+| 2 | не начато | [MAX](max/README.md) | https://dev.max.ru/docs/maxbusiness/connection |
+| 2 | не начато | [Уведомление РКН](rkn-pdn/README.md) | https://pd.rkn.gov.ru/ |
+| 3 | не начато | [TAdviser](tadviser/README.md) | https://www.tadviser.ru/index.php/Publicate |
+| 3 | не начато | [CNews Market](cnews-market/README.md) | https://market.cnews.ru/ |
+| 3 | не начато | [Каталог совместимости АРПП](arpp-compat/README.md) | https://arppsoft.ru/catalog/ |
+| 3 | не начато | [Astra Linux Ready](astra-linux/README.md) | https://astralinux.ru/ |
+| 3 | не начато | [РЕД ОС](red-os/README.md) | https://redos.red-soft.ru/ |
+| 3 | не начато | [Альт](alt-linux/README.md) | https://altlinux.org/ |
+| 3 | не начато | [ЕИС](eis/README.md) | https://zakupki.gov.ru/ |
+| отдельное решение | не начато | [Сколково](skolkovo/README.md) | https://sk.ru/ |
+| отдельное решение | не начато | [ФРИИ «Спринт 2.0»](frii-sprint/README.md) | https://sprint.iidf.ru/ |
+
+После отправки меняется README заявки и эта строка: статус, дата, номер, URL.

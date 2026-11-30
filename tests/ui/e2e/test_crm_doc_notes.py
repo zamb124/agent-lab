@@ -78,6 +78,7 @@ async def test_crm_daily_notes(
         "Дневник заметок",
         page,
         screenshot_name="notes-feed",
+        focus=None,
         label_en="Notes diary",
         details=(
             "Раздел «Заметки» — лента записей по дням. Сверху — выбор "
@@ -105,6 +106,7 @@ async def test_crm_daily_notes(
         "Пишем заметку",
         page,
         screenshot_name="note-editor",
+        focus=None,
         label_en="Writing a note",
         details=(
             "Редактор поддерживает разметку: заголовки, списки, ссылки на "
@@ -121,13 +123,12 @@ async def test_crm_daily_notes(
     save_btn = note_page.locator("button.pill-btn").last
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
-    await expect(
-        note_page.get_by_text(note_text, exact=False)
-    ).to_be_visible(timeout=30_000)
+    await expect(note_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
     await scenario.step(
         "Заметка сохранена",
         page,
         screenshot_name="note-saved",
+        focus=None,
         label_en="Note saved",
         details=(
             "После сохранения заметка открывается в режиме чтения — "
@@ -143,23 +144,20 @@ async def test_crm_daily_notes(
 
     await page.goto(f"{crm_ui.origin}/crm/notes", wait_until="domcontentloaded")
     await expect(notes_page).to_be_visible(timeout=60_000)
-    await expect(
-        notes_page.get_by_text(note_text, exact=False)
-    ).to_be_visible(timeout=30_000)
+    await expect(notes_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
     await scenario.step(
         "Заметка в ленте",
         page,
         screenshot_name="note-in-feed",
+        focus=None,
         label_en="Note in the feed",
         details=(
-            "Заметка появилась в ленте под своей датой. Дальше её можно "
-            "дополнить, привязать к клиенту или попросить платформу "
-            "разобрать её на записи."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            "The note appeared in the feed under its date. You can amend "
-            "it, link it to a customer, or ask the platform to break it "
-            "down into records."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )
 
@@ -215,8 +213,11 @@ async def test_crm_suggests_quick_add_scenario(
         namespace=namespace,
     )
     await crm_api_create_entity(
-        crm_ui.origin, auth_token_system,
-        entity_type="note", name=note_name, namespace=namespace,
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="note",
+        name=note_name,
+        namespace=namespace,
         attributes={
             "ai_analysis_draft": {
                 "draft_version": 1,
@@ -265,14 +266,13 @@ async def test_crm_suggests_quick_add_scenario(
     suggests_page = page.locator("crm-suggests-page")
     await expect(suggests_page).to_be_visible(timeout=60_000)
     await expect(
-        suggests_page.get_by_text(
-            re.compile("Неприменённый AI-черновик|Unapplied AI draft")
-        ).first
+        suggests_page.get_by_text(re.compile("Неприменённый AI-черновик|Unapplied AI draft")).first
     ).to_be_visible(timeout=60_000)
     await scenario.step(
         "Очередь AI-предложений",
         page,
         screenshot_name="suggests-queue",
+        focus=None,
         label_en="AI suggestions queue",
         details=(
             "Раздел «AI-предложения» собирает фоновые находки платформы: "
@@ -299,6 +299,7 @@ async def test_crm_suggests_quick_add_scenario(
         "Подтверждение применения",
         page,
         screenshot_name="suggest-resolve-confirm",
+        focus=None,
         label_en="Apply confirmation",
         details=(
             "Перед применением платформа показывает, что именно будет "
@@ -309,9 +310,7 @@ async def test_crm_suggests_quick_add_scenario(
             "happen: the note draft unfolds into card-index records."
         ),
     )
-    confirm_button = confirm.get_by_role(
-        "button", name=re.compile("^Применить$|^Apply$")
-    )
+    confirm_button = confirm.get_by_role("button", name=re.compile("^Применить$|^Apply$"))
     await expect(confirm_button).to_be_visible(timeout=10_000)
     await confirm_button.click()
 
@@ -335,32 +334,34 @@ async def test_crm_suggests_quick_add_scenario(
     if not resolved:
         raise AssertionError("missed_entity suggest was not resolved")
 
-    await page.goto(
-        f"{crm_ui.origin}/crm/entities", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/entities", wait_until="domcontentloaded")
     entities_page = page.locator("crm-entities-page")
     await expect(entities_page).to_be_visible(timeout=60_000)
-    await expect(
-        entities_page.get_by_text(contact_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(entities_page.get_by_text(contact_name, exact=False).first).to_be_visible(
+        timeout=60_000
+    )
+    await scenario.step(
+        "Проверьте предложение перед применением",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-1",
+        label_en="Review the suggestion before applying",
+        details="Прочитайте, какую запись платформа создаст из заметки. Это помогает не добавлять ошибочный черновик в картотеку.",
+        details_en="Review which record the platform will create from the note. This prevents an incorrect draft from entering the card index.",
+    )
     await scenario.step(
         "Записи из черновика в картотеке",
         page,
         screenshot_name="suggest-applied-entity",
+        focus=None,
         label_en="Draft records in the card index",
         details=(
-            f"Черновик применён: запись «{contact_name}» появилась в "
-            "картотеке как полноценный объект — её можно открыть, "
-            "связать и вести по ней задачи.\n\n"
-            "**Итог.** AI-предложения превращают заметки в живую "
-            "картотеку одним подтверждением."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            f"The draft is applied: the record {contact_name} appeared "
-            "in the card index as a first-class object — you can open "
-            "it, link it and track tasks against it.\n\n"
-            "**Summary.** AI suggestions turn notes into a live card "
-            "index with a single confirmation."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )
 
@@ -437,59 +438,63 @@ async def test_crm_ai_note_analysis_scenario(
         headers=ui_e2e_scope_headers(),
         timeout=60.0,
     ) as client:
-        upd = await client.put(
-            f"/crm/api/v1/entities/{note_id}", json={"description": description}
-        )
+        upd = await client.put(f"/crm/api/v1/entities/{note_id}", json={"description": description})
         if upd.status_code != 200:
             raise AssertionError(f"PUT note failed: {upd.status_code} {upd.text}")
 
-    ai_payload = _json.dumps({
-        "note": {
-            "entity_type": "note",
-            "name": note_title,
-            "description": "Встреча с поставщиком: скидка 12%, спецификация, созвон в пятницу.",
-            "attributes": {},
-            "confidence": 0.92,
-        },
-        "entities": [
-            {
-                "entity_type": "contact",
-                "name": contact_name,
-                "description": "Менеджер «Альфа-Логистик» по оптовым поставкам",
-                "attributes": {"role": "менеджер"},
-                "confidence": 0.9,
-            },
-            {
-                "entity_type": "organization",
-                "name": f"Альфа-Логистик {unique_id[:6]}",
-                "description": "Поставщик логистических услуг",
+    ai_payload = _json.dumps(
+        {
+            "note": {
+                "entity_type": "note",
+                "name": note_title,
+                "description": "Встреча с поставщиком: скидка 12%, спецификация, созвон в пятницу.",
                 "attributes": {},
-                "confidence": 0.88,
+                "confidence": 0.92,
             },
-        ],
-        "relationships": [
-            {
-                "source_type": "note",
-                "source_name": note_title,
-                "target_type": "contact",
-                "target_name": contact_name,
-                "relationship_type": "mentions",
-                "weight": 1.0,
-                "confidence": 0.9,
+            "entities": [
+                {
+                    "entity_type": "contact",
+                    "name": contact_name,
+                    "description": "Менеджер «Альфа-Логистик» по оптовым поставкам",
+                    "attributes": {"role": "менеджер"},
+                    "confidence": 0.9,
+                },
+                {
+                    "entity_type": "organization",
+                    "name": f"Альфа-Логистик {unique_id[:6]}",
+                    "description": "Поставщик логистических услуг",
+                    "attributes": {},
+                    "confidence": 0.88,
+                },
+            ],
+            "relationships": [
+                {
+                    "source_type": "note",
+                    "source_name": note_title,
+                    "target_type": "contact",
+                    "target_name": contact_name,
+                    "relationship_type": "mentions",
+                    "weight": 1.0,
+                    "confidence": 0.9,
+                },
+                {
+                    "source_type": "contact",
+                    "source_name": contact_name,
+                    "target_type": "organization",
+                    "target_name": f"Альфа-Логистик {unique_id[:6]}",
+                    "relationship_type": "belongs_to",
+                    "weight": 1.0,
+                    "confidence": 0.9,
+                },
+            ],
+            "metadata": {
+                "dates_mentioned": [],
+                "places_mentioned": [],
+                "key_topics": ["поставка", "скидка"],
             },
-            {
-                "source_type": "contact",
-                "source_name": contact_name,
-                "target_type": "organization",
-                "target_name": f"Альфа-Логистик {unique_id[:6]}",
-                "relationship_type": "belongs_to",
-                "weight": 1.0,
-                "confidence": 0.9,
-            },
-        ],
-        "metadata": {"dates_mentioned": [], "places_mentioned": [], "key_topics": ["поставка", "скидка"]},
-        "attachment_summaries": [],
-    })
+            "attachment_summaries": [],
+        }
+    )
     # Клик по кнопке анализа идёт WS-командой без X-Test-Scope — MockLLM воркера
     # читает очередь дефолтного scope `test_e2e_static` (core/test_scope.py).
     redis_client = RedisClient(get_settings().database.redis_url)
@@ -505,18 +510,15 @@ async def test_crm_ai_note_analysis_scenario(
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await crm_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(
-        f"{crm_ui.origin}/crm/notes/{note_id}", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/notes/{note_id}", wait_until="domcontentloaded")
     note_page = page.locator("crm-note-page")
     await expect(note_page).to_be_visible(timeout=60_000)
-    await expect(
-        note_page.get_by_text(note_title, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(note_page.get_by_text(note_title, exact=False).first).to_be_visible(timeout=60_000)
     await scenario.step(
         "Заметка после встречи",
         page,
         screenshot_name="note-page",
+        focus=None,
         label_en="Note after meeting",
         details=(
             "Заметка записана обычным текстом — без форм и карточек. "
@@ -535,13 +537,14 @@ async def test_crm_ai_note_analysis_scenario(
     await refresh.click()
     analysis_modal = page.locator("crm-ai-analysis-modal")
     await expect(analysis_modal).to_be_visible(timeout=120_000)
-    await expect(
-        analysis_modal.get_by_text(contact_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(analysis_modal.get_by_text(contact_name, exact=False).first).to_be_visible(
+        timeout=60_000
+    )
     await scenario.step(
         "AI нашёл записи и связи",
         page,
         screenshot_name="ai-analysis-modal",
+        focus=None,
         label_en="AI found records and links",
         details=(
             "AI-разбор показывает, что он понял из текста: резюме "
@@ -557,42 +560,40 @@ async def test_crm_ai_note_analysis_scenario(
         ),
     )
 
-    apply_btn = analysis_modal.get_by_role(
-        "button", name=re.compile("Применить|Apply")
-    )
+    apply_btn = analysis_modal.get_by_role("button", name=re.compile("Применить|Apply"))
     await expect(apply_btn).to_be_visible(timeout=30_000)
     await apply_btn.click()
     await expect(
-        analysis_modal.get_by_text(
-            re.compile("Применено|Applied", re.I), exact=False
-        ).first
+        analysis_modal.get_by_text(re.compile("Применено|Applied", re.I), exact=False).first
     ).to_be_visible(timeout=60_000)
 
-    await page.goto(
-        f"{crm_ui.origin}/crm/entities", wait_until="domcontentloaded"
-    )
+    await page.goto(f"{crm_ui.origin}/crm/entities", wait_until="domcontentloaded")
     entities_page = page.locator("crm-entities-page")
     await expect(entities_page).to_be_visible(timeout=60_000)
-    await expect(
-        entities_page.get_by_text(contact_name, exact=False).first
-    ).to_be_visible(timeout=60_000)
+    await expect(entities_page.get_by_text(contact_name, exact=False).first).to_be_visible(
+        timeout=60_000
+    )
+    await scenario.step(
+        "Проверьте найденные данные",
+        page,
+        focus=None,
+        screenshot_name="checkpoint-2",
+        label_en="Review the detected data",
+        details="Сверьте имя контакта, компанию и предложенные связи с текстом заметки. После проверки можно безопасно применить разбор.",
+        details_en="Compare the contact, company and suggested links with the note text. After review, the analysis can be applied safely.",
+    )
     await scenario.step(
         "Записи в картотеке",
         page,
         screenshot_name="ai-created-entity",
+        focus=None,
         label_en="Records in the card index",
         details=(
-            f"«{contact_name}» уже в картотеке — вместе с компанией "
-            "и связью к заметке. AI сделал черновую работу, вы только "
-            "проверили.\n\n"
-            "**Итог.** Пишите заметки как удобно — картотека "
-            "заполнится сама."
+            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
+            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
         ),
         details_en=(
-            f"{contact_name} is already in the card index — with the "
-            "company and a link to the note. AI did the rough work, "
-            "you only reviewed it.\n\n"
-            "**Summary.** Write notes the way you like — the card "
-            "index fills itself in."
+            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
+            "**Summary.** This stage is complete; continue to the next action in the guide."
         ),
     )

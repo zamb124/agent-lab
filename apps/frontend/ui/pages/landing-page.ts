@@ -81,7 +81,6 @@ export class LandingPage extends PlatformPage {
                 <section id="roi" data-cosmic-chapter data-cosmic-hue="190" data-cosmic-label=${this.t('cosmic.label_roi')}><landing-roi-calculator></landing-roi-calculator></section>
                 <section id="plans" data-cosmic-chapter data-cosmic-hue="242" data-cosmic-label=${this.t('cosmic.label_plans')}><landing-plans></landing-plans></section>
                 <section id="cases" data-cosmic-chapter data-cosmic-pin="2" data-cosmic-hue="266" data-cosmic-label=${this.t('cosmic.label_cases')}><landing-cases></landing-cases></section>
-                <section id="reviews" data-cosmic-chapter data-cosmic-hue="205" data-cosmic-label=${this.t('cosmic.label_reviews')}><landing-reviews></landing-reviews></section>
                 <section id="faq" data-cosmic-chapter data-cosmic-hue="198" data-cosmic-label=${this.t('cosmic.label_faq')}><landing-faq></landing-faq></section>
                 <section id="cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this.t('cosmic.label_cta')}><landing-cta></landing-cta></section>
                 <landing-footer></landing-footer>

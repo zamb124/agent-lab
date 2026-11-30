@@ -1,309 +1,287 @@
-//! Диспетчер локальных инструментов: маппинг JSON-вызовов на исполнение в workspace jail,
-//! wire-типы обмена с поверхностями, preview-диффы для карточек подтверждения.
-//! Чистая логика без UI — единая для компаньона и linnex-agent (ACP).
+//! Один вызов `local_*`: типизированные аргументы контракта → исполнитель ядра.
 
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::local_tools;
-use crate::local_tools::{
-    execute_delete, execute_edit, execute_glob, execute_grep, execute_list_dir, execute_mkdir,
-    execute_move, execute_read, execute_write, GrepOutputMode, LineEnding,
-};
-use crate::os_sandbox;
+use crate::contract::{FileRef, LocalShellArgs, LocalToolArgs};
+use crate::file_transfer::FileTransferClient;
+use crate::local_tools::{self, GrepQuery, ToolError};
+use crate::os_sandbox::{self, ShellRequest};
 use crate::workspace_jail::WorkspaceJail;
 
-/// Пользователь отклонил подтверждение действия в карточке: закрываем вызов отменой,
-/// чтобы LLM поняла — действие не выполнено по воле пользователя, и не повторяла его вслепую.
-pub const CLIENT_TOOL_USER_REJECTED_CONTENT: &str =
-    "[cancelled] Пользователь отклонил выполнение действия на своём компьютере. Не повторяй вызов без явной просьбы пользователя.";
+/// Вывод для агента и файлы, поднятые в платформу.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub output: String,
+    pub files: Vec<FileRef>,
+}
 
-/// Wire-паритет с core/a2a/client_tools.py CLIENT_TOOL_USER_CANCELLED_CONTENT:
-/// синтетический результат на каждый вызов прерванной волны — LLM обязана
-/// видеть tool_result на каждый tool_call, волна не зависает сервером.
-pub const CLIENT_TOOL_USER_CANCELLED_CONTENT: &str =
-    "[cancelled] Выполнение на компьютере пользователя отменено: пользователь продолжил диалог текстом вместо ожидания локальных инструментов.";
-
-// ---------- Wire-типы IPC ----------
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WorkspaceInfo {
+/// Изменение файла для карточки подтверждения: окно показывает diff, IDE — старый и новый текст.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Preview {
     pub path: String,
-    pub os_platform: String,
-    pub default_shell: String,
-    pub git_branch: Option<String>,
-    pub has_agents_md: bool,
+    pub old_text: Option<String>,
+    pub new_text: String,
+    pub unified_diff: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalToolCallWire {
-    pub tool_call_id: String,
-    pub name: String,
-    pub arguments: serde_json::Value,
+/// Превью пишущего вызова; ошибка вычисления — ошибка самого вызова, подтверждать нечего.
+pub fn preview(jail: &WorkspaceJail, args: &LocalToolArgs) -> Result<Option<Preview>, ToolError> {
+    match args {
+        LocalToolArgs::LocalWrite(write) => {
+            let plan = local_tools::compute_write(jail, &write.path, &write.content, true)?;
+            let old = plan.old_text.as_deref().unwrap_or_default();
+            Ok(Some(Preview {
+                path: write.path.clone(),
+                unified_diff: local_tools::unified_diff(old, &plan.new_text, &write.path),
+                old_text: plan.old_text,
+                new_text: plan.new_text,
+            }))
+        }
+        LocalToolArgs::LocalEdit(edit) => {
+            let plan = local_tools::compute_edit(
+                jail,
+                &edit.path,
+                &edit.old_string,
+                &edit.new_string,
+                edit.replace_all,
+                true,
+            )?;
+            Ok(Some(Preview {
+                path: edit.path.clone(),
+                unified_diff: local_tools::unified_diff(
+                    &plan.old_text,
+                    &plan.final_text,
+                    &edit.path,
+                ),
+                old_text: Some(plan.old_text),
+                new_text: plan.final_text,
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalToolResultWire {
-    pub tool_call_id: String,
-    pub content: String,
-    pub is_error: bool,
-    pub files: Vec<serde_json::Value>,
+/// Вызов касается чувствительного файла (`.env*`, ключи, сертификаты) — нужен явный ответ пользователя.
+pub fn touches_sensitive(jail: &WorkspaceJail, args: &LocalToolArgs) -> bool {
+    let paths: Vec<&str> = match args {
+        LocalToolArgs::LocalRead(call) => vec![&call.path],
+        LocalToolArgs::LocalWrite(call) => vec![&call.path],
+        LocalToolArgs::LocalEdit(call) => vec![&call.path],
+        LocalToolArgs::LocalMove(call) => vec![&call.from, &call.to],
+        LocalToolArgs::LocalDelete(call) => vec![&call.path],
+        LocalToolArgs::LocalUploadFile(call) => vec![&call.path],
+        LocalToolArgs::LocalDownloadFile(call) => vec![&call.path],
+        LocalToolArgs::LocalGlob(_)
+        | LocalToolArgs::LocalGrep(_)
+        | LocalToolArgs::LocalListDir(_)
+        | LocalToolArgs::LocalMkdir(_)
+        | LocalToolArgs::LocalShell(_) => vec![],
+    };
+    paths.into_iter().any(|path| {
+        jail.resolve(path, false)
+            .is_ok_and(|resolved| jail.is_sensitive(&resolved))
+    })
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ApprovalRequestWire {
-    pub tool_call_id: String,
-    pub name: String,
-    pub arguments: serde_json::Value,
-    pub diff: Option<String>,
-    pub command: Option<String>,
-}
-
-pub fn arg_str(args: &serde_json::Value, key: &str) -> Result<String, String> {
-    args.get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| format!("missing string argument: {key}"))
-}
-
-pub fn arg_usize(args: &serde_json::Value, key: &str, default: usize) -> usize {
-    args.get(key)
-        .and_then(|v| v.as_u64())
-        .map(|v| v as usize)
-        .unwrap_or(default)
-}
-
-pub fn arg_bool(args: &serde_json::Value, key: &str) -> bool {
-    args.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
-}
-
-// ---------- Диспетчер локальных инструментов ----------
-
-pub fn execute_one(
+/// Исполнение вызова; `confirmed` — пользователь подтвердил его, включая чувствительные файлы.
+pub async fn execute(
     jail: &WorkspaceJail,
-    name: &str,
-    args: &serde_json::Value,
-) -> Result<String, String> {
-    let sensitive_confirmed = arg_bool(args, "user_confirmed_sensitive");
-    match name {
-        "local_read" => {
-            let path = arg_str(args, "path")?;
-            let offset = arg_usize(args, "offset", 0);
-            let limit = arg_usize(args, "limit", 0);
-            execute_read(jail, &path, offset, limit, sensitive_confirmed)
-                .map(|o| o.content)
-                .map_err(|e| e.to_string())
-        }
-        "local_write" => {
-            let path = arg_str(args, "path")?;
-            let content = arg_str(args, "content")?;
-            execute_write(
-                jail,
-                &path,
-                &content,
-                LineEnding::Preserve,
-                sensitive_confirmed,
-            )
-            .map(|o| o.content)
-            .map_err(|e| e.to_string())
-        }
-        "local_edit" => {
-            let path = arg_str(args, "path")?;
-            let old = arg_str(args, "old_string")?;
-            let new = arg_str(args, "new_string")?;
-            execute_edit(
-                jail,
-                &path,
-                &old,
-                &new,
-                arg_bool(args, "replace_all"),
-                sensitive_confirmed,
-            )
-            .map(|o| o.content)
-            .map_err(|e| e.to_string())
-        }
-        "local_list_dir" => {
-            let path = arg_str(args, "path").unwrap_or_else(|_| ".".into());
-            let depth = arg_usize(args, "depth", 2);
-            execute_list_dir(jail, &path, depth, arg_bool(args, "include_hidden"))
-                .map(|o| o.content)
-                .map_err(|e| e.to_string())
-        }
-        "local_glob" => {
-            let pattern = arg_str(args, "pattern")?;
-            let limit = arg_usize(args, "limit", 100);
-            execute_glob(jail, &pattern, limit)
-                .map(|o| o.content)
-                .map_err(|e| e.to_string())
-        }
-        "local_grep" => {
-            let pattern = arg_str(args, "pattern")?;
-            let include = args.get("include_glob").and_then(|v| v.as_str());
-            let mode = match args
-                .get("output_mode")
-                .and_then(|v| v.as_str())
-                .unwrap_or("files_with_matches")
-            {
-                "content" => GrepOutputMode::Content,
-                "count" => GrepOutputMode::Count,
-                _ => GrepOutputMode::FilesWithMatches,
-            };
-            let context = arg_usize(args, "context_lines", 0);
-            let limit = arg_usize(args, "limit", 100);
-            execute_grep(
-                jail,
-                &pattern,
-                include,
-                mode,
-                arg_bool(args, "case_insensitive"),
-                context,
-                limit,
-            )
-            .map(|o| o.content)
-            .map_err(|e| e.to_string())
-        }
-        "local_move" => {
-            let from = arg_str(args, "from")?;
-            let to = arg_str(args, "to")?;
-            execute_move(jail, &from, &to, sensitive_confirmed)
-                .map(|o| o.content)
-                .map_err(|e| e.to_string())
-        }
-        "local_delete" => {
-            let path = arg_str(args, "path")?;
-            execute_delete(
-                jail,
-                &path,
-                arg_bool(args, "recursive"),
-                sensitive_confirmed,
-            )
-            .map(|o| o.content)
-            .map_err(|e| e.to_string())
-        }
-        "local_mkdir" => {
-            let path = arg_str(args, "path")?;
-            execute_mkdir(jail, &path)
-                .map(|o| o.content)
-                .map_err(|e| e.to_string())
-        }
-        "local_shell" => {
-            let command = arg_str(args, "command")?;
-            let timeout_secs = arg_usize(args, "timeout_seconds", 60).clamp(1, 600);
-            os_sandbox::run_shell(
-                &command,
-                jail.root(),
-                os_sandbox::ShellKind::Auto,
-                Duration::from_secs(timeout_secs as u64),
-            )
-            .map(|outcome| {
-                let mut text = String::new();
-                if !outcome.stdout.is_empty() {
-                    text.push_str(&outcome.stdout);
-                }
-                if !outcome.stderr.is_empty() {
-                    if !text.is_empty() {
-                        text.push('\n');
-                    }
-                    text.push_str("[stderr]\n");
-                    text.push_str(&outcome.stderr);
-                }
-                if outcome.timed_out {
-                    text.push_str(&format!(
-                        "\n[timeout {}s: процесс и дерево убиты]",
-                        timeout_secs
-                    ));
-                }
-                if text.is_empty() {
-                    text = format!("[exit {}]", outcome.exit_code);
-                } else {
-                    text.push_str(&format!("\n[exit {}]", outcome.exit_code));
-                }
-                text
+    transfer: Option<&FileTransferClient>,
+    args: &LocalToolArgs,
+    confirmed: bool,
+) -> Result<ToolOutput, ToolError> {
+    match args {
+        LocalToolArgs::LocalUploadFile(upload) => {
+            let file_ref = require_transfer(transfer)?
+                .upload_file(jail, &upload.path, confirmed)
+                .await?;
+            let file_id = file_ref.file_id.clone().ok_or_else(|| {
+                ToolError::Message("platform returned FileRef without file_id".into())
+            })?;
+            Ok(ToolOutput {
+                output: format!("uploaded {} → file_id {file_id}", upload.path),
+                files: vec![file_ref],
             })
-            .map_err(|e| e.to_string())
         }
-        other => Err(format!("unknown local tool: {other}")),
+        LocalToolArgs::LocalDownloadFile(download) => {
+            require_transfer(transfer)?
+                .download_file(jail, &download.file_id, &download.path, confirmed)
+                .await?;
+            Ok(ToolOutput {
+                output: format!("downloaded {} → {}", download.file_id, download.path),
+                files: vec![],
+            })
+        }
+        _ => {
+            let jail = jail.clone();
+            let args = args.clone();
+            let output =
+                tokio::task::spawn_blocking(move || execute_blocking(&jail, &args, confirmed))
+                    .await
+                    .map_err(|err| ToolError::Message(format!("tool task failed: {err}")))??;
+            Ok(ToolOutput {
+                output,
+                files: vec![],
+            })
+        }
     }
 }
 
-/// Диффы для пишущих операций — вычисляются до исполнения для карточки подтверждения.
-pub fn preview_diff(jail: &WorkspaceJail, name: &str, args: &serde_json::Value) -> Option<String> {
-    match name {
-        "local_write" => {
-            let path = arg_str(args, "path").ok()?;
-            let content = arg_str(args, "content").ok()?;
-            let resolved = jail.resolve(&path, false).ok()?;
-            let old = if resolved.exists() {
-                local_tools::decode_text(&std::fs::read(&resolved).ok()?)
-            } else {
-                String::new()
-            };
-            Some(local_tools::unified_diff(&old, &content, &path))
+fn require_transfer(
+    transfer: Option<&FileTransferClient>,
+) -> Result<&FileTransferClient, ToolError> {
+    transfer
+        .ok_or_else(|| ToolError::Message("file transfer needs an active platform session".into()))
+}
+
+fn execute_blocking(
+    jail: &WorkspaceJail,
+    args: &LocalToolArgs,
+    confirmed: bool,
+) -> Result<String, ToolError> {
+    match args {
+        LocalToolArgs::LocalRead(read) => {
+            local_tools::execute_read(jail, &read.path, read.offset, read.limit, confirmed)
         }
-        "local_edit" => {
-            let path = arg_str(args, "path").ok()?;
-            let old_string = arg_str(args, "old_string").ok()?;
-            let new_string = arg_str(args, "new_string").ok()?;
-            let resolved = jail.resolve(&path, true).ok()?;
-            let old_text = local_tools::decode_text(&std::fs::read(&resolved).ok()?);
-            let replaced = old_text.replacen(&old_string, &new_string, 1);
-            Some(local_tools::unified_diff(&old_text, &replaced, &path))
+        LocalToolArgs::LocalWrite(write) => {
+            local_tools::execute_write(jail, &write.path, &write.content, confirmed)
         }
-        _ => None,
+        LocalToolArgs::LocalEdit(edit) => local_tools::execute_edit(
+            jail,
+            &edit.path,
+            &edit.old_string,
+            &edit.new_string,
+            edit.replace_all,
+            confirmed,
+        ),
+        LocalToolArgs::LocalGlob(glob) => {
+            local_tools::execute_glob(jail, &glob.path, &glob.pattern)
+        }
+        LocalToolArgs::LocalGrep(grep) => local_tools::execute_grep(
+            jail,
+            &GrepQuery {
+                path: &grep.path,
+                pattern: &grep.pattern,
+                glob_pattern: grep.glob_pattern.as_deref(),
+                case_insensitive: grep.case_insensitive,
+                context_lines: grep.context_lines,
+                max_results: grep.max_results,
+            },
+        ),
+        LocalToolArgs::LocalListDir(list) => {
+            local_tools::execute_list_dir(jail, &list.path, list.depth, list.include_hidden)
+        }
+        LocalToolArgs::LocalMove(moved) => {
+            local_tools::execute_move(jail, &moved.from, &moved.to, confirmed)
+        }
+        LocalToolArgs::LocalDelete(delete) => {
+            local_tools::execute_delete(jail, &delete.path, delete.recursive, confirmed)
+        }
+        LocalToolArgs::LocalMkdir(mkdir) => local_tools::execute_mkdir(jail, &mkdir.path),
+        LocalToolArgs::LocalShell(shell) => execute_shell(jail, shell),
+        LocalToolArgs::LocalUploadFile(_) | LocalToolArgs::LocalDownloadFile(_) => Err(
+            ToolError::Message("file transfer runs on the async path".into()),
+        ),
     }
 }
 
-
+fn execute_shell(jail: &WorkspaceJail, shell: &LocalShellArgs) -> Result<String, ToolError> {
+    let cwd = jail.resolve(&shell.workdir, true)?;
+    if !cwd.is_dir() {
+        return Err(ToolError::Message(format!(
+            "workdir is not a directory: {}",
+            shell.workdir
+        )));
+    }
+    let timeout = Duration::from_secs(shell.timeout_seconds);
+    let outcome = os_sandbox::run_shell(&ShellRequest {
+        command: &shell.command,
+        cwd: &cwd,
+        workspace_root: jail.root(),
+        read_only: shell.read_only,
+        timeout,
+    })
+    .map_err(|err| ToolError::Message(err.to_string()))?;
+    Ok(os_sandbox::format_shell_output(&outcome, timeout))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn unknown_tool_is_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let jail = WorkspaceJail::new(dir.path()).unwrap();
-        let err = execute_one(&jail, "local_hack", &serde_json::json!({})).unwrap_err();
-        assert!(err.contains("unknown local tool"));
+    fn args(name: &str, json: serde_json::Value) -> LocalToolArgs {
+        LocalToolArgs::parse(name, json.as_object().unwrap()).unwrap()
     }
 
     #[test]
-    fn dispatch_read_through_json() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("t.txt"), "content-line").unwrap();
-        let jail = WorkspaceJail::new(dir.path()).unwrap();
-        let out = execute_one(&jail, "local_read", &serde_json::json!({"path": "t.txt"})).unwrap();
-        assert!(out.contains("content-line"));
+    fn unknown_tool_and_extra_fields_rejected() {
+        let empty = serde_json::Map::new();
+        assert!(LocalToolArgs::parse("local_nope", &empty).is_err());
+        let extra = serde_json::json!({"path": "a", "offset": 1, "limit": 2, "evil": true});
+        assert!(LocalToolArgs::parse("local_read", extra.as_object().unwrap()).is_err());
     }
 
     #[test]
-    fn dispatch_shell_through_json() {
+    fn server_defaults_apply_to_omitted_fields() {
+        match args("local_read", serde_json::json!({"path": "a.txt"})) {
+            LocalToolArgs::LocalRead(read) => {
+                assert_eq!((read.offset, read.limit), (1, 400));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn read_and_shell_execute() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "hello").unwrap();
         let jail = WorkspaceJail::new(dir.path()).unwrap();
-        let out = execute_one(
+        let read = execute(
             &jail,
+            None,
+            &args("local_read", serde_json::json!({"path": "a.txt"})),
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(read.output.contains("hello"));
+        let shell = args(
             "local_shell",
-            &serde_json::json!({"command": "echo dispatch-ok"}),
-        )
-        .unwrap();
-        assert!(out.contains("dispatch-ok"));
+            serde_json::json!({"command": "echo dispatch-ok", "read_only": true}),
+        );
+        let out = execute(&jail, None, &shell, true).await.unwrap();
+        assert!(out.output.contains("dispatch-ok"), "{}", out.output);
+        assert!(out.output.contains("[exit 0]"));
+    }
+
+    #[tokio::test]
+    async fn transfer_without_session_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let jail = WorkspaceJail::new(dir.path()).unwrap();
+        let upload = args("local_upload_file", serde_json::json!({"path": "a.txt"}));
+        assert!(execute(&jail, None, &upload, true).await.is_err());
     }
 
     #[test]
-    fn preview_diff_for_write() {
+    fn preview_shows_edit_and_sensitive_detection() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("f.txt"), "old\n").unwrap();
+        std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
         let jail = WorkspaceJail::new(dir.path()).unwrap();
-        let diff = preview_diff(
+        let edit = args(
+            "local_edit",
+            serde_json::json!({"path": "a.txt", "old_string": "two", "new_string": "TWO"}),
+        );
+        let preview = preview(&jail, &edit).unwrap().unwrap();
+        assert!(preview.unified_diff.contains("+TWO"));
+        assert_eq!(preview.old_text.as_deref(), Some("one\ntwo\n"));
+        let env = args("local_read", serde_json::json!({"path": ".env"}));
+        assert!(touches_sensitive(&jail, &env));
+        assert!(!touches_sensitive(
             &jail,
-            "local_write",
-            &serde_json::json!({
-                "path": "f.txt", "content": "new\n"
-            }),
-        )
-        .unwrap();
-        assert!(diff.contains("-old"));
-        assert!(diff.contains("+new"));
+            &args("local_read", serde_json::json!({"path": "a.txt"}))
+        ));
     }
 }

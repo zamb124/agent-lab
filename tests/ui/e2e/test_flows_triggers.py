@@ -90,6 +90,7 @@ async def test_flows_agent_triggers_overview(
             "On the Flows home the catalog is on the left. Triggers belong to a specific "
             "agent, so create or open the store assistant first."
         ),
+        focus=page.locator("flows-home-page"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first
@@ -125,11 +126,10 @@ async def test_flows_agent_triggers_overview(
             "Pick the plain agent template, set an identifier and the name Green Garden "
             "Assistant. The editor opens with a ready answer node."
         ),
+        focus=fields.first,
     )
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role(
-        "group", name=re.compile(r"Agent editor sections", re.I)
-    )
+    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
     canvas = page.locator("flows-flow-canvas").first
     try:
         await expect(studio_sections.first).to_be_visible(timeout=15_000)
@@ -153,6 +153,7 @@ async def test_flows_agent_triggers_overview(
             "schedule, Telegram, webhook, email, and platform events. An empty list is "
             "normal for a new agent."
         ),
+        focus=page.locator("flows-triggers-modal"),
     )
 
     await flows_triggers_click_create(page)
@@ -174,6 +175,7 @@ async def test_flows_agent_triggers_overview(
             "Webhook — HTTP from an external system; Email — inbound mailbox mail; "
             "Platform event — actions in CRM, tasks, and other services."
         ),
+        focus=editor.locator(".trigger-type-option"),
     )
 
     await flows_trigger_editor_select_type(page, "cron")
@@ -203,6 +205,7 @@ async def test_flows_agent_triggers_overview(
             "branch picker. Next open the guide for the type you need and fill its fields.\n\n"
             "**Summary.** You can create an agent, open triggers, and pick an automatic-run type."
         ),
+        focus=None,
     )
 
 
@@ -265,6 +268,7 @@ async def test_flows_schedule_daily_run(
             "In the Green Garden Assistant editor open the menu and choose Triggers. "
             "All automatic runs live here, including schedules."
         ),
+        focus=None,
     )
 
     await flows_triggers_click_create(page)
@@ -290,6 +294,7 @@ async def test_flows_schedule_daily_run(
             "Daily order summary appears in the list. Leave Enabled on, or the schedule "
             "will not fire."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_configure_cron(
@@ -316,6 +321,7 @@ async def test_flows_schedule_daily_run(
             "month, weekday). Timezone Europe/Moscow keeps 09:00 Moscow time, not UTC. "
             "Initial text is the phrase the agent starts with, as if someone wrote it in chat."
         ),
+        focus=editor.locator("platform-cron-field").first,
     )
 
     await flows_trigger_editor_expect_sample_panel(page)
@@ -334,12 +340,15 @@ async def test_flows_schedule_daily_run(
             "timezone). Example paths can be added with one click — they connect inbound "
             "data to what the agent sees."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_save(page)
-    trigger_row = page.locator("flows-triggers-modal").get_by_text(
-        re.compile(r"Ежедневная|daily|сводк", re.I)
-    ).first
+    trigger_row = (
+        page.locator("flows-triggers-modal")
+        .get_by_text(re.compile(r"Ежедневная|daily|сводк", re.I))
+        .first
+    )
     await expect(trigger_row).to_be_visible(timeout=30_000)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
     triggers = persisted.get("triggers") or {}
@@ -363,6 +372,7 @@ async def test_flows_schedule_daily_run(
             "triggers list — the agent will run each morning on the set schedule.\n\n"
             "**Summary.** You can configure cron: name, expression, timezone, and starter text."
         ),
+        focus=None,
     )
 
 
@@ -435,6 +445,7 @@ async def test_flows_telegram_auto_reply(
             "Open Triggers on the Green Garden Assistant. Here you connect the bot "
             f"{GREEN_GARDEN_TELEGRAM_BOT} so customer messages reach the agent."
         ),
+        focus=None,
     )
 
     await flows_triggers_click_create(page)
@@ -458,6 +469,7 @@ async def test_flows_telegram_auto_reply(
             "The Telegram card is for inbound Bot API Updates. Set a short id and a clear "
             "name such as Telegram auto-reply. Leave the trigger enabled."
         ),
+        focus=None,
     )
 
     token_value = f"@var:{secret_key}"
@@ -487,6 +499,7 @@ async def test_flows_telegram_auto_reply(
             "ids are numeric Telegram ids, comma-separated; empty means everyone. Nearby "
             "are verify and webhook re-register actions."
         ),
+        focus=editor.get_by_role("group", name=re.compile(r"Токен бота|Bot token", re.I)).first,
     )
 
     await flows_trigger_editor_click_mapping_example(page, index=0)
@@ -506,6 +519,7 @@ async def test_flows_telegram_auto_reply(
             "content, and chat_id is needed so the reply returns to the same chat. "
             "Sample JSON shows the Telegram data shape."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_save(page)
@@ -523,14 +537,15 @@ async def test_flows_telegram_auto_reply(
         label_en="Save the auto-reply and check the list",
         details=(
             "**Демонстрация результата.** Триггер «Автоответ в Telegram» есть в списке — "
-            f"агент готов отвечать в {GREEN_GARDEN_TELEGRAM_BOT}.\n\n"
+            "агент готов отвечать через бот Green Garden.\n\n"
             "**Итог.** Вы умеете подключить бота: токен через секрет, фильтр user_id и mapping."
         ),
         details_en=(
             "**Result demonstration.** The Telegram auto-reply trigger is in the list — "
-            f"the agent is ready to reply in {GREEN_GARDEN_TELEGRAM_BOT}.\n\n"
+            "the agent is ready to reply through the Green Garden bot.\n\n"
             "**Summary.** You can connect a bot: token via secret, user_id filter, and mapping."
         ),
+        focus=None,
     )
 
 
@@ -594,6 +609,7 @@ async def test_flows_webhook_trigger(
             "In the editor menu choose Triggers. Create a webhook here alongside "
             "schedule and Telegram."
         ),
+        focus=None,
     )
 
     await flows_triggers_click_create(page)
@@ -619,6 +635,7 @@ async def test_flows_webhook_trigger(
             "name Warehouse events. The endpoint URL appears below — copy it into the "
             "external system."
         ),
+        focus=None,
     )
 
     secret_token = f"whsec_{unique_id[:8]}"
@@ -646,6 +663,7 @@ async def test_flows_webhook_trigger(
             "password. Allowed IPs are address tags; empty means no filter. Ready curl can "
             "be copied for a smoke test."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_click_mapping_example(page, index=0)
@@ -664,12 +682,15 @@ async def test_flows_webhook_trigger(
             "turns warehouse JSON text into the agent input. Sample payload shows the "
             "expected shape."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_save(page)
-    trigger_row = page.locator("flows-triggers-modal").get_by_text(
-        re.compile(r"События склада|webhook|Warehouse", re.I)
-    ).first
+    trigger_row = (
+        page.locator("flows-triggers-modal")
+        .get_by_text(re.compile(r"События склада|webhook|Warehouse", re.I))
+        .first
+    )
     await expect(trigger_row).to_be_visible(timeout=30_000)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
     triggers = persisted.get("triggers") or {}
@@ -696,6 +717,7 @@ async def test_flows_webhook_trigger(
             "system can call the agent on a protected URL.\n\n"
             "**Summary.** You can configure a webhook: URL, secret, header, IPs, and mapping."
         ),
+        focus=None,
     )
 
 
@@ -764,6 +786,7 @@ async def test_flows_email_orders_trigger(
             "In the editor menu choose Triggers. An email automatic run listens to a "
             "mailbox already connected in platform mail."
         ),
+        focus=None,
     )
 
     await flows_triggers_click_create(page)
@@ -789,6 +812,7 @@ async def test_flows_email_orders_trigger(
             "Order emails. If no mailboxes exist yet, the form offers mail settings — "
             "here a mailbox is already prepared."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_click_email_mailbox(page, email_address=email_address)
@@ -808,6 +832,7 @@ async def test_flows_email_orders_trigger(
             "Click the chip with the mailbox address you need. An active chip means the "
             "trigger listens to that mailbox. The default badge marks the primary mailbox."
         ),
+        focus=page.locator("flows-trigger-editor-modal article.email-chip.active").first,
     )
 
     await flows_trigger_editor_apply_email_filter_preset(
@@ -833,6 +858,9 @@ async def test_flows_email_orders_trigger(
             "alert, or noreply only. Senders and Subject contains can still be edited — "
             "empty fields mean every message for the selected mailbox."
         ),
+        focus=editor.get_by_role(
+            "group", name=re.compile(r"Тема содержит|Subject contains", re.I)
+        ).first,
     )
 
     await flows_trigger_editor_click_mapping_example(page, index=0)
@@ -852,12 +880,15 @@ async def test_flows_email_orders_trigger(
             "body becomes the agent input. After saving you can verify mapping with "
             "sample → Test."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_save(page)
-    trigger_row = page.locator("flows-triggers-modal").get_by_text(
-        re.compile(r"Письма о заказах|Order emails|mail", re.I)
-    ).first
+    trigger_row = (
+        page.locator("flows-triggers-modal")
+        .get_by_text(re.compile(r"Письма о заказах|Order emails|mail", re.I))
+        .first
+    )
     await expect(trigger_row).to_be_visible(timeout=30_000)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
     triggers = persisted.get("triggers") or {}
@@ -881,6 +912,7 @@ async def test_flows_email_orders_trigger(
             "on matching mail for the selected mailbox and subject.\n\n"
             "**Summary.** You can pick a mailbox, a filter preset, and mapping for an email trigger."
         ),
+        focus=None,
     )
 
 
@@ -946,6 +978,7 @@ async def test_flows_platform_event_filters(
             "In the editor menu choose Triggers. A platform event connects the agent to "
             "actions in other services without a separate webhook."
         ),
+        focus=None,
     )
 
     await flows_triggers_click_create(page)
@@ -969,6 +1002,7 @@ async def test_flows_platform_event_filters(
             "This type listens to the event catalog (CRM, tasks, mail, and more). Set an "
             "id and a name such as Operator comment. Next pick the exact event type."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_configure_platform_event(
@@ -995,6 +1029,7 @@ async def test_flows_platform_event_filters(
             "operator is equals / not equals / contains, and the value might be the "
             "operator role. With no conditions the agent fires on every event of that type."
         ),
+        focus=editor.locator(".event-filter-row").first,
     )
 
     await flows_trigger_editor_open_tab(page, "mapping")
@@ -1012,12 +1047,15 @@ async def test_flows_platform_event_filters(
             "The sample shows the event envelope: type, company, and useful payload "
             "fields. Path examples help pass the right data into the agent content."
         ),
+        focus=None,
     )
 
     await flows_trigger_editor_save(page)
-    trigger_row = page.locator("flows-triggers-modal").get_by_text(
-        re.compile(r"Комментарий оператора|Operator comment|platform", re.I)
-    ).first
+    trigger_row = (
+        page.locator("flows-triggers-modal")
+        .get_by_text(re.compile(r"Комментарий оператора|Operator comment|platform", re.I))
+        .first
+    )
     await expect(trigger_row).to_be_visible(timeout=30_000)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
     triggers = persisted.get("triggers") or {}
@@ -1045,4 +1083,5 @@ async def test_flows_platform_event_filters(
             "reacts only when a work item gets a comment with role operator.\n\n"
             "**Summary.** You can subscribe to a platform event and narrow it with a filter."
         ),
+        focus=None,
     )

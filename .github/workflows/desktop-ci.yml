@@ -1,490 +1,128 @@
 name: desktop-ci
 
-# Кроссплатформенная проверка Linnex Desktop (Tauri/Rust): jail, local tools,
-# os sandbox, auth store, file transfer — cargo test на macOS, Windows, Linux.
+# Linnex Agent: Rust workspace desktop/ на трёх ОС и клиентский контракт с платформой.
+# Релиз — desktop-release.yml.
 
 on:
   push:
+    branches: [main]
     paths:
       - 'desktop/**'
+      - 'conf.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'core/a2a/client_tools.py'
+      - 'core/ai/requirements.py'
+      - 'core/files/types.py'
+      - 'apps/flows/tools/workspace/**'
+      - 'apps/flows/src/models/client_tool_dispatch.py'
+      - 'apps/frontend/ui/companion/**'
+      - 'apps/frontend/ui/companion.*'
+      - 'core/frontend/static/lib/a2a/contract.gen.ts'
+      - 'core/frontend/static/lib/utils/tauri-desktop-bridge.ts'
+      - 'core/frontend/static/lib/utils/desktop-ipc/**'
+      - 'scripts/build/wire_types.py'
+      - 'scripts/build/desktop_sidecar.py'
+      - 'scripts/build/ui.ts'
+      - 'scripts/gates/desktop/**'
       - '.github/workflows/desktop-ci.yml'
+      - '.github/actions/desktop-toolchain/**'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'conf.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'core/a2a/client_tools.py'
+      - 'core/ai/requirements.py'
+      - 'core/files/types.py'
+      - 'apps/flows/tools/workspace/**'
+      - 'apps/flows/src/models/client_tool_dispatch.py'
+      - 'apps/frontend/ui/companion/**'
+      - 'apps/frontend/ui/companion.*'
+      - 'core/frontend/static/lib/a2a/contract.gen.ts'
+      - 'core/frontend/static/lib/utils/tauri-desktop-bridge.ts'
+      - 'core/frontend/static/lib/utils/desktop-ipc/**'
+      - 'scripts/build/wire_types.py'
+      - 'scripts/build/desktop_sidecar.py'
+      - 'scripts/build/ui.ts'
+      - 'scripts/gates/desktop/**'
+      - '.github/workflows/desktop-ci.yml'
+      - '.github/actions/desktop-toolchain/**'
   workflow_dispatch:
 
 concurrency:
   group: desktop-ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  cargo-test:
-    name: cargo test (${{ matrix.os }})
+  rust:
+    name: rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-latest, windows-latest, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      - uses: ./.github/actions/desktop-toolchain
 
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
-
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            desktop/src-tauri/target/
-          key: desktop-cargo-${{ matrix.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-          restore-keys: desktop-cargo-${{ matrix.os }}-
-
-      - name: cargo fmt --check
-        working-directory: desktop/src-tauri
-        run: cargo fmt --check
-
-      - name: Stub embedded CLI resource
-        working-directory: desktop
+      # Сайдкар (bundle.externalBin) и бандл окна (build.frontendDist) нужны уже на компиляции src-tauri.
+      - name: Сайдкар и бандл окна
         shell: bash
-        # tauri-build проверяет существование bundle resources при КОМПИЛЯЦИИ crate —
-        # настоящий CLI подкладывает только release-desktop-app перед tauri build;
-        # для статических проверок кода достаточно существования файла.
-        run: mkdir -p src-tauri/resources && printf 'ci-stub' > src-tauri/resources/linnex-agent
+        run: |
+          uv run --no-project python -m scripts.build.desktop_sidecar
+          npm run build:desktop-ui
+
+      - name: cargo fmt
+        working-directory: desktop
+        run: cargo fmt --all --check
 
       - name: cargo clippy
-        working-directory: desktop/src-tauri
-        run: cargo clippy --lib -- -D warnings
+        working-directory: desktop
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
-        working-directory: desktop/src-tauri
-        # no_proxy/NO_PROXY: runner'ы GitHub иногда выставляют proxy env —
-        # локальные мок-серверы тестов не должны идти через прокси (см. AGENTS.md).
-        env:
-          # GitHub Actions трактует env-ключи case-insensitive — дубли lowercase убраны,
-          # uppercase покрывает curl/cargo/индустриальный канон proxy env.
-          HTTP_PROXY: ''
-          HTTPS_PROXY: ''
-        run: cargo test --lib -- --test-threads 4
-
-  release-cli:
-    # Матрица дистрибуции linnex-agent: 6 таргетов — пользователи IDE на любой ОС
-    # получают нативный бинарь из GitHub Release. rustls (pure Rust TLS) + linux-keyutils
-    # (kernel keyring) — ноль C-зависимостей: cross сводится к linker-only.
-    name: release linnex-agent (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/agent-v')
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write  # создание GitHub Release и загрузка ассетов
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15-intel, target: x86_64-apple-darwin,      ext: tar.gz }
-          - { os: macos-latest,   target: aarch64-apple-darwin,     ext: tar.gz }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu, ext: tar.gz }
-          - { os: ubuntu-latest,  target: aarch64-unknown-linux-gnu, ext: tar.gz, cross: aarch64-linux-gnu }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc,   ext: zip }
-          - { os: windows-latest, target: aarch64-pc-windows-msvc,  ext: zip }
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Install aarch64-linux cross linker
-        if: matrix.cross
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            desktop/target/
-          key: desktop-release-${{ matrix.target }}-${{ hashFiles('desktop/Cargo.lock') }}
-          restore-keys: desktop-release-${{ matrix.target }}-
-
-      - name: cargo build --release
         working-directory: desktop
-        run: cargo build --release -p linnex-agent --target ${{ matrix.target }}
+        run: cargo test --workspace --locked
 
-      - name: Sign + notarize macOS binary
-        # Активируется секретами репозитория: MACOS_CERTIFICATE_P12 (base64 p12),
-        # MACOS_CERTIFICATE_PASSWORD, NOTARY_KEY_ID/NOTARY_ISSUER/NOTARY_KEY_P8
-        # (App Store Connect API key). Без секретов — пропуск: бинарь остаётся
-        # adhoc, а каноническим путём установки остаётся install.sh.
-        if: contains(matrix.target, 'apple-darwin')
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        shell: bash
-        working-directory: desktop
-        run: |
-          set -euo pipefail
-          if [ -z "${MACOS_CERTIFICATE_P12:-}" ]; then
-            echo "::warning::секреты подписи macOS не настроены — пропуск (install.sh остаётся каноническим путём)"
-            exit 0
-          fi
-          BIN="target/${{ matrix.target }}/release/linnex-agent"
-
-          KEYCHAIN="linnex-sign-$RUNNER_OS-$RANDOM.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > cert.p12
-          security import cert.p12 -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
-
-          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
-          echo "подписываю: $IDENTITY"
-          codesign --sign "$IDENTITY" --timestamp --options runtime --force "$BIN"
-          codesign --verify --verbose=2 "$BIN"
-          rm cert.p12
-
-          if [ -n "${APPLE_ID_PASSWORD:-}" ]; then
-            # notarytool принимает zip/dmg/pkg — голый бинарь заворачиваем в zip,
-            # билет привязывается к cdhash бинаря внутри.
-            ditto -c -k --keepParent "$BIN" notarize.zip
-            if xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
-              echo "нотаризация пройдена — Gatekeeper пропустит бинарь при любом способе скачивания"
-            else
-              # Нефатально: типовая причина — неподписанное agreement в Apple Developer
-              # аккаунте (чинится владельцем на developer.apple.com за минуту). Бинарь
-              # уже подписан; install.sh остаётся рабочим каноническим путём.
-              echo "::warning::нотаризация не прошла — бинарь подписан, но Gatekeeper браузерных скачиваний остаётся строгим. Проверьте agreements на developer.apple.com"
-            fi
-            rm notarize.zip
-          else
-            echo "::warning::APPLE_ID_PASSWORD не настроен — бинарь подписан, но не нотаризован"
-          fi
-          security delete-keychain "$KEYCHAIN" || true
-
-      - name: Build + sign + notarize macOS installer (.pkg)
-        # .pkg — единственный путь, где двойной клик по скачанному из браузера
-        # открывается чисто: голые CLI-бинари LaunchServices/Gatekeeper не ассессит
-        # в принципе (эталонный deno получает тот же диалог «в корзину» — проверено
-        # опытом), поэтому tar.gz + install.sh остаются терминальным путём, а pkg —
-        # графическим. Секреты: MACOS_INSTALLER_CERTIFICATE_P12/_PASSWORD
-        # (Developer ID Installer) плюс те же нотаризационные APPLE_*.
-        # Без нотаризации pkg не выкладывается вовсе: битое окно хуже отсутствия.
-        if: contains(matrix.target, 'apple-darwin')
-        env:
-          MACOS_INSTALLER_CERTIFICATE_P12: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_P12 }}
-          MACOS_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        shell: bash
-        working-directory: desktop
-        run: |
-          set -euo pipefail
-          if [ -z "${MACOS_INSTALLER_CERTIFICATE_P12:-}" ]; then
-            echo "::warning::нет MACOS_INSTALLER_CERTIFICATE_P12 — пропуск pkg"
-            exit 0
-          fi
-          BIN="target/${{ matrix.target }}/release/linnex-agent"
-          VERSION="${GITHUB_REF_NAME#agent-v}"
-          PKGNAME="linnex-agent-${{ matrix.target }}.pkg"
-
-          KEYCHAIN="linnex-installer-$RANDOM.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          echo "$MACOS_INSTALLER_CERTIFICATE_P12" | base64 --decode > installer-cert.p12
-          security import installer-cert.p12 -k "$KEYCHAIN" -P "$MACOS_INSTALLER_CERTIFICATE_PASSWORD" -T /usr/bin/productsign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
-          rm installer-cert.p12
-          IDENTITY=$(security find-identity -v "$KEYCHAIN" | grep "Developer ID Installer" | head -1 | sed -E 's/.*"(.*)"/\1/')
-          echo "installer identity: $IDENTITY"
-
-          rm -rf pkgroot pkgscripts
-          mkdir -p pkgroot/usr/local/bin pkgscripts
-          cp "$BIN" pkgroot/usr/local/bin/linnex-agent
-          chmod 755 pkgroot/usr/local/bin/linnex-agent
-          # postinstall собирается printf-построчно: heredoc внутри yaml-отступа
-          # ломает и shebang (ведущие пробелы), и терминатор.
-          printf '%s\n' \
-            '#!/bin/bash' \
-            '# Регистрирует Linnex Agent в IDE от имени вошедшего пользователя:' \
-            '# installer исполняет скрипты от root, регистрация пишет в домашние' \
-            '# конфиги IDE. Без консольного пользователя — пропуск, пользователь' \
-            '# добирает `linnex-agent install` вручную.' \
-            'CONSOLE_USER=$(stat -f%Su /dev/console 2>/dev/null)' \
-            'if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "_mbsetupuser" ]; then' \
-            '  su "$CONSOLE_USER" -c "/usr/local/bin/linnex-agent install" >/dev/null 2>&1 || true' \
-            'fi' \
-            'exit 0' \
-            > pkgscripts/postinstall
-          chmod 755 pkgscripts/postinstall
-
-          pkgbuild --root pkgroot --scripts pkgscripts --identifier io.linnex.agent --version "$VERSION" --install-location / unsigned.pkg
-          productsign --sign "$IDENTITY" unsigned.pkg "$PKGNAME"
-          pkgutil --check-signature "$PKGNAME"
-
-          STAPLED=0
-          if [ -n "${APPLE_ID_PASSWORD:-}" ]; then
-            if xcrun notarytool submit "$PKGNAME" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait; then
-              xcrun stapler staple "$PKGNAME" && STAPLED=1
-            else
-              echo "::warning::нотаризация pkg не прошла — pkg не выкладывается"
-            fi
-          fi
-          if [ "$STAPLED" = "1" ]; then
-            mkdir -p dist
-            cp "$PKGNAME" "dist/$PKGNAME"
-            (cd dist && shasum -a 256 "$PKGNAME" > "$PKGNAME.sha256")
-            echo "pkg нотаризован и stapled — двойной клик открывается чисто"
-          else
-            echo "::warning::pkg без билета нотаризации — пропускаем выкладку"
-          fi
-          security delete-keychain "$KEYCHAIN" || true
-
-      - name: Package unix (tar.gz + sha256)
-        if: matrix.ext == 'tar.gz'
-        shell: bash
-        working-directory: desktop
-        run: |
-          BIN="target/${{ matrix.target }}/release/linnex-agent"
-          PKG="linnex-agent-${{ matrix.target }}"
-          mkdir -p dist && cp "$BIN" "dist/linnex-agent"
-          tar -C dist -czf "dist/$PKG.tar.gz" linnex-agent
-          rm dist/linnex-agent
-          (cd dist && shasum -a 256 "$PKG.tar.gz" > "$PKG.tar.gz.sha256")
-
-      - name: Package windows (zip + sha256)
-        if: matrix.ext == 'zip'
-        shell: pwsh
-        working-directory: desktop
-        run: |
-          $bin = "target/${{ matrix.target }}/release/linnex-agent.exe"
-          $pkg = "linnex-agent-${{ matrix.target }}"
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path $bin -DestinationPath "dist/$pkg.zip" -Force
-          $hash = (Get-FileHash "dist/$pkg.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $pkg.zip" | Out-File -FilePath "dist/$pkg.zip.sha256" -Encoding ascii
-
-      - name: Upload to GitHub Release
-        # draft: релиз не становится latest, пока все 6 ног матрицы не доложат
-        # ассеты — иначе releases/latest/download/* отдаёт 404 в окне сборки,
-        # а install.sh ходит именно туда. Публикует release-publish после матрицы.
-        uses: softprops/action-gh-release@v2
-        with:
-          files: desktop/dist/*
-          fail_on_unmatched_files: true
-          draft: true
-
-  release-desktop-app:
-    # Linnex Agent — единое десктопное приложение для всех ОС: GUI-компаньон +
-    # встроенный CLI (ресурс бандла, авто-установка при первом старте регистрирует IDE).
-    # Матрица покрывает все платформы пользователей: macOS arm64/x64 (подпись Developer ID
-    # + нотаризация + staple), Windows (msi+nsis), Linux (deb+AppImage).
-    name: desktop app (${{ matrix.name }})
-    if: startsWith(github.ref, 'refs/tags/agent-v')
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macOS aarch64, os: macos-latest, target: aarch64-apple-darwin, suffix: macos-arm64 }
-          - { name: macOS x86_64, os: macos-15-intel, target: x86_64-apple-darwin, suffix: macos-x64 }
-          - { name: Windows x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, suffix: windows-x64 }
-          - { name: Linux x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: linux-x64 }
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: npm ci (esbuild для ui-dist)
-        run: npm ci --no-audit --no-fund
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Linux webkit deps
+      - name: Установка cargo-machete
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      - name: Build ui-dist
-        run: node scripts/build/ui.ts
-
-      - name: Build CLI для встраивания
-        working-directory: desktop
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --release -p linnex-agent --target ${{ matrix.target }}
-          mkdir -p src-tauri/resources
-          BIN="target/${{ matrix.target }}/release/linnex-agent"
-          [ -f "target/${{ matrix.target }}/release/linnex-agent.exe" ] && BIN="target/${{ matrix.target }}/release/linnex-agent.exe"
-          cp "$BIN" src-tauri/resources/linnex-agent
-          chmod 755 src-tauri/resources/linnex-agent 2>/dev/null || true
-
-      - name: Import Developer ID (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          KEYCHAIN="linnex-desktop-$RANDOM.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > cert.p12
-          security import cert.p12 -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychain -d user | tr -d '"' | xargs)
-          rm cert.p12
-          echo "KEYCHAIN_NAME=$KEYCHAIN" >> "$GITHUB_ENV"
-
-      - name: Build desktop app
-        working-directory: desktop/src-tauri
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install -g @tauri-apps/cli@2
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_NAME" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
-            echo "подписываю: $IDENTITY"
-            # Tauri подписывает только main-executable; dmg собирается из бандла как есть,
-            # поэтому встроенный CLI обязан быть подписан ДО сборки — иначе Apple сканирует
-            # каждый Mach-O бандла при нотаризации и отклоняет его как Invalid из-за adhoc.
-            codesign --sign "$IDENTITY" --options runtime --timestamp --force resources/linnex-agent
-            echo "встроенный CLI подписан до бандлинга: $(codesign -dvvv resources/linnex-agent 2>&1 | grep Authority | head -1)"
-            APPLE_SIGNING_IDENTITY="$IDENTITY" tauri build --target ${{ matrix.target }}
-            security delete-keychain "$KEYCHAIN_NAME" || true
-          else
-            tauri build --target ${{ matrix.target }}
-          fi
-
-      - name: Notarize + staple dmg (macOS)
-        if: runner.os == 'macOS'
-        working-directory: desktop
-        shell: bash
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          DMG=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
-          [ -z "$DMG" ] && DMG=$(ls target/release/bundle/dmg/*.dmg | head -1)
-          echo "нотаризую: $DMG"
-          SUBMIT_JSON=$(mktemp)
-          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json > "$SUBMIT_JSON" || true
-          cat "$SUBMIT_JSON"
-          STATUS=$(python3 -c "import json; print(json.load(open('$SUBMIT_JSON')).get('status',''))" 2>/dev/null)
-          SUBID=$(python3 -c "import json; print(json.load(open('$SUBMIT_JSON')).get('id',''))" 2>/dev/null)
-          if [ "$STATUS" != "Accepted" ]; then
-            echo "::error::нотаризация отклонена Apple: статус '$STATUS'"
-            [ -n "$SUBID" ] && xcrun notarytool log "$SUBID" --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID" 2>&1 | head -80 || true
-            exit 1
-          fi
-          STAPLED=0
-          for attempt in 1 2 3 4 5 6 7 8; do
-            xcrun stapler staple "$DMG" && STAPLED=1 && break
-            echo "staple попытка $attempt — жду propagation ticket"
-            sleep 25
-          done
-          # нотаризация обязана доказываться: без stapled ticket dmg не продукт
-          if xcrun stapler validate "$DMG"; then STAPLED=1; fi
-          if [ "$STAPLED" != "1" ]; then
-            echo "::error::staple не удался после всех попыток — ticket не прикреплён"
-            exit 1
-          fi
-          echo "dmg нотаризован, stapled и проверен"
-
-      - name: Collect artifacts
-        working-directory: desktop
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#agent-v}"
-          mkdir -p dist
-          SUFFIX="${{ matrix.suffix }}"
-          # имена без версии — стабильные ссылки releases/latest/download на странице продукта
-          for f in target/${{ matrix.target }}/release/bundle/dmg/*.dmg target/release/bundle/dmg/*.dmg; do
-            [ -f "$f" ] && cp "$f" "dist/linnex-agent-${SUFFIX}.dmg" && break
-          done
-          for f in target/${{ matrix.target }}/release/bundle/msi/*.msi target/release/bundle/msi/*.msi; do
-            [ -f "$f" ] && cp "$f" "dist/linnex-agent-${SUFFIX}.msi" && break
-          done
-          for f in target/${{ matrix.target }}/release/bundle/nsis/*.exe target/release/bundle/nsis/*.exe; do
-            [ -f "$f" ] && cp "$f" "dist/linnex-agent-${SUFFIX}-setup.exe" && break
-          done
-          for f in target/${{ matrix.target }}/release/bundle/deb/*.deb target/release/bundle/deb/*.deb; do
-            [ -f "$f" ] && cp "$f" "dist/linnex-agent-${SUFFIX}.deb" && break
-          done
-          for f in target/${{ matrix.target }}/release/bundle/appimage/*.AppImage target/release/bundle/appimage/*.AppImage; do
-            [ -f "$f" ] && cp "$f" "dist/linnex-agent-${SUFFIX}.AppImage" && break
-          done
-          ls -la dist/
-          (cd dist && for f in *; do case "$f" in *.sha256) continue;; esac; if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi; done)
-
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          files: desktop/dist/*
-          draft: true
+          tool: cargo-machete
 
-  release-publish:
-    # Снимает draft после успеха всех ног матрицы: окно, когда latest указывает
-    # на недособранный релиз и скачивания 404, закрыто полностью.
-    name: publish release
-    if: startsWith(github.ref, 'refs/tags/agent-v')
-    needs: [release-cli, release-desktop-app]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Publish release
-        run: gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Неиспользуемые зависимости
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: cargo machete
 
-  backend-contract:
-    name: backend client-tools contract (ubuntu)
-    runs-on: ubuntu-latest
+  contract:
+    name: client contract
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Verify wire contract files exist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Rust из desktop/rust-toolchain.toml (rustfmt генератора)
+        working-directory: desktop
+        run: rustup toolchain install
+
+      - name: Зависимости платформы
+        run: uv sync --frozen
+
+      - name: Сгенерированный контракт совпадает с моделями платформы
+        run: uv run python -m scripts.build.wire_types --client --check
+
+      - name: Гейты Linnex Agent
         run: |
-          test -f core/a2a/client_tools.py
-          test -f apps/flows/tools/workspace/local_tools.py
-          test -f desktop/crates/linnex-core/src/platform_client.rs
-          test -f desktop/crates/linnex-core/src/os_sandbox.rs
-          echo "contract files OK"
+          uv run python -m scripts.gates.desktop.manifests
+          uv run python -m scripts.gates.desktop.ipc_contract
+          uv run python -m scripts.gates.desktop.server_local_tools
+          uv run python -m scripts.gates.desktop.ci_workflow
+          uv run python -m scripts.gates.frontend.prod_host_canon

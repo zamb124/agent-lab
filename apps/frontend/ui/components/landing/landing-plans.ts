@@ -271,11 +271,11 @@ export class LandingPlans extends PlatformElement {
             return;
         }
         if (planKind === 'business') {
-            this.openModal('auth.login', { plan: 'business' });
+            this.openModal(FrontendLeadFormModal);
             return;
         }
         if (planKind === 'self') {
-            this.openModal('auth.login', { plan: 'constructor' });
+            this.openModal('auth.login');
             return;
         }
         throw new Error(`landing-plans: unknown planKind ${planKind}`);

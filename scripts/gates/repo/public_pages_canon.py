@@ -21,25 +21,48 @@
    и ``blog-post`` синкают document meta сами (``PublicDocumentMetaSyncController``),
    app-level ``_syncPublicHtmlMeta`` их пропускает; на остальных публичных
    роутах флаг запрещён — иначе мету не пишет никто.
+9. Cookie banner покрывает каждый ``PUBLIC_ROUTE_KEYS`` без отдельного
+   расходящегося списка публичных маршрутов.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import sys
+from pathlib import Path
 
+from pydantic import TypeAdapter
+
+from core.types import JsonObject
 from scripts.gates.kit import REPO_ROOT, report
 
 FRONTEND_APP_TS = REPO_ROOT / "apps" / "frontend" / "ui" / "app" / "frontend-app.ts"
+COOKIE_BANNER_TS = (
+    REPO_ROOT
+    / "apps"
+    / "frontend"
+    / "ui"
+    / "components"
+    / "landing"
+    / "cookie-consent-banner.ts"
+)
 ROUTE_CONFIG = REPO_ROOT / "core" / "middleware" / "auth" / "route_config.py"
 TRANSLATIONS = REPO_ROOT / "core" / "i18n" / "translations"
 
-_ROUTE_OBJECT_RE = re.compile(r"\{\s*key:\s*'([^']+)'([^}]*)\}")
-_ROUTE_PATH_FIELD_RE = re.compile(r"path:\s*'([^']*)'")
-_LANDING_KEYS_BLOCK_RE = re.compile(r"LANDING_ROUTE_KEYS\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL)
-_ROUTE_RULE_RE = re.compile(r'RouteRule\("([^"]+)"[^)]*auth_required=False')
-_KEY_RE = re.compile(r"'([^']+)'")
+_ROUTE_OBJECT_RE: re.Pattern[str] = re.compile(r"\{\s*key:\s*'([^']+)'([^}]*)\}")
+_ROUTE_PATH_FIELD_RE: re.Pattern[str] = re.compile(r"path:\s*'([^']*)'")
+_LANDING_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
+    r"LANDING_ROUTE_KEYS\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
+)
+_PUBLIC_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
+    r"PUBLIC_ROUTE_KEYS\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
+)
+_COOKIE_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
+    r"PUBLIC_BANNER_ROUTES\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
+)
+_ROUTE_RULE_RE: re.Pattern[str] = re.compile(r'RouteRule\("([^"]+)"[^)]*auth_required=False')
+_KEY_RE: re.Pattern[str] = re.compile(r"'([^']+)'")
+_JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
 
 # Виды страниц, чьи компоненты сами пишут document meta —
 # их роутам нужен ownsDocumentMeta: true, чтобы app-level sync не дублировал.
@@ -52,7 +75,9 @@ def _spa_routes() -> dict[str, tuple[str, bool]]:
     """route_key → (path, ownsDocumentMeta)."""
     text = FRONTEND_APP_TS.read_text(encoding="utf-8")
     routes: dict[str, tuple[str, bool]] = {}
-    for key, body in _ROUTE_OBJECT_RE.findall(text):
+    for match in _ROUTE_OBJECT_RE.finditer(text):
+        key = match.group(1)
+        body = match.group(2)
         path_match = _ROUTE_PATH_FIELD_RE.search(body)
         routes[key] = (path_match.group(1) if path_match else "", "ownsDocumentMeta" in body)
     return routes
@@ -68,20 +93,24 @@ def _landing_route_paths(routes: dict[str, tuple[str, bool]]) -> set[str]:
     return {routes[key][0] for key in keys if key in routes and ":" not in routes[key][0]}
 
 
+def _route_key_set(path: Path, pattern: re.Pattern[str], name: str) -> set[str]:
+    block = pattern.search(path.read_text(encoding="utf-8"))
+    if block is None:
+        raise RuntimeError(f"{path}: не найден {name}")
+    return set(_KEY_RE.findall(block.group(1)))
+
+
 def _anonymous_patterns() -> list[str]:
     text = ROUTE_CONFIG.read_text(encoding="utf-8")
     found: list[str] = _ROUTE_RULE_RE.findall(text)
     return found
 
 
-def _i18n_bundle(locale: str, namespace: str) -> dict[str, object]:
+def _i18n_bundle(locale: str, namespace: str) -> JsonObject:
     path = TRANSLATIONS / locale / f"{namespace}.json"
     if not path.is_file():
         raise RuntimeError(f"нет i18n-бандла {path}")
-    data: object = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise RuntimeError(f"i18n-бандл {path} — не объект")
-    return {str(k): v for k, v in data.items()}
+    return _JSON_OBJECT_ADAPTER.validate_json(path.read_text(encoding="utf-8"))
 
 
 def _covered(path: str, patterns: list[str]) -> bool:
@@ -105,6 +134,8 @@ def main() -> int:
     spa_paths = {path for path, _owns in routes.values()}
     public_paths = {page.path for page in PUBLIC_PAGES}
     landing_paths = _landing_route_paths(routes)
+    public_route_keys = _route_key_set(FRONTEND_APP_TS, _PUBLIC_KEYS_BLOCK_RE, "PUBLIC_ROUTE_KEYS")
+    cookie_route_keys = _route_key_set(COOKIE_BANNER_TS, _COOKIE_KEYS_BLOCK_RE, "PUBLIC_BANNER_ROUTES")
     patterns = _anonymous_patterns()
 
     route_bundles = {loc: _i18n_bundle(loc, "frontend") for loc in ("ru", "en")}
@@ -128,8 +159,7 @@ def main() -> int:
             if owns_meta != owns_expected:
                 state = "есть" if owns_meta else "нет"
                 errors.append(
-                    f"route '{page.route_key}' ({page.kind}): ownsDocumentMeta {state}, "
-                    f"нужен {'false' if not owns_expected else 'true'}"
+                    f"route '{page.route_key}' ({page.kind}): ownsDocumentMeta {state}, нужен {'false' if not owns_expected else 'true'}"
                 )
         for loc in ("ru", "en"):
             routes_obj = route_bundles[loc].get("routes")
@@ -153,6 +183,11 @@ def main() -> int:
     for rule in ("/en", "/en/*"):
         if rule not in patterns:
             errors.append(f"нет анонимного RouteRule '{rule}' для английского зеркала")
+
+    for key in sorted(public_route_keys - cookie_route_keys):
+        errors.append(f"PUBLIC_ROUTE_KEYS.{key}: cookie banner не подключён")
+    for key in sorted(cookie_route_keys - public_route_keys):
+        errors.append(f"PUBLIC_BANNER_ROUTES.{key}: маршрут не публичный")
 
     expected_self_managed = {
         page.route_key for page in PUBLIC_PAGES if page.kind in _SELF_MANAGED_META_KINDS

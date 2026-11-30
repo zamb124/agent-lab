@@ -64,12 +64,8 @@ async def test_hitl_operator_without_queue_access(
 ) -> None:
     _ = hitl_demo_ready, flows_service, taskiq_worker, worktracker_http_service, auth_token_system
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE
-    )
-    editor = await worktracker_open_task_page(
-        ui_page_system_member, worktracker_ui, work_item_id
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE)
+    editor = await worktracker_open_task_page(ui_page_system_member, worktracker_ui, work_item_id)
     await expect(editor.locator(".wt-hitl-hint").first).to_be_visible(timeout=30_000)
     await expect(
         editor.get_by_text(re.compile(r"Нужен доступ к очереди|You need queue access"))
@@ -94,9 +90,7 @@ async def test_hitl_single_reply_empty_complete_rejected(
 ) -> None:
     _ = hitl_demo_ready, flows_service, taskiq_worker, worktracker_http_service
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_HITL_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_HITL_MESSAGE)
     wt_page = await ui_page_system.context.new_page()
     try:
         editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
@@ -134,9 +128,7 @@ async def test_hitl_activity_comment_not_in_customer_feed(
     _ = hitl_demo_ready, flows_service, taskiq_worker, worktracker_http_service
     internal = f"внутренняя заметка {unique_id}"
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE)
     wt_page = await ui_page_system.context.new_page()
     try:
         editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
@@ -170,9 +162,7 @@ async def test_hitl_inbox_panel_takeover_send(
     _ = hitl_demo_ready, flows_service, taskiq_worker, worktracker_http_service
     operator_reply = f"Марина из панели: уточню возврат ({unique_id})"
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE)
     wt_page = await ui_page_system.context.new_page()
     try:
         editor = await worktracker_inbox_open_panel(wt_page, worktracker_ui, work_item_id)
@@ -235,9 +225,7 @@ async def test_hitl_operator_attach_file(
     png_path = tmp_path / f"hitl-{unique_id}.png"
     png_path.write_bytes(_MIN_PNG)
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE)
     await scenario.step(
         "Доведите чат до задачи оператора",
         ui_page_system,
@@ -251,6 +239,7 @@ async def test_hitl_operator_attach_file(
             "The customer writes about a disputed return. A support-queue task "
             "appears — that is where the operator replies."
         ),
+        focus=None,
     )
     wt_page = await ui_page_system.context.new_page()
     try:
@@ -269,6 +258,7 @@ async def test_hitl_operator_attach_file(
                 "In Tasks open the card and claim it. The chat shows the input and "
                 "an attach control."
             ),
+            focus=None,
         )
         await worktracker_hitl_attach_file(editor, str(png_path))
         await worktracker_hitl_chat_send(editor, caption)
@@ -285,30 +275,32 @@ async def test_hitl_operator_attach_file(
                 "Pick a file in the chat composer and add a caption. The message with "
                 "the attachment goes to the customer, not to Activity."
             ),
+            focus=None,
+        )
+        await hitl_api_assert_turn_has_files(
+            flows_ui.origin, auth_token_system, work_item_id, caption
+        )
+        await flows_user_chat_wait_text(ui_page_system, caption)
+        await scenario.step(
+            "Проверьте вложение у покупателя",
+            ui_page_system,
+            screenshot_name="file-in-customer-chat",
+            label_en="Check the attachment in the customer chat",
+            details=(
+                "**Демонстрация результата.** В чате покупателя видна подпись к фото. "
+                "Файл пришёл тем же диалогом, что текстовый ответ оператора.\n\n"
+                "**Итог.** Вы умеете слать вложения покупателю из встроенного чата задачи."
+            ),
+            details_en=(
+                "**Result demonstration.** The customer chat shows the photo caption. "
+                "The file arrived in the same dialog as the operator text.\n\n"
+                "**Summary.** You can send attachments to the customer from the embedded "
+                "task chat."
+            ),
+            focus=None,
         )
     finally:
         await wt_page.close()
-    await hitl_api_assert_turn_has_files(
-        flows_ui.origin, auth_token_system, work_item_id, caption
-    )
-    await flows_user_chat_wait_text(ui_page_system, caption)
-    await scenario.step(
-        "Проверьте вложение у покупателя",
-        ui_page_system,
-        screenshot_name="file-in-customer-chat",
-        label_en="Check the attachment in the customer chat",
-        details=(
-            "**Демонстрация результата.** В чате покупателя видна подпись к фото. "
-            "Файл пришёл тем же диалогом, что текстовый ответ оператора.\n\n"
-            "**Итог.** Вы умеете слать вложения покупателю из встроенного чата задачи."
-        ),
-        details_en=(
-            "**Result demonstration.** The customer chat shows the photo caption. "
-            "The file arrived in the same dialog as the operator text.\n\n"
-            "**Summary.** You can send attachments to the customer from the embedded "
-            "task chat."
-        ),
-    )
 
 
 @pytest.mark.asyncio
@@ -328,17 +320,13 @@ async def test_hitl_composer_readonly_after_done(
     _ = hitl_demo_ready, flows_service, taskiq_worker, worktracker_http_service
     operator_reply = f"Марина: закрываем возврат {unique_id}"
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_HITL_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_HITL_MESSAGE)
     wt_page = await ui_page_system.context.new_page()
     try:
         editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
         await worktracker_claim_task(wt_page, editor)
         await worktracker_hitl_chat_send(editor, operator_reply)
-        await hitl_wait_work_item_terminal(
-            worktracker_ui.origin, auth_token_system, work_item_id
-        )
+        await hitl_wait_work_item_terminal(worktracker_ui.origin, auth_token_system, work_item_id)
         chat = await worktracker_hitl_embedded_chat(editor)
         await hitl_assert_composer_absent(chat)
     finally:
@@ -393,9 +381,7 @@ async def test_hitl_crm_open_in_tasks(
         auth_token_system,
     )
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
-    work_item_id = await hitl_trigger_deterministic(
-        ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE
-    )
+    work_item_id = await hitl_trigger_deterministic(ui_page_system, GREEN_GARDEN_TAKEOVER_MESSAGE)
     await hitl_api_wait_conversation_text(
         flows_ui.origin,
         auth_token_system,
@@ -406,9 +392,7 @@ async def test_hitl_crm_open_in_tasks(
     try:
         detail = await crm_open_work_item_page(crm_page, crm_ui, work_item_id)
         await expect(detail.locator("platform-flow-ui")).to_have_count(0)
-        cta = detail.get_by_role(
-            "button", name=re.compile(r"Открыть в задачах|Open in Tasks")
-        )
+        cta = detail.get_by_role("button", name=re.compile(r"Открыть в задачах|Open in Tasks"))
         await expect(cta).to_be_visible(timeout=15_000)
         await scenario.step(
             "Откройте карточку HITL в CRM",
@@ -423,6 +407,7 @@ async def test_hitl_crm_open_in_tasks(
                 "Open the operator-handoff task in CRM via a direct link. There is "
                 "no customer chat here — only task properties and a jump button."
             ),
+            focus=cta,
         )
         await cta.click()
         await scenario.step(
@@ -438,6 +423,7 @@ async def test_hitl_crm_open_in_tasks(
                 "The button takes you to Tasks, where the customer dialog lives. "
                 "CRM has no HITL composer — reply there."
             ),
+            focus=None,
         )
     finally:
         await crm_page.close()
@@ -458,11 +444,10 @@ async def test_hitl_crm_open_in_tasks(
                 "The Tasks card shows the embedded customer dialog — this is where "
                 "the operator replies."
             ),
+            focus=None,
         )
         await worktracker_claim_task(wt_page, editor)
-        await expect(
-            editor.locator("section.wt-hitl platform-flow-ui").first
-        ).to_be_visible()
+        await expect(editor.locator("section.wt-hitl platform-flow-ui").first).to_be_visible()
         await scenario.step(
             "Убедитесь, что композер только здесь",
             wt_page,
@@ -480,6 +465,7 @@ async def test_hitl_crm_open_in_tasks(
                 "**Summary.** From CRM you can jump to the HITL task and reply to "
                 "the customer in Tasks."
             ),
+            focus=None,
         )
     finally:
         await wt_page.close()

@@ -178,6 +178,7 @@ import {
     llmModelScoresProbeProvidersOp,
 } from '../events/resources/llm-model-scores.resource.js';
 import { acceptInviteOp, previewInviteOp } from '../events/resources/invites.resource.js';
+import { desktopAuthApproveOp } from '../events/resources/desktop-auth.resource.js';
 import { servicesStatusLoadOp } from '../events/resources/services-status.resource.js';
 import {
     publicSiteBundleOp,
@@ -460,6 +461,7 @@ export class FrontendApp extends PlatformApp {
         llmModelScoresProbeProvidersOp,
         acceptInviteOp,
         previewInviteOp,
+        desktopAuthApproveOp,
         servicesStatusLoadOp,
         publicSiteBundleOp,
         publicBlogListOp,

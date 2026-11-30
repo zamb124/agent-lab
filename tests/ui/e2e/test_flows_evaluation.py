@@ -103,6 +103,7 @@ async def test_flows_eval_first_case(
             "In the editor menu, choose Evaluation Lab. Suites and cases are on the left, "
             "the results matrix is in the center, and the case editor is on the right."
         ),
+        focus=None,
     )
 
     await flows_eval_create_suite(page)
@@ -119,6 +120,7 @@ async def test_flows_eval_first_case(
             "Click + in the Suites block. A new suite appears — a container for related "
             "checks of one agent."
         ),
+        focus=None,
     )
 
     await flows_eval_add_case_from_template(page, r"содержит|contains|fragment")
@@ -137,11 +139,14 @@ async def test_flows_eval_first_case(
             "Click Templates and choose the response-contains-fragment check. The template "
             "instantly creates a case with a ready check type."
         ),
+        focus=case_editor,
     )
 
-    case_row = page.locator("flows-evaluation-suite-sidebar .row").filter(
-        has_text=re.compile(r"содержит|contains", re.I)
-    ).first
+    case_row = (
+        page.locator("flows-evaluation-suite-sidebar .row")
+        .filter(has_text=re.compile(r"содержит|contains", re.I))
+        .first
+    )
     await expect(case_row).to_be_visible(timeout=10_000)
     await scenario.step(
         "Проверьте сохранённый кейс",
@@ -160,6 +165,7 @@ async def test_flows_eval_first_case(
             "**Summary.** You can now open Evaluation Lab, create a suite, and add the first "
             "test from a template."
         ),
+        focus=None,
     )
 
 
@@ -225,13 +231,16 @@ async def test_flows_eval_run_compare(
             "Create a suite and add a case from a template. Before running, make sure the "
             "right suite and case are selected."
         ),
+        focus=None,
     )
 
     await flows_eval_run(page)
     await flows_eval_wait_run_finished(page)
-    run_status = page.locator("flows-evaluation-page").get_by_text(
-        re.compile(r"pass|fail|успех|ошиб|done|готов", re.I)
-    ).first
+    run_status = (
+        page.locator("flows-evaluation-page")
+        .get_by_text(re.compile(r"pass|fail|успех|ошиб|done|готов", re.I))
+        .first
+    )
     await expect(run_status).to_be_visible(timeout=60_000)
     await scenario.step(
         "Запустите первый прогон",
@@ -246,6 +255,7 @@ async def test_flows_eval_run_compare(
             "Click Run. Evaluation Lab submits the check in the background and shows "
             "status in the top toolbar and results matrix."
         ),
+        focus=run_status,
     )
 
     await flows_eval_run(page)
@@ -265,6 +275,7 @@ async def test_flows_eval_run_compare(
             "Run again with the same case. The matrix shows two runs — "
             "you can compare them and pick a baseline."
         ),
+        focus=results_matrix,
     )
 
     await flows_eval_compare_runs(page)
@@ -288,6 +299,7 @@ async def test_flows_eval_run_compare(
             "**Summary.** You can run checks, compare two runs, and assign a baseline for "
             "the branch."
         ),
+        focus=None,
     )
 
 
@@ -349,14 +361,15 @@ async def test_flows_eval_monitor_quality(
             "Evaluation Lab is the single place for manual checks and in-production "
             "quality monitoring."
         ),
+        focus=None,
     )
 
     await flows_eval_select_panel(page, r"Monitoring|Монитор")
     monitoring = page.locator("flows-evaluation-page .monitoring").first
     await expect(monitoring).to_be_visible(timeout=30_000)
-    await expect(monitoring.get_by_text(re.compile(r"gate|гейт|baseline|базов", re.I)).first).to_be_visible(
-        timeout=30_000
-    )
+    await expect(
+        monitoring.get_by_text(re.compile(r"gate|гейт|baseline|базов", re.I)).first
+    ).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте панель мониторинга",
         page,
@@ -370,6 +383,7 @@ async def test_flows_eval_monitor_quality(
             "In the Workspace block, choose Monitoring. Gate policies, baselines, and online "
             "monitors for quality observation are collected here."
         ),
+        focus=monitoring.get_by_text(re.compile(r"gate|гейт|baseline|базов", re.I)).first,
     )
 
     gate_section = monitoring.get_by_text(re.compile(r"gate|гейт", re.I)).first
@@ -387,11 +401,12 @@ async def test_flows_eval_monitor_quality(
             "On the panel find the gate policies and baselines section. Here you set "
             "quality thresholds that trigger alerts when answers degrade."
         ),
+        focus=gate_section,
     )
 
-    await expect(monitoring.get_by_text(re.compile(r"ready|готов|active|актив", re.I)).first).to_be_visible(
-        timeout=30_000
-    )
+    await expect(
+        monitoring.get_by_text(re.compile(r"ready|готов|active|актив", re.I)).first
+    ).to_be_visible(timeout=30_000)
     await scenario.step(
         "Проверьте статус мониторинга",
         page,
@@ -409,6 +424,7 @@ async def test_flows_eval_monitor_quality(
             "**Summary.** You now know where to open quality monitoring and what to look "
             "for before configuring gate policies."
         ),
+        focus=None,
     )
 
 
@@ -466,6 +482,7 @@ async def test_flows_eval_case_turns_and_input_kinds(
             "Open Evaluation Lab for the agent and click + next to Suites. A suite keeps "
             "related cases in one place."
         ),
+        focus=None,
     )
 
     await flows_eval_create_blank_case(page)
@@ -486,6 +503,7 @@ async def test_flows_eval_case_turns_and_input_kinds(
             "Click Create case, set a name, and keep the Text input kind. "
             "Enter the user message and the expected response fragment."
         ),
+        focus=None,
     )
 
     await flows_eval_add_turn(page)
@@ -512,24 +530,29 @@ async def test_flows_eval_case_turns_and_input_kinds(
             "Click Add turn. Switch input kind: Text → Code → LLM node → Text again. "
             "You will see all three input modes; keep text for the saved case."
         ),
+        focus=editor.get_by_text(re.compile(r"tester|LLM node", re.I)).first,
     )
 
     await flows_eval_save_case(page)
-    case_row = page.locator("flows-evaluation-suite-sidebar .row").filter(
-        has_text=re.compile(re.escape(case_name))
-    ).first
+    case_row = (
+        page.locator("flows-evaluation-suite-sidebar .row")
+        .filter(has_text=re.compile(re.escape(case_name)))
+        .first
+    )
     await expect(case_row).to_be_visible(timeout=15_000)
 
     await page.reload()
     await flows_eval_open_evaluation_page(page, flows_ui, flow_id)
     await expect(
-        page.locator("flows-evaluation-suite-sidebar .row").filter(
-            has_text=re.compile(re.escape(case_name))
-        ).first
+        page.locator("flows-evaluation-suite-sidebar .row")
+        .filter(has_text=re.compile(re.escape(case_name)))
+        .first
     ).to_be_visible(timeout=30_000)
-    await page.locator("flows-evaluation-suite-sidebar .row").filter(
-        has_text=re.compile(re.escape(case_name))
-    ).first.click()
+    await (
+        page.locator("flows-evaluation-suite-sidebar .row")
+        .filter(has_text=re.compile(re.escape(case_name)))
+        .first.click()
+    )
     editor = page.locator("flows-evaluation-case-editor").first
     await expect(editor).to_contain_text(re.compile(r"Turn 2|turn 2", re.I), timeout=15_000)
     await scenario.step(
@@ -547,6 +570,7 @@ async def test_flows_eval_case_turns_and_input_kinds(
             "turns — the structure is persisted.\n\n"
             "**Summary.** You can build a multi-turn case and switch input kinds."
         ),
+        focus=None,
     )
 
 
@@ -615,6 +639,7 @@ async def test_flows_eval_llm_judge_create_and_run(
             "Create a blank case, set a name and text input. In check type choose "
             "LLM judge — rubric and judge node fields appear."
         ),
+        focus=None,
     )
 
     await flows_eval_create_rubric(
@@ -638,13 +663,14 @@ async def test_flows_eval_llm_judge_create_and_run(
             "Click New rubric, fill name, threshold and criteria prompt, then Create rubric. "
             "Next click Create judge node — the node is stored in the agent FlowConfig."
         ),
+        focus=None,
     )
 
     await flows_eval_save_case(page)
     await expect(
-        page.locator("flows-evaluation-suite-sidebar .row").filter(
-            has_text=re.compile(re.escape(case_name))
-        ).first
+        page.locator("flows-evaluation-suite-sidebar .row")
+        .filter(has_text=re.compile(re.escape(case_name)))
+        .first
     ).to_be_visible(timeout=20_000)
 
     suites = await flows_eval_api_list_suites(flows_ui.origin, auth_token_system, flow_id)
@@ -687,6 +713,7 @@ async def test_flows_eval_llm_judge_create_and_run(
             "Click Create. The case appears in the list: the check stores judge_node_id "
             "and rubric_version_id, while the judge body lives in the flow."
         ),
+        focus=None,
     )
 
     await flows_seed_mock_llm(
@@ -728,4 +755,5 @@ async def test_flows_eval_llm_judge_create_and_run(
             "**Summary.** You can create a rubric with a judge node and run an LLM judge "
             "until the score is visible."
         ),
+        focus=None,
     )

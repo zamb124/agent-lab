@@ -12,14 +12,22 @@ Sections tree on the left, items of the selected section with prices on the righ
 
 ![Menu sections and items](menu-items-and-modifiers--01-menu-layout.png)
 
-## Step 2. Item card
+## Step 2. Choose a menu section
+
+Click Drinks in the tree on the left. Items from that section appear on the right, so editing does not affect another menu.
+
+![Choose a menu section](menu-items-and-modifiers--02-menu-category-selected.png)
+
+## Step 3. Item card
 
 Name, price, portion, description, photo and badges — all editable in one window. Sparkle buttons fill description and photo with AI.
 
-![Item card](menu-items-and-modifiers--02-product-edit.png)
+![Item card](menu-items-and-modifiers--03-product-edit.png)
 
-## Step 3. Item modifiers
+## Step 4. Item modifiers
 
-Modifiers are option groups on an item: size, add-ons, dough. The customer picks them right in the storefront card, the price recalculates itself.
+**Result demonstration.** The modifiers window shows option groups: size, add-ons, dough. The customer picks them right in the storefront card, the price recalculates itself.
 
-![Item modifiers](menu-items-and-modifiers--03-modifiers-modal.png)
+**Summary.** You can now choose a section, open an item card and find customer option settings.
+
+![Item modifiers](menu-items-and-modifiers--04-modifiers-modal.png)

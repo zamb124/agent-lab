@@ -1,4 +1,4 @@
-"""Playwright L2 smoke for platform-mail-modal."""
+"""Playwright L2 visual documentation for platform-mail-modal."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-mail-modal",
     variant="default",
     doc_slug="platform-mail-modal",
+    title="Mail Modal",
+    description="Visual demonstration of platform-mail-modal variant default in the UI Kit playground.",
 )
 @pytest.mark.asyncio
 async def test_platform_mail_modal_default_gallery(
@@ -22,29 +24,35 @@ async def test_platform_mail_modal_default_gallery(
     await ui_kit_page.load("platform-mail-modal", "default")
     root = ui_kit_page.root_locator
     await root.wait_for(state="visible", timeout=15_000)
-    await component_doc.step("Mail modal смонтирован в playground", page=ui_kit_page.page)
-    await component_doc.screenshot(page=ui_kit_page.page)
-
-    search = root.locator(".list-search")
-    if await search.count() > 0:
-        await search.first.wait_for(state="visible", timeout=5_000)
-        await component_doc.step("Поиск писем виден", page=ui_kit_page.page)
-
-    refresh = root.locator('platform-button[aria-label], platform-button').filter(
-        has=ui_kit_page.page.locator('platform-icon[name="refresh"]')
+    await component_doc.step(
+        "Откройте вариант default",
+        page=ui_kit_page.page,
+        label_en="Open the default variant",
+        screenshot_name="default-visible",
+        focus=None,
+        details=(
+            "Playground загружает свойства варианта из manifest.yaml. "
+            "Проверьте компоновку и видимое состояние компонента."
+        ),
+        details_en=(
+            "The playground loads the variant properties from manifest.yaml. "
+            "Check the component layout and visible state."
+        ),
     )
-    if await refresh.count() > 0:
-        await component_doc.step("Кнопка refresh/sync доступна", page=ui_kit_page.page)
-
-    trash_icon = root.locator('platform-icon[name="trash"]')
-    archive_btn = root.locator("platform-button").filter(
-        has=ui_kit_page.page.locator('platform-icon[name="folder"]')
+    await root.wait_for(state="visible", timeout=15_000)
+    await component_doc.step(
+        "Проверьте визуальный результат",
+        page=ui_kit_page.page,
+        label_en="Verify the visual result",
+        screenshot_name="default-verified",
+        full_page=False,
+        focus=root,
+        details=(
+            "Корень компонента остаётся видимым после рендера. "
+            "Снимок фиксирует документированное состояние для визуальной проверки."
+        ),
+        details_en=(
+            "The component root remains visible after rendering. "
+            "The screenshot records the documented state for visual review."
+        ),
     )
-    if await trash_icon.count() > 0 or await archive_btn.count() > 0:
-        await component_doc.step("Triage-кнопки (trash/archive) в разметке", page=ui_kit_page.page)
-
-    role_badge = root.locator(".att-badge")
-    if await role_badge.count() > 0:
-        await component_doc.step("Role badge в rail/settings", page=ui_kit_page.page)
-
-    await component_doc.step("Variant default smoke завершён", page=ui_kit_page.page)

@@ -104,6 +104,7 @@ async def test_locations_tree(
     await scenario.step(
         "Откройте «Карту склада»",
         page,
+        focus=None,
         screenshot_name="locations-tree",
         label_en="Open the warehouse map",
         details=(
@@ -123,6 +124,22 @@ async def test_locations_tree(
     await page.locator(
         f"stock-locations-page platform-tree [data-twisty='wh:{warehouse_id}']"
     ).click()
+    await expect(wh_node).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Раскройте выбранный склад",
+        page,
+        focus=wh_node,
+        screenshot_name="warehouse-expanded",
+        label_en="Expand the selected warehouse",
+        details=(
+            "Нажмите стрелку рядом с названием склада. Это открывает его "
+            "внутреннюю структуру, чтобы перейти от общего склада к зонам хранения."
+        ),
+        details_en=(
+            "Click the arrow next to the warehouse name. This reveals its "
+            "internal structure so you can move from the warehouse to storage zones."
+        ),
+    )
     zone_parent = zone.get("parent_id")
     if zone_parent:
         await page.locator(
@@ -133,6 +150,21 @@ async def test_locations_tree(
     )
     await expect(zone_node).to_be_visible(timeout=15_000)
     await expect(zone_node).to_contain_text(zone_name)
+    await scenario.step(
+        "Найдите зону хранения",
+        page,
+        focus=zone_node,
+        screenshot_name="storage-zone-visible",
+        label_en="Find the storage zone",
+        details=(
+            "Выберите зону хранения в раскрытом дереве. Зона объединяет рабочие "
+            "ячейки и помогает быстро перейти к нужному адресу."
+        ),
+        details_en=(
+            "Select the storage zone in the expanded tree. A zone groups working "
+            "bins and helps you reach the required address quickly."
+        ),
+    )
     await page.locator(
         f"stock-locations-page platform-tree [data-twisty='{zone['location_id']}']"
     ).click()
@@ -150,6 +182,7 @@ async def test_locations_tree(
     await scenario.step(
         "Выберите ячейку в дереве",
         page,
+        focus=None,
         screenshot_name="locations-detail",
         label_en="Pick a bin in the tree",
         details=(
@@ -162,6 +195,7 @@ async def test_locations_tree(
             "«тара» — короб внутри паллеты. Служебные «поставщик», "
             "«покупатель» и «перераспределение» система создаёт сама "
             "и показывает отдельной веткой.\n\n"
+            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
             "**Итог.** Теперь вы видите, из каких адресов состоит "
             "склад, куда попадёт принятый товар и что лежит в каждой "
             "ячейке."
@@ -176,6 +210,7 @@ async def test_locations_tree(
             "order, a container is a box inside a pallet. The service "
             "supplier, customer and adjustment locations are created "
             "by the system and shown in their own branch.\n\n"
+            "**Result demonstration.** The screen shows the completed action.\n\n"
             "**Summary.** You can now see which addresses the "
             "warehouse consists of, where received goods land and "
             "what each bin holds."

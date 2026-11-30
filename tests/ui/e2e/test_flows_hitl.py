@@ -102,11 +102,10 @@ async def test_flows_escalate_to_operator(
             "handoff node. The canvas shows that context is prepared before the pause, and "
             "then the dialog stops until a human replies."
         ),
+        focus=None,
     )
 
-    hitl_node = page.locator(
-        f"flows-flow-canvas g.node[data-node-id='{HITL_NODE_PAUSE}']"
-    ).first
+    hitl_node = page.locator(f"flows-flow-canvas g.node[data-node-id='{HITL_NODE_PAUSE}']").first
     await expect(hitl_node).to_be_visible(timeout=30_000)
     _ = await flows_open_node_editor(page, HITL_NODE_PAUSE)
     queue_field = page.locator("flows-hitl-node-editor platform-field").first
@@ -128,6 +127,7 @@ async def test_flows_escalate_to_operator(
             "customer. This way the agent explains that the request was passed to a live "
             "specialist."
         ),
+        focus=queue_field,
     )
 
     _ = await hitl_open_react_branch_chat(page, flows_ui, branch_id=HITL_BRANCH_NODE)
@@ -148,6 +148,7 @@ async def test_flows_escalate_to_operator(
             "Send a chat message that triggers operator handoff. A waiting banner appears — "
             "the dialog is paused until a reply from the Customer Support queue."
         ),
+        focus=banner,
     )
 
     task_badge = page.locator("flows-chat-page platform-work-item-badge[work-item-id]").first
@@ -169,6 +170,7 @@ async def test_flows_escalate_to_operator(
             "**Summary.** You can now configure the operator handoff node and see how the "
             "customer waits for a live specialist."
         ),
+        focus=None,
     )
     _ = GREEN_GARDEN_SUPPORT_QUEUE
 
@@ -227,9 +229,7 @@ async def test_flows_agent_decides_to_escalate(
     page = ui_page_system
     await flows_open_editor(page, flows_ui, EXAMPLE_REACT_ID, branch_id=HITL_BRANCH_REACT)
     await flows_e2e_ensure_canvas_layout(page)
-    react_node = page.locator(
-        f"flows-flow-canvas g.node[data-node-id='{HITL_REACT_NODE}']"
-    ).first
+    react_node = page.locator(f"flows-flow-canvas g.node[data-node-id='{HITL_REACT_NODE}']").first
     await expect(react_node).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте ветку агента с инструментами",
@@ -244,6 +244,7 @@ async def test_flows_agent_decides_to_escalate(
             "Open the branch where the agent runs in Tools mode. The canvas shows the "
             "answer node with attached operations."
         ),
+        focus=react_node,
     )
 
     _ = await flows_open_node_editor(page, HITL_REACT_NODE)
@@ -262,6 +263,7 @@ async def test_flows_agent_decides_to_escalate(
             "calls it when the question is too complex. In the instruction, describe when "
             "to call a human (return, dispute, complaint)."
         ),
+        focus=None,
     )
 
     _ = await hitl_open_react_branch_chat(page, flows_ui, branch_id=HITL_BRANCH_REACT)
@@ -278,6 +280,7 @@ async def test_flows_agent_decides_to_escalate(
             "Open the selected branch chat. This tests this agent configuration, not "
             "another experimental branch."
         ),
+        focus=None,
     )
 
     await hitl_trigger_deterministic(page, GREEN_GARDEN_HITL_MESSAGE)
@@ -300,6 +303,7 @@ async def test_flows_agent_decides_to_escalate(
             "**Summary.** You can now let the agent decide when to involve an operator from "
             "the Customer Support queue."
         ),
+        focus=None,
     )
 
 
@@ -356,11 +360,10 @@ async def test_flows_customer_waits_for_operator(
             "Open the Green Garden Assistant chat in the demo branch with operator handoff. "
             "Here the customer asks questions the same way as in a real store."
         ),
+        focus=None,
     )
 
-    work_item_id = await hitl_trigger_deterministic(
-        page, "Хочу вернуть куст без чека — помогите"
-    )
+    work_item_id = await hitl_trigger_deterministic(page, "Хочу вернуть куст без чека — помогите")
     banner = page.locator("flows-chat-page .input-required-banner").first
     await expect(banner).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -376,11 +379,12 @@ async def test_flows_customer_waits_for_operator(
             "Send a complex question. A waiting banner and task badge appear; the chat did "
             "not freeze but waits for a reply from the Customer Support queue."
         ),
+        focus=banner,
     )
 
-    await expect(page.get_by_text(re.compile(r"оператор|operator|ожидан|waiting", re.I)).first).to_be_visible(
-        timeout=30_000
-    )
+    await expect(
+        page.get_by_text(re.compile(r"оператор|operator|ожидан|waiting", re.I)).first
+    ).to_be_visible(timeout=30_000)
     await scenario.step(
         "Проверьте текст ожидания для покупателя",
         page,
@@ -394,6 +398,7 @@ async def test_flows_customer_waits_for_operator(
             "Make sure the chat shows a clear waiting message — the customer understands "
             "the request was passed to a live specialist and the reply will appear here."
         ),
+        focus=page.get_by_text(re.compile(r"оператор|operator|ожидан|waiting", re.I)).first,
     )
 
     await hitl_operator_claim_and_complete(
@@ -430,6 +435,7 @@ async def test_flows_customer_waits_for_operator(
             "**Summary.** You now understand what the customer sees during operator handoff "
             "and how a human reply returns to the agent chat."
         ),
+        focus=None,
     )
 
 
@@ -520,12 +526,15 @@ async def test_flows_agent_logs_background_task(
             "agent assign a callback or stock check to the team and keep talking to the "
             "customer right away."
         ),
+        focus=None,
     )
 
     await flows_chat_send_message(page, "Перезвоните, пожалуйста, по доставке завтра")
     reply = page.get_by_text(re.compile(r"передан команде", re.IGNORECASE)).first
     await expect(reply).to_be_visible(timeout=120_000)
-    await expect(page.locator("flows-chat-page .input-required-banner")).to_be_hidden(timeout=10_000)
+    await expect(page.locator("flows-chat-page .input-required-banner")).to_be_hidden(
+        timeout=10_000
+    )
     await scenario.step(
         "Попросите перезвон и получите мгновенный ответ",
         page,
@@ -540,6 +549,7 @@ async def test_flows_agent_logs_background_task(
             "and says the request was passed to the team. The customer dialog is not "
             "interrupted."
         ),
+        focus=page.locator("flows-chat-page .input-required-banner"),
     )
 
     items = await worktracker_api_list_work_items(
@@ -574,6 +584,7 @@ async def test_flows_agent_logs_background_task(
             "Open inbox in the tasks section. The new callback assignment should appear — "
             "the agent created it without stopping the customer chat."
         ),
+        focus=title_loc,
     )
 
     await worktracker_open_task_page(page, worktracker_ui, background_work_item_id)
@@ -596,6 +607,7 @@ async def test_flows_agent_logs_background_task(
             "**Summary.** You can now tell a background task from an HITL pause: the "
             "customer does not wait, and the team gets the assignment in the queue."
         ),
+        focus=None,
     )
 
 
@@ -670,6 +682,7 @@ async def test_flows_trace_operator_handoff(
             "In chat, open run history; it is the log of all agent steps: nodes, tools, "
             "operator handoffs, and resumes."
         ),
+        focus=None,
     )
 
     requested = modal.get_by_text("HandoffRequested", exact=True).first
@@ -687,6 +700,7 @@ async def test_flows_trace_operator_handoff(
             "In the event list, find HandoffRequested; that is when the agent handed the "
             "dialog to the Customer Support queue and created an operator task."
         ),
+        focus=requested,
     )
 
     resumed = modal.get_by_text("HandoffResumed", exact=True).first
@@ -704,6 +718,7 @@ async def test_flows_trace_operator_handoff(
             "Scroll the list to HandoffResumed — that is when the operator replied "
             "and control returned to the agent."
         ),
+        focus=resumed,
     )
 
     await expect(modal.get_by_text("HandoffRequested", exact=True).first).to_be_visible(
@@ -729,4 +744,5 @@ async def test_flows_trace_operator_handoff(
             "**Summary.** You can now read run history and find operator handoff and "
             "dialog resume events."
         ),
+        focus=None,
     )

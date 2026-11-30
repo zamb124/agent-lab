@@ -720,20 +720,6 @@ async def test_flows_embed_agent_on_site(
             unique_id=unique_id,
             show_launcher=True,
         )
-        await scenario.step(
-            "Создайте embed-конфиг для агента",
-            label_en="Create an embed config for the agent",
-            details=(
-                "В настройках платформы создайте конфиг встраиваемого виджета и "
-                "привяжите его к агенту магазина. Это не гостевая ссылка из редактора — "
-                "виджет живёт на вашем сайте."
-            ),
-            details_en=(
-                "In platform settings create an embed widget config and link it to the "
-                "store agent. This is not the editor guest link — the widget lives on "
-                "your site."
-            ),
-        )
 
         async with AsyncClient(
             base_url=frontend_origin,
@@ -766,6 +752,7 @@ async def test_flows_embed_agent_on_site(
                 "Подготовьте страницу сайта со скриптом",
                 page,
                 screenshot_name="embed-host-ready",
+                focus=None,
                 label_en="Prepare the site page with the script",
                 details=(
                     "На сайт магазина добавьте snippet autoload-скрипта с id виджета. "
@@ -789,6 +776,7 @@ async def test_flows_embed_agent_on_site(
                 "Откройте виджет чата на сайте",
                 page,
                 screenshot_name="embed-fab-on-host",
+                focus=composer,
                 label_en="Open the chat widget on the site",
                 details=(
                     "На странице сайта видна кнопка чата. Нажмите её — откроется диалог "
@@ -801,6 +789,21 @@ async def test_flows_embed_agent_on_site(
             )
 
             await _send_embed_message(page, user_line, network_events, errors)
+            await scenario.step(
+                "Отправьте сообщение агенту",
+                page,
+                screenshot_name="embed-message-sent",
+                focus=composer,
+                label_en="Send a message to the agent",
+                details=(
+                    "Введите вопрос в поле сообщения и отправьте его. Виджет передаёт "
+                    "запрос агенту, не уводя покупателя со страницы магазина."
+                ),
+                details_en=(
+                    "Enter a question in the message field and send it. The widget sends "
+                    "the request to the agent without taking the customer away from the storefront."
+                ),
+            )
             if errors:
                 pytest.fail("embed браузер: ошибки страницы/консоли:\n" + "\n".join(errors))
             reply = page.locator("flow-ui-drawer").get_by_text(
@@ -811,6 +814,7 @@ async def test_flows_embed_agent_on_site(
                 "Получите ответ агента во встроенном чате",
                 page,
                 screenshot_name="embed-reply-on-host",
+                focus=reply,
                 label_en="Get the agent reply in the embedded chat",
                 details=(
                     "**Демонстрация результата.** Покупатель пишет на сайте магазина и "

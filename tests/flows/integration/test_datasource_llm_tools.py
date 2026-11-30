@@ -76,6 +76,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
     state = workflow_state(
@@ -151,6 +152,7 @@ async def test_llm_node_db_schema_query_execute_live_rows(
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
     )
     state = workflow_state(

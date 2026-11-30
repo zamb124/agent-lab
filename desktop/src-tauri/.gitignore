@@ -1,1 +1,3 @@
-resources/linnex-agent
+/target/
+/gen/schemas/
+/binaries/
