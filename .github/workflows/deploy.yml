@@ -430,7 +430,7 @@ jobs:
           AIRGAP_IMAGES: |
             ${{ env.IMAGE }}:${{ steps.tag.outputs.image_tag }}
             ${{ env.IMAGE_GPU }}:${{ steps.tag.outputs.image_tag }}
-            ${{ env.IMAGE_PG }}:${{ steps.tag.outputs.image_tag }}
+            ${{ env.IMAGE_PG }}:latest
         run: bash deploy/scripts/airgap-image.sh ${AIRGAP_IMAGES}
 
       - name: Pre-pull image to master node
