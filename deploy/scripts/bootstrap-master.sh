@@ -50,7 +50,7 @@ fi
 if ! command -v snap >/dev/null 2>&1; then
   log_do "apt-get install snapd"
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y snapd
+  DEBIAN_FRONTEND=noninteractive apt-get install -y snapd rsync
   systemctl enable --now snapd
   if [ ! -e /snap ]; then
     ln -s /var/lib/snapd/snap /snap
