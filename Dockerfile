@@ -12,6 +12,8 @@
 # ============================================
 ARG BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base:latest
 FROM ${BASE_IMAGE} AS base-with-core
+ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
+ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -40,18 +42,18 @@ COPY tests/ui/design-system/components ./tests/ui/design-system/components
 # silero-vad нужен voice-поду in-process (стейтфул streaming VAD для диктовки);
 # dep-группа `voice` добавлена в pyproject позже последней сборки agent-lab-base —
 # ставим явно, пока база не пересобрана с новым lockfile.
-RUN uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple "silero-vad==6.2.3"
+RUN uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" "silero-vad==6.2.3"
 
 # Предсобранный sandbox code-runner: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext code-runner-*).
 RUN groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
-    && uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple --target /opt/sandbox/python-site \
+    && uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
         -r apps/code_runner_python/sandbox-requirements.txt \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && cp apps/code_runner_node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
-    && npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs \
+    && npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
@@ -59,9 +61,10 @@ RUN groupadd --system --gid 10001 sandbox \
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).
 FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
+ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs
+RUN npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs
 COPY tsconfig.json tsconfig.base.json ./
 COPY scripts/build/ui.ts ./scripts/build/ui.ts
 COPY core/frontend/static ./core/frontend/static
@@ -80,8 +83,9 @@ RUN npm run typecheck:ui \
 # Docs-builder отдельный, GIL-build cp314: статический HTML, free-threading не нужен,
 # а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
 FROM linnex.cr.cloud.ru/library/python:3.14-slim AS docs-builder
+ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
 # markdown + pyyaml + pydantic — сборка seo-dist блога (scripts.seo.blog_build)
-RUN pip install --no-cache-dir --index-url https://pypi-mirror.gitverse.ru/simple "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
 WORKDIR /app
 ENV PYTHONPATH=/app
 # esbuild — статические Go-бинари из ui-builder стейджа (без node-рантайма)

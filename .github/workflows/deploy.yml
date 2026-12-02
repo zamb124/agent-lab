@@ -115,6 +115,8 @@ jobs:
           docker buildx build --platform linux/amd64 --pull --push \
             --target full \
             --build-arg "BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base@${{ steps.base.outputs.digest }}" \
+            --build-arg PIP_INDEX_URL=https://pypi.org/simple \
+            --build-arg NPM_REGISTRY=https://registry.npmjs.org \
             -t "${IMAGE}:${{ steps.tag.outputs.tag }}" \
             -t "${IMAGE}:latest" \
             .
@@ -211,6 +213,8 @@ jobs:
           docker buildx build --platform linux/amd64 --pull --push \
             --file Dockerfile.gpu \
             --build-arg "BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu@${{ steps.base.outputs.digest }}" \
+            --build-arg PIP_INDEX_URL=https://pypi.org/simple \
+            --build-arg NPM_REGISTRY=https://registry.npmjs.org \
             -t "${IMAGE_GPU}:${{ steps.tag.outputs.tag }}" \
             -t "${IMAGE_GPU}:latest" \
             .
