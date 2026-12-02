@@ -36,16 +36,16 @@ make k8s-health
 
 ### Через CI (стандартно)
 
-GitHub → Actions → Deploy → Run workflow. Опционально передать `image_tag` (по умолчанию короткий SHA).
+GitVerse → Actions → Deploy → Run workflow. Опционально передать `image_tag` (по умолчанию короткий SHA).
 
-CI делает: build → push GHCR → создание/обновление Secret **`ghcr-agent-lab-pull`** из **`GHCR_PULL_USERNAME`** / **`GHCR_PULL_TOKEN`** → один проход `helm upgrade --install` (`--create-namespace`, секреты через `deploy/scripts/helm_platform_secrets_json.sh` и `--set-json platformSecrets=...`) → cluster-health.sh.
+CI делает: `docker build` → push `linnex.cr.cloud.ru` → Secret **`linnex-cr-pull`** из **`CLOUD_RU_KEY_ID`** / **`CLOUD_RU_KEY_SECRET`** → pre-pull на ноду → `helm upgrade --install` (`--create-namespace`, секреты через `deploy/scripts/helm_platform_secrets_json.sh` и `--set-json platformSecrets=...`) → cluster-health.sh.
 
 ### Вручную (для ad-hoc образов)
 
 ```bash
 TAG="local-$(date +%s)"
-docker build --target full -t ghcr.io/zamb124/agent-lab:$TAG .
-docker push ghcr.io/zamb124/agent-lab:$TAG
+docker build --target full -t linnex.cr.cloud.ru/agent-lab:$TAG .
+docker push linnex.cr.cloud.ru/agent-lab:$TAG
 make k8s-deploy IMAGE_TAG=$TAG
 make k8s-health
 ```

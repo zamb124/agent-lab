@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Пишет docker config для linnex.cr.cloud.ru в ~/.docker и в workspace CI.
-# Kaniko и docker login читают эти файлы. Пустые ключи — ошибка.
+# docker login читает эти файлы. Пустые ключи — ошибка.
 
 set -euo pipefail
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Копирует в linnex.cr.cloud.ru только свои образы и Kaniko.
-# Публичные node, python и pgvector релизный Dockerfile берёт с dh-mirror.gitverse.ru.
+# Копирует в linnex.cr.cloud.ru базовые образы платформы, Node, Python и pgvector.
+# Node, Python и pgvector берутся с dh-mirror.gitverse.ru.
 # Повторный запуск для уже лежащего тега — no-op. Нет тега в источнике — падение.
 
 set -euo pipefail
@@ -104,7 +104,6 @@ log_section "Зеркало образов в ${DEST_REGISTRY}"
 FAILED=0
 copy_image "ghcr.io/zamb124/agent-lab-base:latest" "${DEST_REGISTRY}/agent-lab-base:latest" || FAILED=1
 copy_image "ghcr.io/zamb124/agent-lab-base-gpu:latest" "${DEST_REGISTRY}/agent-lab-base-gpu:latest" || FAILED=1
-copy_image "gcr.io/kaniko-project/executor:v1.24.0" "${DEST_REGISTRY}/kaniko-project/executor:v1.24.0" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/library/node:26-bookworm-slim" "${DEST_REGISTRY}/library/node:26-bookworm-slim" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/library/python:3.14-slim" "${DEST_REGISTRY}/library/python:3.14-slim" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/pgvector/pgvector:0.8.7-pg18" "${DEST_REGISTRY}/pgvector/pgvector:0.8.7-pg18" || FAILED=1
