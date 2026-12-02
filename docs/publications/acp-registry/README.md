@@ -1,21 +1,19 @@
 # ACP Registry
 
 - Волна: 1
-- Статус: не начато
+- Статус: pull request открыт
 - Куда: https://github.com/agentclientprotocol/registry
-- Дата отправки:
-- Номер заявления:
-- URL карточки:
+- Дата отправки: 2026-11-30
+- Номер заявления: 823
+- URL карточки: https://github.com/agentclientprotocol/registry/pull/823
 
-Бесплатный pull request. Юрлицо не нужно. Linnex Agent уже отдаёт authMethods с входом через браузер.
+Бесплатный pull request. Юрлицо не нужно. Реестр не принимает установщики, поэтому в карточке сырые архивы релиза `agent-v0.1.5`: внутри один файл `linnex-agent` или `linnex-agent.exe`. Без аргументов бинарь говорит ACP по stdin. Проверенный darwin-aarch64 бинарь версии 0.1.5 возвращает метод входа `browser`.
 
-Тексты и реквизиты — `docs/publications/kit/texts.md`. Логотип — `docs/publications/kit/logo.svg`.
+В репозитории сейчас версия 0.2.0, опубликованный релиз — 0.1.5. В реестр ушёл опубликованный релиз.
 
 ## Шаги
 
-1. [ ] Сделать команду запуска агента: binary, npx или uvx. Без неё CI реестра заявку не примет.
-2. [ ] Добавить agent.json и иконку 16×16 в currentColor.
-3. [ ] Открыть pull request и записать его URL.
-4. [ ] Публичный код для этого PR может оставаться на GitHub: реестр ACP — не реестр Минцифры.
-
-Текущий шаг: 1.
+1. [x] Команда запуска — бинарь из релиза, без `npx` и `uvx`.
+2. [x] `linnex-agent/agent.json` и иконка 16×16 в `currentColor`.
+3. [x] Открыть pull request: https://github.com/agentclientprotocol/registry/pull/823.
+4. [ ] Дождаться зелёного CI, в том числе проверки `authMethods` на linux-x86_64, и записать URL карточки в опубликованном реестре.

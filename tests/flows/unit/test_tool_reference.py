@@ -27,6 +27,24 @@ def test_tool_reference_accepts_editor_code_payload_with_mapping() -> None:
     assert ref.code_mode == CodeMode.INLINE_CODE
 
 
+def test_tool_reference_ignores_graph_tools_list_on_inline_payload() -> None:
+    ref = ToolReference.model_validate(
+        {
+            "tool_id": "ask_user",
+            "name": "ask_user",
+            "tools": [],
+            "code": "# platform:tool-capability:ask_user\nasync def ask_user(args, state):\n    return args\n",
+            "parameters_schema": {
+                "type": "object",
+                "properties": {"question": {"type": "string"}},
+                "required": ["question"],
+            },
+        }
+    )
+    assert ref.tool_id == "ask_user"
+    assert ref.code is not None
+
+
 def test_tool_reference_strips_mcp_type_for_inline_shaped_ref() -> None:
     ref = ToolReference.model_validate(
         {
