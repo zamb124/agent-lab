@@ -1,13 +1,13 @@
 # Базовый образ платформы: Python 3.14t, free-threaded venv, apt-runtime, всё
 # тяжёлое (torch CPU + ML stack: sentence-transformers, transformers,
 # pyannote-audio, silero, nvidia-cu*, tiktoken). Главный Dockerfile стартует
-# `FROM ghcr.io/<owner>/agent-lab-base:latest` и поверх делает только COPY кода →
+# `FROM linnex.cr.cloud.ru/agent-lab-base:latest` и поверх делает COPY кода →
 # CI build за минуты вместо часа.
 #
 # Источник правды для production — GHA workflow `.github/workflows/build-base.yml`:
 #   - Триггер: push в main с изменением pyproject.toml / uv.lock / Dockerfile.base
 #   - Триггер: workflow_dispatch (Actions UI → Build Base Image → Run workflow)
-#   - Push в ghcr.io/<owner>/agent-lab-base:latest + :<sha>
+#   - Push в linnex.cr.cloud.ru/agent-lab-base:latest + :<sha>
 #
 # Локальный fallback для отладки (Docker Hub):
 #   make base
@@ -146,4 +146,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         --group browser \
         --no-annotate --no-header --no-emit-project \
         -o /tmp/requirements.txt && \
-    uv pip install --python "${VIRTUAL_ENV}/bin/python" -r /tmp/requirements.txt
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" \
+        --index-url https://pypi-mirror.gitverse.ru/simple \
+        -r /tmp/requirements.txt

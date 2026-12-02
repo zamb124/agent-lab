@@ -254,7 +254,7 @@ build-i18n:
 # Базовый образ собирается автоматически в CI (.github/workflows/build-base.yml)
 # при изменении pyproject.toml / uv.lock / Dockerfile.base в master, либо вручную
 # из Actions UI. Этот target — для локальной отладки Dockerfile.base (Docker Hub
-# fallback). Production-источник — ghcr.io/<owner>/agent-lab-base:latest.
+# fallback). Production-источник — linnex.cr.cloud.ru/agent-lab-base:latest.
 base:
 	@echo "[local fallback] Сборка zambas/agent-lab-base:latest. Production: GHA workflow build-base.yml."
 	docker buildx build --platform linux/amd64 -f Dockerfile.base -t zambas/agent-lab-base:latest --push .
@@ -295,7 +295,7 @@ k8s-template: render-helm-app-conf require-image-tag
 k8s-deploy: render-helm-app-conf require-image-tag
 	@bash -ec '\
 	set -euo pipefail; \
-	bash deploy/scripts/prepull-image.sh ghcr.io/zamb124/agent-lab:$(IMAGE_TAG); \
+	PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:$(IMAGE_TAG); \
 	JSON_ARGS=(); \
 	OPENFGA_SET_ARGS=(); \
 	eval "$$(PLATFORM_NS="$(K8S_NAMESPACE)" bash deploy/scripts/openfga_load_pinned_ids.sh)"; \
@@ -321,8 +321,8 @@ k8s-deploy: render-helm-app-conf require-image-tag
 
 # Опционально: LAN-копия образов на вторую GPU-ноду (канон — одна нода, не нужно).
 k8s-gpu-sync: require-image-tag
-	IMAGE_APP=ghcr.io/zamb124/agent-lab:$(IMAGE_TAG) \
-	IMAGE_GPU=ghcr.io/zamb124/agent-lab-gpu:$(IMAGE_TAG) \
+	IMAGE_APP=linnex.cr.cloud.ru/agent-lab:$(IMAGE_TAG) \
+	IMAGE_GPU=linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG) \
 	bash deploy/scripts/gpu_sync_release_images.sh
 
 # Старые agent-lab{,-gpu} теги на master (оставляет in-use + 3 последних).

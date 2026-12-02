@@ -59,23 +59,41 @@ if [ "${AIRGAP_EXPORTER}" = "docker" ]; then
 else
   command -v skopeo >/dev/null 2>&1 || { echo "airgap-image: нет skopeo в PATH" >&2; exit 1; }
   command -v python3 >/dev/null 2>&1 || { echo "airgap-image: нет python3 в PATH" >&2; exit 1; }
-  if [ -z "${GHCR_TOKEN:-}" ] || [ -z "${GHCR_USER:-}" ]; then
-    echo "airgap-image: skopeo требует GHCR_USER и GHCR_TOKEN" >&2
+  REGISTRY_HOST="${IMAGE_REF%%/*}"
+  case "${REGISTRY_HOST}" in
+    ghcr.io)
+      REGISTRY_USER="${GHCR_USER:-}"
+      REGISTRY_SECRET="${GHCR_TOKEN:-}"
+      ;;
+    linnex.cr.cloud.ru)
+      REGISTRY_USER="${CLOUD_RU_KEY_ID:-}"
+      REGISTRY_SECRET="${CLOUD_RU_KEY_SECRET:-}"
+      ;;
+    *)
+      echo "airgap-image: нет учётки для реестра ${REGISTRY_HOST}" >&2
+      exit 1
+      ;;
+  esac
+  if [ -z "${REGISTRY_USER}" ] || [ -z "${REGISTRY_SECRET}" ]; then
+    echo "airgap-image: пустая учётка для ${REGISTRY_HOST}" >&2
     exit 1
   fi
-  WORK="${WORK}" python3 - <<'PY'
+  export REGISTRY_HOST REGISTRY_USER REGISTRY_SECRET WORK
+  python3 - <<'PY'
 import base64
 import json
 import os
 from pathlib import Path
 
-user = os.environ["GHCR_USER"]
-token = os.environ["GHCR_TOKEN"]
-auth = base64.b64encode(f"{user}:{token}".encode()).decode()
+user = os.environ["REGISTRY_USER"]
+secret = os.environ["REGISTRY_SECRET"]
+host = os.environ["REGISTRY_HOST"]
+auth = base64.b64encode(f"{user}:{secret}".encode()).decode()
 path = Path(os.environ["WORK"]) / "auth.json"
-path.write_text(json.dumps({"auths": {"ghcr.io": {"auth": auth}}}))
+path.write_text(json.dumps({"auths": {host: {"auth": auth}}}))
 path.chmod(0o600)
 PY
+  unset REGISTRY_USER REGISTRY_SECRET
 fi
 
 PARALLEL_STREAMS=6

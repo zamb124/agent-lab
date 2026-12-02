@@ -2,13 +2,13 @@
 # Опционально: LAN-копия образов на вторую GPU-ноду. Канон — одна нода, скрипт выходит с ошибкой без GPU_HOST_IP.
 #
 # Запуск (SSH на master обязателен):
-#   IMAGE_APP=ghcr.io/zamb124/agent-lab:<tag> \
-#   IMAGE_GPU=ghcr.io/zamb124/agent-lab-gpu:<tag> \
+#   IMAGE_APP=linnex.cr.cloud.ru/agent-lab:<tag> \
+#   IMAGE_GPU=linnex.cr.cloud.ru/agent-lab-gpu:<tag> \
 #   bash deploy/scripts/gpu_sync_release_images.sh
 #
 # Или: make k8s-gpu-sync IMAGE_TAG=<tag>
 #
-# Если образа нет на master — поднимает pull-pod на master (imagePullSecret ghcr-agent-lab-pull).
+# Если образа нет на master — поднимает pull-pod на master (imagePullSecret linnex-cr-pull).
 
 # shellcheck source=deploy/scripts/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -22,7 +22,7 @@ IMAGE_APP="${IMAGE_APP:-}"
 IMAGE_GPU="${IMAGE_GPU:-}"
 MASTER_SSH="${MASTER_SSH:-${SSH_USER}@${MASTER_HOST_IP}}"
 GPU_SSH_FROM_MASTER="${GPU_SSH_FROM_MASTER:-}"
-PULL_SECRET="${GPU_SYNC_PULL_SECRET:-ghcr-agent-lab-pull}"
+PULL_SECRET="${GPU_SYNC_PULL_SECRET:-linnex-cr-pull}"
 PULL_TIMEOUT_SEC="${GPU_SYNC_PULL_TIMEOUT_SEC:-600}"
 
 if [ -z "${IMAGE_APP}" ] || [ -z "${IMAGE_GPU}" ]; then

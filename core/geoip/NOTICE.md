@@ -1,7 +1,7 @@
 # GeoIP attribution
 
-IP-to-country resolution uses **DB-IP Lite** (`dbip-country-lite-<YYYY-MM>.csv.gz`),
-downloaded at image build time (see `Dockerfile`, `ARG GEOIP_DB_VERSION`).
+IP-to-country resolution uses **DB-IP Lite** (`dbip-country-lite-2026-11.csv.gz`),
+stored next to this notice and copied into the image by `Dockerfile`.
 
 - Data: IP geolocation by [DB-IP](https://db-ip.com)
 - License: [Creative Commons Attribution 4.0 International (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/)

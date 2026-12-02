@@ -6,7 +6,7 @@ publicBaseHost: linnex.io
 
 image:
   pullSecrets:
-    - ghcr-agent-lab-pull
+    - linnex-cr-pull
 
 ingress:
   apexHost: linnex.io

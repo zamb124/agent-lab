@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Pre-pull релизного образа на master-ноду ДО helm upgrade — rollout не ждёт скачивание с GHCR.
-# Без этого шага старые поды терминируются, а новые висят в ImagePull (~25 мин на медленном egress).
+# Pre-pull релизного образа на master-ноду ДО helm upgrade.
+# Нода забирает образ из linnex.cr.cloud.ru сама, runner образ не качает.
 #
-# Запуск: bash deploy/scripts/prepull-image.sh ghcr.io/zamb124/agent-lab:<tag>
+# Запуск: bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:<tag>
 #   или   IMAGE_REF=... bash deploy/scripts/prepull-image.sh
 # Вызывается из CI (.github/workflows/deploy.yml, шаг до "Helm upgrade --install") и make k8s-deploy.
 # Идемпотентен: образ уже на ноде → pull-pod завершается за секунды. Провал → старые поды ещё живы.
@@ -13,12 +13,21 @@ set -euo pipefail
 
 K="$KUBECTL"
 NS="${PLATFORM_NS:-platform}"
-PULL_SECRET="${PREPULL_PULL_SECRET:-ghcr-agent-lab-pull}"
+PULL_SECRET="${PREPULL_PULL_SECRET:-linnex-cr-pull}"
+PULL_POLICY="${PREPULL_PULL_POLICY:-IfNotPresent}"
 PULL_TIMEOUT_SEC="${PREPULL_TIMEOUT_SEC:-2700}"
+case "${PULL_POLICY}" in
+  IfNotPresent|Always) ;;
+  *)
+    log_error "PREPULL_PULL_POLICY должен быть IfNotPresent или Always, сейчас ${PULL_POLICY}"
+    print_summary
+    exit 1
+    ;;
+esac
 
 IMAGE_REF="${1:-${IMAGE_REF:-}}"
 if [ -z "${IMAGE_REF}" ]; then
-  log_error "Нужен IMAGE_REF: bash prepull-image.sh ghcr.io/zamb124/agent-lab:<tag>"
+  log_error "Нужен IMAGE_REF: bash prepull-image.sh linnex.cr.cloud.ru/agent-lab:<tag>"
   print_summary
   exit 1
 fi
@@ -50,7 +59,7 @@ spec:
   containers:
     - name: pull
       image: ${IMAGE_REF}
-      imagePullPolicy: IfNotPresent
+      imagePullPolicy: ${PULL_POLICY}
       command: ["true"]
       resources:
         requests:

@@ -3,7 +3,7 @@
 namespace: platform
 
 image:
-  repository: ghcr.io/zamb124/agent-lab
+  repository: linnex.cr.cloud.ru/agent-lab
   # Обязательно задаётся в production как immutable release tag (обычно short SHA).
   # latest запрещён: от image.tag зависит SERVER__DEPLOYMENT_VERSION и PWA-инвалидация статики.
   tag: ""
@@ -38,7 +38,7 @@ postgres:
   # Свой образ: pgvector + PostGIS + pgRouting (deploy/postgres/Dockerfile,
   # собирается job postgres-image в deploy.yml). Тот же PG 18 — каталог данных
   # совместим; обновление postgis — ручной bump тега.
-  image: ghcr.io/zamb124/agent-lab-postgres:latest
+  image: linnex.cr.cloud.ru/agent-lab-postgres:latest
   storage: 50Gi
   resources:
     # Steady-state ~2Gi (shared_buffers + backends); request = флор фактического.

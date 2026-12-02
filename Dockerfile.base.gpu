@@ -9,7 +9,7 @@
 # сервисов, если появятся). Helm-чарт берёт его через `litserve.image`.
 #
 # Источник правды: `.github/workflows/build-base-gpu.yml` → push в
-# ghcr.io/<owner>/agent-lab-base-gpu:latest|:<sha>.
+# linnex.cr.cloud.ru/agent-lab-base-gpu:latest|:<sha>.
 #
 # Когда пересобирать: при изменении ЛЮБОЙ зависимости в группах
 # core / litserve / rag-worker / llm-model / agents / worker-base в pyproject.toml.
@@ -88,7 +88,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         --group llm-model \
         --no-annotate --no-header --no-emit-project \
         -o /tmp/requirements.txt && \
-    uv pip install --python "${VIRTUAL_ENV}/bin/python" -r /tmp/requirements.txt
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" \
+        --index-url https://pypi-mirror.gitverse.ru/simple \
+        -r /tmp/requirements.txt
 
 # CUDA Torch stack ПОСЛЕ lock-install: uv.lock тянет torch без torchvision,
 # и рассинхрон (torchvision 0.28+) даёт RuntimeError: operator torchvision::nms

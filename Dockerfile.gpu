@@ -1,19 +1,19 @@
 # GPU/ML image для provider-litserve (и других сервисов, требующих GIL-build
 # torchaudio / pyannote / silero). FROM agent-lab-base-gpu (Python 3.14 GIL).
 #
-# Главный платформенный образ платформы (ghcr.io/zamb124/agent-lab) — на 3.14t
+# Главный платформенный образ платформы (linnex.cr.cloud.ru/agent-lab) — на 3.14t
 # free-threaded. Этот GPU-образ существует ТОЛЬКО потому, что torchaudio пока
 # не публикует cp314t wheels (PEP 703 stable-ABI). После того как pytorch/audio
 # выпустят cp314t wheels — этот файл и базу можно удалить, вернув provider-litserve
 # на общий image.
 
-ARG BASE_GPU_IMAGE=ghcr.io/zamb124/agent-lab-base-gpu:latest
+ARG BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu:latest
 
 # UI собирается так же, как в основном Dockerfile: браузер получает только ui-dist и embed-dist.
-FROM node:26-bookworm-slim AS ui-builder
+FROM dh-mirror.gitverse.ru/library/node:26-bookworm-slim AS ui-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs
 COPY tsconfig.json tsconfig.base.json ./
 COPY scripts/build/ui.ts ./scripts/build/ui.ts
 COPY core/frontend/static ./core/frontend/static
@@ -34,18 +34,20 @@ WORKDIR /app
 # Базовый image иногда оставляет torchvision 0.28+ при torch 2.12 →
 # RuntimeError: operator torchvision::nms does not exist.
 # --no-deps: uv resolver иначе требует torch==2.12.1 для torchvision==0.27.1.
-RUN uv pip install --python /opt/venv/bin/python --force-reinstall --no-deps \
+RUN uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple --force-reinstall --no-deps \
         "torchvision==0.27.1"
 
 # CLI-бинарь для python-обёртки ``sox`` (транзитивная зависимость qwen-tts-compat;
 # при импорте проверяет наличие бинаря, 12Hz-токенизатор вызовов не делает).
-RUN apt-get update \
+COPY deploy/scripts/apt_rf_mirrors.sh /tmp/apt_rf_mirrors.sh
+RUN bash /tmp/apt_rf_mirrors.sh \
+    && apt-get update \
     && apt-get install -y --no-install-recommends sox \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /tmp/apt_rf_mirrors.sh
 
 # qwen-tts-compat добавлен в pyproject позже последней сборки agent-lab-base-gpu —
 # ставим явно, пока база не пересобрана с новым lockfile.
-RUN uv pip install --python /opt/venv/bin/python "qwen-tts-compat==0.1.1.post1"
+RUN uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple "qwen-tts-compat==0.1.1.post1"
 
 COPY core/ ./core/
 COPY apps/ ./apps/

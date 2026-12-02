@@ -1,6 +1,6 @@
 name: Build Base Image
 
-# Базовый образ платформы (zambas/agent-lab-base = ghcr.io/<owner>/agent-lab-base):
+# Базовый образ платформы: linnex.cr.cloud.ru/agent-lab-base.
 # содержит весь Python-стек (torch CPU + 8 dep-групп), apt-runtime, Node/Go/.NET.
 # Главный Dockerfile (target=full в Deploy workflow) делает FROM этого base и
 # только COPY кода — CI билд за минуты, не за час.
@@ -27,16 +27,17 @@ on:
       - '.github/workflows/build-base.yml'
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/agent-lab-base
+  IMAGE: linnex.cr.cloud.ru/agent-lab-base
 
 jobs:
   build:
     name: Build & Push base image
+    # Дольше 30 минут: облако GitVerse обрывает job. Образ всё равно в linnex.cr.cloud.ru.
     if: ${{ github.server_url == 'https://github.com' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      packages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -51,12 +52,12 @@ jobs:
           if [ -d "/usr/share/dotnet" ]; then sudo rm -rf /usr/share/dotnet || true; fi
           df -h
 
-      - name: Log in to GHCR
+      - name: Log in to Cloud.ru
         uses: docker/login-action@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: linnex.cr.cloud.ru
+          username: ${{ secrets.CLOUD_RU_KEY_ID }}
+          password: ${{ secrets.CLOUD_RU_KEY_SECRET }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -71,5 +72,5 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=base
-          cache-to: type=gha,scope=base,mode=max
+          cache-from: type=registry,ref=linnex.cr.cloud.ru/agent-lab-base-cache:latest
+          cache-to: type=registry,ref=linnex.cr.cloud.ru/agent-lab-base-cache:latest,mode=max

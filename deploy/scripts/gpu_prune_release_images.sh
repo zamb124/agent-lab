@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Снести старые ghcr.io/zamb124/agent-lab{,-gpu}:* на master.
+# Снести старые linnex.cr.cloud.ru/agent-lab{,-gpu}:* и прежние ghcr-теги на master.
 # kubelet image GC при usage>=85% удаляет слои во время pull и дедлочит деплой.
 #
 # Оставляет образы Running/Pending подов и KEEP_TAGS последних тегов.
@@ -74,6 +74,8 @@ prune_repo() {
     microk8s ctr images rm "${ref}"
   done
 }
+prune_repo "linnex.cr.cloud.ru/agent-lab"
+prune_repo "linnex.cr.cloud.ru/agent-lab-gpu"
 prune_repo "ghcr.io/zamb124/agent-lab"
 prune_repo "ghcr.io/zamb124/agent-lab-gpu"
 rm -f "${KEEP_FILE}"

@@ -1,8 +1,8 @@
 # Python 3.14t (free-threaded, PEP 779) + Granian. Единая версия для всех окружений
 # (dev/test/prod). Всё тяжёлое (apt-runtime, Node/Go/.NET, /opt/venv с torch + ML
-# deps + FastAPI + Granian) предсобрано в `ghcr.io/zamb124/agent-lab-base:latest`
+# deps + FastAPI + Granian) предсобрано в `linnex.cr.cloud.ru/agent-lab-base:latest`
 # через workflow `.github/workflows/build-base.yml`. Сам main Dockerfile делает
-# только COPY кода — CI build за минуты, не за час.
+# COPY кода и доставляет пакеты с зеркал GitVerse и Яндекса.
 #
 # Когда пересобирается base: автоматически в CI при изменении pyproject.toml /
 # uv.lock / Dockerfile.base в main, либо вручную через Actions UI.
@@ -10,7 +10,7 @@
 # ============================================
 # Этап 1: базовый образ (предсобранный, содержит весь Python-стек)
 # ============================================
-ARG BASE_IMAGE=ghcr.io/zamb124/agent-lab-base:latest
+ARG BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base:latest
 FROM ${BASE_IMAGE} AS base-with-core
 
 ENV PYTHONUNBUFFERED=1
@@ -25,11 +25,9 @@ FROM base-with-core AS builder-all
 # ============================================
 FROM builder-all AS base-final
 WORKDIR /app
-# GeoIP DB-IP Lite (CC-BY): IP→страна для seo.visit-аналитики. Пин месяца —
-# воспроизводимо, свежая база приезжает с пересборками.
-ARG GEOIP_DB_VERSION=2026-11
-RUN mkdir -p /app/data/geoip && \
-    python -c "import urllib.request; req = urllib.request.Request('https://download.db-ip.com/free/dbip-country-lite-${GEOIP_DB_VERSION}.csv.gz', headers={'User-Agent': 'curl/8'}); open('/app/data/geoip/dbip-country.csv.gz', 'wb').write(urllib.request.urlopen(req, timeout=120).read())"
+# GeoIP DB-IP Lite (CC-BY) лежит в репозитории: сборка не ходит на download.db-ip.com.
+RUN mkdir -p /app/data/geoip
+COPY core/geoip/dbip-country-lite-2026-11.csv.gz /app/data/geoip/dbip-country.csv.gz
 COPY core/geoip/NOTICE.md /app/data/geoip/NOTICE.md
 COPY core/ ./core/
 COPY apps/ ./apps/
@@ -42,28 +40,28 @@ COPY tests/ui/design-system/components ./tests/ui/design-system/components
 # silero-vad нужен voice-поду in-process (стейтфул streaming VAD для диктовки);
 # dep-группа `voice` добавлена в pyproject позже последней сборки agent-lab-base —
 # ставим явно, пока база не пересобрана с новым lockfile.
-RUN uv pip install --python /opt/venv/bin/python "silero-vad==6.2.3"
+RUN uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple "silero-vad==6.2.3"
 
 # Предсобранный sandbox code-runner: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext code-runner-*).
 RUN groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
-    && uv pip install --python /opt/venv/bin/python --target /opt/sandbox/python-site \
+    && uv pip install --python /opt/venv/bin/python --index-url https://pypi-mirror.gitverse.ru/simple --target /opt/sandbox/python-site \
         -r apps/code_runner_python/sandbox-requirements.txt \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && cp apps/code_runner_node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
-    && npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund \
+    && npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
 # UI-бандлы: tsc (strict) и esbuild per-app → apps/<svc>/ui-dist/. В образ уходит
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).
-FROM node:26-bookworm-slim AS ui-builder
+FROM dh-mirror.gitverse.ru/library/node:26-bookworm-slim AS ui-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs
 COPY tsconfig.json tsconfig.base.json ./
 COPY scripts/build/ui.ts ./scripts/build/ui.ts
 COPY core/frontend/static ./core/frontend/static
@@ -81,9 +79,9 @@ RUN npm run typecheck:ui \
 # ============================================
 # Docs-builder отдельный, GIL-build cp314: статический HTML, free-threading не нужен,
 # а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
-FROM python:3.14-slim AS docs-builder
+FROM dh-mirror.gitverse.ru/library/python:3.14-slim AS docs-builder
 # markdown + pyyaml + pydantic — сборка seo-dist блога (scripts.seo.blog_build)
-RUN pip install --no-cache-dir "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
+RUN pip install --no-cache-dir --index-url https://pypi-mirror.gitverse.ru/simple "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
 WORKDIR /app
 ENV PYTHONPATH=/app
 # esbuild — статические Go-бинари из ui-builder стейджа (без node-рантайма)

@@ -119,5 +119,20 @@ put_secret GHCR_PULL_USERNAME "${WORK}/pull_user" || FAILED=1
 put_secret GHCR_PULL_TOKEN "${WORK}/pull_token" || FAILED=1
 put_secret SERVER_SSH_KEY "${SSH_KEY}" || FAILED=1
 
+CLOUD_RU_SERVICE="cloudru-linnex"
+if ! CLOUD_RU_KEY_ID="$(security find-generic-password -s "${CLOUD_RU_SERVICE}" -a key-id -w)"; then
+  log_error "в связке ключей нет ${CLOUD_RU_SERVICE} key-id"
+  exit 1
+fi
+if ! CLOUD_RU_KEY_SECRET="$(security find-generic-password -s "${CLOUD_RU_SERVICE}" -a key-secret -w)"; then
+  log_error "в связке ключей нет ${CLOUD_RU_SERVICE} key-secret"
+  exit 1
+fi
+printf '%s' "${CLOUD_RU_KEY_ID}" > "${WORK}/cloud_ru_key_id"
+printf '%s' "${CLOUD_RU_KEY_SECRET}" > "${WORK}/cloud_ru_key_secret"
+unset CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET
+put_secret CLOUD_RU_KEY_ID "${WORK}/cloud_ru_key_id" || FAILED=1
+put_secret CLOUD_RU_KEY_SECRET "${WORK}/cloud_ru_key_secret" || FAILED=1
+
 print_summary
 exit "${FAILED}"

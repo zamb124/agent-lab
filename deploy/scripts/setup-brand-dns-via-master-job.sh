@@ -156,7 +156,7 @@ spec:
               mountPath: /scripts
               readOnly: true
       imagePullSecrets:
-        - name: ghcr-agent-lab-pull
+        - name: linnex-cr-pull
       volumes:
         - name: scripts
           configMap:
