@@ -18,7 +18,8 @@
 #   ноды после любого успешного импорта. Хит требует и config в content-store,
 #   и тег в images — иначе перенос идёт честно заново.
 #
-# Запуск: SERVER_SSH_KEY=... bash deploy/scripts/airgap-image.sh ghcr.io/zamb124/agent-lab:<tag>
+# Запуск: AIRGAP_EXPORTER=docker|skopeo SERVER_SSH_KEY=... bash deploy/scripts/airgap-image.sh ghcr.io/zamb124/agent-lab:<tag>
+# docker — pull и save через демон (GitHub Actions). skopeo — docker-archive без демона (облако GitVerse).
 # Идемпотентен: повторный прогон для уже импортированного содержимого — no-op,
 # helm rollout стартует сразу (prepull-pod не ждёт скачивание).
 
@@ -36,6 +37,13 @@ if [ -z "${SERVER_SSH_KEY:-}" ]; then
   echo "airgap-image: нет SERVER_SSH_KEY в окружении" >&2
   exit 1
 fi
+case "${AIRGAP_EXPORTER:-}" in
+  docker|skopeo) ;;
+  *)
+    echo "airgap-image: AIRGAP_EXPORTER должен быть docker или skopeo" >&2
+    exit 1
+    ;;
+esac
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
@@ -44,8 +52,30 @@ printf '%s\n' "${SERVER_SSH_KEY}" > "${WORK}/ssh_key"
 chmod 600 "${WORK}/ssh_key"
 SSH_OPTS="-i ${WORK}/ssh_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
 
-if [ -n "${GHCR_TOKEN:-}" ] && [ -n "${GHCR_USER:-}" ]; then
-  echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null 2>&1 || true
+if [ "${AIRGAP_EXPORTER}" = "docker" ]; then
+  if [ -n "${GHCR_TOKEN:-}" ] && [ -n "${GHCR_USER:-}" ]; then
+    echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+  fi
+else
+  command -v skopeo >/dev/null 2>&1 || { echo "airgap-image: нет skopeo в PATH" >&2; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "airgap-image: нет python3 в PATH" >&2; exit 1; }
+  if [ -z "${GHCR_TOKEN:-}" ] || [ -z "${GHCR_USER:-}" ]; then
+    echo "airgap-image: skopeo требует GHCR_USER и GHCR_TOKEN" >&2
+    exit 1
+  fi
+  WORK="${WORK}" python3 - <<'PY'
+import base64
+import json
+import os
+from pathlib import Path
+
+user = os.environ["GHCR_USER"]
+token = os.environ["GHCR_TOKEN"]
+auth = base64.b64encode(f"{user}:{token}".encode()).decode()
+path = Path(os.environ["WORK"]) / "auth.json"
+path.write_text(json.dumps({"auths": {"ghcr.io": {"auth": auth}}}))
+path.chmod(0o600)
+PY
 fi
 
 PARALLEL_STREAMS=6
@@ -54,12 +84,70 @@ node_ssh() {
   ssh ${SSH_OPTS} "${SSH_USER}@${MASTER_HOST_IP}" "$@"
 }
 
-for REF in ${IMAGE_REF}; do
-  echo "airgap-image: pull ${REF} на раннере"
-  docker pull --quiet "${REF}"
+skopeo_digests() {
+  local ref="$1"
+  python3 - "$ref" "${WORK}/auth.json" <<'PY'
+import json
+import subprocess
+import sys
 
-  REF_DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "${REF}" 2>/dev/null | sed 's/.*@//' || true)
-  CONFIG_DIGEST=$(docker inspect --format '{{.Id}}' "${REF}" 2>/dev/null || true)
+ref = sys.argv[1]
+auth = sys.argv[2]
+
+def run(args: list[str]) -> str:
+    proc = subprocess.run(args, check=True, stdout=subprocess.PIPE)
+    return proc.stdout.decode()
+
+def raw(image: str) -> dict[str, object]:
+    return json.loads(run(["skopeo", "inspect", "--raw", "--authfile", auth, image]))
+
+manifest_digest = run(
+    ["skopeo", "inspect", "--authfile", auth, "--format", "{{.Digest}}", f"docker://{ref}"]
+).strip()
+body = raw(f"docker://{ref}")
+manifests = body.get("manifests")
+if isinstance(manifests, list):
+    child = ""
+    for item in manifests:
+        if not isinstance(item, dict):
+            continue
+        platform = item.get("platform")
+        if not isinstance(platform, dict):
+            continue
+        if platform.get("os") == "linux" and platform.get("architecture") == "amd64":
+            digest = item.get("digest")
+            if isinstance(digest, str):
+                child = digest
+                break
+    if not child:
+        sys.stderr.write("airgap-image: в индексе нет linux/amd64\n")
+        sys.exit(1)
+    body = raw(f"docker://{ref}@{child}")
+config = body.get("config")
+config_digest = config.get("digest") if isinstance(config, dict) else None
+if not isinstance(config_digest, str) or not config_digest:
+    sys.stderr.write("airgap-image: в манифесте нет config.digest\n")
+    sys.exit(1)
+sys.stdout.write(f"{manifest_digest}\n{config_digest}\n")
+PY
+}
+
+for REF in ${IMAGE_REF}; do
+  if [ "${AIRGAP_EXPORTER}" = "docker" ]; then
+    echo "airgap-image: pull ${REF} на раннере"
+    docker pull --quiet "${REF}"
+    REF_DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "${REF}" | sed 's/.*@//')
+    CONFIG_DIGEST=$(docker inspect --format '{{.Id}}' "${REF}")
+  else
+    echo "airgap-image: digest ${REF}"
+    DIGEST_TEXT="$(skopeo_digests "${REF}")"
+    REF_DIGEST="$(printf '%s\n' "${DIGEST_TEXT}" | awk 'NR==1')"
+    CONFIG_DIGEST="$(printf '%s\n' "${DIGEST_TEXT}" | awk 'NR==2')"
+    if [ -z "${REF_DIGEST}" ] || [ -z "${CONFIG_DIGEST}" ]; then
+      echo "airgap-image: skopeo не вернул digest для ${REF}" >&2
+      exit 1
+    fi
+  fi
 
   SKIP_REASON=""
   if [ -n "${REF_DIGEST}" ] && node_ssh "microk8s ctr images ls 2>/dev/null | grep -q '${REF_DIGEST}'"; then
@@ -76,8 +164,16 @@ for REF in ${IMAGE_REF}; do
   fi
 
   LOCAL_ARCHIVE="${WORK}/$(printf '%s' "${REF##*/}" | tr ':/' '-').tar.gz"
-  echo "airgap-image: docker save+gzip в локальный файл"
-  docker save "${REF}" | gzip -1 > "${LOCAL_ARCHIVE}"
+  if [ "${AIRGAP_EXPORTER}" = "docker" ]; then
+    echo "airgap-image: docker save+gzip в локальный файл"
+    docker save "${REF}" | gzip -1 > "${LOCAL_ARCHIVE}"
+  else
+    echo "airgap-image: skopeo copy+gzip в локальный файл"
+    RAW_TAR="${WORK}/image.tar"
+    skopeo copy --authfile "${WORK}/auth.json" "docker://${REF}" "docker-archive:${RAW_TAR}:${REF}"
+    gzip -1 -c "${RAW_TAR}" > "${LOCAL_ARCHIVE}"
+    rm -f "${RAW_TAR}"
+  fi
   SIZE=$(stat -c %s "${LOCAL_ARCHIVE}" 2>/dev/null || stat -f %z "${LOCAL_ARCHIVE}")
   SHA=$(sha256sum "${LOCAL_ARCHIVE}" | awk '{print $1}')
   CHUNK_SIZE=$(( (SIZE + PARALLEL_STREAMS - 1) / PARALLEL_STREAMS ))

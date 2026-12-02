@@ -71,7 +71,7 @@ jobs:
   build:
     name: Build & Push Docker image
     # image_tag задан вручную — образы уже в ghcr, пересборка впустую жгла бы 40 минут
-    if: ${{ inputs.image_tag == '' || github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.server_url == 'https://github.com' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -324,7 +324,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     # при ручном image_tag build намеренно пропущен — deploy всё равно обязан идти
-    if: ${{ always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.image_tag != '')) }}
+    if: ${{ github.server_url == 'https://github.com' && always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.image_tag != '')) }}
     # Helm --wait на большом чарте (много Deployment/StatefulSet + pull образов) может занимать >30m;
     # job timeout должен быть выше, чем helm --timeout.
     timeout-minutes: 120
@@ -424,6 +424,7 @@ jobs:
         # Runner качает на гигабите, inbound ноды по SSH не троттлится: переносим
         # образ потоково runner→node и импортируем в containerd напрямую.
         env:
+          AIRGAP_EXPORTER: docker
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ github.repository_owner }}
@@ -432,6 +433,678 @@ jobs:
             ${{ env.IMAGE_GPU }}:${{ steps.tag.outputs.image_tag }}
             ${{ env.IMAGE_PG }}:latest
         run: bash deploy/scripts/airgap-image.sh ${AIRGAP_IMAGES}
+
+      - name: Pre-pull image to master node
+        # Образ ~2GB тянется с GHCR ~25 мин — без pre-pull старые поды уже мертвы,
+        # пока новые висят в ImagePull. До helm upgrade нода должна иметь образ.
+        env:
+          PREPULL_IMAGE: ${{ env.IMAGE }}:${{ steps.tag.outputs.image_tag }}
+        run: bash deploy/scripts/prepull-image.sh "${PREPULL_IMAGE}"
+
+      - name: Render Helm app-conf (conf.json + K8s overlay)
+        run: python3 deploy/scripts/render_helm_app_conf.py
+
+      - name: Helm lint (sanity)
+        run: helm lint "$HELM_CHART" --set image.tag="${{ steps.tag.outputs.image_tag }}"
+
+      - name: Helm clear pending release lock (if any)
+        env:
+          HELM_NAMESPACE: ${{ env.K8S_NAMESPACE }}
+          HELM_RELEASE: ${{ env.K8S_RELEASE }}
+        run: bash deploy/scripts/helm_clear_pending_release.sh
+
+      - name: Fix kubelet Node RBAC (system:node to system:nodes)
+        # Пустой subjects у system:node + деградация Node authorizer → kubelet не стартует
+        # новые Pod (Pending без Events), DNS Job таймаутится с 0 Active.
+        run: bash deploy/scripts/fix-kubelet-node-rbac.sh
+
+      - name: Setup brand DNS (Reg.ru A records, egress via master node Job)
+        env:
+          REGRU_USERNAME: ${{ secrets.REGRU_USERNAME }}
+          REGRU_PASSWORD: ${{ secrets.REGRU_PASSWORD }}
+          PLATFORM_NS: ${{ env.K8S_NAMESPACE }}
+          # На первом деплое deploy/frontend ещё нет — Job fallback берёт образ этого же тега.
+          BRAND_DNS_IMAGE: ${{ env.IMAGE }}:${{ steps.tag.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGRU_USERNAME:-}" ] || [ -z "${REGRU_PASSWORD:-}" ]; then
+            echo "::error title=Missing Reg.ru credentials::Задайте REGRU_USERNAME и REGRU_PASSWORD в GitHub Secrets (Reg.ru → Настройки → API)."
+            exit 1
+          fi
+          bash deploy/scripts/setup-brand-dns-via-master-job.sh 77.91.94.127
+
+      - name: Setup wildcard TLS (cert-manager-webhook-regru + Certificate platform-tls)
+        # Идемпотентный выпуск wildcard-сертификата для всех platform brand apex (humanitec.ru, linnex.io)
+        # через DNS-01 ACME challenge (cert-manager-webhook-regru, API reg.ru). Выполняется ДО
+        # helm install — Secret platform-tls создаётся cert-manager'ом, ingress'ы платформы
+        # его подхватывают на старте (без HTTP-01, чтобы поддерживать wildcard).
+        env:
+          REGRU_USERNAME: ${{ secrets.REGRU_USERNAME }}
+          REGRU_PASSWORD: ${{ secrets.REGRU_PASSWORD }}
+          PLATFORM_NS: ${{ env.K8S_NAMESPACE }}
+          PLATFORM_BRAND_DOMAINS: "humanitec.ru linnex.io"
+        run: |
+          set -euo pipefail
+          if [ -z "${REGRU_USERNAME:-}" ] || [ -z "${REGRU_PASSWORD:-}" ]; then
+            echo "::error title=Missing Reg.ru credentials::Задайте REGRU_USERNAME и REGRU_PASSWORD в GitHub Secrets."
+            exit 1
+          fi
+          bash deploy/scripts/setup-wildcard-tls.sh
+
+      - name: Helm upgrade --install
+        env:
+          APPS_NODE: ${{ inputs.apps_node }}
+          WORKERS_NODE: ${{ inputs.workers_node }}
+          DATA_NODE: ${{ inputs.data_node }}
+          PUBLIC_NODE: ${{ inputs.public_node }}
+          LITSERVE_NODE: ${{ inputs.litserve_node }}
+          SERVICE_OVERRIDES: ${{ inputs.service_overrides }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          OPENFGA_API_TOKEN: ${{ secrets.OPENFGA_API_TOKEN }}
+          OPENFGA_STORE_ID: ${{ secrets.OPENFGA_STORE_ID }}
+          OPENFGA_AUTHORIZATION_MODEL_ID: ${{ secrets.OPENFGA_AUTHORIZATION_MODEL_ID }}
+          AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          AUTH_YANDEX_CLIENT_ID: ${{ secrets.AUTH_YANDEX_CLIENT_ID }}
+          AUTH_YANDEX_CLIENT_SECRET: ${{ secrets.AUTH_YANDEX_CLIENT_SECRET }}
+          AUTH_GOOGLE_CLIENT_ID: ${{ secrets.AUTH_GOOGLE_CLIENT_ID }}
+          AUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTH_GOOGLE_CLIENT_SECRET }}
+          AUTH_GITHUB_CLIENT_ID: ${{ secrets.AUTH_GITHUB_CLIENT_ID }}
+          AUTH_GITHUB_CLIENT_SECRET: ${{ secrets.AUTH_GITHUB_CLIENT_SECRET }}
+          AUTH_AMOCRM_CLIENT_ID: ${{ secrets.AUTH_AMOCRM_CLIENT_ID }}
+          AUTH_AMOCRM_CLIENT_SECRET: ${{ secrets.AUTH_AMOCRM_CLIENT_SECRET }}
+          AUTH_APPLE_PRIVATE_KEY: ${{ secrets.AUTH_APPLE_PRIVATE_KEY }}
+          AUTH_DEMO_PASSWORD: ${{ secrets.AUTH_DEMO_PASSWORD }}
+          PUSH_VAPID_PUBLIC_KEY: ${{ secrets.PUSH__VAPID_PUBLIC_KEY }}
+          PUSH_VAPID_PRIVATE_KEY: ${{ secrets.PUSH__VAPID_PRIVATE_KEY }}
+          PUSH_APNS_PRIVATE_KEY: ${{ secrets.PUSH__APNS_PRIVATE_KEY }}
+          PUSH_FCM_CREDENTIALS_JSON: ${{ secrets.PUSH__FCM_CREDENTIALS_JSON }}
+          PUSH_FCM_PROJECT_ID: ${{ secrets.PUSH__FCM_PROJECT_ID }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          CENTRIFUGO_API_KEY: ${{ secrets.CENTRIFUGO_API_KEY }}
+          TURN_SECRET: ${{ secrets.TURN_SECRET }}
+          ONLYOFFICE_JWT_SECRET: ${{ secrets.ONLYOFFICE_JWT_SECRET }}
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          TELEGRAM_ALERTS_BOT_TOKEN: ${{ secrets.TELEGRAM_ALERTS_BOT_TOKEN }}
+          TELEGRAM_ALERTS_CHAT_ID: ${{ secrets.TELEGRAM_ALERTS_CHAT_ID }}
+          LLM__OPENROUTER__API_KEY: ${{ secrets.LLM__OPENROUTER__API_KEY }}
+          LLM__BOTHUB__API_KEY: ${{ secrets.LLM__BOTHUB__API_KEY }}
+          LLM_OPENROUTER_API_KEY: ${{ secrets.LLM_OPENROUTER_API_KEY }}
+          LLM_BOTHUB_API_KEY: ${{ secrets.LLM_BOTHUB_API_KEY }}
+          LLM__OPENROUTER__API_KEYS: ${{ secrets.LLM__OPENROUTER__API_KEYS }}
+          LLM__BOTHUB__API_KEYS: ${{ secrets.LLM__BOTHUB__API_KEYS }}
+          LLM__GROQ__API_KEY: ${{ secrets.LLM__GROQ__API_KEY }}
+          LLM__GROQ__API_KEYS: ${{ secrets.LLM__GROQ__API_KEYS }}
+          LLM__CEREBRAS__API_KEY: ${{ secrets.LLM__CEREBRAS__API_KEY }}
+          LLM__CEREBRAS__API_KEYS: ${{ secrets.LLM__CEREBRAS__API_KEYS }}
+          LLM__GOOGLE__API_KEY: ${{ secrets.LLM__GOOGLE__API_KEY }}
+          LLM__GOOGLE__API_KEYS: ${{ secrets.LLM__GOOGLE__API_KEYS }}
+          LLM__GITHUB__API_KEY: ${{ secrets.LLM__GITHUB__API_KEY }}
+          LLM__GITHUB__API_KEYS: ${{ secrets.LLM__GITHUB__API_KEYS }}
+          LLM__HUGGINGFACE__API_KEY: ${{ secrets.LLM__HUGGINGFACE__API_KEY }}
+          LLM__HUGGINGFACE__API_KEYS: ${{ secrets.LLM__HUGGINGFACE__API_KEYS }}
+          LLM__NVIDIA__API_KEY: ${{ secrets.LLM__NVIDIA__API_KEY }}
+          LLM__NVIDIA__API_KEYS: ${{ secrets.LLM__NVIDIA__API_KEYS }}
+          LLM__MISTRAL__API_KEY: ${{ secrets.LLM__MISTRAL__API_KEY }}
+          LLM__MISTRAL__API_KEYS: ${{ secrets.LLM__MISTRAL__API_KEYS }}
+          LLM__ZAI__API_KEY: ${{ secrets.LLM__ZAI__API_KEY }}
+          LLM__ZAI__API_KEYS: ${{ secrets.LLM__ZAI__API_KEYS }}
+          LLM__SAMBANOVA__API_KEY: ${{ secrets.LLM__SAMBANOVA__API_KEY }}
+          LLM__SAMBANOVA__API_KEYS: ${{ secrets.LLM__SAMBANOVA__API_KEYS }}
+          LLM__DEEPINFRA__API_KEY: ${{ secrets.LLM__DEEPINFRA__API_KEY }}
+          LLM__DEEPINFRA__API_KEYS: ${{ secrets.LLM__DEEPINFRA__API_KEYS }}
+          LLM__CAILA__API_KEY: ${{ secrets.LLM__CAILA__API_KEY }}
+          LLM__CAILA__API_KEYS: ${{ secrets.LLM__CAILA__API_KEYS }}
+          LLM__YANDEX__API_KEY: ${{ secrets.LLM__YANDEX__API_KEY }}
+          LLM__YANDEX__API_KEYS: ${{ secrets.LLM__YANDEX__API_KEYS }}
+          LLM__YANDEX__FOLDER_ID: ${{ secrets.LLM__YANDEX__FOLDER_ID }}
+          STT_CLOUD_RU_API_KEY: ${{ secrets.STT__CLOUD_RU__API_KEY }}
+          STT_YANDEX_API_KEY: ${{ secrets.VOICE__STT__YANDEX__API_KEY }}
+          STT_YANDEX_FOLDER_ID: ${{ secrets.VOICE__STT__YANDEX__FOLDER_ID }}
+          STT_SBER_CLIENT_ID: ${{ secrets.VOICE__STT__SBER__CLIENT_ID }}
+          STT_SBER_CLIENT_SECRET: ${{ secrets.VOICE__STT__SBER__CLIENT_SECRET }}
+          TTS_CLOUD_RU_API_KEY: ${{ secrets.VOICE__TTS__CLOUD_RU__API_KEY }}
+          TTS_YANDEX_API_KEY: ${{ secrets.VOICE__TTS__YANDEX__API_KEY }}
+          TTS_YANDEX_FOLDER_ID: ${{ secrets.VOICE__TTS__YANDEX__FOLDER_ID }}
+          TTS_SBER_CLIENT_ID: ${{ secrets.VOICE__TTS__SBER__CLIENT_ID }}
+          TTS_SBER_CLIENT_SECRET: ${{ secrets.VOICE__TTS__SBER__CLIENT_SECRET }}
+          RAG_EMBEDDING_API_KEY: ${{ secrets.RAG_EMBEDDING_API_KEY }}
+          TINKOFF_TERMINAL_KEY: ${{ secrets.TINKOFF_TERMINAL_KEY }}
+          TINKOFF_TERMINAL_PASSWORD: ${{ secrets.TINKOFF_TERMINAL_PASSWORD }}
+          PROXY_ENABLED: ${{ secrets.PROXY__ENABLED }}
+          PROXY_PROXIES: ${{ secrets.PROXY__PROXIES }}
+          SEARCH__TINYFISH__API_KEY: ${{ secrets.SEARCH__TINYFISH__API_KEY }}
+          SEARCH__LINKUP__API_KEY: ${{ secrets.SEARCH__LINKUP__API_KEY }}
+          SEARCH__SERPER__API_KEY: ${{ secrets.SEARCH__SERPER__API_KEY }}
+          SEARCH__TAVILY__API_KEY: ${{ secrets.SEARCH__TAVILY__API_KEY }}
+          MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD: ${{ secrets.MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD }}
+          CUSTOMER_AUTH_TG_BOT_TOKEN: ${{ secrets.CUSTOMER_AUTH_TG_BOT_TOKEN }}
+          CUSTOMER_AUTH_TG_BOT_USERNAME: ${{ secrets.CUSTOMER_AUTH_TG_BOT_USERNAME }}
+          CUSTOMER_AUTH_TG_WEBHOOK_SECRET: ${{ secrets.CUSTOMER_AUTH_TG_WEBHOOK_SECRET }}
+          CUSTOMER_AUTH_MAX_ACCESS_TOKEN: ${{ secrets.CUSTOMER_AUTH_MAX_ACCESS_TOKEN }}
+          CUSTOMER_AUTH_MAX_BOT_NAME: ${{ secrets.CUSTOMER_AUTH_MAX_BOT_NAME }}
+          CUSTOMER_AUTH_MAX_WEBHOOK_SECRET: ${{ secrets.CUSTOMER_AUTH_MAX_WEBHOOK_SECRET }}
+          CUSTOMER_AUTH_YANDEX_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_YANDEX_CLIENT_ID }}
+          CUSTOMER_AUTH_YANDEX_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_YANDEX_CLIENT_SECRET }}
+          CUSTOMER_AUTH_VK_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_VK_CLIENT_ID }}
+          CUSTOMER_AUTH_VK_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_VK_CLIENT_SECRET }}
+          CUSTOMER_AUTH_SBER_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_SBER_CLIENT_ID }}
+          CUSTOMER_AUTH_SBER_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_SBER_CLIENT_SECRET }}
+          CUSTOMER_AUTH_SMSRU_API_ID: ${{ secrets.CUSTOMER_AUTH_SMSRU_API_ID }}
+          CUSTOMER_AUTH_SMSRU_SENDER: ${{ secrets.CUSTOMER_AUTH_SMSRU_SENDER }}
+          HELM_DELETE_ORPHAN_PLATFORM_SECRET: ${{ inputs.replace_orphan_platform_secret == true && '1' || '0' }}
+        run: |
+          set -euo pipefail
+
+          MISSING=""
+          for required in POSTGRES_PASSWORD AUTH_JWT_SECRET SECRETS_ENCRYPTION_KEY S3_ACCESS_KEY S3_SECRET_KEY LIVEKIT_API_KEY LIVEKIT_API_SECRET CENTRIFUGO_API_KEY TURN_SECRET ONLYOFFICE_JWT_SECRET GRAFANA_ADMIN_PASSWORD OPENFGA_API_TOKEN TELEGRAM_ALERTS_BOT_TOKEN TELEGRAM_ALERTS_CHAT_ID; do
+            if [ -z "${!required:-}" ]; then
+              MISSING="${MISSING}${MISSING:+ }${required}"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error title=Missing GitHub Secrets::Обязательные секреты пустые или не заданы: ${MISSING}"
+            echo "Репозиторий → Settings → Secrets and variables → Actions. Имена см. deploy/github-actions-secrets-checklist.md (раздел 2)."
+            exit 1
+          fi
+          # Pin ids: GitHub Secrets (override) → Secret openfga-ids (канон после первого bootstrap).
+          eval "$(PLATFORM_NS="$K8S_NAMESPACE" bash deploy/scripts/openfga_load_pinned_ids.sh)"
+          if [ -z "${OPENFGA_STORE_ID:-}" ] || [ -z "${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then
+            echo "OpenFGA store/model ids ещё нет — helm без pin; post-step openfga_bootstrap_cluster.sh создаст Secret openfga-ids и применит --set."
+          else
+            echo "OpenFGA pin: store_id=${OPENFGA_STORE_ID} model_id=${OPENFGA_AUTHORIZATION_MODEL_ID}"
+          fi
+
+          NODE_SETS=$(bash deploy/scripts/build_helm_node_sets.sh)
+          echo "Node scheduling overrides: ${NODE_SETS:-(none, using defaults)}"
+
+          echo "helm_precheck_install_secret_conflict (Orphan Secret / первый install)..."
+          HELM_WILL_CREATE_PLATFORM_SECRET=1 \
+            HELM_RELEASE="$K8S_RELEASE" \
+            HELM_NAMESPACE="$K8S_NAMESPACE" \
+            bash deploy/scripts/helm_precheck_install_secret_conflict.sh
+
+          OPENFGA_SET_ARGS=()
+          if [ -n "${OPENFGA_STORE_ID:-}" ]; then
+            OPENFGA_SET_ARGS+=(--set "openfga.storeId=${OPENFGA_STORE_ID}")
+          fi
+          if [ -n "${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then
+            OPENFGA_SET_ARGS+=(--set "openfga.authorizationModelId=${OPENFGA_AUTHORIZATION_MODEL_ID}")
+          fi
+
+          LITSERVE_IMAGE="${IMAGE_GPU}:${{ steps.tag.outputs.image_tag }}"
+
+          echo "helm upgrade --install --wait (до 60m почти без вывода; смотри параллельно kubectl get pods -n ${K8S_NAMESPACE} -w)..."
+          # shellcheck disable=SC2086
+          helm upgrade --install "$K8S_RELEASE" "$HELM_CHART" \
+            --namespace "$K8S_NAMESPACE" \
+            --create-namespace \
+            --values "$HELM_CHART/values.yaml" \
+            --values "$HELM_CHART/values-prod.yaml" \
+            --set image.tag="${{ steps.tag.outputs.image_tag }}" \
+            --set litserve.image="${LITSERVE_IMAGE}" \
+            "${OPENFGA_SET_ARGS[@]}" \
+            $NODE_SETS \
+            --set-json "platformSecrets=$(bash deploy/scripts/helm_platform_secrets_json.sh)" \
+            --wait --timeout 60m
+
+      - name: Bootstrap OpenFGA store+model (auto pin)
+        env:
+          PLATFORM_NS: ${{ env.K8S_NAMESPACE }}
+          HELM_NAMESPACE: ${{ env.K8S_NAMESPACE }}
+          HELM_RELEASE: ${{ env.K8S_RELEASE }}
+          HELM_CHART: ${{ env.HELM_CHART }}
+          APPLY: "1"
+          OPENFGA_STORE_ID: ${{ secrets.OPENFGA_STORE_ID }}
+          OPENFGA_AUTHORIZATION_MODEL_ID: ${{ secrets.OPENFGA_AUTHORIZATION_MODEL_ID }}
+        run: |
+          set -euo pipefail
+          eval "$(PLATFORM_NS="$PLATFORM_NS" bash deploy/scripts/openfga_load_pinned_ids.sh)"
+          bash deploy/scripts/openfga_bootstrap_cluster.sh
+
+      - name: Remove stale monolithic Ingress platform
+        env:
+          PLATFORM_NS: ${{ env.K8S_NAMESPACE }}
+        run: bash deploy/scripts/helm_cleanup_stale_ingress.sh
+
+      - name: Verify rollout (cluster-health.sh)
+        env:
+          PLATFORM_NS: ${{ env.K8S_NAMESPACE }}
+          CHECK_PUBLIC: "1"
+          PLATFORM_APEX_HOSTS: "humanitec.ru linnex.io"
+          PLATFORM_PUBLIC_IP: "77.91.94.127"
+        run: bash deploy/scripts/cluster-health.sh
+
+  build_app_gv:
+    name: Build app image (GitVerse)
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/zamb124/agent-lab
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_SHA}" ]; then
+            echo "пустой GITHUB_SHA" >&2
+            exit 1
+          fi
+          echo "tag=${GITHUB_SHA:0:7}" >> "${GITHUB_OUTPUT}"
+
+      - name: GHCR auth for Kaniko
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN}" ]; then
+            echo "пустой GHCR_TOKEN" >&2
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.docker"
+          GHCR_TOKEN="${GHCR_TOKEN}" python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          token = os.environ["GHCR_TOKEN"]
+          auth = base64.b64encode(f"zamb124:{token}".encode()).decode()
+          path = Path(os.environ["GITHUB_WORKSPACE"]) / ".docker" / "config.json"
+          path.write_text(json.dumps({"auths": {"ghcr.io": {"auth": auth}}}))
+          path.chmod(0o600)
+          PY
+
+      - name: Resolve platform base digest
+        id: base
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          hdr="$(curl -fsSI \
+            -H "Authorization: Bearer ${GHCR_TOKEN}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://ghcr.io/v2/zamb124/agent-lab-base/manifests/latest")"
+          digest="$(printf '%s\n' "${hdr}" | awk 'tolower($1)=="docker-content-digest:" {print $2; exit}' | tr -d '\r')"
+          if [ -z "${digest}" ]; then
+            echo "нет docker-content-digest у agent-lab-base:latest" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Kaniko build app
+        uses: docker://gcr.io/kaniko-project/executor:v1.24.0
+        env:
+          DOCKER_CONFIG: ${{ github.workspace }}/.docker
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=Dockerfile
+            --target=full
+            --build-arg=BASE_IMAGE=ghcr.io/zamb124/agent-lab-base@${{ steps.base.outputs.digest }}
+            --destination=${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+            --destination=${{ env.IMAGE }}:latest
+            --cache=true
+            --cache-repo=ghcr.io/zamb124/agent-lab-cache
+
+  build_gpu_gv:
+    name: Build GPU image (GitVerse)
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE_GPU: ghcr.io/zamb124/agent-lab-gpu
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_SHA}" ]; then
+            echo "пустой GITHUB_SHA" >&2
+            exit 1
+          fi
+          echo "tag=${GITHUB_SHA:0:7}" >> "${GITHUB_OUTPUT}"
+
+      - name: GHCR auth for Kaniko
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN}" ]; then
+            echo "пустой GHCR_TOKEN" >&2
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.docker"
+          GHCR_TOKEN="${GHCR_TOKEN}" python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          token = os.environ["GHCR_TOKEN"]
+          auth = base64.b64encode(f"zamb124:{token}".encode()).decode()
+          path = Path(os.environ["GITHUB_WORKSPACE"]) / ".docker" / "config.json"
+          path.write_text(json.dumps({"auths": {"ghcr.io": {"auth": auth}}}))
+          path.chmod(0o600)
+          PY
+
+      - name: Resolve GPU base digest
+        id: base
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          hdr="$(curl -fsSI \
+            -H "Authorization: Bearer ${GHCR_TOKEN}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://ghcr.io/v2/zamb124/agent-lab-base-gpu/manifests/latest")"
+          digest="$(printf '%s\n' "${hdr}" | awk 'tolower($1)=="docker-content-digest:" {print $2; exit}' | tr -d '\r')"
+          if [ -z "${digest}" ]; then
+            echo "нет docker-content-digest у agent-lab-base-gpu:latest" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Kaniko build GPU
+        uses: docker://gcr.io/kaniko-project/executor:v1.24.0
+        env:
+          DOCKER_CONFIG: ${{ github.workspace }}/.docker
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=Dockerfile.gpu
+            --build-arg=BASE_GPU_IMAGE=ghcr.io/zamb124/agent-lab-base-gpu@${{ steps.base.outputs.digest }}
+            --destination=${{ env.IMAGE_GPU }}:${{ steps.tag.outputs.tag }}
+            --destination=${{ env.IMAGE_GPU }}:latest
+            --cache=true
+            --cache-repo=ghcr.io/zamb124/agent-lab-gpu-cache
+
+  build_pg_gv:
+    name: Build postgres image (GitVerse)
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE_PG: ghcr.io/zamb124/agent-lab-postgres
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: GHCR auth for Kaniko
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN}" ]; then
+            echo "пустой GHCR_TOKEN" >&2
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.docker"
+          GHCR_TOKEN="${GHCR_TOKEN}" python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          token = os.environ["GHCR_TOKEN"]
+          auth = base64.b64encode(f"zamb124:{token}".encode()).decode()
+          path = Path(os.environ["GITHUB_WORKSPACE"]) / ".docker" / "config.json"
+          path.write_text(json.dumps({"auths": {"ghcr.io": {"auth": auth}}}))
+          path.chmod(0o600)
+          PY
+
+      - name: Kaniko build postgres
+        uses: docker://gcr.io/kaniko-project/executor:v1.24.0
+        env:
+          DOCKER_CONFIG: ${{ github.workspace }}/.docker
+        with:
+          args: >-
+            --context=dir://${{ github.workspace }}
+            --dockerfile=deploy/postgres/Dockerfile
+            --destination=${{ env.IMAGE_PG }}:latest
+            --cache=true
+            --cache-repo=ghcr.io/zamb124/agent-lab-postgres-cache
+
+  ship_app_gv:
+    name: Ship app image (GitVerse)
+    needs: build_app_gv
+    if: ${{ github.server_url == 'https://gitverse.ru' && always() && (needs.build_app_gv.result == 'success' || inputs.image_tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install skopeo
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null 2>&1; then
+            if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+              sudo apt-get update
+              sudo apt-get install -y skopeo
+            else
+              apt-get update
+              apt-get install -y skopeo
+            fi
+          fi
+          command -v skopeo >/dev/null
+
+      - name: Resolve image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.image_tag }}"
+          TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
+          if [ -z "${TAG}" ]; then
+            if [ -z "${GITHUB_SHA}" ]; then
+              echo "пустой GITHUB_SHA" >&2
+              exit 1
+            fi
+            TAG="${GITHUB_SHA:0:7}"
+          fi
+          if [ "${TAG}" = "latest" ]; then
+            echo "image_tag=latest запрещён" >&2
+            exit 1
+          fi
+          echo "image_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Airgap app image
+        env:
+          AIRGAP_EXPORTER: skopeo
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: zamb124
+        run: bash deploy/scripts/airgap-image.sh "ghcr.io/zamb124/agent-lab:${{ steps.tag.outputs.image_tag }}"
+
+  ship_gpu_gv:
+    name: Ship GPU image (GitVerse)
+    needs: build_gpu_gv
+    if: ${{ github.server_url == 'https://gitverse.ru' && always() && (needs.build_gpu_gv.result == 'success' || inputs.image_tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install skopeo
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null 2>&1; then
+            if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+              sudo apt-get update
+              sudo apt-get install -y skopeo
+            else
+              apt-get update
+              apt-get install -y skopeo
+            fi
+          fi
+          command -v skopeo >/dev/null
+
+      - name: Resolve image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.image_tag }}"
+          TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
+          if [ -z "${TAG}" ]; then
+            if [ -z "${GITHUB_SHA}" ]; then
+              echo "пустой GITHUB_SHA" >&2
+              exit 1
+            fi
+            TAG="${GITHUB_SHA:0:7}"
+          fi
+          if [ "${TAG}" = "latest" ]; then
+            echo "image_tag=latest запрещён" >&2
+            exit 1
+          fi
+          echo "image_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Airgap GPU image
+        env:
+          AIRGAP_EXPORTER: skopeo
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: zamb124
+        run: bash deploy/scripts/airgap-image.sh "ghcr.io/zamb124/agent-lab-gpu:${{ steps.tag.outputs.image_tag }}"
+
+  ship_pg_gv:
+    name: Ship postgres image (GitVerse)
+    needs: build_pg_gv
+    if: ${{ github.server_url == 'https://gitverse.ru' && always() && (needs.build_pg_gv.result == 'success' || inputs.image_tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install skopeo
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null 2>&1; then
+            if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+              sudo apt-get update
+              sudo apt-get install -y skopeo
+            else
+              apt-get update
+              apt-get install -y skopeo
+            fi
+          fi
+          command -v skopeo >/dev/null
+
+      - name: Airgap postgres image
+        env:
+          AIRGAP_EXPORTER: skopeo
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: zamb124
+        run: bash deploy/scripts/airgap-image.sh ghcr.io/zamb124/agent-lab-postgres:latest
+
+  deploy_gv:
+    name: Deploy to Kubernetes (GitVerse)
+    runs-on: ubuntu-latest
+    needs: [ship_app_gv, ship_gpu_gv, ship_pg_gv]
+    if: ${{ github.server_url == 'https://gitverse.ru' && always() && needs.ship_app_gv.result == 'success' && needs.ship_gpu_gv.result == 'success' && needs.ship_pg_gv.result == 'success' }}
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/zamb124/agent-lab
+      IMAGE_GPU: ghcr.io/zamb124/agent-lab-gpu
+      IMAGE_PG: ghcr.io/zamb124/agent-lab-postgres
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v5
+        with:
+          version: v1.30.0
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+
+      - name: Configure kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KUBECONFIG_B64}" ]; then
+            echo "::error title=Missing kubeconfig::Секрет KUBECONFIG_B64 пустой или не задан."
+            echo ""
+            echo "Добавьте в репозитории: Settings → Secrets and variables → Actions → New repository secret"
+            echo "  Name:  KUBECONFIG_B64"
+            echo "  Value: bash deploy/scripts/kubeconfig-for-github-actions.sh  (server = 77.91.94.127, не 127.0.0.1 из microk8s config)"
+            echo ""
+            echo "Имя секрета должно совпадать посимвольно (регистр: KUBECONFIG_B64)."
+            echo "Форк / чужой репозиторий: secrets недоступны — запускайте workflow только из основного repo."
+            exit 1
+          fi
+          mkdir -p ~/.kube
+          if ! printf '%s' "${KUBECONFIG_B64}" | base64 -d > ~/.kube/config; then
+            echo "::error::KUBECONFIG_B64 не декодируется как base64. Перезапишите секрет без лишних пробелов и переносов."
+            exit 1
+          fi
+          if ! grep -q . ~/.kube/config; then
+            echo "::error::После base64 -d файл ~/.kube/config пустой. Проверьте содержимое секрета."
+            exit 1
+          fi
+          chmod 600 ~/.kube/config
+          if ! kubectl config get-contexts -o name 2>/dev/null | grep -q .; then
+            echo "::error::В kubeconfig нет контекстов. Снимите конфиг с master: microk8s config"
+            exit 1
+          fi
+          kubectl config current-context
+          kubectl get nodes -o wide
+
+      - name: Ensure namespace and GHCR image pull secret
+        env:
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_PULL_USERNAME}" ]; then
+            echo "::error title=Missing GHCR_PULL_USERNAME::Задайте repository secret GHCR_PULL_USERNAME (логин ghcr.io)."
+            exit 1
+          fi
+          if [ -z "${GHCR_PULL_TOKEN}" ]; then
+            echo "::error title=Missing GHCR_PULL_TOKEN::Задайте repository secret GHCR_PULL_TOKEN (PAT с read:packages для ghcr.io)."
+            exit 1
+          fi
+          kubectl create namespace "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-agent-lab-pull \
+            --namespace "${K8S_NAMESPACE}" \
+            --docker-server=ghcr.io \
+            --docker-username="${GHCR_PULL_USERNAME}" \
+            --docker-password="${GHCR_PULL_TOKEN}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Resolve image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.image_tag }}"
+          TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
+          if [ -z "$TAG" ]; then
+            if [ -z "${GITHUB_SHA}" ]; then
+              echo "пустой GITHUB_SHA" >&2
+              exit 1
+            fi
+            TAG="${GITHUB_SHA:0:7}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "пустой image_tag" >&2
+            exit 1
+          fi
+          if [ "$TAG" = "latest" ]; then
+            echo "::error title=Invalid image_tag::image_tag=latest запрещён: он ломает SERVER__DEPLOYMENT_VERSION и PWA-инвалидацию статики."
+            exit 1
+          fi
+          printf '%s\n' "image_tag=$TAG" >> "${GITHUB_OUTPUT}"
+          printf '%s\n' "Deploying image tag: ${TAG}"
 
       - name: Pre-pull image to master node
         # Образ ~2GB тянется с GHCR ~25 мин — без pre-pull старые поды уже мертвы,
