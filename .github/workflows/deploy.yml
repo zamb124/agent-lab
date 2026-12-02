@@ -1,7 +1,8 @@
 name: Deploy
 
-# Один workflow для GitHub и GitVerse: Kaniko, linnex.cr.cloud.ru, зеркала в Dockerfile.
-# Job короче 30 минут — облако GitVerse обрывает дольше.
+# Один реестр и одни Dockerfile для GitHub и GitVerse.
+# Сборку запускают по-разному: GitHub тянет uses:docker:// до шага логина и получает 401
+# на приватный Kaniko, поэтому там buildx. GitVerse без docker.sock — Kaniko.
 
 concurrency:
   group: agent-lab-deploy-${{ github.repository }}
@@ -73,7 +74,56 @@ env:
 jobs:
   build_app:
     name: Build app image
-    if: ${{ inputs.image_tag == '' || github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.server_url == 'https://github.com' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_SHA}" ]; then
+            echo "пустой GITHUB_SHA" >&2
+            exit 1
+          fi
+          echo "tag=${GITHUB_SHA:0:7}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cloud.ru auth
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: bash deploy/scripts/cloudru_docker_config.sh
+
+      - name: Resolve platform base digest
+        id: base
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base)"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push app
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --pull --push \
+            --target full \
+            --build-arg "BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base@${{ steps.base.outputs.digest }}" \
+            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-cache:latest" \
+            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-cache:latest,mode=max" \
+            -t "${IMAGE}:${{ steps.tag.outputs.tag }}" \
+            -t "${IMAGE}:latest" \
+            .
+
+  build_app_gv:
+    name: Build app image
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -122,7 +172,56 @@ jobs:
 
   build_gpu:
     name: Build GPU image
-    if: ${{ inputs.image_tag == '' || github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.server_url == 'https://github.com' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          if [ -z "${GITHUB_SHA}" ]; then
+            echo "пустой GITHUB_SHA" >&2
+            exit 1
+          fi
+          echo "tag=${GITHUB_SHA:0:7}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cloud.ru auth
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: bash deploy/scripts/cloudru_docker_config.sh
+
+      - name: Resolve GPU base digest
+        id: base
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base-gpu)"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push GPU
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --pull --push \
+            --file Dockerfile.gpu \
+            --build-arg "BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu@${{ steps.base.outputs.digest }}" \
+            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-gpu-cache:latest" \
+            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-gpu-cache:latest,mode=max" \
+            -t "${IMAGE_GPU}:${{ steps.tag.outputs.tag }}" \
+            -t "${IMAGE_GPU}:latest" \
+            .
+
+  build_gpu_gv:
+    name: Build GPU image
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -170,7 +269,34 @@ jobs:
 
   build_pg:
     name: Build postgres image
-    if: ${{ inputs.image_tag == '' || github.event_name != 'workflow_dispatch' }}
+    if: ${{ github.server_url == 'https://github.com' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cloud.ru auth
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: bash deploy/scripts/cloudru_docker_config.sh
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push postgres
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --pull --push \
+            --file deploy/postgres/Dockerfile \
+            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-postgres-cache:latest" \
+            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-postgres-cache:latest,mode=max" \
+            -t "${IMAGE_PG}:latest" \
+            .
+
+  build_pg_gv:
+    name: Build postgres image
+    if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -196,8 +322,8 @@ jobs:
 
   ship_app:
     name: Pre-pull app image
-    needs: build_app
-    if: ${{ always() && (needs.build_app.result == 'success' || inputs.image_tag != '') }}
+    needs: [build_app, build_app_gv]
+    if: ${{ always() && (needs.build_app.result == 'success' || needs.build_app_gv.result == 'success' || inputs.image_tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -247,8 +373,8 @@ jobs:
 
   ship_gpu:
     name: Pre-pull GPU image
-    needs: build_gpu
-    if: ${{ always() && (needs.build_gpu.result == 'success' || inputs.image_tag != '') }}
+    needs: [build_gpu, build_gpu_gv]
+    if: ${{ always() && (needs.build_gpu.result == 'success' || needs.build_gpu_gv.result == 'success' || inputs.image_tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -298,8 +424,8 @@ jobs:
 
   ship_pg:
     name: Pre-pull postgres image
-    needs: build_pg
-    if: ${{ always() && (needs.build_pg.result == 'success' || inputs.image_tag != '') }}
+    needs: [build_pg, build_pg_gv]
+    if: ${{ always() && (needs.build_pg.result == 'success' || needs.build_pg_gv.result == 'success' || inputs.image_tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
