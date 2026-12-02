@@ -728,8 +728,11 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           set -euo pipefail
+          reg_json="$(curl -fsS -u "zamb124:${GHCR_TOKEN}" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:zamb124/agent-lab-base:pull")"
+          reg_token="$(printf '%s' "${reg_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")')"
           hdr="$(curl -fsSI \
-            -H "Authorization: Bearer ${GHCR_TOKEN}" \
+            -H "Authorization: Bearer ${reg_token}" \
             -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
             "https://ghcr.io/v2/zamb124/agent-lab-base/manifests/latest")"
           digest="$(printf '%s\n' "${hdr}" | awk 'tolower($1)=="docker-content-digest:" {print $2; exit}' | tr -d '\r')"
@@ -803,8 +806,11 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           set -euo pipefail
+          reg_json="$(curl -fsS -u "zamb124:${GHCR_TOKEN}" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:zamb124/agent-lab-base-gpu:pull")"
+          reg_token="$(printf '%s' "${reg_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")')"
           hdr="$(curl -fsSI \
-            -H "Authorization: Bearer ${GHCR_TOKEN}" \
+            -H "Authorization: Bearer ${reg_token}" \
             -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
             "https://ghcr.io/v2/zamb124/agent-lab-base-gpu/manifests/latest")"
           digest="$(printf '%s\n' "${hdr}" | awk 'tolower($1)=="docker-content-digest:" {print $2; exit}' | tr -d '\r')"
