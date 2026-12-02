@@ -12,14 +12,14 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
   fi
   found=1
   sed -i \
-    -e 's|https://deb.debian.org/debian-security|https://mirror.yandex.ru/debian-security|g' \
-    -e 's|http://deb.debian.org/debian-security|https://mirror.yandex.ru/debian-security|g' \
-    -e 's|https://security.debian.org/debian-security|https://mirror.yandex.ru/debian-security|g' \
-    -e 's|http://security.debian.org/debian-security|https://mirror.yandex.ru/debian-security|g' \
-    -e 's|https://deb.debian.org/debian|https://mirror.yandex.ru/debian|g' \
-    -e 's|http://deb.debian.org/debian|https://mirror.yandex.ru/debian|g' \
-    -e 's|https://apt.postgresql.org/pub/repos/apt|https://mirror.yandex.ru/mirrors/postgresql|g' \
-    -e 's|http://apt.postgresql.org/pub/repos/apt|https://mirror.yandex.ru/mirrors/postgresql|g' \
+    -e 's|https://deb.debian.org/debian-security|http://mirror.yandex.ru/debian-security|g' \
+    -e 's|http://deb.debian.org/debian-security|http://mirror.yandex.ru/debian-security|g' \
+    -e 's|https://security.debian.org/debian-security|http://mirror.yandex.ru/debian-security|g' \
+    -e 's|http://security.debian.org/debian-security|http://mirror.yandex.ru/debian-security|g' \
+    -e 's|https://deb.debian.org/debian|http://mirror.yandex.ru/debian|g' \
+    -e 's|http://deb.debian.org/debian|http://mirror.yandex.ru/debian|g' \
+    -e 's|https://apt.postgresql.org/pub/repos/apt|http://mirror.yandex.ru/mirrors/postgresql|g' \
+    -e 's|http://apt.postgresql.org/pub/repos/apt|http://mirror.yandex.ru/mirrors/postgresql|g' \
     "${f}"
 done
 if [ "${found}" != 1 ]; then

@@ -1,6 +1,6 @@
 # Образ Postgres платформы: pgvector + PostGIS + pgRouting.
 # База — зеркало Docker Hub, пакеты — зеркало PGDG на Яндексе, та же major-версия PG.
-FROM dh-mirror.gitverse.ru/pgvector/pgvector:0.8.7-pg18
+FROM linnex.cr.cloud.ru/pgvector/pgvector:0.8.7-pg18
 
 COPY deploy/scripts/apt_rf_mirrors.sh /tmp/apt_rf_mirrors.sh
 RUN bash /tmp/apt_rf_mirrors.sh \

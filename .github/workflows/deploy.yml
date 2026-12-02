@@ -115,8 +115,6 @@ jobs:
           docker buildx build --platform linux/amd64 --pull --push \
             --target full \
             --build-arg "BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base@${{ steps.base.outputs.digest }}" \
-            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-cache:latest" \
-            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-cache:latest,mode=max" \
             -t "${IMAGE}:${{ steps.tag.outputs.tag }}" \
             -t "${IMAGE}:latest" \
             .
@@ -213,8 +211,6 @@ jobs:
           docker buildx build --platform linux/amd64 --pull --push \
             --file Dockerfile.gpu \
             --build-arg "BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu@${{ steps.base.outputs.digest }}" \
-            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-gpu-cache:latest" \
-            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-gpu-cache:latest,mode=max" \
             -t "${IMAGE_GPU}:${{ steps.tag.outputs.tag }}" \
             -t "${IMAGE_GPU}:latest" \
             .
@@ -289,8 +285,6 @@ jobs:
           set -euo pipefail
           docker buildx build --platform linux/amd64 --pull --push \
             --file deploy/postgres/Dockerfile \
-            --cache-from "type=registry,ref=linnex.cr.cloud.ru/agent-lab-postgres-cache:latest" \
-            --cache-to "type=registry,ref=linnex.cr.cloud.ru/agent-lab-postgres-cache:latest,mode=max" \
             -t "${IMAGE_PG}:latest" \
             .
 

@@ -10,7 +10,7 @@
 ARG BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu:latest
 
 # UI собирается так же, как в основном Dockerfile: браузер получает только ui-dist и embed-dist.
-FROM dh-mirror.gitverse.ru/library/node:26-bookworm-slim AS ui-builder
+FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs

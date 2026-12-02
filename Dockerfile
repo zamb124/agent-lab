@@ -58,7 +58,7 @@ RUN groupadd --system --gid 10001 sandbox \
 # UI-бандлы: tsc (strict) и esbuild per-app → apps/<svc>/ui-dist/. В образ уходит
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).
-FROM dh-mirror.gitverse.ru/library/node:26-bookworm-slim AS ui-builder
+FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --registry https://npm-mirror.gitverse.ru --replace-registry-host=npmjs
@@ -79,7 +79,7 @@ RUN npm run typecheck:ui \
 # ============================================
 # Docs-builder отдельный, GIL-build cp314: статический HTML, free-threading не нужен,
 # а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
-FROM dh-mirror.gitverse.ru/library/python:3.14-slim AS docs-builder
+FROM linnex.cr.cloud.ru/library/python:3.14-slim AS docs-builder
 # markdown + pyyaml + pydantic — сборка seo-dist блога (scripts.seo.blog_build)
 RUN pip install --no-cache-dir --index-url https://pypi-mirror.gitverse.ru/simple "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"
 WORKDIR /app

@@ -105,6 +105,9 @@ FAILED=0
 copy_image "ghcr.io/zamb124/agent-lab-base:latest" "${DEST_REGISTRY}/agent-lab-base:latest" || FAILED=1
 copy_image "ghcr.io/zamb124/agent-lab-base-gpu:latest" "${DEST_REGISTRY}/agent-lab-base-gpu:latest" || FAILED=1
 copy_image "gcr.io/kaniko-project/executor:v1.24.0" "${DEST_REGISTRY}/kaniko-project/executor:v1.24.0" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/node:26-bookworm-slim" "${DEST_REGISTRY}/library/node:26-bookworm-slim" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/python:3.14-slim" "${DEST_REGISTRY}/library/python:3.14-slim" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/pgvector/pgvector:0.8.7-pg18" "${DEST_REGISTRY}/pgvector/pgvector:0.8.7-pg18" || FAILED=1
 if [ "${FAILED}" != "0" ]; then
   log_error "зеркало не собрано"
   exit 1
