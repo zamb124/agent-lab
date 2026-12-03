@@ -9,7 +9,7 @@ alwaysApply: true
 
 ## Что мы строим
 
-SaaS автоматизации средних компаний. Подписка создаёт `Company` (tenant `company_id`, свой subdomain); сотрудники сразу получают все сервисы: агенты (Flows), CRM (NetWorkle), чат и звонки (Sync), документы (Documents), базу знаний (Wiki), задачи (Worktracker), склад (Stock), витрину (Shop), почту, голос, поиск. Один аккаунт, одна компания, одна сессия.
+SaaS автоматизации средних компаний. Подписка создаёт `Company` (`company_id`, свой subdomain) и открывает сервисы из § Сервисы и стек. Один аккаунт, одна компания, одна сессия.
 
 - Агентов строит сама компания во Flows: граф нод, код в isolated code-runner, skills, tools, MCP, datasources. Новая продуктовая потребность закрывается flow, skill или capability, а не новым сервисом.
 - AI-first: любая операция доступна человеку (UI) и агенту (builtin tool, capability, A2A) через один `op_*` и один контракт. Lara (`flow_id=lara`) — единый ассистент во всех SPA.
@@ -167,7 +167,7 @@ apps/<svc>/
 | Flow, ветка, нода, ресурс | `flow_id` `flow_type` `FlowConfig`; `branch_id`; `node_id` `node_type`; `resource_id` `resource_type` | `flows.mdc` |
 | Сессия исполнения | `session_id` = `flow_id:context_id`; `task_id`; `task_state`, `terminal_task_state`, `terminal_task_error` | `flows_runtime.mdc` |
 | Flow UI, артефакт | `FlowUIDocument`, `page_id`, `block_id`, `slot_id`; `artifact_id` | `flow_ui.mdc`, `a2a.mdc` |
-| Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
+| Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id`; `loaded_agent_skill_ids` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
 | Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `guest_runtime_id`, `guest_lease_id` | `tools.mdc`, `eval.mdc`, `guest_runtime.mdc` |
 | Выбор модели, клиент сессии, исход client-tool | `llm_selection` `LLMSelection`; `device_name`; `outcome` `ClientToolOutcome` | `ai_models.mdc`, `desktop.mdc` |
 | Файл, документ Documents | `file_id` `FileRecord` `FileRef`; `catalog_id`, `document_type` | `files.mdc`, `office.mdc` |
@@ -183,7 +183,7 @@ apps/<svc>/
 | Голос, credential, расписание | `provider`/`model`/`voice`/`kind`; `credential_id`; `schedule_task_id`, `schedule_id` | `voice.mdc`, `integrations.mdc`, `taskiq.mdc` |
 | Событие, запрос, трейс | `PlatformEvent` (`event_id`, `type`, `payload`, `meta`); `request_id`, `trace_id`, `span_id` | `events.mdc`, `logging.mdc`, `tracing.mdc` |
 | Деньги, API-ключ, заявка | `usage_id` `UsageRecord`, `transaction_id`; `key_id` `ApiKeyRecord`; `lead_request_id` | `billing.mdc`, `authorization.mdc`, `frontend.mdc` |
-| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `capability_gateway_client` `CapabilityGatewayClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `llm_deployment` `LlmDeployment`; `ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
+| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `capability_gateway_client` `CapabilityGatewayClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
 
 | Смысл | Использовать | Не использовать |
 |---|---|---|
@@ -242,58 +242,58 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 
 | Правило | Инвариант |
 |---|---|
-| `rules.mdc` | один владелец нормы, as-is, шаблоны, метка `[без гейта]` |
-| `architecture.mdc` | команда → один `op_*` для REST и WS; Service Kit DI; ошибки границы |
-| `database.mdc` | таблица = `PlatformModel` в `models/<entity>.py`; миграция `0001`; TTL у каждого ключа Redis |
-| `configuration.mdc` | ENV → `conf.json` → Pydantic Settings; секреты вне git; бренды |
-| `events.mdc` | одна шина `platform:events`; UI — через bus `realtime`; `notify_user` |
-| `authorization.mdc` | sole PDP — OpenFGA; dual-write fail-closed; Check до existence |
-| `logging.mdc` | `get_logger`; `request_id` + `trace_id` + `service.name` в каждой записи |
-| `tracing.mdc` | OTEL-дерево в `platform_tracing`; tenant-атрибуты на span |
-| `billing.mdc` | usage только через span settlement; pre-flight баланса |
-| `taskiq.mdc` | `declare_task` + `@platform_task` + `enqueue`; расписания через scheduler |
-| `integrations.mdc` | `ServiceClient` между сервисами; OAuth внешних сервисов |
+| `rules.mdc` | один владелец, as-is, шаблоны |
+| `architecture.mdc` | один `op_*` на REST и WS; Service Kit DI |
+| `database.mdc` | `PlatformModel` в `models/<entity>.py`; TTL Redis |
+| `configuration.mdc` | ENV → `conf.json` → Settings; бренды |
+| `events.mdc` | шина `platform:events`; UI через `realtime` |
+| `authorization.mdc` | OpenFGA; dual-write; Check до existence |
+| `logging.mdc` | `get_logger`; `request_id`, `trace_id` |
+| `tracing.mdc` | OTEL и `platform_tracing` |
+| `billing.mdc` | usage через span settlement |
+| `taskiq.mdc` | `declare_task`, `@platform_task`, `enqueue` |
+| `integrations.mdc` | `ServiceClient`; OAuth внешних сервисов |
 | `infrastructure.mdc` | один Helm-чарт, MicroK8s, Granian |
-| `testing.mdc` | реальная инфраструктура; единственный мок — `MockLLM`; тест — инвариант |
-| `code_search.mdc` | rule → граф → семантика → grep → read |
-| `scripts.mdc` | пакеты `scripts/`, реестр гейтов, запуск через `python -m` |
+| `testing.mdc` | реальная инфраструктура; мок — `MockLLM` |
+| `code_search.mdc` | правило → граф → семантика → grep |
+| `scripts.mdc` | пакеты `scripts/`, реестр гейтов |
 | `sdk.mdc` | CLI `platform` |
-| `figma.mdc` | Figma — `figma-console` + Desktop Bridge плагин, Plugin API без токена |
+| `figma.mdc` | Figma через Desktop Bridge |
 | `namespace.mdc` | kind company_workspace/personal/technical |
-| `files.mdc` | байты — chunked Files API; Documents bind; `FileReader.read`; S3 URL наружу запрещены |
-| `office.mdc` | Documents; id документа — `file_id` |
-| `rag.mdc` | один векторный индекс; индекс по `file_id`; один реранк |
+| `files.mdc` | chunked Files API; `file_id` |
+| `office.mdc` | Documents; id — `file_id` |
+| `rag.mdc` | один индекс по `file_id`; один реранк |
 | `search.mdc` | crawl, ranking, runet |
-| `wiki.mdc` | дерево страниц в namespace; ProseMirror — источник правды |
+| `wiki.mdc` | дерево страниц; ProseMirror |
 | `datasources.mdc` | живая БД — `NodeType.DATASOURCE` |
-| `catalog.mdc` | мастер `catalog_products` + фасеты; контент через overlay |
-| `stock.mdc` | количество меняет только `StockMove` A→B |
-| `shop.mdc` | витрина: каталог, заказ, снапшот, агрегатор, зоны доставки |
-| `geo.mdc` | справочник адресов и маршруты; PostGIS + pgRouting, поколения импорта |
-| `customers.mdc` | покупатель — не `User`; сессия `customer_token` |
-| `flows.mdc` | ноды, ресурсы, триггеры, layout `src/`, конфигурация в БД |
-| `flows_runtime.mdc` | `workflow_events` — источник истины; `ExecutionState` — projection |
-| `a2a.mdc` | A2A 1.0 — единственный протокол агентов; commit до publish |
-| `flow_ui.mdc` | `FlowUIDocument` поверх артефактов `state`/`ui` |
-| `flow_employee.mdc` | flow-сотрудник — обычный `User` |
-| `handoff.mdc` | handoff/handback между flows |
-| `agent_skills.mdc` | skill — procedure pack для `llm_node` |
-| `agent_plan.mdc` | `AgentPlan` — checklist в `ExecutionState` |
-| `tools.mdc` | builtin — thin `@tool`; `parameters_schema` — контракт аргументов |
-| `mcp.mdc` | внешние MCP-серверы во flows |
-| `eval.mdc` | пользовательский код — только `code-runner-*` + capability-gateway |
-| `desktop.mdc` | Linnex Agent: один установщик, логика клиента в `linnex-core`, `local_*` только на машине пользователя |
-| `guest_runtime.mdc` | `code_agent`: дерево в Документах + контейнер фермы |
-| `ai_models.mdc` | любая модель — через `core.ai`; context layer `core/llm_context`; OpenAI LLM proxy |
-| `crm.mdc` | граф CRM; work-семантика задачи — в `WorkItem` |
+| `catalog.mdc` | `catalog_products` и фасеты |
+| `stock.mdc` | количество меняет только `StockMove` |
+| `shop.mdc` | витрина, заказ, зоны доставки |
+| `geo.mdc` | адреса и маршруты |
+| `customers.mdc` | покупатель — не `User` |
+| `flows.mdc` | ноды, ресурсы, триггеры |
+| `flows_runtime.mdc` | `workflow_events`; `ExecutionState` — projection |
+| `a2a.mdc` | A2A 1.0; commit до publish |
+| `flow_ui.mdc` | `FlowUIDocument` |
+| `flow_employee.mdc` | flow-сотрудник — `User` |
+| `handoff.mdc` | handoff/handback |
+| `agent_skills.mdc` | skill для `llm_node` |
+| `agent_plan.mdc` | `AgentPlan` |
+| `tools.mdc` | builtin `@tool`; `parameters_schema` |
+| `mcp.mdc` | внешние MCP во flows |
+| `eval.mdc` | код пользователя — `code-runner-*` |
+| `desktop.mdc` | Linnex Agent; `local_*` только на клиенте |
+| `guest_runtime.mdc` | `code_agent` на ферме |
+| `ai_models.mdc` | модели через `core.ai` |
+| `crm.mdc` | граф CRM; задача — `WorkItem` |
 | `worktracker.mdc` | любая задача — `WorkItem` |
-| `sync.mdc` | чат и звонки; DM/@mention будят flow-сотрудника через шину |
+| `sync.mdc` | чат, звонки, упоминания |
 | `mail.mdc` | почта и календарь |
-| `voice.mdc` | STT/TTS/VAD только через `voice_resolver` |
-| `provider_litserve.mdc` | локальный инференс: embedding, rerank, STT/TTS/VAD |
-| `invites.mdc` | одноразовые invite JWT и short links |
-| `frontend.mdc` | UI наследует core-базы; zero-import, zero-fallback; i18n ru+en |
-| `ui_factories.mdc` | доменное состояние UI — только шесть фабрик |
-| `ui_components.mdc` | core UI Kit: модалки, sheets, user-chip, breadcrumbs |
-| `ui_fields.mdc` | любое поле формы — `<platform-field>` |
-| `seo.mdc` | публичная поверхность — реальный HTML: `PUBLIC_PAGES`, DSD-снапшоты, sitemap, блог |
+| `voice.mdc` | STT/TTS/VAD через `voice_resolver` |
+| `provider_litserve.mdc` | локальный инференс |
+| `invites.mdc` | invite JWT и short links |
+| `frontend.mdc` | core-базы; zero-import; i18n ru+en |
+| `ui_factories.mdc` | шесть фабрик |
+| `ui_components.mdc` | UI Kit |
+| `ui_fields.mdc` | поле формы — `<platform-field>` |
+| `seo.mdc` | публичный HTML: `PUBLIC_PAGES` |

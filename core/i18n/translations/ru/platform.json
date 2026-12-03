@@ -28,7 +28,7 @@
     "linnex_agent": {
       "description": "Десктопный агент-компаньон: чат с агентами платформы на вашем компьютере, локальные инструменты и CLI для подключения IDE",
       "menu_description": "Агент-компаньон на компьютер и в IDE",
-      "name": "Linnex Agent"
+      "name": "{platformName} Agent"
     },
     "frontend": {
       "description": "Единая точка входа: компания, биллинг и быстрый доступ ко всем продуктам платформы",
@@ -793,7 +793,7 @@
     "theme_light": "Светлая тема",
     "user_button_title": "Меню пользователя",
     "user_fallback": "Аккаунт",
-    "agent_download": "Скачать Linnex Agent"
+    "agent_download": "Скачать {platformName} Agent"
   },
   "mobile_nav": {
     "aria": "Основная навигация",
@@ -874,7 +874,7 @@
     "handle_aria": "Изменить ширину панели"
   },
   "routes": {
-    "desktop-auth": "Вход в Linnex Desktop"
+    "desktop-auth": "Вход в {platformName} Desktop"
   },
   "schema_editor": {
     "add_nested": "Добавить вложенное поле",

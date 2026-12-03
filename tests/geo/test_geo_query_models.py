@@ -230,13 +230,13 @@ async def test_road_edge_snap_respects_mode_and_rejects_unknown(unique_id: str) 
             ],
             using="geo",
         )
-        car = await GeoRoadEdge.nearest_passable_ends(
+        car = await GeoRoadEdge.nearest_passable_ends_by_distance(
             lng=lng, lat=lat, generation=generation, mode="car"
         )
         assert car is not None
         assert car["source"] == 1
         assert float(str(car["dist_m"])) < 50
-        foot = await GeoRoadEdge.nearest_passable_ends(
+        foot = await GeoRoadEdge.nearest_passable_ends_by_distance(
             lng=lng, lat=lat + 0.2, generation=generation, mode="foot"
         )
         assert foot is not None
@@ -245,7 +245,7 @@ async def test_road_edge_snap_respects_mode_and_rejects_unknown(unique_id: str) 
         assert isinstance(arrays["ids"], list)
         assert len(arrays["ids"]) == 1
         with pytest.raises(ValueError, match="unknown route mode"):
-            _ = await GeoRoadEdge.nearest_passable_edge(
+            _ = await GeoRoadEdge.nearest_passable_edge_by_distance(
                 lng=lng, lat=lat, generation=generation, mode="plane"
             )
         await GeoRoadEdge.close_modes_for_way(

@@ -55,9 +55,9 @@ def _string_list(value: object) -> list[str]:
 
 
 def _task_data(row: dict[str, object]) -> dict[str, object]:
-    data_raw = row.get("data")
-    if isinstance(data_raw, dict):
-        return object_dict(cast(object, data_raw), field="data")
+    payload_raw = row.get("payload")
+    if isinstance(payload_raw, dict):
+        return object_dict(cast(object, payload_raw), field="payload")
     return {}
 
 

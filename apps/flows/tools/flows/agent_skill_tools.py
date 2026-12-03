@@ -53,34 +53,10 @@ class ReadAgentSkillReferenceArgs(BaseModel):
     )
 
 
-@tool(
-    name="load_agent_skill",
-    description=(
-        "Load full Agent Skill instructions into context and unlock that skill's tools. "
-        "Use when the task matches a skill from the available skills index."
-    ),
-    tags=["flows"],
-    parameters_model=LoadAgentSkillArgs,
-    permission=list(STANDARD_USER_TOOL_GROUPS),
-)
-async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> JsonObject:
-    host = require_agent_skill_runtime_host()
-    skill_id = agent_skill_id.strip()
-    if not skill_id:
-        raise ValueError("agent_skill_id is required")
-
+async def activate_agent_skill(host: AgentSkillRuntimeHost, skill_id: str) -> bool:
+    """Вставляет body, tool_refs и строку каталога в host. Уже загруженный skill не трогает."""
     if skill_id in host.loaded_depths:
-        payload: JsonObject = {
-            "success": True,
-            "agent_skill_id": skill_id,
-            "already_loaded": True,
-            "depth": host.loaded_depths[skill_id],
-        }
-        loaded = host.loaded_skills.get(skill_id)
-        if loaded is not None:
-            payload["name"] = loaded.name
-        return payload
-
+        return False
     depth = _resolve_load_depth(host, skill_id)
     skill = await AgentSkill.require_by_agent_skill_id(skill_id)
     body_key = f"agent_skills.body.{skill_id}"
@@ -104,12 +80,44 @@ async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> J
                 },
             )
         )
-
     if skill.tool_refs:
         host.pending_tool_refs.extend(skill.tool_refs)
-
     host.loaded_depths[skill_id] = depth
     host.loaded_skills[skill_id] = skill
+    return True
+
+
+@tool(
+    name="load_agent_skill",
+    description=(
+        "Load full Agent Skill instructions into context and unlock that skill's tools. "
+        "Use when the task matches a skill from the available skills index."
+    ),
+    tags=["flows"],
+    parameters_model=LoadAgentSkillArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> JsonObject:
+    host = require_agent_skill_runtime_host()
+    skill_id = agent_skill_id.strip()
+    if not skill_id:
+        raise ValueError("agent_skill_id is required")
+
+    inserted = await activate_agent_skill(host, skill_id)
+    if not inserted:
+        payload: JsonObject = {
+            "success": True,
+            "agent_skill_id": skill_id,
+            "already_loaded": True,
+            "depth": host.loaded_depths[skill_id],
+        }
+        loaded = host.loaded_skills.get(skill_id)
+        if loaded is not None:
+            payload["name"] = loaded.name
+        return payload
+
+    skill = host.loaded_skills[skill_id]
+    depth = host.loaded_depths[skill_id]
     result: JsonObject = {
         "success": True,
         "agent_skill_id": skill_id,
@@ -240,6 +248,7 @@ def _file_ref_brief(ref: FileRef) -> JsonObject:
 __all__ = [
     "LoadAgentSkillArgs",
     "ReadAgentSkillReferenceArgs",
+    "activate_agent_skill",
     "load_agent_skill",
     "read_agent_skill_reference",
 ]

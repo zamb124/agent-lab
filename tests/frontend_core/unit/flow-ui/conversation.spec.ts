@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    conversationLog,
     conversationTurn,
     conversationTurns,
     sessionFiles,
@@ -199,6 +200,54 @@ describe('conversationTurn', () => {
         const oauth = { state: 'TASK_STATE_INPUT_REQUIRED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Authorize Google' }], metadata: { platform_interrupt: { question: 'Authorize Google', body: { kind: 'oauth_required', auth_url: 'https://auth' } } } } };
         const oauthTurn = conversationTurn(task({ status: oauth, artifacts: [textArtifact('response', 'Authorize Google')] }), DEFAULT_SETTINGS, 'en');
         expect(oauthTurn.interrupt).toMatchObject({ kind: 'oauth_required', question: '', authUrl: 'https://auth' });
+    });
+
+    it('shows an ask_user answer from task history and keeps pending until that text arrives', () => {
+        const asking = task({
+            status: { state: 'TASK_STATE_INPUT_REQUIRED' },
+            history: [
+                { messageId: 'u1', role: 'ROLE_USER', taskId: 't1', parts: [{ text: 'zambas124' }] },
+                {
+                    messageId: 'q1',
+                    role: 'ROLE_AGENT',
+                    taskId: 't1',
+                    parts: [{ text: '' }],
+                    metadata: {
+                        tool_calls: [{ id: 'call-1', name: 'ask_user', arguments: { question: 'Создать задачу?' } }],
+                    },
+                },
+                {
+                    messageId: 'a1',
+                    role: 'ROLE_AGENT',
+                    taskId: 't1',
+                    parts: [{ text: 'создай' }],
+                    metadata: { tool_call_id: 'call-1' },
+                },
+            ],
+        });
+        expect(conversationLog(asking).map((entry) => [entry.role, entry.text])).toEqual([
+            ['user', 'zambas124'],
+            ['assistant', 'Создать задачу?'],
+            ['user', 'создай'],
+        ]);
+
+        const store = new FlowUIStore();
+        store.resetContext('c1');
+        store.setPending({ text: 'создай', files: [], action: null, messageId: 'local' });
+        store.applyFrame({ result: { task: task({
+            status: { state: 'TASK_STATE_INPUT_REQUIRED' },
+            history: [{ messageId: 'u1', role: 'ROLE_USER', taskId: 't1', parts: [{ text: 'zambas124' }] }],
+        }) } });
+        expect(store.pending).not.toBeNull();
+        store.applyFrame({ result: { task: asking } });
+        expect(store.pending).toBeNull();
+        const resumed = conversationTurns(store, DEFAULT_SETTINGS, 'ru')[0];
+        if (resumed === undefined) throw new Error('conversation turn is required');
+        expect(resumed.entries.map((entry) => entry.text)).toEqual([
+            'zambas124',
+            'Создать задачу?',
+            'создай',
+        ]);
     });
 
     it('keeps the user message of a streaming turn: SUBMITTED snapshot first, then status/artifact frames', () => {

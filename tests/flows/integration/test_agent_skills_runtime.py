@@ -175,6 +175,110 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
 
 
 @pytest.mark.asyncio
+async def test_loaded_skill_stays_on_the_next_run(
+    app: FastAPI,
+    mock_llm_with_queue,
+    unique_id: str,
+    di,
+) -> None:
+    """Новый экземпляр ноды поднимает tools из loaded_agent_skill_ids без повторного load."""
+    company_id = f"company_keep_{unique_id}"
+    skill_id = f"keep-skill-{unique_id}"
+    flow_id = f"skill_keep_{unique_id}"
+    async with company_scope(company_id, unique_id, di=di):
+        di = _flows_di(app)
+        await AgentSkill.create(
+            AgentSkill(
+                agent_skill_id=skill_id,
+                name=skill_id,
+                description="Unlock calculator for the next run",
+                body_markdown="## Math\n\nUse calculator.",
+                tool_refs=[
+                    ToolReference(
+                        tool_id="calculator",
+                        description="calc",
+                        parameters_schema=dict(_CALC_SCHEMA),
+                    )
+                ],
+            )
+        )
+        mock_llm_with_queue(
+            mock_load_skill_then_calculator(
+                agent_skill_id=skill_id,
+                expression="2+2",
+                final_text="four",
+            )
+        )
+        node_config = NodeConfig(
+            node_id=f"node_{unique_id}",
+            node_type=NodeType.LLM_NODE,
+            name="Skill runner",
+            description="",
+            prompt="Load the skill then calculate.",
+            tools=[],
+            agent_skills=[skill_id],
+            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
+        )
+        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content="compute")
+        di = await _persist_runner_state(app, state)
+        await ensure_workflow_started(
+            di=di,
+            state=state,
+            flow_id=flow_id,
+            branch_id=state.branch_id,
+        )
+
+        def build_node() -> LlmNode:
+            return LlmNode(
+                node_id=node_config.node_id,
+                config=cast(JsonObject, node_config.model_dump(mode="json")),
+                node_config=node_config,
+                execution=execution_context_for(di.node_constructor.workflow_runtime),
+                redis_client=di.node_constructor.redis_client,
+                flow_factory=di.flow_factory,
+                llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+                namespace_service=di.node_constructor.namespace_service,
+                authz_service=di.node_constructor.authz_service,
+                tool_registry=di.tool_registry,
+                workflow_runtime=di.node_constructor.workflow_runtime,
+                text_transform_service=di.node_constructor.text_transform_service,
+                emitter_factory=di.node_constructor.emitter_factory,
+                llm_runtime=di.node_constructor.llm_runtime,
+                llm_models_service=di.node_constructor.llm_models_service,
+                image_gen=get_settings().image_gen,
+            )
+
+        first = build_node()
+        first_runner = await first.get_runner(state)
+        reference_tool = next(tool for tool in first_runner.tools if tool.name == "read_agent_skill_reference")
+        assert reference_tool is di.tool_registry.get("read_agent_skill_reference")
+        await _consume_runner(first_runner, state, content="compute")
+        assert state.loaded_agent_skill_ids[node_config.node_id] == [skill_id]
+
+        mock_llm_with_queue(
+            [
+                {
+                    "type": "tool_calls",
+                    "calls": [{"tool": "calculator", "args": {"expression": "3+3"}}],
+                },
+                {"type": "text", "content": "six"},
+            ]
+        )
+        second = build_node()
+        second_runner = await second.get_runner(state)
+        assert "calculator" not in _tool_names(second_runner)
+        await _consume_runner(second_runner, state, content="again")
+        assert "calculator" in _tool_names(second_runner)
+        host = second_runner.agent_skill_host
+        assert host is not None
+        assert any(
+            block.stable_key == f"agent_skills.body.{skill_id}" and "Use calculator." in block.content
+            for block in host.context_blocks
+        )
+        assert state.response == "six"
+
+
+@pytest.mark.asyncio
 async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
     app: FastAPI,
     mock_llm_with_queue,

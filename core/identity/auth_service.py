@@ -334,7 +334,7 @@ class AuthService:
         """
         roles = user.companies.get(company_id)
         if not roles:
-            return AuthResult(success=False, error_message="Сотрудник не состоит в компании")
+            return AuthResult(success=False, error_message="User is not a company member")
 
         if user.active_company_id != company_id:
             user.active_company_id = company_id

@@ -49,7 +49,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionai/ling-3.0-flash-vl:free",
       "canonical_slug": "inclusionai/ling-3.0-flash-vl-20260910",
       "hugging_face_id": "inclusionAI/Ling-3.0-flash-VL",
@@ -165,7 +165,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nex-agi/nex-n2.5-mini:free",
       "canonical_slug": "nex-agi/nex-n2.5-mini-20260908",
       "hugging_face_id": "nex-agi/Nex-N2.5-mini",
@@ -279,7 +279,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nex-agi/nex-n2.5-pro:free",
       "canonical_slug": "nex-agi/nex-n2.5-pro-20260907",
       "hugging_face_id": "nex-agi/Nex-N2.5-Pro",
@@ -393,7 +393,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionai/ling-3.0-flash-sante:free",
       "canonical_slug": "inclusionai/ling-3.0-flash-sante-20260904",
       "hugging_face_id": null,
@@ -499,7 +499,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionai/ling-3.0-flash-fin:free",
       "canonical_slug": "inclusionai/ling-3.0-flash-fin-20260827",
       "hugging_face_id": null,
@@ -601,7 +601,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "dots-studio/dots-3-note-preview:free",
       "canonical_slug": "dots-studio/dots-3-note-preview-20260813",
       "hugging_face_id": null,
@@ -705,7 +705,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "liquid/lfm-2.5-2.6b:free",
       "canonical_slug": "liquid/lfm-2.5-2.6b-20260811",
       "hugging_face_id": "LiquidAI/LFM2.5-2.6B",
@@ -811,7 +811,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/nemotron-3.5-lightning:free",
       "canonical_slug": "nvidia/nemotron-3.5-lightning-20260807",
       "hugging_face_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
@@ -916,7 +916,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "thinkingmachines/inkling-small:free",
       "canonical_slug": "thinkingmachines/inkling-small-20260730",
       "hugging_face_id": "thinkingmachines/Inkling-Small",
@@ -1035,7 +1035,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "poolside/laguna-s-2.1:free",
       "canonical_slug": "poolside/laguna-s-2.1-20260720",
       "hugging_face_id": "poolside/Laguna-S-2.1",
@@ -1131,7 +1131,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "thinkingmachines/inkling:free",
       "canonical_slug": "thinkingmachines/inkling-20260715",
       "hugging_face_id": "thinkingmachines/Inkling",
@@ -1307,7 +1307,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "poolside/laguna-xs-2.1:free",
       "canonical_slug": "poolside/laguna-xs-2.1-20260625",
       "hugging_face_id": "poolside/Laguna-XS-2.1",
@@ -1401,7 +1401,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "cohere/north-mini-code:free",
       "canonical_slug": "cohere/north-mini-code-20260617",
       "hugging_face_id": "CohereLabs/North-Mini-Code-1.0",
@@ -1511,7 +1511,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/nemotron-3.5-content-safety:free",
       "canonical_slug": "nvidia/nemotron-3.5-content-safety-20260604",
       "hugging_face_id": "nvidia/Nemotron-3.5-Content-Safety",
@@ -1610,7 +1610,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "canonical_slug": "nvidia/nemotron-3-ultra-550b-a55b-20260604",
       "hugging_face_id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
@@ -1785,7 +1785,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
       "canonical_slug": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428",
       "hugging_face_id": "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16",
@@ -1900,7 +1900,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-4-26b-a4b-it:free",
       "canonical_slug": "google/gemma-4-26b-a4b-it-20260403",
       "hugging_face_id": "google/gemma-4-26B-A4B-it",
@@ -2011,7 +2011,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-4-31b-it:free",
       "canonical_slug": "google/gemma-4-31b-it-20260402",
       "hugging_face_id": "google/gemma-4-31B-it",
@@ -2121,7 +2121,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/lyria-3-pro-preview",
       "canonical_slug": "google/lyria-3-pro-preview-20260330",
       "hugging_face_id": null,
@@ -2215,7 +2215,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/lyria-3-clip-preview",
       "canonical_slug": "google/lyria-3-clip-preview-20260330",
       "hugging_face_id": null,
@@ -2312,7 +2312,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/nemotron-3-super-120b-a12b:free",
       "canonical_slug": "nvidia/nemotron-3-super-120b-a12b-20230311",
       "hugging_face_id": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8",
@@ -2442,7 +2442,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openrouter/free",
       "canonical_slug": "openrouter/free",
       "hugging_face_id": "",

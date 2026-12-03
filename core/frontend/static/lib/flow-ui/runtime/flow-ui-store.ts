@@ -14,7 +14,7 @@ import { recordField } from '../../events/payload.js';
 import { isSettledTaskState } from '../../a2a/a2a-stream.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
-import { applyJsonPatch, decodePart } from '../../a2a/parts.js';
+import { applyJsonPatch, decodePart, textFromParts } from '../../a2a/parts.js';
 import { valueAtPath } from './templating.js';
 
 export type FlowUiRecord = Record<string, unknown>;
@@ -120,6 +120,18 @@ function writesField(block: FlowUiBlock): boolean {
 
 function isEmptyFieldValue(value: unknown): boolean {
     return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+}
+
+function historyHasPending(history: unknown, pending: FlowUiRecord): boolean {
+    if (!Array.isArray(history)) return false;
+    const pendingText = typeof pending.text === 'string' ? pending.text : '';
+    const pendingMessageId = typeof pending.messageId === 'string' ? pending.messageId : '';
+    for (const raw of history) {
+        if (!isObject(raw)) continue;
+        if (pendingMessageId !== '' && raw.messageId === pendingMessageId) return true;
+        if (pendingText !== '' && textFromParts(raw.parts) === pendingText) return true;
+    }
+    return false;
 }
 
 export class FlowUIStore {
@@ -389,7 +401,9 @@ export class FlowUIStore {
             if (task && this.contextId === null) this.contextId = task.contextId;
             // Локальный ход живёт, пока сервер не отдал Task-снимок с history: status/artifact
             // кадры не несут сообщение пользователя, и лента потеряла бы его до конца стрима.
-            if (this.pending !== null && applied.frameKind === 'task') this.pending = null;
+            if (this.pending !== null && applied.frameKind === 'task' && task !== undefined && historyHasPending(task.history, this.pending)) {
+                this.pending = null;
+            }
         }
         this.emitChange();
         return { ...applied, uiEvents };

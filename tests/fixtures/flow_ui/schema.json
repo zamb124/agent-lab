@@ -5405,6 +5405,7 @@
     "join_arrived_preds",
     "llm_context_memory_cursor",
     "llm_selection",
+    "loaded_agent_skill_ids",
     "nested_states",
     "node_history",
     "pending_reasoning",

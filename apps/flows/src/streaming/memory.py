@@ -7,6 +7,8 @@ In-memory реализации Emitter и Subscriber.
 from collections.abc import AsyncIterator
 from typing import override
 
+from a2a.types import Message
+
 from apps.flows.src.state import ExecutionState
 
 from .base import BaseEmitter, BaseSubscriber, StreamEvent
@@ -30,6 +32,7 @@ class InMemoryEmitter(BaseEmitter):
     def __init__(self, state: ExecutionState):
         super().__init__(state)
         self._events = []
+        self.history_messages: list[Message] = []
 
     @property
     def events(self) -> list[StreamEvent]:
@@ -39,6 +42,10 @@ class InMemoryEmitter(BaseEmitter):
     def clear(self) -> None:
         """Очищает список событий."""
         self._events.clear()
+
+    @override
+    async def append_task_history(self, message: Message) -> None:
+        self.history_messages.append(message)
 
     @override
     async def _publish(self, event: StreamEvent) -> None:

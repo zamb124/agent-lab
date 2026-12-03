@@ -146,7 +146,7 @@ async def test_python_code_node_worktracker_create_and_get(
         "/flows/api/v1/code/execute",
         json={
             "node_type": "code",
-            "node_config": {"type": "code", "language": "python", "code": code},
+            "node_config": {"node_type": "code", "language": "python", "code": code},
             "state": {},
             "args": {"title": title},
         },

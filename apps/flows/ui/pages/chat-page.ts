@@ -1,6 +1,7 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { css, html, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
@@ -67,6 +68,7 @@ export class ChatPage extends PlatformPage {
         }
     `];
     private _flows: ResourceController;
+    private _companyId: SelectController<string>;
     private _resizeObserver: ResizeObserver | null = null;
 
     constructor() {
@@ -78,6 +80,13 @@ export class ChatPage extends PlatformPage {
         this._resettingContext = false;
         this._isMobile = false;
         this._flows = this.useResource('flows/flows');
+        this._companyId = this.select((state) => {
+            const companyId = state.auth.activeCompanyId;
+            if (typeof companyId !== 'string' || companyId.trim() === '') {
+                throw new Error('chat-page: active company_id is required');
+            }
+            return companyId.trim();
+        });
     }
 
     override connectedCallback(): void {
@@ -311,6 +320,7 @@ export class ChatPage extends PlatformPage {
                 flow-id=${this.flowId}
                 branch-id=${this._branch()}
                 context-id=${this._contextId}
+                company-id=${this._companyId.value}
                 base-url="/flows"
                 display="page"
                 profile="spa"

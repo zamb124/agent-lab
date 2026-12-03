@@ -280,7 +280,7 @@ async def test_desktop_companion_approval_flow(
     edit = _call(
         "scenario-approval-1",
         "local_edit",
-        {"path": "documents/отчёт.txt", "old_string": "на 12%", "new_string": "на 18%"},
+        {"path": "documents/отчёт.txt", "search_text": "на 12%", "replacement_text": "на 18%"},
     )
     wave = asyncio.create_task(_invoke(page, "execute_local_tools", _wave([edit])))
     card = shell.locator(".approval .card")
@@ -420,7 +420,7 @@ async def test_desktop_companion_local_execution(
     edit = _call(
         "exec-edit-1",
         "local_edit",
-        {"path": "documents/отчёт.txt", "old_string": "на 12%", "new_string": "на 18%"},
+        {"path": "documents/отчёт.txt", "search_text": "на 12%", "replacement_text": "на 18%"},
     )
     wave = asyncio.create_task(_invoke(page, "execute_local_tools", _wave([edit])))
     card = shell.locator(".approval .card")
@@ -671,8 +671,8 @@ async def test_desktop_companion_device_routing(
                     "tool": "local_edit",
                     "args": {
                         "path": "documents/notes.md",
-                        "old_string": "- позвонить поставщику",
-                        "new_string": "- позвонить поставщику\n- отправить отчёт в Worktracker",
+                        "search_text": "- позвонить поставщику",
+                        "replacement_text": "- позвонить поставщику\n- отправить отчёт в Worktracker",
                     },
                 },
                 {"type": "text", "content": "Готово: файл обновлён на вашем компьютере."},

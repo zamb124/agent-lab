@@ -130,7 +130,7 @@ class GeoRoadEdge(PlatformModel):
         )
 
     @classmethod
-    async def nearest_passable_ends(
+    async def nearest_passable_ends_by_distance(
         cls, *, lng: float, lat: float, generation: int, mode: str
     ) -> JsonObject | None:
         """Ближайшее проходимое ребро: концы и дистанция. Нет ребра — None."""
@@ -157,7 +157,7 @@ class GeoRoadEdge(PlatformModel):
         return _json_row(rows[0])
 
     @classmethod
-    async def nearest_passable_edge(
+    async def nearest_passable_edge_by_distance(
         cls, *, lng: float, lat: float, generation: int, mode: str
     ) -> JsonObject | None:
         """Ближайшее проходимое ребро, доля вдоль линии и стоимости режима."""
@@ -211,7 +211,7 @@ class GeoRoadEdge(PlatformModel):
         return _json_row(rows[0])
 
     @classmethod
-    async def assemble_legs(
+    async def assemble_legs_by_ord_asc(
         cls,
         *,
         edge_ids: str,

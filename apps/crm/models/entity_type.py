@@ -234,6 +234,47 @@ class EntityType(PlatformModel):
         return created
 
     @classmethod
+    def copy_into_namespace(cls, source: Self, target_namespace: str) -> Self:
+        """Несохранённая копия типа в другой namespace той же компании."""
+        return cls(
+            company_id=source.company_id,
+            namespace=target_namespace,
+            type_id=source.type_id,
+            parent_type_id=source.parent_type_id,
+            name=source.name,
+            description=source.description,
+            prompt=source.prompt,
+            required_fields=dict(source.required_fields),
+            optional_fields=dict(source.optional_fields),
+            icon=source.icon,
+            color=source.color,
+            is_system=source.is_system,
+            is_event=source.is_event,
+            check_duplicates=source.check_duplicates,
+            weight_coefficient=source.weight_coefficient,
+            public_fields=list(source.public_fields),
+            is_context_anchor=source.is_context_anchor,
+            extractable=source.extractable,
+            is_voice_target=source.is_voice_target,
+            auto_resolve_suggests=source.auto_resolve_suggests,
+            created_at=datetime.now(UTC),
+        )
+
+    @classmethod
+    async def create_many(cls, rows: list[Self]) -> None:
+        """Вставляет строки одной компании одним bump ревизии каталога. Пустой список — ValueError."""
+        if len(rows) == 0:
+            raise ValueError("entity type rows are required")
+        company_id = rows[0].company_id
+        if any(row.company_id != company_id for row in rows):
+            raise ValueError("entity type batch must belong to one company")
+        async with atomic(using="crm"):
+            for row in rows:
+                _ = await cls.objects.create(instance=row)
+            await EntityTypeCatalogRevision.bump_catalog_revision(company_id)
+        invalidate_company(company_id)
+
+    @classmethod
     async def update_field_patch(
         cls,
         type_id: str,
@@ -324,29 +365,7 @@ class EntityType(PlatformModel):
         ).get_or_none()
         if existing is not None:
             return existing
-        clone = cls(
-            company_id=resolved_company_id,
-            namespace=target_namespace,
-            type_id=source.type_id,
-            parent_type_id=source.parent_type_id,
-            name=source.name,
-            description=source.description,
-            prompt=source.prompt,
-            required_fields=dict(source.required_fields),
-            optional_fields=dict(source.optional_fields),
-            icon=source.icon,
-            color=source.color,
-            is_system=source.is_system,
-            is_event=source.is_event,
-            check_duplicates=source.check_duplicates,
-            weight_coefficient=source.weight_coefficient,
-            public_fields=list(source.public_fields),
-            is_context_anchor=source.is_context_anchor,
-            extractable=source.extractable,
-            is_voice_target=source.is_voice_target,
-            auto_resolve_suggests=source.auto_resolve_suggests,
-            created_at=datetime.now(UTC),
-        )
+        clone = cls.copy_into_namespace(source, target_namespace)
         try:
             return await cls.create(clone)
         except UniqueViolationError:

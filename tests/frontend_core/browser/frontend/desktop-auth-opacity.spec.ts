@@ -24,6 +24,10 @@ const READY_SHOT = '/tmp/desktop-auth-ready.png';
 const BUSY_SHOT = '/tmp/desktop-auth-busy.png';
 const ERROR_SHOT = '/tmp/desktop-auth-error.png';
 
+function shown(copy: string): string {
+    return copy.replaceAll('{platformName}', 'Linnex');
+}
+
 /** Bootstrap грузит platform-бандл асинхронно и перезаписал бы засеянный frontend — ждём его. */
 async function seedFrontendI18n(): Promise<void> {
     const bus = getPlatformBus();
@@ -134,7 +138,7 @@ describe('desktop auth page', function () {
         getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1' } }, { source: 'system' });
         const root = await mountPage();
 
-        expect(textOf(root, 'h1')).to.equal(frontendEn.desktop_auth.title);
+        expect(textOf(root, 'h1')).to.equal(shown(frontendEn.desktop_auth.title));
         expect(textOf(root, 'p.error')).to.equal(frontendEn.desktop_auth.link_invalid);
         expect(shadow(root).querySelector('platform-button')).to.equal(null);
         await shoot(cardOf(root), LINK_SHOT);
@@ -167,7 +171,7 @@ describe('desktop auth page', function () {
         const muted = document.querySelector('#muted');
         if (!(muted instanceof HTMLElement)) throw new Error('desktop auth opacity probe required');
         const mutedOpacity = getComputedStyle(muted).opacity;
-        expect(textOf(root, 'p')).to.equal(frontendEn.desktop_auth.description);
+        expect(textOf(root, 'p')).to.equal(shown(frontendEn.desktop_auth.description));
         expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
         expect(getComputedStyle(ctaButton(root)).opacity).to.equal('1');
         await shoot(cardOf(root), READY_SHOT);

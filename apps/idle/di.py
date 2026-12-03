@@ -14,7 +14,6 @@ from core.di.boundary import http_di, task_di
 from core.di.platform import PlatformDi
 from core.files.backfill import FileRetentionBackfillService
 from core.files.purge import FilePurgeService
-from core.payments import PaymentService
 from core.payments.sync_service import PaymentSyncService
 from core.redis_inventory.service import RedisInventoryService
 from core.scheduler.platform_schedules_gc import PlatformSchedulesGcService
@@ -35,7 +34,6 @@ class IdleDi(PlatformDi, recipes=(broker_redis_client,)):
     file_retention_backfill_service: FileRetentionBackfillService
     payment_sync_service: PaymentSyncService
     llm_models_service: LLMModelsService
-    payment_service: PaymentService
     platform_free_models_cache: PlatformFreeModelsCache
     platform_schedules_gc_service: PlatformSchedulesGcService
     redis_inventory_service: RedisInventoryService

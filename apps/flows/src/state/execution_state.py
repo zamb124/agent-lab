@@ -29,6 +29,7 @@ from pydantic import (
     WithJsonSchema,
     field_serializer,
     field_validator,
+    model_validator,
 )
 
 from apps.flows.src.agent_plan.models import AgentPlan
@@ -104,6 +105,7 @@ class ExecutionStateCreateKwargs(TypedDict, total=False):
     reflection_history: list[ReflectionRecord]
     pending_reasoning: JsonObject | None
     agent_plan: AgentPlan | None
+    loaded_agent_skill_ids: dict[str, list[str]]
     breakpoints: dict[str, bool]
     breakpoint_hit: str | None
     breakpoint_state: JsonObject | None
@@ -183,6 +185,34 @@ class PromptHistoryItem(FlexibleBaseModel):
     timestamp: str = Field(..., description="Время создания ISO")
 
 
+def parse_loaded_agent_skill_ids(value: JsonValue | dict[str, list[str]]) -> dict[str, list[str]]:
+    if value is None or value == {}:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"loaded_agent_skill_ids: expected dict, got {type(value)}")
+    loaded: dict[str, list[str]] = {}
+    for node_id, skill_ids in value.items():
+        if node_id == "":
+            raise ValueError("loaded_agent_skill_ids keys must be non-empty node_id")
+        if not isinstance(skill_ids, list):
+            raise ValueError(
+                f"loaded_agent_skill_ids[{node_id!r}]: expected list, got {type(skill_ids)}"
+            )
+        ordered: list[str] = []
+        for skill_id in skill_ids:
+            if not isinstance(skill_id, str) or skill_id == "":
+                raise ValueError(
+                    f"loaded_agent_skill_ids[{node_id!r}] must contain non-empty agent_skill_id"
+                )
+            if skill_id in ordered:
+                raise ValueError(
+                    f"duplicate agent_skill_id {skill_id!r} for node {node_id!r}"
+                )
+            ordered.append(skill_id)
+        loaded[node_id] = ordered
+    return loaded
+
+
 class NestedStateData(FlexibleBaseModel):
     """Данные вложенного состояния для субагентов."""
 
@@ -195,6 +225,18 @@ class NestedStateData(FlexibleBaseModel):
     )
 
     messages: JsonMessageList = Field(default_factory=list, description="История сообщений субагента")
+    loaded_agent_skill_ids: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="agent_skill_id, загруженные нодами этого вложенного state, в порядке load",
+    )
+
+    @field_validator("loaded_agent_skill_ids", mode="before")
+    @classmethod
+    def validate_loaded_agent_skill_ids(
+        cls, value: JsonValue | dict[str, list[str]]
+    ) -> dict[str, list[str]]:
+        return parse_loaded_agent_skill_ids(value)
+
     interrupt_path: list[InterruptPathItem] = Field(
         default_factory=list,
         description="Путь прерывания внутри субагента"
@@ -459,6 +501,20 @@ class ExecutionState(FlexibleBaseModel):
     def session_flow_id(self) -> str:
         """flow_id из session_id (формат flow_id:context_id)."""
         return self.session_id.split(":", 1)[0]
+
+    @model_validator(mode="after")
+    def reject_flow_id_field(self) -> ExecutionState:
+        """flow_id не хранится: это префикс session_id. Проекция sandbox его возвращает."""
+        extra = self.model_extra
+        if extra is None or "flow_id" not in extra:
+            return self
+        expected = self.session_flow_id
+        if not isinstance(extra["flow_id"], str) or extra["flow_id"] != expected:
+            raise ValueError(
+                f"flow_id {extra['flow_id']!r} does not match session_id prefix {expected!r}"
+            )
+        del extra["flow_id"]
+        return self
 
 
     # ========================================================================
@@ -758,6 +814,10 @@ class ExecutionState(FlexibleBaseModel):
         default=None,
         description="Активный AgentPlan (flat checklist); перетирается agent_plan_write",
     )
+    loaded_agent_skill_ids: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="agent_skill_id, загруженные каждой llm_node этой сессии, в порядке load",
+    )
 
     @field_validator("agent_plan", mode="before")
     @classmethod
@@ -771,6 +831,13 @@ class ExecutionState(FlexibleBaseModel):
         raise ValueError(
             f"agent_plan: expected AgentPlan | dict | None, got {type(value)}"
         )
+
+    @field_validator("loaded_agent_skill_ids", mode="before")
+    @classmethod
+    def validate_loaded_agent_skill_ids(
+        cls, value: JsonValue | dict[str, list[str]]
+    ) -> dict[str, list[str]]:
+        return parse_loaded_agent_skill_ids(value)
 
     # ========================================================================
     # Точки перелома (отладка)

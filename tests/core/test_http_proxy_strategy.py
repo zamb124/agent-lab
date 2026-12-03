@@ -19,7 +19,7 @@ from core.http.egress_route_preference import (
     normalized_http_origin,
     redis_key_for_origin,
 )
-from tests.core.http_proxy_helpers import ClosedCallResponse
+from tests.core.http_proxy_helpers import ClosedCallResponse, live_proxy_configs
 
 # Имя резолвится в 127.0.0.1, но не входит в локальные хосты клиента, поэтому запрос идёт в прокси.
 _NON_LOCAL_HOST = "127.0.0.1.nip.io"
@@ -31,10 +31,10 @@ def _force_proxy(
     *,
     connect_timeout: float = 0.4,
 ) -> None:
-    proxy = get_settings().proxy
-    monkeypatch.setattr(proxy, "enabled", True)
-    monkeypatch.setattr(proxy, "proxies", [proxy_url])
-    monkeypatch.setattr(proxy, "connect_timeout", connect_timeout)
+    for proxy in live_proxy_configs():
+        monkeypatch.setattr(proxy, "enabled", True)
+        monkeypatch.setattr(proxy, "proxies", [proxy_url])
+        monkeypatch.setattr(proxy, "connect_timeout", connect_timeout)
 
 
 @asynccontextmanager
@@ -392,10 +392,10 @@ class TestProxyStrategy:
     async def test_egress_prefer_proxy_set_requires_ttl(self, monkeypatch: pytest.MonkeyPatch):
         """egress_prefer_proxy_set передаёт TTL в RedisClient.set."""
         origin = "https://ttl-check.example:443"
-        proxy = get_settings().proxy
-        monkeypatch.setattr(proxy, "enabled", True)
-        monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
-        monkeypatch.setattr(proxy, "prefer_proxy_ttl_seconds", 120)
+        for proxy in live_proxy_configs():
+            monkeypatch.setattr(proxy, "enabled", True)
+            monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
+            monkeypatch.setattr(proxy, "prefer_proxy_ttl_seconds", 120)
         try:
             await egress_prefer_proxy_set(origin)
             ttl = await RedisClient(get_settings().database.redis_url).ttl(redis_key_for_origin(origin))

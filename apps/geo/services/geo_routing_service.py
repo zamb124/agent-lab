@@ -108,7 +108,7 @@ class GeoRoutingService:
         дистанция в метрах одним рядом geography; из концов выбирается
         ближайший. Пешеход/самокат так не «прилипают» к магистрали.
         """
-        row = await GeoRoadEdge.nearest_passable_ends(
+        row = await GeoRoadEdge.nearest_passable_ends_by_distance(
             lng=lng, lat=lat, generation=generation, mode=mode
         )
         if row is None:
@@ -136,7 +136,7 @@ class GeoRoutingService:
         Стоимости ребра возвращаются вместе со snap — виртуальные входы
         движка тарифицируют пройденную долю.
         """
-        row = await GeoRoadEdge.nearest_passable_edge(
+        row = await GeoRoadEdge.nearest_passable_edge_by_distance(
             lng=lng, lat=lat, generation=generation, mode=mode
         )
         if row is None:
@@ -223,7 +223,7 @@ class GeoRoutingService:
         self, path: PathResult, generation: int
     ) -> _RouteRow:
         """Геометрия и дистанция пути по плечам движка — PostGIS-сборка."""
-        row = await GeoRoadEdge.assemble_legs(
+        row = await GeoRoadEdge.assemble_legs_by_ord_asc(
             edge_ids=",".join(str(leg.edge_id) for leg in path.legs),
             frac_from=",".join(str(leg.frac_from) for leg in path.legs),
             frac_to=",".join(str(leg.frac_to) for leg in path.legs),

@@ -2069,7 +2069,7 @@ class EntityService:
                 self._get_company_id(),
             )
             deleted_relationships = relationships.copy()
-            deleted = await Relationship.list_touching_in_company_unordered(
+            deleted = await Relationship.delete_touching_in_company(
                 entity_id,
                 self._get_company_id(),
             )

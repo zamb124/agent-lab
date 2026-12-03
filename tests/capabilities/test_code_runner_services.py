@@ -454,7 +454,7 @@ async def test_all_manifest_capabilities_have_sdk_methods_in_every_language(
             json={
                 "node_type": "code",
                 "node_config": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": language,
                     "code": _sdk_presence_code(language, pairs),
                 },
@@ -938,7 +938,7 @@ async def test_all_languages_call_platform_tool_capability_through_public_sdk(
             json={
                 "node_type": "code",
                 "node_config": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": language,
                     "code": code,
                 },
@@ -1031,7 +1031,7 @@ func Combine(args map[string]any, state map[string]any) (any, error) {{
             json={
                 "node_type": "code",
                 "node_config": {
-                    "type": "code",
+                    "node_type": "code",
                     "language": "go",
                     "code": go_code,
                 },

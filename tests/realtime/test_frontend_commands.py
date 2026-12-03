@@ -30,7 +30,7 @@ from core.ai.providers import AICapability
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
-from core.models.identity_models import Company, User
+from core.models.identity_models import Company, User, UserBadge
 from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
@@ -278,6 +278,34 @@ async def _get(ctx: LiveCtx, path: str) -> JsonObject:
 
 async def _setup_company_settings_update(ctx: LiveCtx) -> JsonObject:
     return {"name": f"Live frontend company {ctx.unique_id}"}
+
+
+async def _setup_badges_list(ctx: LiveCtx) -> JsonObject:
+    user_id = await _seed_member(ctx, roles=["viewer"])
+    badge = await UserBadge.bind(
+        company_id=ctx.principal.company_id,
+        code=f"list-{ctx.token()}",
+        user_id=user_id,
+    )
+    ctx.marker = badge.badge_id
+    return {"user_id": user_id, "limit": 200, "offset": 0}
+
+
+async def _setup_badges_bind(ctx: LiveCtx) -> JsonObject:
+    return {
+        "user_id": await _seed_member(ctx, roles=["viewer"]),
+        "code": f"bind-{ctx.token()}",
+    }
+
+
+async def _setup_badges_unbind(ctx: LiveCtx) -> JsonObject:
+    user_id = await _seed_member(ctx, roles=["viewer"])
+    badge = await UserBadge.bind(
+        company_id=ctx.principal.company_id,
+        code=f"unbind-{ctx.token()}",
+        user_id=user_id,
+    )
+    return {"badge_id": badge.badge_id}
 
 
 async def _setup_team_list(ctx: LiveCtx) -> JsonObject:
@@ -1066,6 +1094,28 @@ _CASES: dict[str, OpCase] = {
         True,
         "succeeded_only",
         principal="throwaway",
+    ),
+    "frontend/badges/list_requested": OpCase(
+        RestMirror("GET", f"{_API}/team/badges", "query"),
+        _setup_badges_list,
+        True,
+        "marker_row",
+        principal="throwaway",
+        marker_key="badge_id",
+    ),
+    "frontend/badges/bind_requested": OpCase(
+        RestMirror("POST", f"{_API}/team/badges", "body"),
+        _setup_badges_bind,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"badge_id"}),
+    ),
+    "frontend/badges/unbind_requested": OpCase(
+        RestMirror("DELETE", f"{_API}/team/badges/{{badge_id}}", "none"),
+        _setup_badges_unbind,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"badge_id"}),
     ),
     "frontend/lead_requests/list_requested": OpCase(
         RestMirror("GET", f"{_API}/lead-requests", "query"),

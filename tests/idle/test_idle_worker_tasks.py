@@ -82,12 +82,15 @@ async def test_file_retention_purge_tick_runs_batch_without_failures(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("frontend_di")
 async def test_file_retention_backfill_tick_skips_empty_repository(
+    service_processes: ServiceProcesses,
     unique_id: str,
 ) -> None:
     """Backfill тик исполняется на shared БД и возвращает корректную структуру."""
+    idle_di = await service_processes.di(IdleDi)
     result = await file_retention_tasks.file_retention_backfill_tick(
         schedule_task_id=f"backfill_{unique_id}",
         company_id=None,
+        di=idle_di,
     )
 
     assert set(result.keys()) == {"scanned", "updated", "skipped"}
@@ -99,6 +102,7 @@ async def test_file_retention_backfill_tick_skips_empty_repository(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("frontend_di")
 async def test_file_retention_backfill_tick_updates_record_missing_retention(
+    service_processes: ServiceProcesses,
     unique_id: str,
 ) -> None:
     """Backfill обновляет FileRecord без retention, заполняя его по source_kind."""
@@ -121,18 +125,18 @@ async def test_file_retention_backfill_tick_updates_record_missing_retention(
     saved = await FileRecord.set(record)
     assert saved is True
     try:
-        from core.config import get_settings
-
-        settings = get_settings()
-        original = settings.files.retention.backfill_batch_size
-        settings.files.retention.backfill_batch_size = 100
+        idle_di = await service_processes.di(IdleDi)
+        backfill = idle_di.file_retention_backfill_service
+        original = backfill.backfill_batch_size
+        backfill.backfill_batch_size = 100
         try:
             result = await file_retention_tasks.file_retention_backfill_tick(
                 schedule_task_id=f"backfill_{unique_id}",
                 company_id=None,
+                di=idle_di,
             )
         finally:
-            settings.files.retention.backfill_batch_size = original
+            backfill.backfill_batch_size = original
 
         assert result["scanned"] >= 1
         assert result["updated"] >= 1

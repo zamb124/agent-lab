@@ -27,7 +27,7 @@ alwaysApply: true
 
 1. `async def op_<entity>_<verb>(payload, *, user: User, di: Di) -> Result | None` в `apps/<svc>/realtime/operations.py` или `realtime/<area>_operations.py`; один `op_*` на verb.
 2. Каталог — `<SVC>_OPERATIONS: dict[str, RegisteredOperation[<Svc>Di]]` в `apps/<svc>/realtime/command_router.py`, значения `Operation(payload_model, fn)` (`core/websocket/operation.py`); регистрирует `create_service_app(operations=...)`.
-3. Scope — только хелперы `core/request_scope.py` (`require_company`, `require_company_viewer`, `require_company_admin`, `require_system_admin`, `require_namespace`, `require_customer`, `optional_customer`) и `core.context`: они проверяют членство в компании и namespace. Объектный Check, ветки сценария и `None` → not-found живут в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
+3. Scope — только хелперы `core/request_scope.py` (`require_company`, `require_company_viewer`, `require_company_admin`, `require_system_admin`, `require_namespace`, `require_customer`, `optional_customer`) и `core.context`. Объектный Check, ветки и not-found — в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
 4. Команда без аргументов принимает `core.websocket.EmptyPayload`; свой `<Svc>EmptyPayload` запрещён.
 5. `op_*`, общий для нескольких сервисов, живёт в `core/` и регистрируется каталогами сервисов: `core/namespace/operations.py::op_namespaces_list`, `core/identity/team_operations.py::op_team_members_list`.
 6. `op_*` ставит тяжёлую работу через `enqueue`; сама команда исполняется in-process. Шаблон `op_*` → `main.mdc` § Куда писать код.
@@ -62,14 +62,14 @@ alwaysApply: true
 
 1. Исход границы в `op_*` и REST — только `core.websocket.raise_forbidden`, `raise_not_found(exc, detail=None)`, `raise_invalid`, `raise_conflict`, `raise_internal`, `raise_upstream`, `raise_unavailable` ; локальные `_forbidden`/`_not_found` запрещены.
 2. `HTTPException` в `apps/` запрещён. Гейт: ratchet `http_exception_in_services`.
-3. Доменные ошибки сервисов — `core/errors/boundary.py` (`PlatformNotFoundError`, `PlatformConflictError`, `PlatformAccessDeniedError`, `PlatformUnavailableError`); `dispatch_ws_command` и REST-фабрика превращают их в `not_found`/`conflict`/`forbidden`/`unavailable`; `op_*` ловит их только ради своего `detail`. Свой `*NotFoundError`/`*ConflictError` — только подкласс с дополнительными атрибутами.
+3. Доменные ошибки — `core/errors/boundary.py` (`PlatformNotFoundError`, `PlatformConflictError`, `PlatformAccessDeniedError`, `PlatformUnavailableError`). `dispatch_ws_command` и REST мапят их в `not_found`/`conflict`/`forbidden`/`unavailable`; `op_*` ловит только ради `detail`. Свой `*NotFoundError`/`*ConflictError` — подкласс с дополнительными атрибутами.
 4. `WsCommandError.code` → HTTP по `WS_COMMAND_ERROR_HTTP_STATUS` (`core/websocket/operation.py`); неизвестный code — `raise` в `ws_command_error_status`.
 5. Тело `*_failed` и JSON-ошибка REST: `error_code` (ключ `platform:errors.*`, по умолчанию равен `code`), `error_detail`, `error_params`, `request_id`, `trace_id`, `service`; для компании `system` — `observability.logs_explore_url`. Реализация — `core/realtime/command_http.py` + `core/middleware/platform_error_envelope.py`; UI — `formatPlatformError`.
 6. Кириллица в аргументах `raise`, `raise_*`, `Platform*Error` запрещена; каждый `error_code` есть в `platform:errors` ru и en. Гейт: `scripts/gates/backend/backend_error_i18n.py`.
 
 ## App-level поведение
 
-App-level поведение задают только параметры `create_service_app` (`core/app/factory.py`): `extra_middlewares` — внутри общего CORS; `outer_middlewares` — снаружи CORS (flows `EmbedDynamicCorsMiddleware`: preflight embed); `extra_exception_handlers` — только для внешних wire-спек (OpenAI error envelope LLM proxy flows). `@app.exception_handler`, `app.add_middleware` в `main.py` и глобальный `ValueError → 400` запрещены. `[без гейта]`
+Параметры `create_service_app` (`core/app/factory.py`): `extra_middlewares` внутри CORS, `outer_middlewares` снаружи (`EmbedDynamicCorsMiddleware`), `extra_exception_handlers` для внешней wire-спеки. `@app.exception_handler`, `app.add_middleware` в `main.py` и глобальный `ValueError → 400` запрещены. `[без гейта]`
 
 ## Service Kit DI
 
@@ -85,7 +85,7 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 ### Модель
 
 1. Имя класса — `<Process>Di` от каталога (`idle` → `IdleDi`). Поле — компонент, который boundary читает как `di.<field>`; только аннотированные поля без defaults, методов и properties; поле без чтения запрещено.
-2. Воркер — `worker.py` в каталоге владельца (второй процесс — `worker_<name>.py`) и запускается с DI этого каталога (`build_worker(..., di_class=FlowsDi)`). Задачи — `apps/<svc>/tasks/` (flows — `apps/flows/src/tasks/`). Процесс без HTTP (`idle`) держит `IdleDi` в `apps/idle/di.py`. Entrypoints одного каталога делят один `<Process>Di`.
+2. Воркер — `worker.py` (второй — `worker_<name>.py`) с DI каталога (`build_worker(..., di_class=FlowsDi)`). Задачи — `apps/<svc>/tasks/` (flows — `apps/flows/src/tasks/`). `idle`: `IdleDi` в `apps/idle/di.py`. Entrypoints каталога делят один `<Process>Di`.
 3. Kit находит зависимости по аннотациям `__init__`: параметр без default — зависимость, с default — настройка класса.
 4. Один ключ — один экземпляр на процесс; ключ — класс или `NewType`.
 5. Корни графа даёт runner: settings процесса (каждый класс MRO — наследник core `BaseSettings`), каждая уникальная секция core `BaseSettings` и `ProcessIdentity(service_name, files_route_segment)`. Компонент принимает нужную секцию, а не весь settings.
@@ -93,7 +93,7 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 ### @recipe и lifecycle
 
-1. `@recipe` — функция уровня модуля для компонента, который нельзя собрать из `__init__`: конфиг → примитивы, ресурс с teardown, Protocol или abstract, роль `NewType`, builtin-тип, глобальная привязка процесса. Ключ — тип возврата; зависимости — параметры без default.
+1. `@recipe` — модульная функция, если компонент не собирается из `__init__`: ресурс с teardown, Protocol, `NewType`, глобальная привязка. Ключ — тип возврата; зависимости — параметры без default.
 2. Формы: sync, `async def`, `Iterator[T]`, `AsyncIterator[T]`; код после `yield` — teardown в обратном порядке сборки, в том числе при ошибке старта.
 3. Recipes объявляются в классе `recipes=(...)`; recipe подкласса перекрывает родителя; два recipe одного ключа и ненужный графу recipe — ошибка.
 4. Lifecycle — `@recipe` с `-> None` или `AsyncIterator[None]` в `lifecycle=(...)` runner'а (фоновая петля, регистрация handler'а, seed); не поле DI.
@@ -102,11 +102,11 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 ### PlatformDi
 
-`PlatformDi` (`core/di/platform.py`) — компоненты core-роутеров, `AuthMiddleware`, core `op_*` и runner. HTTP-сервис с платформенными роутерами или `AuthMiddleware` наследует `PlatformDi` (иначе `create_service_app` — `TypeError`); sandbox-процесс без них — `ServiceDi`. Core `op_*` и роутеры типизированы `di: PlatformDi`.
+`PlatformDi` (`core/di/platform.py`) — core-роутеры, `AuthMiddleware`, core `op_*`. HTTP с ними наследует `PlatformDi`, иначе `create_service_app` — `TypeError`; без них — `ServiceDi`. Core `op_*` типизированы `di: PlatformDi`.
 
 ### Runner и boundary
 
-1. Runner: HTTP — `create_service_app(name, Settings, <Svc>Di, database=..., operations=..., lifecycle=(...), routers=[...])` → `app.state.di`; TaskIQ — `build_worker(broker, ..., di_class=..., lifecycle=(...))` → `TaskiqState.di`; CLI и backfill — `async with open_di(<Svc>Di, settings=..., identity=..., database=...) as di`; тест — lifespan приложения или `open_di`.
+1. HTTP — `create_service_app(...)` → `app.state.di`; TaskIQ — `build_worker(..., di_class=...)` → `TaskiqState.di`; CLI и тест — `open_di`.
 2. Boundary получает DI одним параметром `di: Di`: FastAPI — `http_di`, TaskIQ `@platform_task` — `task_di`, ASGI/WS без `Depends` — `require_di(websocket, <Svc>Di)`, `TaskiqState` — `require_task_di(state, <Svc>Di)`.
 3. Boundary: `main.py`, `di.py`, `api/**`, `realtime/**`, `tasks/**`, `*_tasks.py`, `*operations.py`, `worker.py`, `backfill.py`, CLI `main`, `tests/**`; в `core/` — роутеры, middleware, runner, `op_*`. Boundary передаёт внутрь конкретный `di.<component>`; service, model, runtime, node, client, registry, helper не видят `di`.
 4. Request/event scope — `core.context`, в DI не копируется; session-зависимости WS передаются. Flow execution — контракт runtime, не bag сервисов.
@@ -121,12 +121,12 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 5. Второй DI runtime (Dishka, dependency-injector, punq); process-scoped клиент в handler; импорт `di.py` другого процесса. Исключение: воркер импортирует recipe-кортеж из `di.py` владельца.
 6. `*Deps`, `*Context`, `*Runtime`, прячущий длинный constructor; допустим только cohesive контракт одного lifecycle домена (`FlowExecutionContext`), не раздающий сервисы.
 7. Маскировка цикла импортов или object graph через `TYPE_CHECKING`, lazy, provider, setter: цикл чинится слоями.
-8. Процессный клиент (`RedisClient`, `BrokerRedisClient` брокера TaskIQ) аргументом функции или метода: хранилище над Redis — компонент с клиентом в `__init__` (`CandidateCooldownStore`, `PlatformFreeModelsCache`, `SyncPresenceService`, `OnlyOfficeCallbackDedupe`, `KnowledgeImportTextStore`, `FileExtractCache`, `EgressRoutePreference`, `PushNotificationStore`, `SessionLockStore`, `BrowserPreviewSessions`, `InviteTokenService`). Потребитель с конструктором объявляет компонент. Код без конструктора (session lock задачи, extract-cache, egress HTTP, push A2A, browser preview, шина `platform:events`, `get_token_service`, `get_invite_token_service`, `get_push_channels`) читает экземпляр, который lifespan HTTP и старт воркера ставят на время процесса, и падает, если процесс его не поставил. Browser preview дополнительно ставит lifecycle flows. Шина — `PlatformEventsRedis`: публикация на соединении компонента, блокирующее чтение через `open_reader`. Модульный синглтон клиента и `RedisClient(` вне recipe процесса запрещены.
+8. `RedisClient` и `BrokerRedisClient` не аргумент функции: над Redis — компонент с клиентом в `__init__` (`CandidateCooldownStore`, `PlatformFreeModelsCache`, `SyncPresenceService`, `OnlyOfficeCallbackDedupe`, `KnowledgeImportTextStore`, `FileExtractCache`, `EgressRoutePreference`, `PushNotificationStore`, `SessionLockStore`, `BrowserPreviewSessions`, `InviteTokenService`). Без конструктора читается экземпляр процесса (`get_token_service`, `get_invite_token_service`, `get_push_channels`); нет экземпляра — падение. Browser preview ставит lifecycle flows. Шина — `PlatformEventsRedis`, чтение через `open_reader`. `RedisClient(` вне recipe запрещён.
 
 ## Межсервисный доступ
 
 1. Модель владельца приоритетнее: процесс с доступом к БД peer-домена читает `await Model.method(...)`, а не REST за теми же строками и не поле DI.
-2. `ServiceClient` — только когда контракт намеренно REST или БД недоступна; он и outbound `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и signed `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет валидные internal headers на любом пути. `WikiClient`, `CrmClient`, `SyncClient`, `RagClient`, `GeoClient`, `SearchClient`, `CapabilityGatewayClient`, `DatasourceClient`, `DataTableClient`, `DocumentsClient`, `FilesClient`, `StockClient`, `SecretsClient`, `SchedulerClient`, `GuestRuntimeClient` принимают `ServiceClient` в конструкторе; tool, capability и сервис их не создают. `FilesClient.service` — segment маршрута файлов, когда он не совпадает с процессом. `GeoClient.company_id` — компания вызова без request-контекста.
+2. `ServiceClient` — когда контракт REST или БД недоступна. Он и `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и signed `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет internal headers на любом пути. Конструктор принимает `ServiceClient`; tool, capability и сервис клиент не создают: `WikiClient`, `CrmClient`, `SyncClient`, `RagClient`, `GeoClient`, `SearchClient`, `CapabilityGatewayClient`, `DatasourceClient`, `DataTableClient`, `DocumentsClient`, `FilesClient`, `StockClient`, `SecretsClient`, `SchedulerClient`, `GuestRuntimeClient`. `FilesClient.service` — segment маршрута файлов. `GeoClient.company_id` — компания вызова без request-контекста.
 3. Прямой `httpx2.AsyncClient` между сервисами, самодельный HTTP-клиент к peer за теми же таблицами и «тонкий» прокси без причины запрещены → `integrations.mdc`.
 
 ## Контекст запроса
@@ -155,13 +155,13 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 ## Гейты
 
-- `scripts/gates/backend/command_owner_catalogs.py` — владелец ⇔ `<SVC>_OPERATIONS`, ключи `*_requested`.
-- `scripts/gates/backend/rest_handlers_call_ops.py` — REST-хендлер зовёт `op_*`.
-- `scripts/gates/backend/command_rest_mirror.py` — `restMirror`, FastAPI route, `transport: 'ws'`.
-- `scripts/gates/backend/realtime.py` — Centrifugo HTTP только у bus `realtime`.
-- `scripts/gates/backend/backend_error_i18n.py` — `error_code` ru ≡ en, кириллица в `raise`.
-- `scripts/gates/backend/forbidden_paths.py` — нет `components.py`, `dependencies.py`, `container.py` и каталогов `db` сервисов.
-- `scripts/gates/backend/dependency_injection.py` — контракт `di.py`, DI только на boundary.
+- `scripts/gates/backend/command_owner_catalogs.py` — владелец и `<SVC>_OPERATIONS`.
+- `scripts/gates/backend/rest_handlers_call_ops.py` — REST зовёт `op_*`.
+- `scripts/gates/backend/command_rest_mirror.py` — `restMirror` и `transport: 'ws'`.
+- `scripts/gates/backend/realtime.py` — Centrifugo HTTP только у `realtime`.
+- `scripts/gates/backend/backend_error_i18n.py` — `error_code` ru ≡ en.
+- `scripts/gates/backend/forbidden_paths.py` — нет `components.py`, `dependencies.py`, `container.py`.
+- `scripts/gates/backend/dependency_injection.py` — DI только на boundary.
 - `scripts/gates/backend/ratchet_counts.py` — ratchet `http_exception_in_services`, `bare_list_response_model`.
 - `tests/core/di/test_service_kit.py`, `tests/core/realtime/test_command_owners.py`, `tests/realtime/test_*_commands.py`.
 

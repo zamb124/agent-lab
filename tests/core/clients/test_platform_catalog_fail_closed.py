@@ -211,23 +211,26 @@ async def test_sync_empty_catalog_does_not_delete_existing_records(
     )
     await AIModelRecord.set(existing)
     try:
-        flows_set_settings(
-            original_settings.model_copy(
-                update={
-                    "llm": original_settings.llm.model_copy(
-                        update={
-                            "groq": GroqProviderConfig(
-                                api_key="sk-test",
-                                models_url=f"{server.url}/models",
-                                smoke_model="llama-3.1-8b-instant",
-                            ),
-                        }
-                    )
-                }
-            )
+        service = di.llm_models_service
+        previous_service_settings = service._settings
+        service._settings = previous_service_settings.model_copy(
+            update={
+                "llm": previous_service_settings.llm.model_copy(
+                    update={
+                        "groq": GroqProviderConfig(
+                            api_key="sk-test",
+                            models_url=f"{server.url}/models",
+                            smoke_model="llama-3.1-8b-instant",
+                        ),
+                    }
+                )
+            }
         )
-        with pytest.raises(RuntimeError, match="did not return models"):
-            await di.llm_models_service.sync_models_by_provider("groq")
+        try:
+            with pytest.raises(RuntimeError, match="did not return models"):
+                await service.sync_models_by_provider("groq")
+        finally:
+            service._settings = previous_service_settings
         stored = await AIModelRecord.by_provider_and_model_id("groq", model_id)
         assert stored is not None
         assert stored.model_id == model_id
@@ -254,23 +257,26 @@ async def test_sync_http_500_does_not_empty_catalog(
     )
     await AIModelRecord.set(existing)
     try:
-        flows_set_settings(
-            original_settings.model_copy(
-                update={
-                    "llm": original_settings.llm.model_copy(
-                        update={
-                            "groq": GroqProviderConfig(
-                                api_key="sk-test",
-                                models_url=f"{server.url}/models",
-                                smoke_model="llama-3.1-8b-instant",
-                            ),
-                        }
-                    )
-                }
-            )
+        service = di.llm_models_service
+        previous_service_settings = service._settings
+        service._settings = previous_service_settings.model_copy(
+            update={
+                "llm": previous_service_settings.llm.model_copy(
+                    update={
+                        "groq": GroqProviderConfig(
+                            api_key="sk-test",
+                            models_url=f"{server.url}/models",
+                            smoke_model="llama-3.1-8b-instant",
+                        ),
+                    }
+                )
+            }
         )
-        with pytest.raises(AIProviderAdapterError, match="HTTP 500"):
-            await di.llm_models_service.sync_models_by_provider("groq")
+        try:
+            with pytest.raises(AIProviderAdapterError, match="HTTP 500"):
+                await service.sync_models_by_provider("groq")
+        finally:
+            service._settings = previous_service_settings
         stored = await AIModelRecord.by_provider_and_model_id("groq", model_id)
         assert stored is not None
         assert stored.model_id == model_id

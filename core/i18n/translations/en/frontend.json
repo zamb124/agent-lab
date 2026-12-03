@@ -40,16 +40,16 @@
     "product-shop": "Shop",
     "product-worktracker": "Tasks",
     "product-stock": "Stock",
-    "product-linnex-agent": "Linnex Agent"
+    "product-linnex-agent": "{platformName} Agent"
   },
   "desktop_auth": {
-    "title": "Sign in to Linnex Agent",
+    "title": "Sign in to {platformName} Agent",
     "login_required": "Sign in to your account, then return to this page.",
     "login_cta": "Sign in",
     "session_checking": "Checking your session…",
     "link_invalid": "The sign-in link is incomplete. Start sign-in again from the app.",
     "opening": "Returning you to the app. Once it confirms the sign-in, you can close this tab.",
-    "description": "Allow Linnex Agent to access your workspace. Your password is not shared with the app.",
+    "description": "Allow {platformName} Agent to access your workspace. Your password is not shared with the app.",
     "busy": "Creating key…",
     "approve": "Allow sign-in",
     "approval_failed": "Could not allow sign-in: {{detail}}"

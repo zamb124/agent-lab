@@ -63,7 +63,7 @@ def string_headers_json(headers: dict[str, str]) -> JsonObject:
         payload[key] = value
     return payload
 
-_ConfiguredLLMProvider = (
+ConfiguredLLMProvider = (
     OpenAIProviderConfig
     | OpenRouterProviderConfig
     | BothubProviderConfig
@@ -570,10 +570,10 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             ) from exc
         return parse_json_value(response.content, response_label)
 
-    def _configured_llm_provider(self) -> _ConfiguredLLMProvider | None:
+    def _configured_llm_provider(self) -> ConfiguredLLMProvider | None:
         return llm_provider_block(self._settings.llm, self.provider)
 
-    def _provider_models_url(self, cfg: _ConfiguredLLMProvider) -> str:
+    def _provider_models_url(self, cfg: ConfiguredLLMProvider) -> str:
         configured_models_url = cfg.models_url
         if isinstance(configured_models_url, str) and configured_models_url.strip():
             return configured_models_url.strip()

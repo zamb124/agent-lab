@@ -12,7 +12,7 @@
     "builder": "Agent Builder",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "AI agent builder",
-    "product_linnex_agent_title": "Linnex Agent",
+    "product_linnex_agent_title": "{platformName} Agent",
     "product_linnex_agent_desc": "Coding agent in your IDE",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Smart contact notebook",
@@ -74,7 +74,7 @@
     "remove_file": "Remove file",
     "file_upload_error": "Could not attach file: {message}",
     "file_query_required": "Enter a question for the attached file",
-    "download_agent": "Download Linnex Agent"
+    "download_agent": "Download {platformName} Agent"
   },
   "search_page": {
     "title": "{platformName} Search",
@@ -219,16 +219,16 @@
     "feature7_li1": "Kanban boards and queues for teams",
     "feature7_li2": "Tasks from CRM and AI agents in one list",
     "feature7_li3": "Statuses, assignees and due dates built in",
-    "feature8_title": "Linnex Agent — the agent inside your IDE",
+    "feature8_title": "{platformName} Agent — the agent inside your IDE",
     "feature8_description": "The platform agent lives right in your editor: writes and runs code on your machine, and takes over the routine — tasks, documents, CRM and platform search at hand.",
     "feature8_li1": "Local execution: files, shell, tests — on your machine",
     "feature8_li2": "Platform tools: tasks, wiki, CRM — without context switching",
     "feature8_li3": "One-line install and browser sign-in",
-    "ability_alt_linnex_agent": "Linnex Agent in Zed: the agent runs code locally and shows its progress"
+    "ability_alt_linnex_agent": "{platformName} Agent in Zed: the agent runs code locally and shows its progress"
   },
   "advantages": {
     "title": "What your team gets",
-    "badge_linnex_agent": "Linnex Agent — coding agent in your IDE",
+    "badge_linnex_agent": "{platformName} Agent — coding agent in your IDE",
     "badge_agents": "AI Studio — no-code agent builder",
     "badge_crm": "NetWorkle — your business relationship graph",
     "badge_sync": "Sync — team chat and video calls",

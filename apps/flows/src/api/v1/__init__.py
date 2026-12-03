@@ -6,6 +6,7 @@ from .agent_skills import router as agent_skills_router
 from .branches import router as branches_router
 from .browser_preview import router as browser_preview_router
 from .certificate import router as certificate_router
+from .client_tools import router as client_tools_router
 from .code import router as code_router
 from .code_agent import router as code_agent_router
 from .code_lsp import router as code_lsp_router
@@ -29,7 +30,6 @@ from .prompts import router as prompts_router
 from .registry import router as registry_router
 from .resources import router as resources_router
 from .schema import router as schema_router
-from .client_tools import router as client_tools_router
 from .sessions import router as sessions_router
 from .tasks import router as tasks_router
 from .tool_runtime import router as tool_runtime_router

@@ -114,7 +114,15 @@
    "reason": "css-filter"
   },
   {
+   "css": "--flow-ui-logo-disc-bg",
+   "reason": "gradient"
+  },
+  {
    "css": "--flow-ui-logo-disc-shadow",
+   "reason": "shadow"
+  },
+  {
+   "css": "--flow-ui-logo-disc-shadow-hover",
    "reason": "shadow"
   },
   {
@@ -1977,6 +1985,37 @@
       "y": 0.0
      }
     ]
+   }
+  },
+  {
+   "css": "--flow-ui-logo-disc-bg",
+   "kind": "gradient",
+   "name": "flow/ui/logo/disc/bg",
+   "values": {
+    "Dark": {
+     "angle": 145.0,
+     "kind": "linear",
+     "stops": [
+      {
+       "color": {
+        "a": 0.92,
+        "b": 0.16470588235294117,
+        "g": 0.12549019607843137,
+        "r": 0.12549019607843137
+       },
+       "position": 0.0
+      },
+      {
+       "color": {
+        "a": 0.94,
+        "b": 0.058823529411764705,
+        "g": 0.047058823529411764,
+        "r": 0.047058823529411764
+       },
+       "position": 1.0
+      }
+     ]
+    }
    }
   },
   {
@@ -6453,37 +6492,37 @@
    }
   },
   {
-   "css": "--flow-ui-logo-disc-bg",
-   "name": "flow/ui/logo/disc/bg",
-   "type": "COLOR",
-   "values": {
-    "Dark": {
-     "a": 1.0,
-     "b": 0.058823529411764705,
-     "g": 0.047058823529411764,
-     "r": 0.047058823529411764
-    },
-    "Light": {
-     "a": 1.0,
-     "b": 0.058823529411764705,
-     "g": 0.047058823529411764,
-     "r": 0.047058823529411764
-    }
-   }
-  },
-  {
    "css": "--flow-ui-logo-disc-border",
    "name": "flow/ui/logo/disc/border",
    "type": "COLOR",
    "values": {
     "Dark": {
-     "a": 0.14,
+     "a": 0.18,
      "b": 1.0,
      "g": 1.0,
      "r": 1.0
     },
     "Light": {
      "a": 0.16,
+     "b": 1.0,
+     "g": 1.0,
+     "r": 1.0
+    }
+   }
+  },
+  {
+   "css": "--flow-ui-logo-disc-border-hover",
+   "name": "flow/ui/logo/disc/border/hover",
+   "type": "COLOR",
+   "values": {
+    "Dark": {
+     "a": 0.3,
+     "b": 1.0,
+     "g": 1.0,
+     "r": 1.0
+    },
+    "Light": {
+     "a": 0.3,
      "b": 1.0,
      "g": 1.0,
      "r": 1.0
@@ -7421,6 +7460,32 @@
    "values": {
     "Dark": 48.0,
     "Light": 48.0
+   }
+  },
+  {
+   "css": "--island-page-inset",
+   "name": "island/page/inset",
+   "type": "FLOAT",
+   "values": {
+    "Dark": {
+     "$alias": "space/6"
+    },
+    "Light": {
+     "$alias": "space/6"
+    }
+   }
+  },
+  {
+   "css": "--island-page-inset-compact",
+   "name": "island/page/inset/compact",
+   "type": "FLOAT",
+   "values": {
+    "Dark": {
+     "$alias": "space/2"
+    },
+    "Light": {
+     "$alias": "space/2"
+    }
    }
   },
   {
@@ -8416,6 +8481,15 @@
    "values": {
     "Dark": 380.0,
     "Light": 380.0
+   }
+  },
+  {
+   "css": "--opacity-disabled",
+   "name": "opacity/disabled",
+   "type": "FLOAT",
+   "values": {
+    "Dark": 0.45,
+    "Light": 0.45
    }
   },
   {

@@ -32,7 +32,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4.1-Flash",
       "object": "model",
       "created": 1789006678,
@@ -109,7 +109,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.8-27B",
       "object": "model",
       "created": 1785918179,
@@ -226,7 +226,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
       "object": "model",
       "created": 1788156978,
@@ -318,7 +318,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.3-Flash",
       "object": "model",
       "created": 1787640194,
@@ -448,7 +448,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.3",
       "object": "model",
       "created": 1787640170,
@@ -579,7 +579,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionAI/Ling-3.0-flash-VL",
       "object": "model",
       "created": 1788535477,
@@ -645,7 +645,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K3",
       "object": "model",
       "created": 1781332977,
@@ -730,7 +730,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/Llama-3.1-8B-Instruct",
       "object": "model",
       "created": 1721292960,
@@ -829,7 +829,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "prism-ml/Ternary-Bonsai-27B-gguf",
       "object": "model",
       "created": 1783124641,
@@ -892,7 +892,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
       "object": "model",
       "created": 1785483024,
@@ -1021,7 +1021,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionAI/Ling-3.0-flash-Fin",
       "object": "model",
       "created": 1788415793,
@@ -1101,7 +1101,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-4-31B-it",
       "object": "model",
       "created": 1773253356,
@@ -1206,7 +1206,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-120b",
       "object": "model",
       "created": 1754346786,
@@ -1409,7 +1409,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4-Flash",
       "object": "model",
       "created": 1776837860,
@@ -1495,7 +1495,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-models/Muse-Glimmer-30B",
       "object": "model",
       "created": 1786297895,
@@ -1587,7 +1587,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.6-35B-A3B",
       "object": "model",
       "created": 1776232759,
@@ -1676,7 +1676,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-20b",
       "object": "model",
       "created": 1754346809,
@@ -1822,7 +1822,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.5-9B",
       "object": "model",
       "created": 1772197106,
@@ -1922,7 +1922,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4-Pro",
       "object": "model",
       "created": 1776837885,
@@ -2015,7 +2015,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-8B",
       "object": "model",
       "created": 1745725341,
@@ -2084,7 +2084,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "inclusionAI/Ling-3.0-flash",
       "object": "model",
       "created": 1785687281,
@@ -2162,7 +2162,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "ibm-granite/granite-4.2-8b",
       "object": "model",
       "created": 1786120149,
@@ -2225,7 +2225,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "object": "model",
       "created": 1786590306,
@@ -2346,7 +2346,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M3",
       "object": "model",
       "created": 1780386571,
@@ -2461,7 +2461,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.8-2.4T-A95B",
       "object": "model",
       "created": 1786153852,
@@ -2565,7 +2565,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "ibm-granite/granite-4.2-3b",
       "object": "model",
       "created": 1786120003,
@@ -2628,7 +2628,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
       "object": "model",
       "created": 1753945495,
@@ -2698,7 +2698,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-4-26B-A4B-it",
       "object": "model",
       "created": 1773264357,
@@ -2802,7 +2802,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1",
       "object": "model",
       "created": 1737344767,
@@ -2865,7 +2865,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-7B-Instruct",
       "object": "model",
       "created": 1726487740,
@@ -2934,7 +2934,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "ibm-granite/granite-4.2-30b",
       "object": "model",
       "created": 1786120190,
@@ -2999,7 +2999,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "thinkingmachines/Inkling",
       "object": "model",
       "created": 1784035394,
@@ -3104,7 +3104,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/Llama-3.3-70B-Instruct",
       "object": "model",
       "created": 1732637327,
@@ -3217,7 +3217,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "speakleash/Bielik-11B-v3.0-Instruct",
       "object": "model",
       "created": 1762506329,
@@ -3279,7 +3279,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-Coder-7B-Instruct",
       "object": "model",
       "created": 1726580329,
@@ -3350,7 +3350,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-3-4b-it",
       "object": "model",
       "created": 1740086407,
@@ -3422,7 +3422,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "thinkingmachines/Inkling-Small",
       "object": "model",
       "created": 1785191624,
@@ -3516,7 +3516,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-Coder-32B-Instruct",
       "object": "model",
       "created": 1730879390,
@@ -3587,7 +3587,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "stepfun-ai/Step-3.7-Flash",
       "object": "model",
       "created": 1779502426,
@@ -3657,7 +3657,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-4B-Instruct-2507",
       "object": "model",
       "created": 1754391483,
@@ -3728,7 +3728,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.3-Flash-BF16",
       "object": "model",
       "created": 1787640305,
@@ -3787,7 +3787,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-14B",
       "object": "model",
       "created": 1745725365,
@@ -3871,7 +3871,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.2",
       "object": "model",
       "created": 1781595560,
@@ -4024,7 +4024,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
       "object": "model",
       "created": 1737364574,
@@ -4089,7 +4089,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K2.7-Code",
       "object": "model",
       "created": 1781164307,
@@ -4206,7 +4206,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.6-27B",
       "object": "model",
       "created": 1776757843,
@@ -4291,7 +4291,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "XiaomiMiMo/MiMo-V2.5",
       "object": "model",
       "created": 1777297058,
@@ -4382,7 +4382,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
       "object": "model",
       "created": 1743600857,
@@ -4476,7 +4476,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4",
       "object": "model",
       "created": 1780498473,
@@ -4546,7 +4546,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-3-12b-it",
       "object": "model",
       "created": 1740856294,
@@ -4616,7 +4616,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3",
       "object": "model",
       "created": 1735131143,
@@ -4681,7 +4681,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "swiss-ai/Apertus-v1.5-70B",
       "object": "model",
       "created": 1784873239,
@@ -4744,7 +4744,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-32B",
       "object": "model",
       "created": 1745725979,
@@ -4828,7 +4828,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
       "object": "model",
       "created": 1785567321,
@@ -4887,7 +4887,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
       "object": "model",
       "created": 1780498204,
@@ -4952,7 +4952,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.5-397B-A17B",
       "object": "model",
       "created": 1771217712,
@@ -5068,7 +5068,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K2.6",
       "object": "model",
       "created": 1776140616,
@@ -5183,7 +5183,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-Coder-Next",
       "object": "model",
       "created": 1769785698,
@@ -5254,7 +5254,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.5-27B",
       "object": "model",
       "created": 1771926116,
@@ -5339,7 +5339,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "microsoft/phi-4",
       "object": "model",
       "created": 1733917649,
@@ -5408,7 +5408,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.7-Flash",
       "object": "model",
       "created": 1768804090,
@@ -5504,7 +5504,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
       "object": "model",
       "created": 1759229521,
@@ -5589,7 +5589,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M2.7",
       "object": "model",
       "created": 1775705832,
@@ -5675,7 +5675,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.5-122B-A10B",
       "object": "model",
       "created": 1771926217,
@@ -5754,7 +5754,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-Coder-3B-Instruct",
       "object": "model",
       "created": 1730879378,
@@ -5825,7 +5825,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "swiss-ai/Apertus-v1.5-8B",
       "object": "model",
       "created": 1784872990,
@@ -5890,7 +5890,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K2.5",
       "object": "model",
       "created": 1767247563,
@@ -5975,7 +5975,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1-Distill-Llama-70B",
       "object": "model",
       "created": 1737364413,
@@ -6046,7 +6046,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3.5-35B-A3B",
       "object": "model",
       "created": 1771925965,
@@ -6125,7 +6125,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-Coder-480B-A35B-Instruct",
       "object": "model",
       "created": 1753195958,
@@ -6194,7 +6194,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-4B-Thinking-2507",
       "object": "model",
       "created": 1754391747,
@@ -6263,7 +6263,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3.1",
       "object": "model",
       "created": 1755743872,
@@ -6347,7 +6347,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-30B-A3B",
       "object": "model",
       "created": 1745725385,
@@ -6410,7 +6410,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-Next-80B-A3B-Instruct",
       "object": "model",
       "created": 1757432456,
@@ -6494,7 +6494,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3.2",
       "object": "model",
       "created": 1764556489,
@@ -6578,7 +6578,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "XiaomiMiMo/MiMo-V2.5-Pro",
       "object": "model",
       "created": 1777294373,
@@ -6656,7 +6656,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.3-BF16",
       "object": "model",
       "created": 1787640235,
@@ -6714,7 +6714,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.7",
       "object": "model",
       "created": 1766389552,
@@ -6813,7 +6813,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
       "object": "model",
       "created": 1737364707,
@@ -6882,7 +6882,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Sao10K/L3-8B-Stheno-v3.2",
       "object": "model",
       "created": 1717583457,
@@ -6951,7 +6951,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.6",
       "object": "model",
       "created": 1759170171,
@@ -7045,7 +7045,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-235B-A22B",
       "object": "model",
       "created": 1745726026,
@@ -7129,7 +7129,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-72B-Instruct",
       "object": "model",
       "created": 1726487791,
@@ -7213,7 +7213,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.7-FP8",
       "object": "model",
       "created": 1766410902,
@@ -7271,7 +7271,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-safeguard-20b",
       "object": "model",
       "created": 1758221468,
@@ -7330,7 +7330,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1-0528",
       "object": "model",
       "created": 1748425602,
@@ -7414,7 +7414,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "NousResearch/Hermes-3-Llama-3.1-70B",
       "object": "model",
       "created": 1722263277,
@@ -7483,7 +7483,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3.2-Exp",
       "object": "model",
       "created": 1759126046,
@@ -7546,7 +7546,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3-0324",
       "object": "model",
       "created": 1742808502,
@@ -7615,7 +7615,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "stepfun-ai/Step-3.5-Flash",
       "object": "model",
       "created": 1769933025,
@@ -7684,7 +7684,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "tencent/Hy3",
       "object": "model",
       "created": 1782998634,
@@ -7749,7 +7749,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen2.5-VL-72B-Instruct",
       "object": "model",
       "created": 1737951124,
@@ -7819,7 +7819,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.5",
       "object": "model",
       "created": 1752981936,
@@ -7879,7 +7879,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "prism-ml/Ternary-Bonsai-27B-AWQ-4bit",
       "object": "model",
       "created": 1783799882,
@@ -7948,7 +7948,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-235B-A22B-Thinking-2507",
       "object": "model",
       "created": 1753419545,
@@ -8034,7 +8034,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.5V-FP8",
       "object": "model",
       "created": 1754833284,
@@ -8093,7 +8093,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.5-Air",
       "object": "model",
       "created": 1752981955,
@@ -8166,7 +8166,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
       "object": "model",
       "created": 1737364182,
@@ -8240,7 +8240,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "deepseek-ai/DeepSeek-V3.1-Terminus",
       "object": "model",
       "created": 1758516964,
@@ -8326,7 +8326,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.5V",
       "object": "model",
       "created": 1754834130,
@@ -8400,7 +8400,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.6-FP8",
       "object": "model",
       "created": 1759132340,
@@ -8460,7 +8460,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/aya-vision-32b",
       "object": "model",
       "created": 1740951400,
@@ -8519,7 +8519,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5",
       "object": "model",
       "created": 1770785746,
@@ -8615,7 +8615,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.6V-Flash",
       "object": "model",
       "created": 1765089004,
@@ -8689,7 +8689,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-5.2-FP8",
       "object": "model",
       "created": 1781594433,
@@ -8747,7 +8747,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/c4ai-command-r-08-2024",
       "object": "model",
       "created": 1724053211,
@@ -8812,7 +8812,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "google/gemma-3-27b-it",
       "object": "model",
       "created": 1740856219,
@@ -8882,7 +8882,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "alpindale/WizardLM-2-8x22B",
       "object": "model",
       "created": 1713235019,
@@ -8947,7 +8947,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.6V",
       "object": "model",
       "created": 1765092045,
@@ -9006,7 +9006,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/aya-expanse-32b",
       "object": "model",
       "created": 1729665764,
@@ -9066,7 +9066,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/Llama-Guard-4-12B",
       "object": "model",
       "created": 1745407825,
@@ -9130,7 +9130,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Sao10K/L3-8B-Lunaris-v1",
       "object": "model",
       "created": 1719362412,
@@ -9201,7 +9201,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4.6V-FP8",
       "object": "model",
       "created": 1765092078,
@@ -9260,7 +9260,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/c4ai-command-r7b-12-2024",
       "object": "model",
       "created": 1733932505,
@@ -9320,7 +9320,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-VL-235B-A22B-Instruct",
       "object": "model",
       "created": 1758513272,
@@ -9399,7 +9399,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/GLM-4-32B-0414",
       "object": "model",
       "created": 1744030421,
@@ -9468,7 +9468,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/c4ai-command-r7b-arabic-02-2025",
       "object": "model",
       "created": 1740643869,
@@ -9528,7 +9528,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8",
       "object": "model",
       "created": 1743540422,
@@ -9592,7 +9592,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M1-80k",
       "object": "model",
       "created": 1749802874,
@@ -9655,7 +9655,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/c4ai-command-a-03-2025",
       "object": "model",
       "created": 1741684205,
@@ -9715,7 +9715,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "baidu/ERNIE-4.5-VL-424B-A47B-Base-PT",
       "object": "model",
       "created": 1751089776,
@@ -9779,7 +9779,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K2-Instruct",
       "object": "model",
       "created": 1752195312,
@@ -9848,7 +9848,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/command-a-reasoning-08-2025",
       "object": "model",
       "created": 1755012430,
@@ -9908,7 +9908,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-VL-235B-A22B-Thinking",
       "object": "model",
       "created": 1758513288,
@@ -9978,7 +9978,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "moonshotai/Kimi-K2-Instruct-0905",
       "object": "model",
       "created": 1756870476,
@@ -10041,7 +10041,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/command-a-translate-08-2025",
       "object": "model",
       "created": 1756300537,
@@ -10101,7 +10101,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "zai-org/AutoGLM-Phone-9B-Multilingual",
       "object": "model",
       "created": 1765253781,
@@ -10165,7 +10165,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M2",
       "object": "model",
       "created": 1761140710,
@@ -10234,7 +10234,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/tiny-aya-global",
       "object": "model",
       "created": 1770973981,
@@ -10292,7 +10292,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
       "object": "model",
       "created": 1753080416,
@@ -10399,7 +10399,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M2.1",
       "object": "model",
       "created": 1766209505,
@@ -10468,7 +10468,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "aisingapore/Gemma-SEA-LION-v4-27B-IT",
       "object": "model",
       "created": 1754898060,
@@ -10536,7 +10536,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/tiny-aya-water",
       "object": "model",
       "created": 1770982737,
@@ -10594,7 +10594,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "MiniMaxAI/MiniMax-M2.5",
       "object": "model",
       "created": 1770876324,
@@ -10663,7 +10663,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "swiss-ai/Apertus-8B-Instruct-2509",
       "object": "model",
       "created": 1755077423,
@@ -10725,7 +10725,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/tiny-aya-earth",
       "object": "model",
       "created": 1770982744,
@@ -10783,7 +10783,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "aisingapore/Qwen-SEA-LION-v4-32B-IT",
       "object": "model",
       "created": 1760597914,
@@ -10851,7 +10851,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "CohereLabs/tiny-aya-fire",
       "object": "model",
       "created": 1770982746,

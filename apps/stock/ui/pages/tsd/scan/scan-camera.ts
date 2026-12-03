@@ -40,14 +40,20 @@ export class StockTsdCameraScanner extends PlatformElement {
         _error: { state: true },
     };
 
-    active = false;
-    private _error = false;
+    declare active: boolean;
+    private declare _error: boolean;
 
     private _stream: MediaStream | null = null;
     private _raf = 0;
     private _video: HTMLVideoElement | null = null;
     private _zxing: IScannerControls | null = null;
     private _generation = 0;
+
+    constructor() {
+        super();
+        this.active = false;
+        this._error = false;
+    }
 
     static override styles = [
         PlatformElement.styles,

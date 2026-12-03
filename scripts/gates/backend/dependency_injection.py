@@ -153,7 +153,9 @@ class DiBoundaryVisitor(ast.NodeVisitor):
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             annotation_name = _name(argument.annotation)
             is_di_annotation = annotation_name == "Di" or annotation_name in self.di_class_names
-            if is_di_annotation and argument.arg != "di" and not self.path.startswith("core/di/"):
+            # Фикстура теста называется `<svc>_di` (testing.mdc); параметр pytest совпадает с именем фикстуры.
+            fixture_di = self.path.startswith("tests/") and argument.arg.endswith("_di")
+            if is_di_annotation and argument.arg != "di" and not fixture_di and not self.path.startswith("core/di/"):
                 self.violations.append(
                     Violation(self.path, f"{self.owner}({argument.arg}): DI parameter is named 'di'")
                 )

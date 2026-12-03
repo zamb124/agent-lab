@@ -7,7 +7,6 @@ HTTP клиент с поддержкой прокси и автоматичес
 """
 
 import asyncio
-import weakref
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from enum import Enum
@@ -101,26 +100,6 @@ def _normalized_request_kwargs(kwargs: HttpRequestKwargs) -> HttpRequestKwargs:
     if "json" not in kwargs or kwargs["json"] is None:
         return kwargs
     return {**kwargs, "json": require_json_value(kwargs["json"], "http request json")}
-
-
-_LOCAL_KEEPALIVE_LIMITS = httpx2.Limits(max_connections=256, max_keepalive_connections=128)
-_local_keepalive_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClient] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def _shared_local_client() -> httpx2.AsyncClient:
-    """Keep-alive клиент на текущий event loop для межсервисных вызовов без прокси."""
-    loop = asyncio.get_running_loop()
-    client = _local_keepalive_clients.get(loop)
-    if client is None or client.is_closed:
-        client = httpx2.AsyncClient(
-            timeout=httpx2.Timeout(30.0, connect=10.0),
-            trust_env=False,
-            limits=_LOCAL_KEEPALIVE_LIMITS,
-        )
-        _local_keepalive_clients[loop] = client
-    return client
 
 
 async def _send_request(
@@ -585,17 +564,8 @@ class SmartProxyClient:
 
         if _is_local_url(url):
             last_exc: httpx2.ConnectError | httpx2.ConnectTimeout | None = None
-            shared_client = _shared_local_client() if not self.kwargs else None
             for attempt in range(self.LOCAL_CONNECT_ATTEMPTS):
                 try:
-                    if shared_client is not None:
-                        return await _send_request(
-                            shared_client,
-                            http_method,
-                            url,
-                            kwargs,
-                            timeout=self.timeout,
-                        )
                     async with self._create_client() as client:
                         return await _send_request(
                             client,

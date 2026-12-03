@@ -388,12 +388,18 @@ export class FlowUIConversation extends LitElement {
     private _turn(turn: ConversationTurn) {
         const host = this.host;
         const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, host.blockContext())}</div>` : nothing;
+        const loggedAssistant = turn.entries.some((entry) => entry.role === 'assistant' && entry.text.trim() === turn.text.trim());
         return html`<article class="task" data-task-id=${turn.taskId} data-state=${turn.state}>
-            ${turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}${this._userFiles(turn.user.files, 'user')}` : ''}
+            ${turn.entries.length > 0
+                ? turn.entries.map((entry) => entry.role === 'user'
+                    ? html`<div class="bubble user">${entry.text}</div>`
+                    : html`<div class="bubble assistant"><div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(entry.text))}</div></div>`)
+                : turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}` : ''}
+            ${turn.user ? this._userFiles(turn.user.files, 'user') : ''}
             ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale) : ''}
             ${cards}
             ${turn.reasoning !== '' ? html`<details class="reasoning"><summary>${flowUIText(this._locale, 'reasoning')}</summary><pre>${turn.reasoning}</pre></details>` : ''}
-            ${this._assistant(turn)}
+            ${loggedAssistant ? nothing : this._assistant(turn)}
             ${this._dialogue(turn)}
             ${this._interrupt(turn)}
             ${turn.error !== '' ? html`<div class="bubble error" role="alert">${turn.error}</div>` : ''}

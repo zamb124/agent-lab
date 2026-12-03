@@ -175,17 +175,17 @@ pub struct EditPlan {
     pub had_bom: bool,
 }
 
-/// Замена `old_string` на `new_string` без записи: одна семантика для исполнения и превью.
+/// Замена `search_text` на `replacement_text` без записи: одна семантика для исполнения и превью.
 pub fn compute_edit(
     jail: &WorkspaceJail,
     path: &str,
-    old_string: &str,
-    new_string: &str,
+    search_text: &str,
+    replacement_text: &str,
     replace_all: bool,
     sensitive_confirmed: bool,
 ) -> Result<EditPlan, ToolError> {
-    if old_string.is_empty() {
-        return Err(ToolError::Message("old_string must not be empty".into()));
+    if search_text.is_empty() {
+        return Err(ToolError::Message("search_text must not be empty".into()));
     }
     let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
     let original_bytes = fs::read(&resolved)?;
@@ -193,20 +193,20 @@ pub fn compute_edit(
     let old_text = decode_text(&original_bytes);
     let ending = LineEnding::detect(&old_text);
 
-    let normalized_old = old_string.replace("\r\n", "\n");
+    let normalized_old = search_text.replace("\r\n", "\n");
     let haystack = old_text.replace("\r\n", "\n");
     let occurrences = haystack.matches(&normalized_old).count();
     if occurrences == 0 {
         return Err(ToolError::Message(
-            "old_string not found in file; re-read the file and retry".into(),
+            "search_text not found in file; re-read the file and retry".into(),
         ));
     }
     if occurrences > 1 && !replace_all {
         return Err(ToolError::Message(format!(
-            "old_string occurs {occurrences} times; pass replace_all=true or make it unique"
+            "search_text occurs {occurrences} times; pass replace_all=true or make it unique"
         )));
     }
-    let normalized_new = new_string.replace("\r\n", "\n");
+    let normalized_new = replacement_text.replace("\r\n", "\n");
     let replaced = if replace_all {
         haystack.replace(&normalized_old, &normalized_new)
     } else {
@@ -228,16 +228,16 @@ pub fn compute_edit(
 pub fn execute_edit(
     jail: &WorkspaceJail,
     path: &str,
-    old_string: &str,
-    new_string: &str,
+    search_text: &str,
+    replacement_text: &str,
     replace_all: bool,
     sensitive_confirmed: bool,
 ) -> ToolResult {
     let plan = compute_edit(
         jail,
         path,
-        old_string,
-        new_string,
+        search_text,
+        replacement_text,
         replace_all,
         sensitive_confirmed,
     )?;

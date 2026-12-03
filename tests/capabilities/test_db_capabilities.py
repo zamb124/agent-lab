@@ -57,7 +57,7 @@ async def test_python_code_node_db_schema_query_execute(
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": code,
             },

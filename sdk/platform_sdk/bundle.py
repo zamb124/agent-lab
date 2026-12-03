@@ -212,7 +212,12 @@ def _node(node: Mapping[str, object]) -> BundleNode:
 
 
 def _dump_node(node: BundleNode) -> JsonObject:
-    return _dump_model(node)
+    dumped = _dump_model(node)
+    node_kind = dumped.get("type")
+    if isinstance(node_kind, str) and node_kind and "node_type" not in dumped:
+        dumped["node_type"] = node_kind
+        del dumped["type"]
+    return dumped
 
 
 def _dump_model(model: BaseModel) -> JsonObject:

@@ -50,8 +50,11 @@ async def test_autolink_marks_unsupported_domain_without_creating_integration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Домен без CalDAV: почта подключена, календарь помечен unsupported."""
+    # Пробу читает конфиг CalendarService из DI приложения, не get_settings() теста.
     monkeypatch.setattr(
-        get_settings().calendar_sync, "autolink_well_known_probe_enabled", False
+        di.calendar_service.calendar_sync,
+        "autolink_well_known_probe_enabled",
+        False,
     )
     company_id = f"mailcalu_{unique_id}"
     user_id = f"user_{unique_id}"

@@ -130,7 +130,7 @@ describe('platform-searchable-combobox', () => {
         inputOf(el).focus();
         await elementUpdated(el);
 
-        const field = qs(shadow(el), '.field-pill');
+        const field = qs(shadow(el), 'platform-field-shell');
         const surface = qs(shadow(qs(shadow(el), 'platform-popover')), '.surface');
 
         expect(Math.round(surface.getBoundingClientRect().width)).to.equal(

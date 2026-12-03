@@ -49,6 +49,7 @@ from apps.flows.src.runtime.agent_skill_runtime import (
     AgentSkillRuntimeHost,
     agent_skill_runtime_host_scope,
     merge_tools_by_name,
+    union_loaded_agent_skill_ids,
 )
 from apps.flows.src.runtime.effective_llm_config import (
     EffectiveLLMConfig,
@@ -90,6 +91,7 @@ from apps.flows.src.state.mutation_policy import (
 from apps.flows.src.streaming import BaseEmitter
 from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tools.base import BaseTool, OpenAIToolSchema, ToolArguments, sanitize_tool_name
+from apps.flows.tools.flows.agent_skill_tools import activate_agent_skill
 from core.a2a import (
     CLIENT_TOOL_SUPERSEDED_CONTENT,
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
@@ -368,6 +370,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
         self._vision_bytes: dict[str, bytes] = {}
+        self._session_emitter: BaseEmitter | None = None
 
     async def _checkpoint_state(
         self,
@@ -674,12 +677,24 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             state: ExecutionState агента
             emitter: Emitter для публикации событий (BaseEmitter или его наследники)
         """
-        task_id = state.task_id
-        context_id = state.context_id
-
         if emitter is None:
             emitter = await self.emitter_factory.create(state)
+        self._session_emitter = emitter
+        try:
+            await self._restore_loaded_agent_skills(state)
+            async for event in self._run_with_session_emitter(state, emitter, input_data):
+                yield event
+        finally:
+            self._session_emitter = None
 
+    async def _run_with_session_emitter(
+        self,
+        state: ExecutionState,
+        emitter: BaseEmitter,
+        input_data: JsonObject,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        task_id = state.task_id
+        context_id = state.context_id
         raw_user_content = input_data.get("content", "")
         if not isinstance(raw_user_content, str):
             raise ValueError("llm input_data.content must be a string")
@@ -710,9 +725,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 InterruptManager.clear_interrupt_path(state)
         elif user_content:
             if not _user_message_already_in_task(state.messages, user_content, task_id):
-                state.messages.append(
-                    build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
+                user_message = build_user_message(
+                    user_content, sid, context_id=context_id, task_id=task_id
                 )
+                user_message.message_id = f"input:{task_id}"
+                await self._append_session_message(state, user_message)
                 await self._checkpoint_state(state)
 
         effective_llm = await resolve_effective_llm_config_for_node(
@@ -791,7 +808,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 raise ValueError(f"image_gen produced unknown file: {file_id}")
             upsert_state_file(state, stored_file_ref(record))
         response = json.dumps({"file_ids": file_ids}, ensure_ascii=False)
-        state.messages.append(
+        await self._append_session_message(state,
             build_assistant_message(response, sid, None, context_id=context_id, task_id=task_id)
         )
         state.response = response
@@ -851,7 +868,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 break
         return None
 
-    def _ensure_assistant_tool_calls(
+    async def _ensure_assistant_tool_calls(
         self,
         state: ExecutionState,
         tool_call_id: str,
@@ -869,7 +886,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     if tc.id == tool_call_id:
                         return
                 break
-        state.messages.append(
+        await self._append_session_message(state,
             build_assistant_message("", sid, [tool_call], context_id=context_id, task_id=task_id)
         )
 
@@ -926,7 +943,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     upsert_state_file(state, file_ref)
             else:
                 content = CLIENT_TOOL_USER_CANCELLED_CONTENT
-            state.messages.append(
+            await self._append_session_message(state,
                 build_tool_result_message(
                     spec.tool_call_id,
                     content,
@@ -941,7 +958,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if user_content and not _user_message_already_in_task(
             state.messages, user_content, task_id
         ):
-            state.messages.append(
+            await self._append_session_message(state,
                 build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
             )
 
@@ -996,7 +1013,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     state,
                 )
                 for tr in tool_results:
-                    state.messages.append(
+                    await self._append_session_message(state,
                         build_tool_result_message(
                             tr["tool_call_id"],
                             tr["content"],
@@ -1013,17 +1030,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 await self._checkpoint_state(state)
                 raise
         else:
-            self._ensure_assistant_tool_calls(state, tool_call_id, tool_call, context_id, task_id)
+            await self._ensure_assistant_tool_calls(state, tool_call_id, tool_call, context_id, task_id)
             if self._tool_result_already_written(state, tool_call_id):
                 # Клиентская волна local_* уже закрыта каналом (результаты клиента или
                 # синтетическая отмена): текст пользователя — новая реплика диалога,
                 # а не результат инструмента.
                 if not _user_message_already_in_task(state.messages, user_answer, task_id):
-                    state.messages.append(
+                    await self._append_session_message(state,
                         build_user_message(user_answer, sid, context_id=context_id, task_id=task_id)
                     )
             else:
-                state.messages.append(
+                await self._append_session_message(state,
                     build_tool_result_message(
                         tool_call_id,
                         user_answer,
@@ -1037,7 +1054,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         InterruptManager.clear_interrupt_path(state)
         await self._checkpoint_state(state)
 
-    def _append_interrupted_stream_assistant(
+    async def _append_interrupted_stream_assistant(
         self,
         state: ExecutionState,
         content: str,
@@ -1049,7 +1066,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         text = content.strip()
         if text == "":
             return
-        state.messages.append(
+        await self._append_session_message(state,
             build_assistant_message(
                 text,
                 sid,
@@ -1239,7 +1256,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                             if isinstance(md_source, str) and md_source.strip():
                                                 resolved_llm_source = md_source.strip()
                             except FlowCancelled:
-                                self._append_interrupted_stream_assistant(
+                                await self._append_interrupted_stream_assistant(
                                     state,
                                     content,
                                     sid=sid,
@@ -1282,7 +1299,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name=exit_tool_name,
                                 )
 
-                                state.messages.append(
+                                await self._append_session_message(state,
                                     build_assistant_message(
                                         content,
                                         sid,
@@ -1297,7 +1314,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name, exit_args, exit_call_id
                                 )
 
-                                state.messages.append(
+                                await self._append_session_message(state,
                                     build_tool_result_message(
                                         exit_call_id,
                                         final_response,
@@ -1314,7 +1331,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 await self._checkpoint_state(state)
                                 break
 
-                            state.messages.append(
+                            await self._append_session_message(state,
                                 build_assistant_message(
                                     content,
                                     sid,
@@ -1346,7 +1363,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 )
 
                                 for tr in tool_results:
-                                    state.messages.append(
+                                    await self._append_session_message(state,
                                         build_tool_result_message(
                                             tr["tool_call_id"],
                                             tr["content"],
@@ -1441,7 +1458,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     )
                                     final_response = content
 
-                                state.messages.append(
+                                await self._append_session_message(state,
                                     build_assistant_message(
                                         final_response,
                                         sid,
@@ -1464,7 +1481,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 if not _assistant_message_already_in_task(
                                     state.messages, final_response, task_id
                                 ):
-                                    state.messages.append(
+                                    await self._append_session_message(state,
                                         build_assistant_message(
                                             final_response,
                                             sid,
@@ -1486,7 +1503,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     if not _assistant_message_already_in_task(
                                         state.messages, final_response, task_id
                                     ):
-                                        state.messages.append(
+                                        await self._append_session_message(state,
                                             build_assistant_message(
                                                 final_response,
                                                 sid,
@@ -1504,7 +1521,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     node=llm_node_label,
                                     exit_tool_name=exit_tool_name,
                                 )
-                                state.messages.append(
+                                await self._append_session_message(state,
                                     build_assistant_message(
                                         content, sid, None, context_id=context_id, task_id=task_id
                                     )
@@ -1523,7 +1540,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         f"Используй {exit_tool_name}(answer='твой финальный ответ') "
                                         f"чтобы завершить работу."
                                     )
-                                state.messages.append(
+                                await self._append_session_message(state,
                                     build_system_message(
                                         reminder_message or default_reminder,
                                         context_id=context_id,
@@ -1807,6 +1824,40 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         created_tools = await self.tool_registry.create_tools(pending)
         self.tools = merge_tools_by_name(self.tools, created_tools)
 
+    def _commit_loaded_agent_skills(self, state: ExecutionState) -> None:
+        host = self.agent_skill_host
+        if host is None or not host.loaded_depths:
+            return
+        node_id = self._source_node_id()
+        recorded = list(state.loaded_agent_skill_ids.get(node_id, []))
+        appended = False
+        for skill_id in host.loaded_depths:
+            if skill_id not in recorded:
+                recorded.append(skill_id)
+                appended = True
+        if not appended:
+            return
+        state.loaded_agent_skill_ids = {
+            **state.loaded_agent_skill_ids,
+            node_id: recorded,
+        }
+
+    async def _restore_loaded_agent_skills(self, state: ExecutionState) -> None:
+        host = self.agent_skill_host
+        if host is None:
+            return
+        node_id = self._source_node_id()
+        for skill_id in state.loaded_agent_skill_ids.get(node_id, []):
+            _ = await activate_agent_skill(host, skill_id)
+        await self._flush_pending_agent_skill_tools()
+
+    async def _append_session_message(self, state: ExecutionState, message: Message) -> None:
+        state.messages.append(message)
+        emitter = self._session_emitter
+        if emitter is None:
+            raise RuntimeError("session message requires the run emitter")
+        await emitter.append_task_history(message)
+
     async def _execute_tools_parallel(
         self,
         tool_calls: list[LLMToolCall],
@@ -1920,6 +1971,12 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     if files:
                         state.files = files
                     continue
+                if field == "loaded_agent_skill_ids":
+                    state.loaded_agent_skill_ids = union_loaded_agent_skill_ids(
+                        state.loaded_agent_skill_ids,
+                        state_copy.loaded_agent_skill_ids,
+                    )
+                    continue
                 raise ValueError(f"Unsupported tool parallel merge field: {field}")
 
             extra_src = require_json_object(
@@ -1970,6 +2027,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 correlation_id=first_client_interrupt.correlation_id,
             )
 
+        self._commit_loaded_agent_skills(state)
         if pending_interrupt is not None:
             # Результаты серверных тулов этой волны обязаны попасть в state.messages
             # до парковки: иначе assistant.tool_calls остался бы без парных результатов.
@@ -1992,7 +2050,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         """Сохраняет результаты завершившихся тулов прерванной волны в state.messages и стрим."""
         sid = self._source_node_id()
         for tr in tool_results:
-            state.messages.append(
+            await self._append_session_message(state,
                 build_tool_result_message(
                     tr["tool_call_id"],
                     tr["content"],
@@ -2141,6 +2199,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         else:
                             result = await tool.run(tool_args, state)
                     await self._flush_pending_agent_skill_tools()
+                    self._commit_loaded_agent_skills(state)
                 self._record_reason_tool_call(
                     tool=tool,
                     tool_args=tool_args,

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from typing import override
 from datetime import date
 
 import pytest
@@ -16,6 +17,8 @@ from apps.crm.models.relationship import Relationship
 from apps.crm.models.task import CRMTask
 from apps.crm.services.daily_summary_cache_service import DailySummaryCacheService
 from apps.crm.services.entity_service import SUMMARY_ALL_NAMESPACES_TASK_KEY, EntityService
+from core.a2a.pending_call import PlatformA2APendingCall
+from core.a2a.submit import A2ACallPending, a2a_task_outcome
 from core.clients.a2a_client import A2AClient, A2ATaskResult
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -242,13 +245,83 @@ def _completed_skill_body(data: JsonObject) -> JsonObject:
 
 def _skill_rpc_app(body: JsonObject, seen: list[JsonObject] | None = None) -> web.Application:
     async def rpc(request: web.Request) -> web.Response:
+        raw = parse_json_object(await request.read(), "skill request")
         if seen is not None:
-            seen.append(parse_json_object(await request.read(), "skill request"))
-        return web.json_response(body)
+            seen.append(raw)
+        params = raw.get("params")
+        if not isinstance(params, dict):
+            raise web.HTTPBadRequest(text="skill request params must be an object")
+        message = params.get("message")
+        if not isinstance(message, dict):
+            raise web.HTTPBadRequest(text="skill request message must be an object")
+        task_id = message.get("taskId")
+        if not isinstance(task_id, str) or not task_id:
+            raise web.HTTPBadRequest(text="skill request message.taskId is required")
+        result = body.get("result")
+        if not isinstance(result, dict):
+            raise web.HTTPInternalServerError(text="skill body result is required")
+        artifacts = result.get("artifacts")
+        if not isinstance(artifacts, list):
+            raise web.HTTPInternalServerError(text="skill body artifacts are required")
+        status = result.get("status")
+        if not isinstance(status, dict):
+            raise web.HTTPInternalServerError(text="skill body status is required")
+        response: JsonObject = {
+            "jsonrpc": "2.0",
+            "id": "1",
+            "result": {
+                "id": task_id,
+                "status": status,
+                "artifacts": artifacts,
+            },
+        }
+        return web.json_response(response)
 
     app = web.Application()
-    app.router.add_post("/flows/api/v1/crm", rpc)
+    _ = app.router.add_post("/flows/api/v1/crm", rpc)
     return app
+
+
+class _StoringA2AClient(A2AClient):
+    """Кладёт синхронный completed-ответ мока в pending-ряд, как webhook."""
+
+    @override
+    async def submit_task(
+        self,
+        base_url: str,
+        content: str,
+        session_id: str | None = None,
+        branch_id: str = "default",
+        metadata: JsonObject | None = None,
+        headers: dict[str, str] | None = None,
+        *,
+        task_id: str | None = None,
+        parts: Sequence[JsonObject] | None = None,
+        push_config: JsonObject | None = None,
+        timeout: float | None = None,
+    ) -> A2ATaskResult:
+        submitted = await super().submit_task(
+            base_url,
+            content,
+            session_id,
+            branch_id,
+            metadata,
+            headers,
+            task_id=task_id,
+            parts=parts,
+            push_config=push_config,
+            timeout=timeout,
+        )
+        stored_task_id = submitted.task.get("id")
+        if not isinstance(stored_task_id, str) or not stored_task_id:
+            raise RuntimeError("A2A submit task id is required")
+        stored = await PlatformA2APendingCall.store_result(
+            stored_task_id,
+            a2a_task_outcome(submitted.task, submitted.status),
+        )
+        if stored is None:
+            raise RuntimeError(f"pending call {stored_task_id} was not stored")
+        return submitted
 
 
 def _period_partials(raw: JsonObject) -> list[JsonObject]:
@@ -289,7 +362,43 @@ async def _crm_skill_service(
                 "get_flows_service_url",
                 lambda _server: base_url,
             )
-            yield _summary_service(di, cache=cache, a2a_client=A2AClient(timeout=3.0))
+            client = _StoringA2AClient(timeout=3.0)
+            service = _summary_service(di, cache=cache, a2a_client=client)
+            call_skill = service._call_crm_a2a_skill
+
+            async def _call_until_resolved(
+                *,
+                call_id: str,
+                content: str,
+                branch_id: str,
+                variables: JsonObject,
+                deadline_seconds: float,
+                extra_metadata: JsonObject | None = None,
+            ) -> JsonObject:
+                _ = await PlatformA2APendingCall.objects.filter(
+                    service="crm",
+                    dedup_key=f"crm:{call_id}:run",
+                ).delete()
+                for _attempt in range(6):
+                    try:
+                        return await call_skill(
+                            call_id=call_id,
+                            content=content,
+                            branch_id=branch_id,
+                            variables=variables,
+                            deadline_seconds=deadline_seconds,
+                            extra_metadata=extra_metadata,
+                        )
+                    except A2ACallPending as parked:
+                        row = await PlatformA2APendingCall.pending_by_id(parked.a2a_task_id)
+                        if row is not None and row.result_payload is None:
+                            _ = await PlatformA2APendingCall.objects.filter(
+                                a2a_task_id=parked.a2a_task_id
+                            ).delete()
+                raise RuntimeError(f"CRM A2A skill {call_id} stayed parked")
+
+            monkeypatch.setattr(service, "_call_crm_a2a_skill", _call_until_resolved)
+            yield service
 
 
 @asynccontextmanager
@@ -370,7 +479,7 @@ async def test_enqueue_daily_summary_rebuild_deduplicates(
             assert second is False
             assert len(recorded) == 1
             assert len(tasks) == 1
-            assert tasks[0].data.get("date_str") == _SUMMARY_DATE
+            assert tasks[0].payload.get("date_str") == _SUMMARY_DATE
         finally:
             await _cleanup_summary_enqueue(company_id, entity_id, cache)
 

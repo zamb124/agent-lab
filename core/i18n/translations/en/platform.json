@@ -28,7 +28,7 @@
     "linnex_agent": {
       "description": "Desktop agent companion: chat with platform agents on your computer, local tools and a CLI to connect your IDE",
       "menu_description": "Agent companion for your computer and IDE",
-      "name": "Linnex Agent"
+      "name": "{platformName} Agent"
     },
     "frontend": {
       "description": "Your platform home: company settings, billing, and one-click access to every product",
@@ -793,7 +793,7 @@
     "theme_light": "Light theme",
     "user_button_title": "User menu",
     "user_fallback": "Account",
-    "agent_download": "Download Linnex Agent"
+    "agent_download": "Download {platformName} Agent"
   },
   "mobile_nav": {
     "aria": "Primary navigation",
@@ -874,7 +874,7 @@
     "handle_aria": "Resize panel"
   },
   "routes": {
-    "desktop-auth": "Linnex Desktop sign-in"
+    "desktop-auth": "{platformName} Desktop sign-in"
   },
   "schema_editor": {
     "add_nested": "Add nested field",

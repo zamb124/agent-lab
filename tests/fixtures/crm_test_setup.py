@@ -11,16 +11,20 @@ from typing import AbstractSet, Any
 
 from httpx2 import AsyncClient
 
-_CUSTOM_ENTITY_TYPES: list[dict[str, str]] = [
-    {"type_id": "note", "name": "Заметка"},
-    {"type_id": "meeting", "name": "Встреча"},
-    {"type_id": "call", "name": "Звонок"},
-    {"type_id": "task", "name": "Задача"},
-    {"type_id": "contact", "name": "Контакт"},
-    {"type_id": "organization", "name": "Организация"},
-    {"type_id": "project", "name": "Проект"},
-]
+from apps.crm.constants_graph import CALL_ENTITY_TYPE_ID, MEETING_ENTITY_TYPE_ID
+from apps.crm.models.entity_type import EntityType
+from apps.crm.services.namespace_template_service import NamespaceTemplateService
+from core.context import reset_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import User
+from tests.fixtures.ai_provider_defaults import make_test_company
 
+_PER_TEST_CLONED_TYPE_IDS = (
+    MEETING_ENTITY_TYPE_ID,
+    CALL_ENTITY_TYPE_ID,
+    "organization",
+    "project",
+)
 
 async def ensure_entity_type_in_namespace(
     crm_client: AsyncClient,
@@ -132,31 +136,68 @@ async def ensure_crm_namespace(
     await _ensure_namespace(crm_client, headers, namespace_id)
 
 
-async def ensure_crm_per_test_namespace_and_types(
-    crm_client: AsyncClient,
-    unique_id: str,
-    auth_headers_system: dict[str, Any],
-    auth_headers_company2: dict[str, Any],
-) -> None:
-    namespace_id = f"g_{unique_id}"
-    await _ensure_namespace(crm_client, auth_headers_system, namespace_id)
-    await _ensure_namespace(crm_client, auth_headers_company2, namespace_id)
+def _test_company_context(company_id: str, company_name: str) -> Context:
+    return Context(
+        user=User(user_id="test_user", name="Test User"),
+        active_company=make_test_company(company_id=company_id, name=company_name),
+        session_id="test_session",
+        channel="test",
+        metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
+    )
 
-    for item in _CUSTOM_ENTITY_TYPES:
-        await ensure_entity_type_in_namespace(
-            crm_client=crm_client,
-            headers=auth_headers_system,
-            type_id=item["type_id"],
-            type_name=item["name"],
-            namespace_id=namespace_id,
-        )
-        await ensure_entity_type_in_namespace(
-            crm_client=crm_client,
-            headers=auth_headers_company2,
-            type_id=item["type_id"],
-            type_name=item["name"],
-            namespace_id=namespace_id,
-        )
+
+async def provision_crm_test_namespace(
+    template_service: NamespaceTemplateService,
+    unique_id: str,
+) -> None:
+    """Пространство g_{unique_id} из шаблона sales в system и company2.
+
+    Типы шаблона и platform member/company/namespace пишет
+    create_namespace_from_template. meeting, call, organization и project
+    должны быть в пространстве: шаблон sales уже содержит organization и
+    project, из default копируются только отсутствующие. Служебная сущность
+    namespace есть в CRM и OpenFGA; в векторный индекс фикстура её не кладёт.
+    """
+    namespace_id = f"g_{unique_id}"
+    type_ids: list[str] = list(_PER_TEST_CLONED_TYPE_IDS)
+    for company_id, company_name in (("system", "System"), ("company2", "Company2")):
+        token = set_context(_test_company_context(company_id, company_name))
+        try:
+            _ = await template_service.create_namespace_from_template(
+                namespace_name=namespace_id,
+                namespace_description=f"Test namespace {namespace_id}",
+                template_id="sales",
+                index_namespace_entity=False,
+            )
+            sources = await EntityType.list_by_type_ids_unordered(
+                company_id,
+                namespace="default",
+                type_ids=type_ids,
+            )
+            found = {row.type_id for row in sources}
+            missing = [type_id for type_id in _PER_TEST_CLONED_TYPE_IDS if type_id not in found]
+            if missing:
+                raise ValueError(
+                    f"default namespace of {company_id} is missing entity types: {', '.join(missing)}"
+                )
+            present = {
+                row.type_id
+                for row in await EntityType.list_by_type_ids_unordered(
+                    company_id,
+                    namespace=namespace_id,
+                    type_ids=type_ids,
+                )
+            }
+            pending = [source for source in sources if source.type_id not in present]
+            if len(pending) > 0:
+                await EntityType.create_many(
+                    [
+                        EntityType.copy_into_namespace(source, namespace_id)
+                        for source in pending
+                    ]
+                )
+        finally:
+            reset_context(token)
 
 
 async def wait_for_crm_semantic_search_hit(

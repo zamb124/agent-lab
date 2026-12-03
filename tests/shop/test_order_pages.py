@@ -134,9 +134,9 @@ async def test_order_pages_keep_shop_customer_and_status(unique_id: str) -> None
         assert shop_page.total == 4
         assert shop_page.limit == 1
         assert [row.shop_order_id for row in shop_page.items] == [foreign_customer_id]
-        new_only = await service.list_orders(shop, status=ShopOrderStatus.NEW, limit=10, offset=0)
-        assert new_only.total == 2
-        assert [row.shop_order_id for row in new_only.items] == [
+        status_new_page = await service.list_orders(shop, status=ShopOrderStatus.NEW, limit=10, offset=0)
+        assert status_new_page.total == 2
+        assert [row.shop_order_id for row in status_new_page.items] == [
             foreign_customer_id,
             newer_id,
         ]

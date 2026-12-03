@@ -645,6 +645,12 @@ class BaseEmitter(ABC):
         )
         await self._publish(event)
 
+    async def append_task_history(self, message: Message) -> None:
+        """Дописывает сообщение сессии в history Task, который читает лента."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not record task history for {message.message_id}"
+        )
+
     @abstractmethod
     async def _publish(self, event: StreamEvent) -> None:
         """Публикует событие. Реализуется в наследниках."""

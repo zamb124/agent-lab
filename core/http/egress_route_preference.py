@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
+from core.clients.process_store import ProcessStore
 from core.clients.redis_client import RedisClient
 from core.config.models import ProxyConfig
-from core.clients.process_store import ProcessStore
 from core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -44,10 +44,10 @@ class EgressRoutePreference:
 
     def __init__(self, redis_client: RedisClient, proxy: ProxyConfig) -> None:
         self._redis: RedisClient = redis_client
-        self._proxy: ProxyConfig = proxy
+        self.proxy: ProxyConfig = proxy
 
     def _configured(self) -> bool:
-        return bool(self._proxy.enabled and self._proxy.proxies)
+        return bool(self.proxy.enabled and self.proxy.proxies)
 
     async def prefer_proxy_get(self, normalized_origin: str) -> bool:
         if not self._configured():
@@ -59,7 +59,7 @@ class EgressRoutePreference:
         if not self._configured():
             return
         key = redis_key_for_origin(normalized_origin)
-        ok = await self._redis.set(key, _PREFER_MARKER, ttl=self._proxy.prefer_proxy_ttl_seconds)
+        ok = await self._redis.set(key, _PREFER_MARKER, ttl=self.proxy.prefer_proxy_ttl_seconds)
         if not ok:
             logger.warning("http.egress_prefer_proxy_set", origin=normalized_origin)
 
@@ -82,6 +82,10 @@ def reset_egress_route_preference() -> None:
 
 def require_egress_route_preference() -> EgressRoutePreference:
     return _installed.require()
+
+
+def egress_route_preference_is_installed() -> bool:
+    return _installed.installed()
 
 
 async def egress_prefer_proxy_get(normalized_origin: str) -> bool:

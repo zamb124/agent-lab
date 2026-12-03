@@ -196,10 +196,10 @@ pub struct LocalEditArgs {
     /// Путь к файлу относительно рабочей папки пользователя.
     pub path: String,
     /// Точный фрагмент, который нужно заменить; должен встречаться в файле ровно один раз (или replace_all=true).
-    pub old_string: String,
+    pub search_text: String,
     /// Фрагмент-замена.
-    pub new_string: String,
-    /// Заменить все вхождения old_string.
+    pub replacement_text: String,
+    /// Заменить все вхождения search_text.
     #[serde(default)]
     pub replace_all: bool,
 }

@@ -25,7 +25,7 @@
 
 ## GPU
 
-- `provider-litserve`: `litserve.nodeName: master`, `nvidia.com/gpu: 1`, образ `ghcr.io/zamb124/agent-lab-gpu:<tag>` (`--set litserve.image=...`), PVC `litserve-model-cache` 50Gi, ENV `PROVIDER_LITSERVE__INFRA__BACKEND=flagllm`, `PROVIDER_LITSERVE__INFRA__ACCELERATOR=cuda`, `MODEL_ID`, `EMBEDDING_MODEL_ID`, `HF_TOKEN`; внутри кластера — `http://provider-litserve:8014/v1`, снаружи — `https://<apex>/litserve/*`.
+- `provider-litserve`: `litserve.nodeName: master`, `nvidia.com/gpu: 1`, образ `linnex.cr.cloud.ru/agent-lab-gpu:<tag>` (`--set litserve.image=...`), PVC `litserve-model-cache` 50Gi, ENV `PROVIDER_LITSERVE__INFRA__BACKEND=flagllm`, `PROVIDER_LITSERVE__INFRA__ACCELERATOR=cuda`, `MODEL_ID`, `EMBEDDING_MODEL_ID`, `HF_TOKEN`; внутри кластера — `http://provider-litserve:8014/v1`, снаружи — `https://<apex>/litserve/*`.
 - Причина отдельного образа: `torchaudio` (через `silero_vad`) не имеет cp314t wheels; базовый образ — `.github/workflows/build-base-gpu.yml`.
 - Smoke: `kubectl exec -n platform deployment/provider-litserve -- nvidia-smi`, `curl -fsS https://linnex.io/litserve/health`.
 

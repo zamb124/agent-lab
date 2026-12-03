@@ -162,7 +162,7 @@ async def test_python_code_node_crm_create_and_get_entity(
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": code,
             },

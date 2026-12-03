@@ -8,6 +8,7 @@ from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.a2a_messages import build_tool_result_message, build_user_message
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
+from apps.flows.src.streaming.memory import InMemoryEmitter
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt
 from core.a2a.client_tools import (
@@ -66,7 +67,9 @@ def _result_contents(state: ExecutionState) -> dict[str, str]:
 
 
 async def _resume(state: ExecutionState, body: ClientToolsInterrupt, user_content: str = "") -> None:
-    await _bare_runner()._handle_client_tools_resume(
+    runner = _bare_runner()
+    runner._session_emitter = InMemoryEmitter(state)
+    await runner._handle_client_tools_resume(
         state, body, user_content, emitter=None, context_id="ctx-1", task_id="task-1"
     )
 

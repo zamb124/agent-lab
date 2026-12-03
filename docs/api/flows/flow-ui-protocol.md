@@ -111,7 +111,7 @@ A2A JSON-RPC (`SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `Su
 - ввод — `text_input`, `number_input`, `select`, `checkbox`, `switch`, `slider`, `date_input`, `datetime_input`, `file_upload`, `voice_input`; у каждого `field` — путь state, `required`, `error_message`, опциональное `action`;
 - действия — `button` (`action`), `link` (`page_id` или `url`);
 - данные — `data_table`, `chart`, `json_view`, `file_card`, `file_list`;
-- платформенные — `conversation`, `slot`, `agent_identity`, `avatar`, `run_trace`, `tool_activity`, `browser_preview`, `skill_activity`, `action_preview`, `action_result`, `reflection`, `activity`, `suggested_prompts`;
+- платформенные — `conversation`, `slot`, `agent_identity`, `avatar`, `run_trace`, `tool_activity`, `browser_preview`, `skill_activity`, `action_preview`, `action_result`, `reflection`, `activity`, `suggested_prompts`, `agent_plan`;
 - свой код — `html`.
 
 У любого блока есть `block_id` и `visible_when: {path, equals}` — блок показывается, когда значение по `path` равно `equals`; без `equals` — когда значение непустое (не `null`, `""`, `false`, `0` и не пустой массив).

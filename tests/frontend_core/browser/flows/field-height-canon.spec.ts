@@ -40,7 +40,7 @@ describe('flows filters field height canon', () => {
                 "
             >
                 <platform-searchable-combobox
-                    compact
+                    density="compact"
                     .label=${'user_id'}
                     .placeholder=${'user_id'}
                 ></platform-searchable-combobox>

@@ -581,6 +581,7 @@ class ShopService:
                 (c.product_id for c in candidates if c.name.lower() == item.name.lower()),
                 None,
             )
+            base_description = ""
             if product_id is None:
                 product = await self._catalog.create_product(
                     company_id=company_id,
@@ -589,6 +590,12 @@ class ShopService:
                     uom_id=uom.uom_id,
                 )
                 product_id = product.product_id
+                base_description = product.description
+            else:
+                existing = await self._catalog.get_product(
+                    company_id=company_id, product_id=product_id
+                )
+                base_description = existing.description
             if await ShopProduct.by_shop_and_product(shop_id, product_id) is not None:
                 continue
             _ = await ShopProduct.create(
@@ -604,6 +611,13 @@ class ShopService:
                     updated_at=now,
                 )
             )
+            if item.description and item.description != base_description:
+                await self.write_shop_overlay(
+                    company_id,
+                    shop_id,
+                    product_id,
+                    description=item.description,
+                )
             created.append(product_id)
         return created
 

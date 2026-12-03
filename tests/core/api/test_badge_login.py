@@ -27,6 +27,27 @@ _BADGE_PATH = "/frontend/api/auth/login/badge"
 _ME_PATH = "/frontend/api/auth/me"
 
 
+async def _ensure_company_member(user_id: str, company_id: str, roles: list[str]) -> None:
+    stored = await User.get(user_id)
+    if stored is None:
+        stored = User(
+            user_id=user_id,
+            name=user_id,
+            companies={company_id: roles},
+            active_company_id=company_id,
+        )
+    elif not stored.companies.get(company_id):
+        stored.companies[company_id] = roles
+    else:
+        return
+    _ = await User.set(stored)
+
+
+@pytest.fixture(autouse=True)
+async def _system_member() -> None:
+    await _ensure_company_member(_MEMBER, _COMPANY, ["member"])
+
+
 class TestUserBadgeModel:
     """Привязка: единственная точка записи credential'а."""
 

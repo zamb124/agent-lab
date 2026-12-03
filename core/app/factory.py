@@ -187,8 +187,9 @@ async def stop_platform_process(*, platform: bool) -> None:
 def _di_provides_redis_client(di_class: type[ServiceDi]) -> bool:
     """Process-stores ставятся только там, где рецепт RedisClient уже есть в графе."""
     for klass in di_class.mro():
-        recipes = getattr(klass, "di_recipes", ())
-        if redis_client_recipe in recipes:
+        if not issubclass(klass, ServiceDi):
+            continue
+        if redis_client_recipe in klass.di_recipes:
             return True
     return False
 

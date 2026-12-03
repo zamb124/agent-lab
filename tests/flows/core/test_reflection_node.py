@@ -82,7 +82,7 @@ async def test_reflection_blocks_and_records_typed_result(
     assert isinstance(card, FlowUIReflection)
     assert card.block_id == "reflection-critic-blocked"
     assert card.text.startswith("**Blocked** — blocked")
-    assert "issue:critical:safety" in card.text
+    assert "issue:critical:safety" in card.detail
 
 
 @pytest.mark.asyncio

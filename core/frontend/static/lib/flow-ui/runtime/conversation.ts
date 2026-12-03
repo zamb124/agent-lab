@@ -51,6 +51,12 @@ export interface FlowUiActivityItem {
     detail: string;
 }
 
+export interface ConversationLogEntry {
+    id: string;
+    role: 'user' | 'assistant';
+    text: string;
+}
+
 export interface ConversationTurnUser {
     text: string;
     files: Record<string, unknown>[];
@@ -69,6 +75,7 @@ export interface ConversationTurn {
     state: string;
     settled: boolean;
     user: ConversationTurnUser | null;
+    entries: ConversationLogEntry[];
     activity: FlowUiActivityItem[];
     cards: Record<string, unknown>[];
     reasoning: string;
@@ -131,6 +138,45 @@ export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null
         };
     }
     return null;
+}
+
+/** Реплики хода из history Task: текст пользователя, вопрос ask_user и ответ, которым закрыт tool call. */
+export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
+    const history = Array.isArray(task.history) ? task.history : [];
+    const askUserCallIds = new Set<string>();
+    const entries: ConversationLogEntry[] = [];
+    for (const raw of history) {
+        if (!isPlainRecord(raw)) continue;
+        if (typeof raw.taskId === 'string' && raw.taskId !== '' && raw.taskId !== task.id) continue;
+        const text = textFromParts(raw.parts);
+        const metadata = isPlainRecord(raw.metadata) ? raw.metadata : {};
+        const toolCalls = Array.isArray(metadata.tool_calls) ? metadata.tool_calls : [];
+        const toolCallId = typeof metadata.tool_call_id === 'string' ? metadata.tool_call_id : '';
+        const messageId = typeof raw.messageId === 'string' && raw.messageId !== ''
+            ? raw.messageId
+            : `log-${entries.length}`;
+        if (raw.role === 'ROLE_USER') {
+            if (text !== '') entries.push({ id: messageId, role: 'user', text });
+            continue;
+        }
+        if (raw.role !== 'ROLE_AGENT') continue;
+        for (const call of toolCalls) {
+            if (!isPlainRecord(call) || call.name !== 'ask_user') continue;
+            const callId = typeof call.id === 'string' ? call.id : '';
+            if (callId !== '') askUserCallIds.add(callId);
+            const args = isPlainRecord(call.arguments) ? call.arguments : {};
+            const question = typeof args.question === 'string' ? args.question : '';
+            if (question !== '') entries.push({ id: callId !== '' ? callId : messageId, role: 'assistant', text: question });
+        }
+        if (toolCallId !== '' && askUserCallIds.has(toolCallId)) {
+            if (text !== '') entries.push({ id: messageId, role: 'user', text });
+            continue;
+        }
+        if (toolCallId === '' && toolCalls.length === 0 && text !== '') {
+            entries.push({ id: messageId, role: 'assistant', text });
+        }
+    }
+    return entries;
 }
 
 
@@ -292,6 +338,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         state,
         settled,
         user: userMessageOfTask(task),
+        entries: conversationLog(task),
         activity: taskActivity(task, settings, locale),
         cards: taskCards(task),
         reasoning: settings.show_reasoning === true ? taskText(task, REASONING_ARTIFACT_NAME) : '',

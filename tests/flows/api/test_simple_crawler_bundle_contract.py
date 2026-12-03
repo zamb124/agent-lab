@@ -17,7 +17,7 @@ def test_simple_crawler_bundle_function_first_contract() -> None:
         if not isinstance(raw_node, dict):
             continue
         node = require_json_object(raw_node, f"simple_crawler.nodes.{node_id}")
-        if node.get("type") == "llm_node":
+        if node.get("node_type") == "llm_node":
             llm_nodes.append(node_id)
     assert sorted(llm_nodes) == ["crawler_answer", "plan_queries"]
 
@@ -34,7 +34,7 @@ def test_simple_crawler_bundle_function_first_contract() -> None:
     assert "merge_search_results_30" not in nodes
 
     crawler = require_json_object(nodes.get("crawler_answer"), "simple_crawler.nodes.crawler_answer")
-    assert crawler.get("type") == "llm_node"
+    assert crawler.get("node_type") == "llm_node"
     tools = crawler.get("tools")
     assert isinstance(tools, list) and any(
         isinstance(t, dict)

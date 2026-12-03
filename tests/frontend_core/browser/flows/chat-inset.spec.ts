@@ -91,6 +91,9 @@ describe('flow chat inset', function () {
         setDefaultI18nNamespace('flows');
         platformWs.request = () => Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
         bootstrapTestBus({ factories: [flowsResource] });
+        getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
+            user: { user_id: 'u-chat', name: 'Chat', company_id: 'cmp-chat' },
+        });
         seedFlows();
         seedRouter();
         await loadTokens();

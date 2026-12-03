@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.no_test_doubles]
 def test_flow_tool_reference_materializes_complete_default_contract() -> None:
     ref = FlowToolReference(tool_id="coach", flow_id="coach")
 
-    assert ref.type == NodeType.FLOW
+    assert ref.node_type == NodeType.FLOW
     assert ref.branch_id == "default"
     assert ref.call_type == NodeToolCallType.CALL
     assert ref.name == "coach"

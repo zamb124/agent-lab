@@ -296,8 +296,17 @@ function transformSourceToScriptBody(request, entrypointName, allowedPackages, t
         module: tsCompiler.ModuleKind.ESNext,
         isolatedModules: false,
       },
-      reportDiagnostics: false,
+      reportDiagnostics: true,
     });
+    const diagnostics = transpiled.diagnostics ?? [];
+    if (diagnostics.length > 0) {
+      const message = diagnostics
+        .map((diagnostic) => tsCompiler.flattenDiagnosticMessageText(diagnostic.messageText, '\\n'))
+        .join('\\n');
+      const err = new Error(message);
+      err.name = 'SyntaxError';
+      throw err;
+    }
     source = transpiled.outputText;
   }
   source = rewriteAllowedImports(source, allowedPackages);

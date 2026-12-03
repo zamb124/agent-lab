@@ -19,11 +19,17 @@ from apps.frontend.seo.sitemap import (
     build_marketing_sitemap_xml,
     build_sitemap_index_xml,
 )
+from core.config.models import PlatformBrandConfig
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
 
-SEO_BASE = resolve_seo_base_url()
-BRAND = resolve_brand_or_primary(None)
+
+def _seo_base() -> str:
+    return resolve_seo_base_url()
+
+
+def _brand() -> PlatformBrandConfig:
+    return resolve_brand_or_primary(None)
 
 
 def test_public_pages_registry_is_sane() -> None:
@@ -51,17 +57,17 @@ def test_localized_marketing_path() -> None:
 
 
 def test_sitemap_index_lists_children() -> None:
-    xml = build_sitemap_index_xml(SEO_BASE, [("/a.xml", "2026-01-01"), ("/b.xml", None)])
+    xml = build_sitemap_index_xml(_seo_base(), [("/a.xml", "2026-01-01"), ("/b.xml", None)])
     assert xml.startswith('<?xml version="1.0"')
     assert "<sitemapindex" in xml
-    assert f"{SEO_BASE}/a.xml" in xml and f"{SEO_BASE}/b.xml" in xml
+    assert f"{_seo_base()}/a.xml" in xml and f"{_seo_base()}/b.xml" in xml
     assert xml.count("<lastmod>") == 1
 
 
 def test_marketing_sitemap_has_hreflang_and_images() -> None:
-    xml = build_marketing_sitemap_xml(SEO_BASE, lastmod="2026-01-01")
-    assert f"{SEO_BASE}/products/agents" in xml
-    assert f"{SEO_BASE}/en/products/agents" in xml
+    xml = build_marketing_sitemap_xml(_seo_base(), lastmod="2026-01-01")
+    assert f"{_seo_base()}/products/agents" in xml
+    assert f"{_seo_base()}/en/products/agents" in xml
     assert 'hreflang="x-default"' in xml
     assert "image:image" in xml
     for page in PUBLIC_PAGES:
@@ -70,24 +76,24 @@ def test_marketing_sitemap_has_hreflang_and_images() -> None:
 
 def test_blog_sitemap_entries() -> None:
     xml = build_blog_sitemap_xml(
-        SEO_BASE,
+        _seo_base(),
         [
             ("blog/post-a", "en/blog/post-a", "2026-01-10"),
             ("blog/post-b", None, "2026-01-11"),
         ],
     )
-    assert f"{SEO_BASE}/blog/post-a" in xml
-    assert f"{SEO_BASE}/en/blog/post-a" in xml
+    assert f"{_seo_base()}/blog/post-a" in xml
+    assert f"{_seo_base()}/en/blog/post-a" in xml
     # hreflang-пары RU↔EN и x-default у поста с английской версией.
     assert 'hreflang="x-default"' in xml
-    assert f'hreflang="en" href="{SEO_BASE}/en/blog/post-a"' in xml
+    assert f'hreflang="en" href="{_seo_base()}/en/blog/post-a"' in xml
     # Пост без EN — единственный URL, без alternate-ссылок на несуществующую локаль.
-    assert f"{SEO_BASE}/en/blog/post-b" not in xml
-    assert xml.count(f'href="{SEO_BASE}/blog/post-b"') == 1
+    assert f"{_seo_base()}/en/blog/post-b" not in xml
+    assert xml.count(f'href="{_seo_base()}/blog/post-b"') == 1
 
 
 def test_robots_txt_structure() -> None:
-    body = build_robots_txt(SEO_BASE)
+    body = build_robots_txt(_seo_base())
     assert "User-agent: *" in body
     assert "Allow: /" in body
     assert "Disallow: /api/" in body
@@ -95,11 +101,11 @@ def test_robots_txt_structure() -> None:
     assert "Disallow: /en/login" in body
     assert "Disallow: /en/dashboard" in body
     assert "GPTBot" in body and "ClaudeBot" in body and "PerplexityBot" in body
-    assert body.rstrip().endswith(f"Sitemap: {SEO_BASE}/sitemap.xml")
+    assert body.rstrip().endswith(f"Sitemap: {_seo_base()}/sitemap.xml")
 
 
 def test_llms_txt_points_to_docs() -> None:
-    body = build_llms_txt(SEO_BASE, BRAND)
+    body = build_llms_txt(_seo_base(), _brand())
     assert "documentation/llms.txt" in body
     assert "documentation/llms-full.txt" in body
     assert "## Docs" in body and "## Pages" in body
@@ -126,11 +132,11 @@ def test_postprocess_snapshot_rewrites_head() -> None:
         _SNAPSHOT_HTML,
         page=page,
         locale="ru",
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/products/documents">' in html
-    assert f'content="{SEO_BASE}/products/documents"' in html
+    assert f'<link rel="canonical" href="{_seo_base()}/products/documents">' in html
+    assert f'content="{_seo_base()}/products/documents"' in html
     assert 'hreflang="en"' in html and 'hreflang="x-default"' in html
     assert 'id="seo-ld-json"' in html
     assert html.count("application/ld+json") == 1
@@ -148,10 +154,10 @@ def test_postprocess_snapshot_en_rewrites_links() -> None:
         _SNAPSHOT_HTML.replace('href="/products/documents"', 'href="/products/documents"'),
         page=page,
         locale="en",
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
     )
-    assert f'{SEO_BASE}/en"' in html or f"{SEO_BASE}/en<" in html or "en_US" in html
+    assert f'{_seo_base()}/en"' in html or f"{_seo_base()}/en<" in html or "en_US" in html
     assert '<html lang="en"' in html
     assert 'hreflang="en"' in html
 
@@ -176,13 +182,13 @@ def test_postprocess_en_href_rewrite_covers_subpaths_and_queries() -> None:
         _SNAPSHOT_LINKS_HTML,
         page=page,
         locale="en",
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
     )
     assert 'href="/en/products/documents"' in html
     assert 'href="/en/blog/post-a"' in html
     assert 'href="/en/search?q=x"' in html
-    assert f"{SEO_BASE}/en/about" in html
+    assert f"{_seo_base()}/en/about" in html
 
 
 def _graph_types(graph: JsonObject) -> set[str]:
@@ -194,13 +200,13 @@ def _graph_types(graph: JsonObject) -> set[str]:
 def test_ld_graph_shapes() -> None:
     landing = public_page_for_path("")
     assert landing is not None
-    graph = build_ld_graph(landing, brand=BRAND, seo_base_url=SEO_BASE, locale="ru")
+    graph = build_ld_graph(landing, brand=_brand(), seo_base_url=_seo_base(), locale="ru")
     assert graph is not None
     types = _graph_types(graph)
     assert "WebSite" in types and "Organization" in types and "FAQPage" in types
     product = public_page_for_path("products/agents")
     assert product is not None
-    script = render_ld_script(product, brand=BRAND, seo_base_url=SEO_BASE, locale="en")
+    script = render_ld_script(product, brand=_brand(), seo_base_url=_seo_base(), locale="en")
     assert 'id="seo-ld-json"' in script
     match = re.search(r">(.*)</script>", script)
     assert match is not None
@@ -210,7 +216,7 @@ def test_ld_graph_shapes() -> None:
 
 
 def test_build_blog_sitemap_empty_ok() -> None:
-    assert "<urlset" in build_blog_sitemap_xml(SEO_BASE, [])
+    assert "<urlset" in build_blog_sitemap_xml(_seo_base(), [])
 
 
 _INDEX_TEMPLATE = """<!DOCTYPE html>
@@ -227,31 +233,31 @@ def test_render_index_html_canonical_per_path() -> None:
     """Регрессия: каждая публичная страница канонизируется на свой путь, не на корень."""
     html = render_index_html(
         _INDEX_TEMPLATE,
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
         locale="ru",
         indexable=True,
         path="products/documents",
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/products/documents"' in html
-    assert f'hreflang="en" href="{SEO_BASE}/en/products/documents"' in html
-    assert f'hreflang="x-default" href="{SEO_BASE}/products/documents"' in html
+    assert f'<link rel="canonical" href="{_seo_base()}/products/documents"' in html
+    assert f'hreflang="en" href="{_seo_base()}/en/products/documents"' in html
+    assert f'hreflang="x-default" href="{_seo_base()}/products/documents"' in html
 
 
 def test_render_index_html_en_and_noindex() -> None:
     en = render_index_html(
         _INDEX_TEMPLATE,
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
         locale="en",
         indexable=True,
         path="products/documents",
     )
-    assert f'<link rel="canonical" href="{SEO_BASE}/en/products/documents"' in en
+    assert f'<link rel="canonical" href="{_seo_base()}/en/products/documents"' in en
     private = render_index_html(
         _INDEX_TEMPLATE,
-        brand=BRAND,
-        seo_base_url=SEO_BASE,
+        brand=_brand(),
+        seo_base_url=_seo_base(),
         locale="ru",
         indexable=False,
         path="",

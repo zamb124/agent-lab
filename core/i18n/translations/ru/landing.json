@@ -12,7 +12,7 @@
     "builder": "Конструктор",
     "product_agents_title": "AI Studio",
     "product_agents_desc": "Конструктор AI-агентов",
-    "product_linnex_agent_title": "Linnex Agent",
+    "product_linnex_agent_title": "{platformName} Agent",
     "product_linnex_agent_desc": "Агент программирования в вашей IDE",
     "product_crm_title": "NetWorkle",
     "product_crm_desc": "Умная записная книжка",
@@ -74,7 +74,7 @@
     "remove_file": "Удалить файл",
     "file_upload_error": "Не удалось прикрепить файл: {message}",
     "file_query_required": "Введите вопрос к прикрепленному файлу",
-    "download_agent": "Скачать Linnex Agent"
+    "download_agent": "Скачать {platformName} Agent"
   },
   "search_page": {
     "title": "{platformName} Search",
@@ -219,16 +219,16 @@
     "feature7_li1": "Канбан-доски и очереди для команд",
     "feature7_li2": "Задачи от CRM и AI-агентов в одном списке",
     "feature7_li3": "Статусы, исполнители и сроки из коробки",
-    "feature8_title": "Linnex Agent — агент в вашем IDE",
+    "feature8_title": "{platformName} Agent — агент в вашем IDE",
     "feature8_description": "Платформенный агент живёт прямо в редакторе: пишет и исполняет код на вашей машине, а рутину забирает себе — задачи, документы, CRM и поиск платформы под рукой.",
     "feature8_li1": "Локальное исполнение: файлы, shell, тесты — на вашей машине",
     "feature8_li2": "Платформенные инструменты: задачи, wiki, CRM — без переключения контекста",
     "feature8_li3": "Установка одной строкой и вход через браузер",
-    "ability_alt_linnex_agent": "Linnex Agent в Zed: агент исполняет код локально и показывает ход работы"
+    "ability_alt_linnex_agent": "{platformName} Agent в Zed: агент исполняет код локально и показывает ход работы"
   },
   "advantages": {
     "title": "Что получает команда",
-    "badge_linnex_agent": "Linnex Agent — агент программирования в IDE",
+    "badge_linnex_agent": "{platformName} Agent — агент программирования в IDE",
     "badge_agents": "AI Studio — конструктор агентов без кода",
     "badge_crm": "NetWorkle — граф связей вашего бизнеса",
     "badge_sync": "Sync — чат и видеозвонки для команды",

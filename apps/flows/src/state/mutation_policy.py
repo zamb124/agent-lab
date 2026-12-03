@@ -48,6 +48,7 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "user_groups",
         "llm_selection",
         "device_name",
+        "loaded_agent_skill_ids",
     }
 )
 
@@ -76,6 +77,7 @@ FIELDS_COPY_FROM_RUNTIME_NODE_STATE: frozenset[str] = USER_CODE_OVERRIDABLE_FROZ
     "ui_slots",
     # handback_to_parent в llm_node: channel смотрит terminal_task_state после flow.run
     "terminal_task_state",
+    "loaded_agent_skill_ids",
 }
 
 # Снимок после user/eval-кода: не сравниваем поля, которые inline-код и тулзы
@@ -92,6 +94,7 @@ USER_TOOL_PARALLEL_STATE_MERGE_FIELDS: frozenset[str] = frozenset(
         "validation",
         "variables",
         "files",
+        "loaded_agent_skill_ids",
     }
 )
 

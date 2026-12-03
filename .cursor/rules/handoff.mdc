@@ -27,7 +27,7 @@ alwaysApply: false
 2. Ответ при активном handoff идёт в child session с новым `task_id`.
 3. `_handle_handoff`: depth++ (`assert_handoff_depth_allowed`, `handoff_max_depth`), `InterruptManager.apply_handoff_interrupt`, `ChildWorkflowLink`, событие `handoff_initiated`, `kickoff_child_flow`.
 4. `complete_handback`: tool result в сообщения parent, merge `handback_return_variables` (валидация JSON Schema по `output_schema` entry-ноды child — `_validate_handback_variables`), событие `handback_completed`, resume parent.
-5. Переменные передаются только явно в аргументах tools; неявного merge state parent ↔ child нет; общий контекст — opt-in ресурс `ResourceType.HANDOFF_CONTEXT` (`handoff_context_resource_key`).
+5. Переменные передаются только явно в аргументах tools; неявного merge state parent ↔ child нет; общий контекст — opt-in ресурс `ResourceType.HANDOFF_CONTEXT` (`handoff_context_resource_key`). `loaded_agent_skill_ids` child не наследует и handback не возвращает.
 6. Отмена parent рекурсивно отменяет handoff-детей (`_cancel_handoff_children`); повторные циклы handoff → handback в одной сессии допустимы.
 7. SSE: `input-required` с `metadata.platform_handoff_continue=true` не закрывает поток → `a2a.mdc`; UI держит ленту в `contextId` parent.
 8. Трассировка — один `handoff_trace_id` на цепочку, spans `flows.handoff.*` → `tracing.mdc`; `GET /flows/api/v1/traces/handoff-chain/{parent_session_id}`.

@@ -180,7 +180,7 @@ class TestBranchValidationAndPersistence:
         assert branch.entry == "branch_main"
         assert "branch_main" in branch.nodes
         assert "branch_helper" in branch.nodes
-        assert branch.nodes["branch_main"]["type"] == "code"
+        assert branch.nodes["branch_main"]["node_type"] == "code"
         assert "state['path'] = 'branch'" in branch.nodes["branch_main"]["code"]
         effective = di.flow_factory.apply_branch(agent, branch_id)
         assert effective["entry"] == "branch_main"

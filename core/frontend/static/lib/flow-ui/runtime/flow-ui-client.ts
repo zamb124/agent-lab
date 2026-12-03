@@ -353,8 +353,8 @@ export class FlowUIClient {
                 },
             );
         } catch (error) {
+            this.store.setPending(null);
             if (!flowUIIsAbortError(error)) {
-                this.store.setPending(null);
                 this.store.setError(error);
                 this._emit('error', error);
                 throw error;
@@ -364,7 +364,6 @@ export class FlowUIClient {
                 this._streamAbort = null;
                 this.store.setStreaming(false);
             }
-            if (this.store.pending !== null) this.store.setPending(null);
         }
         let task = this.store.task(this.store.activeTaskId);
         if (task && this._clientTools !== null && this._clientToolsInterruptOf(task) !== null) {

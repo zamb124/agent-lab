@@ -1117,7 +1117,7 @@ async def assert_language_sdk_covers_manifest(
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": language,
                 "code": sdk_presence_code(language, pairs),
             },
@@ -1159,6 +1159,7 @@ async def assert_language_runs_static_platform_capabilities(
     db_static = {name for name in static_names if name.startswith("db.")}
     sandbox_static = {name for name in static_names if name.startswith("sandbox.")}
     images_static = {name for name in static_names if name.startswith("images.")}
+    llm_static = {name for name in static_names if name.startswith("llm.")}
     assert core_static <= static_names
     assert static_names == (
         core_static
@@ -1173,6 +1174,7 @@ async def assert_language_runs_static_platform_capabilities(
         | db_static
         | sandbox_static
         | images_static
+        | llm_static
     )
     assert files_static  # files.* SDK namespace registered for eval/code_node
     assert wiki_static  # wiki.* SDK namespace registered for eval/code_node
@@ -1184,13 +1186,14 @@ async def assert_language_runs_static_platform_capabilities(
     assert tables_static  # tables.* SDK namespace registered for eval/code_node
     assert db_static  # db.* SDK namespace registered for eval/code_node
     assert images_static  # images.* SDK namespace registered for eval/code_node
+    assert llm_static  # llm.* SDK namespace registered for eval/code_node
 
     response = await flows_client_http.post(
         "/flows/api/v1/code/execute",
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": language,
                 "code": static_capability_code(language),
             },
@@ -1346,7 +1349,7 @@ async def assert_language_calls_tools_written_in_every_language(
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": language,
                 "code": cross_language_tool_code(language, cross_language_tool_ids),
             },

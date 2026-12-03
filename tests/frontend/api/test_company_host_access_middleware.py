@@ -29,7 +29,7 @@ async def test_company_host_mismatch_403_json(
     try:
         frontend_client.cookies.set("auth_token", auth_token)
         response = await frontend_client.get(
-            "/frontend/api/auth/me",
+            "/frontend/api/settings/company",
             headers={
                 "Host": f"{other_slug}.localhost:8002",
                 "Accept": "application/json",
@@ -60,7 +60,7 @@ async def test_company_host_mismatch_403_html(
     try:
         frontend_client.cookies.set("auth_token", auth_token)
         response = await frontend_client.get(
-            "/frontend/api/auth/me",
+            "/frontend/api/settings/company",
             headers={
                 "Host": f"{other_slug}.localhost:8002",
                 "Accept": "text/html,application/json;q=0.8",

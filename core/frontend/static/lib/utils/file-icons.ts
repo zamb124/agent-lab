@@ -135,7 +135,7 @@ export const UI_ICON_MAP = Object.freeze({
     play: 'play', stop: 'stop', 'hourglass-top': 'hourglass-top',
     sun: 'sun', moon: 'moon', 'theme-auto': 'theme-auto',
     logout: 'logout', login: 'login', user: 'user', users: 'users', settings: 'settings',
-    refresh: 'refresh', tool: 'tool', wrench: 'tool', workflow: 'workflow', 'tree-square-dot': 'workflow',
+    refresh: 'refresh', 'rotate-left': 'rotate-ccw', tool: 'tool', wrench: 'tool', workflow: 'workflow', 'tree-square-dot': 'workflow',
     breakpoint: 'breakpoint', target: 'target', 'target-lock': 'target', globe: 'globe',
     help: 'help', share: 'share', route: 'share', save: 'save', eye: 'eye', box: 'box',
     chart: 'chart', 'chart-multifunction': 'chart', cloud: 'cloud', fullscreen: 'fullscreen',

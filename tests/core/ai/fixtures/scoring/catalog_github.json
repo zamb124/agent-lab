@@ -25,7 +25,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-4o-mini",
       "name": "OpenAI GPT-4o mini",
       "publisher": "OpenAI",

@@ -85,17 +85,30 @@ class ScenarioScreenshotLayoutTest(unittest.TestCase):
                 _ = (slug_dir / name).write_bytes(b"png")
             markdown = (
                 "# Как отправить сообщение\n\n"
+                "**Для чего:** отправить сообщение в канал.\n\n"
+                "**Какие проблемы решает:** видно, что текст попал в ленту.\n\n"
+                "**Результат:** сообщение видно в канале.\n\n"
                 "## Шаг 1. Откройте канал\n\n"
                 f"![Канал]({names[0]})\n\n"
-                "## Шаг 2. Проверьте сообщение\n\n"
-                f"![Сообщение]({names[1]})\n"
+                "## Шаг 2. Найдите поле\n\n"
+                "Поле ввода внизу чата.\n\n"
+                "## Шаг 3. Введите текст\n\n"
+                "Наберите сообщение.\n\n"
+                "## Шаг 4. Проверьте сообщение\n\n"
+                f"![Сообщение]({names[1]})\n\n"
+                "**Демонстрация результата.** Сообщение в ленте.\n\n"
+                "**Итог.** Сообщение отправлено.\n"
             )
             _ = (slug_dir / "README.md").write_text(markdown, encoding="utf-8")
             _ = (slug_dir / "README.en.md").write_text(
                 "# How to send a message\n\n"
                 "## Step 1. Open the channel\n\n"
                 f"![Channel]({names[0]})\n\n"
-                "## Step 2. Verify the message\n\n"
+                "## Step 2. Find the field\n\n"
+                "The composer is at the bottom.\n\n"
+                "## Step 3. Enter the text\n\n"
+                "Type the message.\n\n"
+                "## Step 4. Verify the message\n\n"
                 f"![Message]({names[1]})\n",
                 encoding="utf-8",
             )

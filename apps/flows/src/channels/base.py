@@ -1029,8 +1029,12 @@ class BaseChannel(ABC):
                 breakpoint_hit=state.breakpoint_hit,
                 terminal_task_state=state.terminal_task_state,
             )
-            # При breakpoint resume НЕ перезаписываем content - используем оригинальный
-            if not state.breakpoint_hit:
+            # Breakpoint и продолжение remote-park читают content хода, который
+            # уже лёг в input припаркованной activity. Пустой content continuation
+            # иначе меняет хеш и ломает idempotency.
+            if not state.breakpoint_hit and not (
+                params.is_resume and state.remote_wait is not None
+            ):
                 state.content = params.content
             state.task_id = effective_task_id
             state.context_id = params.context_id
@@ -1049,19 +1053,6 @@ class BaseChannel(ABC):
         state.device_name = device_name
 
         pinned_version = saved_state.flow_config_version if saved_state else None
-        runtime_flow = await self._flow_factory.get_flow(
-            self.flow_id,
-            params.branch_id,
-            config_version=pinned_version,
-            tool_registry=self._tool_registry,
-        )
-        if runtime_flow is None:
-            raise ValueError(f"Flow not found: {self.flow_id}")
-        # Значения input-блоков становятся полями state до durable commit хода:
-        # ledger хранит ввод пользователя целиком, а не только текст.
-        ui_action_files: list[FileRef] = []
-        if params.ui_action is not None:
-            ui_action_files = apply_flow_ui_action(state, params.ui_action, runtime_flow.interface)
 
         active_company = ctx.active_company
         if active_company is None:
@@ -1086,6 +1077,20 @@ class BaseChannel(ABC):
         )
 
         try:
+            runtime_flow = await self._flow_factory.get_flow(
+                self.flow_id,
+                params.branch_id,
+                config_version=pinned_version,
+                tool_registry=self._tool_registry,
+            )
+            if runtime_flow is None:
+                raise ValueError(f"Flow not found: {self.flow_id}")
+            # Значения input-блоков становятся полями state до durable commit хода:
+            # ledger хранит ввод пользователя целиком, а не только текст.
+            ui_action_files: list[FileRef] = []
+            if params.ui_action is not None:
+                ui_action_files = apply_flow_ui_action(state, params.ui_action, runtime_flow.interface)
+
             await self._save_state(
                 params.session_id,
                 state,

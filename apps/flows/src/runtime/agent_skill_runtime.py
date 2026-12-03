@@ -78,6 +78,21 @@ def agent_skill_runtime_host_scope(
         _AGENT_SKILL_RUNTIME_HOST.reset(token)
 
 
+def union_loaded_agent_skill_ids(
+    left: dict[str, list[str]],
+    right: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    """Склеивает списки load по node_id, сохраняя порядок и не повторяя id."""
+    merged = {node_id: list(skill_ids) for node_id, skill_ids in left.items()}
+    for node_id, skill_ids in right.items():
+        current = list(merged.get(node_id, []))
+        for skill_id in skill_ids:
+            if skill_id not in current:
+                current.append(skill_id)
+        merged[node_id] = current
+    return merged
+
+
 def merge_tools_by_name(existing: list[BaseTool], incoming_tools: list[BaseTool]) -> list[BaseTool]:
     """Append tools whose names are not already present."""
     known = {tool.name for tool in existing}
@@ -95,5 +110,6 @@ __all__ = [
     "agent_skill_runtime_host_scope",
     "get_agent_skill_runtime_host",
     "merge_tools_by_name",
+    "union_loaded_agent_skill_ids",
     "require_agent_skill_runtime_host",
 ]

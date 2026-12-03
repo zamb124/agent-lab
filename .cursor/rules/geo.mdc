@@ -29,7 +29,7 @@ alwaysApply: false
 
 ### Режимы маршрута
 
-`RouteMode = car | foot | bike | scooter` (`apps/geo/models/api.py`). Колонки стоимости — `MODE_COLUMNS` в `apps/geo/services/routing/builder.py`; snap к ближайшему **проходимому для режима** ребру (`-1` исключается). `car` — только моторный граф; `foot` — всё кроме motor-классов без `foot=yes`; `bike`/`scooter` — гибрид: и проезжая часть (кроме motor-классов без `bicycle=yes`), и path/footway/pedestrian/steps — dijkstra выбирает быстрейшее, пробок нет. `bicycle=dismount` — ребро проходимо со скоростью пешехода. Скорости и access-правила — `GeoSettings` (`*_speeds`, `foot_speed_overrides`, `light_*_fallback_kmh`) и `_mode_costs` в `OsmImportService`: теги `access`/`bicycle`/`foot`/`motor_vehicle`/`oneway:*`/`cycleway=opposite`/`junction=roundabout`/`motorroad`.
+`RouteMode = car | foot | bike | scooter` (`apps/geo/models/api.py`). Колонки стоимости — `car_cost`, `foot_cost`, `bike_cost`, `scooter_cost` и парные reverse-колонки на `GeoRoadEdge`; выборка режима — `passable_arrays` в `apps/geo/models/geo_road_edge.py`; snap к ближайшему **проходимому для режима** ребру (`-1` исключается). `car` — только моторный граф; `foot` — всё кроме motor-классов без `foot=yes`; `bike`/`scooter` — гибрид: и проезжая часть (кроме motor-классов без `bicycle=yes`), и path/footway/pedestrian/steps — dijkstra выбирает быстрейшее, пробок нет. `bicycle=dismount` — ребро проходимо со скоростью пешехода. Скорости и access-правила — `GeoSettings` (`*_speeds`, `foot_speed_overrides`, `light_*_fallback_kmh`) и `_mode_costs` в `OsmImportService`: теги `access`/`bicycle`/`foot`/`motor_vehicle`/`oneway:*`/`cycleway=opposite`/`junction=roundabout`/`motorroad`.
 
 ### Роутинг — in-memory граф
 

@@ -264,9 +264,9 @@ class TestProcessAgentTask:
             )
 
         set_context(mock_context)
-        # Flow отсутствует — durable session не создаётся до materialize UI / run.
         persisted = await di.workflow_runtime.get_state(session_id)
-        assert persisted is None
+        assert persisted is not None
+        assert persisted.terminal_task_state == "failed"
 
     @pytest.mark.asyncio
     async def test_process_flow_task_persists_failed_terminal_state(

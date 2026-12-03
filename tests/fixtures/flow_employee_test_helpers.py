@@ -27,7 +27,7 @@ async def provision_flow_employee_for_tests(
         entry="main",
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    return state",
             }
         },

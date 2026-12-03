@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import override
 
-from core.ai.adapters.catalog_base import BaseModelCatalogAdapter
+from core.ai.adapters.catalog_base import BaseModelCatalogAdapter, ConfiguredLLMProvider
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS
@@ -12,7 +12,7 @@ from core.logging import get_logger
 logger = get_logger(__name__)
 
 
-def google_image_model_seeds(provider: str, cfg: object) -> list[str]:
+def google_image_model_seeds(provider: str, cfg: ConfiguredLLMProvider) -> list[str]:
     """Сиды image-моделей Google: `/models` не отдаёт output_modalities."""
     if provider != "google":
         return []

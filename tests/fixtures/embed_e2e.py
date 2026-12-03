@@ -55,7 +55,7 @@ async def embed_test_auth(frontend_di, di, unique_id):
         entry="main",
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": (
                     "async def run(state):\n"
                     "    user_text = state.get('content', '')\n"

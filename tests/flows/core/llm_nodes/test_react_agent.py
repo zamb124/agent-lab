@@ -11,6 +11,7 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.streaming.memory import InMemoryEmitter
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.misc.math_tools import calculator
 from core.clients.llm import LLMToolCall
@@ -174,6 +175,7 @@ class TestToolExecution:
             flow_id=state.session_flow_id,
             branch_id=state.branch_id,
         )
+        runner._session_emitter = InMemoryEmitter(state)
 
         with pytest.raises(FlowInterrupt) as exc_info:
             await runner._execute_tools_parallel(

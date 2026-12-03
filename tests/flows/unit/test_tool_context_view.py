@@ -26,3 +26,18 @@ def test_tool_context_view_includes_user_extras() -> None:
     assert "flow_timeout_effective_seconds" not in view
     assert "flow_deadline_monotonic" not in view
     assert "node_history" not in view
+
+
+def test_tool_context_view_accepts_projected_flow_id() -> None:
+    state = ExecutionState.model_validate(
+        {
+            "task_id": "task-1",
+            "context_id": "ctx-1",
+            "user_id": "user-1",
+            "session_id": "flow:ctx-1",
+            "flow_id": "flow",
+        }
+    )
+    assert "flow_id" not in state.json_extra()
+    view = build_tool_context_view(state)
+    assert view["flow_id"] == "flow"

@@ -97,18 +97,18 @@ class LocalEditArgs(BaseModel):
         min_length=1,
         description="Путь к файлу относительно рабочей папки пользователя.",
     )
-    old_string: str = Field(
+    search_text: str = Field(
         ...,
         min_length=1,
         description="Точный фрагмент, который нужно заменить; должен встречаться в файле ровно один раз (или replace_all=true).",
     )
-    new_string: str = Field(
+    replacement_text: str = Field(
         ...,
         description="Фрагмент-замена.",
     )
     replace_all: bool = Field(
         default=False,
-        description="Заменить все вхождения old_string.",
+        description="Заменить все вхождения search_text.",
     )
 
 
@@ -323,7 +323,7 @@ async def local_write(
 @tool(
     name="local_edit",
     description=(
-        "Точечно правит файл на компьютере пользователя: заменяет точный фрагмент old_string на new_string. "
+        "Точечно правит файл на компьютере пользователя: заменяет точный фрагмент search_text на replacement_text. "
         "Пользователь подтверждает правку по diff-превью в своём клиенте."
     ),
     tags=[WORKSPACE_TAG],
@@ -332,8 +332,8 @@ async def local_write(
 )
 async def local_edit(
     path: str,
-    old_string: str,
-    new_string: str,
+    search_text: str,
+    replacement_text: str,
     replace_all: bool = False,
     *,
     state: "ExecutionState",
@@ -343,8 +343,8 @@ async def local_edit(
         "local_edit",
         {
             "path": path,
-            "old_string": old_string,
-            "new_string": new_string,
+            "search_text": search_text,
+            "replacement_text": replacement_text,
             "replace_all": replace_all,
         },
     )

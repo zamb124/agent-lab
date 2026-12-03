@@ -2,8 +2,6 @@
 
 from typing import ClassVar
 
-from oxyde.exceptions import UniqueViolationError
-
 from apps.crm.constants_graph import (
     ENTITY_TYPES_CLONED_INTO_NEW_NAMESPACE,
     ENTITY_TYPES_EXCLUDED_FROM_NAMESPACE_EDITABILITY_COUNTS,
@@ -56,6 +54,8 @@ class NamespaceTemplateService:
         """Идемпотентно добавляет в шаблон строки note и task, если их ещё нет."""
         existing = await NamespaceTemplateType.list_for_template_by_type_id_asc(template_key)
         present = {t.type_id for t in existing}
+        if REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS <= present:
+            return
         for row in NAMESPACE_TEMPLATE_CORE_NOTE_TASK:
             tid = row["type_id"]
             if len(tid) == 0:
@@ -86,82 +86,6 @@ class NamespaceTemplateService:
             raise ValueError(
                 f"Namespace template must contain note and task types; missing: {', '.join(sorted(missing))}"
             )
-
-    async def _materialize_entity_type_row(
-        self,
-        *,
-        company_id: str,
-        target_namespace: str,
-        item: NamespaceTemplateType,
-        is_system: bool,
-    ) -> EntityType:
-        row = await EntityType.by_company_namespace_and_type_id(
-            company_id=company_id,
-            namespace=target_namespace,
-            type_id=item.type_id,
-        )
-        if row is None:
-            entity_type = EntityType(
-                type_id=item.type_id,
-                company_id=company_id,
-                namespace=target_namespace,
-                parent_type_id=item.parent_type_id,
-                name=item.name,
-                description=item.description,
-                prompt=item.prompt,
-                required_fields=item.required_fields,
-                optional_fields=item.optional_fields,
-                icon=item.icon,
-                color=item.color,
-                is_system=is_system,
-                is_event=item.is_event,
-                check_duplicates=item.check_duplicates,
-                weight_coefficient=item.weight_coefficient,
-                is_context_anchor=item.is_context_anchor,
-                is_voice_target=item.is_voice_target,
-            )
-            try:
-                return await EntityType.create(entity_type)
-            except UniqueViolationError:
-                raced = await EntityType.by_company_namespace_and_type_id(
-                    company_id=company_id,
-                    namespace=target_namespace,
-                    type_id=item.type_id,
-                )
-                if raced is None:
-                    raise
-                row = raced
-        await EntityType.update_field_patch(
-            item.type_id,
-            namespace=target_namespace,
-            company_id=company_id,
-            patch={
-                "parent_type_id": item.parent_type_id,
-                "name": item.name,
-                "description": item.description,
-                "prompt": item.prompt,
-                "required_fields": item.required_fields,
-                "optional_fields": item.optional_fields,
-                "icon": item.icon,
-                "color": item.color,
-                "is_system": is_system,
-                "is_event": item.is_event,
-                "check_duplicates": item.check_duplicates,
-                "weight_coefficient": item.weight_coefficient,
-                "is_context_anchor": item.is_context_anchor,
-                "is_voice_target": item.is_voice_target,
-            },
-        )
-        refreshed = await EntityType.by_company_namespace_and_type_id(
-            company_id=company_id,
-            namespace=target_namespace,
-            type_id=item.type_id,
-        )
-        if refreshed is None:
-            raise ValueError(
-                f"EntityType {item.type_id!r} not found after update_metadata in namespace {target_namespace!r}"
-            )
-        return refreshed
 
     async def ensure_core_namespace_types_linked_to_namespace(self, namespace_name: str) -> None:
         """
@@ -219,29 +143,6 @@ class NamespaceTemplateService:
             company_id=company_id,
         )
 
-    async def _ensure_platform_types_in_namespace(
-        self,
-        *,
-        company_id: str,
-        target_namespace: str,
-    ) -> None:
-        if target_namespace == "default":
-            return
-        for tid in sorted(ENTITY_TYPES_CLONED_INTO_NEW_NAMESPACE):
-            existing = await EntityType.by_company_namespace_and_type_id(
-                company_id=company_id,
-                namespace=target_namespace,
-                type_id=tid,
-            )
-            if existing is not None:
-                continue
-            _ = await EntityType.ensure_in_namespace(
-                tid,
-                source_namespace="default",
-                target_namespace=target_namespace,
-                company_id=company_id,
-            )
-
     async def expanded_allowed_type_ids_for_namespace_update(
         self, allowed_type_ids: list[str]
     ) -> set[str]:
@@ -253,6 +154,8 @@ class NamespaceTemplateService:
         namespace_name: str,
         namespace_description: str | None,
         template_id: str,
+        *,
+        index_namespace_entity: bool = True,
     ) -> Namespace:
         company_id = self._get_company_id()
 
@@ -270,6 +173,26 @@ class NamespaceTemplateService:
         if not template_types:
             raise ValueError(f"Template {template_id} has no types")
 
+        template_type_ids = {item.type_id for item in template_types}
+        platform_type_ids = [
+            type_id
+            for type_id in sorted(ENTITY_TYPES_CLONED_INTO_NEW_NAMESPACE)
+            if type_id not in template_type_ids
+        ]
+        platform_sources: list[EntityType] = []
+        if platform_type_ids:
+            platform_sources = await EntityType.list_by_type_ids_unordered(
+                company_id,
+                namespace="default",
+                type_ids=platform_type_ids,
+            )
+            found = {row.type_id for row in platform_sources}
+            absent = [type_id for type_id in platform_type_ids if type_id not in found]
+            if absent:
+                raise ValueError(
+                    f"EntityType {absent[0]!r} not found in namespace 'default'"
+                )
+
         template_crm_settings: NamespaceCRMSettings | None = None
         raw_tpl_crm = template.crm_settings
         if raw_tpl_crm is not None and len(raw_tpl_crm) > 0:
@@ -281,21 +204,44 @@ class NamespaceTemplateService:
             crm_settings=template_crm_settings,
         )
 
-        for item in template_types:
-            _ = await self._materialize_entity_type_row(
-                company_id=company_id,
-                target_namespace=namespace_name,
-                item=item,
-                is_system=False,
-            )
+        platform_copies = [
+            EntityType.copy_into_namespace(source, namespace_name) for source in platform_sources
+        ]
 
-        await self.ensure_core_namespace_types_linked_to_namespace(namespace_name)
-        await self._ensure_platform_types_in_namespace(
-            company_id=company_id,
-            target_namespace=namespace_name,
+        await EntityType.create_many(
+            [
+                EntityType(
+                    type_id=item.type_id,
+                    company_id=company_id,
+                    namespace=namespace_name,
+                    parent_type_id=item.parent_type_id,
+                    name=item.name,
+                    description=item.description,
+                    prompt=item.prompt,
+                    required_fields=item.required_fields,
+                    optional_fields=item.optional_fields,
+                    icon=item.icon,
+                    color=item.color,
+                    is_system=False,
+                    is_event=item.is_event,
+                    check_duplicates=item.check_duplicates,
+                    weight_coefficient=item.weight_coefficient,
+                    is_context_anchor=item.is_context_anchor,
+                    is_voice_target=item.is_voice_target,
+                )
+                for item in template_types
+            ]
+            + platform_copies
         )
 
-        _ = await self._company_init_service.ensure_namespace_entity(company_id, namespace_name)
+        if not REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS <= template_type_ids:
+            await self.ensure_core_namespace_types_linked_to_namespace(namespace_name)
+
+        _ = await self._company_init_service.ensure_namespace_entity(
+            company_id,
+            namespace_name,
+            index=index_namespace_entity,
+        )
 
         return namespace
 

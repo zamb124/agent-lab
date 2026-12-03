@@ -57,5 +57,5 @@ async def test_broadcast_crm_task_updated_for_user_payload(
     assert task["task_id"] == "task_ws_test_1"
     assert task["task_type"] == "note_analyze"
     assert task["status"] == "running"
-    task_data = object_dict(task.get("data"), field="data")
+    task_data = object_dict(task.get("payload"), field="payload")
     assert task_data["note_id"] == "note_1"

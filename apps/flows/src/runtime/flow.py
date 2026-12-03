@@ -46,6 +46,7 @@ from apps.flows.src.models.flow_config import (
     EdgeCondition,
     SimpleEdgeCondition,
 )
+from apps.flows.src.runtime.agent_skill_runtime import union_loaded_agent_skill_ids
 from apps.flows.src.runtime.exceptions import (
     BreakpointInterrupt,
     EdgeConditionError,
@@ -899,6 +900,12 @@ class Flow:
                     continue
                 if field == "variables":
                     merged.variables = {**merged.variables, **result.variables}
+                    continue
+                if field == "loaded_agent_skill_ids":
+                    merged.loaded_agent_skill_ids = union_loaded_agent_skill_ids(
+                        merged.loaded_agent_skill_ids,
+                        result.loaded_agent_skill_ids,
+                    )
                     continue
                 merged[field] = value
 

@@ -27,8 +27,8 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import ParamSpec, TypeVar
 
-from core.clients.redis_client import RedisClient
 from core.clients.process_store import ProcessStore
+from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_TASK_LOCK_ACQUIRED,

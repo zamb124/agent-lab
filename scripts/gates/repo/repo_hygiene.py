@@ -81,6 +81,7 @@ ALLOWED_ROOT_DIRS: frozenset[str] = frozenset(
         "conf",
         "core",
         "deploy",
+        "desktop",
         "docs",
         "migrations",
         "mk",

@@ -968,9 +968,9 @@ async def test_fetch_stale_chunks_rejects_zero_limit(rag_provider_pgvector):
 async def _count_orphan_rows_for_suffix(suffix: str) -> int:
     rows = await execute_raw(
         """
-        SELECT id
+        SELECT vector_document_id
         FROM vector_documents
-        WHERE id LIKE $1
+        WHERE vector_document_id LIKE $1
           AND (company_id IS NULL OR company_id = '')
         """,
         [f"orphan_%_{suffix}"],
@@ -1010,7 +1010,10 @@ async def test_delete_orphan_company_chunks_removes_null_and_empty(
         [f"%_{rag_company_id}"],
         using="rag",
     )
-    ids_left = {str(require_json_object(row, "vector_document_id")["id"]) for row in left_rows}
+    ids_left = {
+        str(require_json_object(row, "vector_document")["vector_document_id"])
+        for row in left_rows
+    }
     assert f"keep_{rag_company_id}" in ids_left
     assert f"orphan_null_{rag_company_id}" not in ids_left
     assert f"orphan_empty_{rag_company_id}" not in ids_left

@@ -56,6 +56,10 @@ class InterruptManager:
             messages=list(nested_state.messages),
             interrupt_path=list(nested_state.interrupt_path),
             nested_states=dict(nested_state.nested_states),
+            loaded_agent_skill_ids={
+                node_id: list(skill_ids)
+                for node_id, skill_ids in nested_state.loaded_agent_skill_ids.items()
+            },
         )
 
         parent_state.nested_states[nested_id] = saved
@@ -93,6 +97,10 @@ class InterruptManager:
             variables=parent_state.variables.copy(),
             interrupt_path=list(saved.interrupt_path),
             nested_states=dict(saved.nested_states),
+            loaded_agent_skill_ids={
+                node_id: list(skill_ids)
+                for node_id, skill_ids in saved.loaded_agent_skill_ids.items()
+            },
         )
 
         logger.debug("flows.interrupt.nested_loaded", nested_id=nested_id, message_count=len(result.messages))

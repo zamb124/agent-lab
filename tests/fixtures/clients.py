@@ -26,6 +26,9 @@ import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 
+from apps.crm.di import CrmDi
+from core.di import require_di
+from tests.fixtures.crm_test_setup import provision_crm_test_namespace
 from tests.fixtures.service_processes import ServiceProcesses, import_service_app
 
 # ASGI-клиенты с Host: linnex.io получают 307 на apex домен; base_url должен
@@ -291,18 +294,15 @@ async def crm_client(
     """
     HTTP клиент для CRM API (ASGI transport, lifespan из ``service_processes``).
 
-    Использует ASGI transport для быстрых unit тестов без запуска реального сервера.
-    Таблицы создаются через миграции в setup_database_before_tests.
-
-    Зависимости:
-    - crm_companies_initialized: session-scoped, system/company2 компании
-    - rag_app: для инициализации RAG таблиц
-    - rag_service: реальный HTTP сервер для inter-service communication (attachments)
-    - rag_worker: для обработки загруженных документов
+    Пространство ``g_{unique_id}`` собирается в процессе: шаблон sales одной
+    вставкой типов, без отдельного HTTP на каждый тип.
     """
-    from tests.fixtures.crm_test_setup import ensure_crm_per_test_namespace_and_types
-
+    _ = auth_headers_system, auth_headers_company2
     crm_app = await service_processes.app("crm")
+    await provision_crm_test_namespace(
+        require_di(crm_app, CrmDi).namespace_template_service,
+        unique_id,
+    )
     transport = ASGITransport(app=crm_app)
     async with AsyncClient(
         transport=transport,
@@ -310,12 +310,6 @@ async def crm_client(
         follow_redirects=True,
         headers=_PLATFORM_ASGI_HOST_HEADERS,
     ) as client:
-        await ensure_crm_per_test_namespace_and_types(
-            client,
-            unique_id,
-            auth_headers_system,
-            auth_headers_company2,
-        )
         yield client
 
 

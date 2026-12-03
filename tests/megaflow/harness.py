@@ -313,9 +313,9 @@ async def drive_session(
             gbody = get.json()
             if "error" not in gbody:
                 task = gbody["result"]
-                new_state = _task_state(task)
-                if not metrics.state_transitions or metrics.state_transitions[-1][1] != new_state:
-                    metrics.state_transitions.append((time.monotonic(), new_state))
+                task_state = _task_state(task)
+                if not metrics.state_transitions or metrics.state_transitions[-1][1] != task_state:
+                    metrics.state_transitions.append((time.monotonic(), task_state))
         metrics.error = "deadline exceeded"
         return metrics
     except Exception as exc:

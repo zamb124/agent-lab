@@ -133,7 +133,6 @@ from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tasks.task_names import TASK_FLOWS_REMOTE_TASK_FINISHED
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
-from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
 from apps.flows.tools.tables.tables import TABLES_TOOLS
 from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_mapping
 from core.a2a.submit import submit_a2a_call
@@ -1251,11 +1250,14 @@ class LlmNode(BaseNode):
             return tools
         known = {tool.name for tool in tools}
         merged = list(tools)
-        for meta_tool in (load_agent_skill, read_agent_skill_reference):
-            if meta_tool.name in known:
+        for tool_name in ("load_agent_skill", "read_agent_skill_reference"):
+            if tool_name in known:
                 continue
-            known.add(meta_tool.name)
-            merged.append(meta_tool)
+            registered = self.tool_registry.get(tool_name)
+            if registered is None:
+                raise RuntimeError(f"Builtin tool {tool_name!r} is not registered")
+            known.add(tool_name)
+            merged.append(registered)
         return merged
 
     def _is_data_table_resource_ref(self, ref: ResourceReferenceInput) -> bool:
@@ -2012,6 +2014,7 @@ class FlowNode(BaseNode):
         child_state.result = None
         child_state.validation = None
         child_state.messages = self.get_filtered_messages(parent_state)
+        child_state.loaded_agent_skill_ids = {}
 
         if self.is_handoff:
             child_state.handoff_parent_session_id = parent_state.session_id

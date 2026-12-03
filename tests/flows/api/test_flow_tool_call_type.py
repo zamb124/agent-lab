@@ -64,7 +64,7 @@ async def test_create_flow_persists_typed_handoff_on_exact_tool_attachment(
     assert "call_type" not in stored.nodes["main"]
     tool = stored.nodes["main"]["tools"][0]
     assert tool["tool_id"] == "coach"
-    assert tool["type"] == "flow"
+    assert tool["node_type"] == "flow"
     assert tool["flow_id"] == child_flow_id
     assert tool["branch_id"] == "vip"
     assert tool["call_type"] == "handoff"

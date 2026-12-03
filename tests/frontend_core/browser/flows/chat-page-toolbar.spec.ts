@@ -25,6 +25,12 @@ function seedFlow(bus: any, flow: any) {
     bus.dispatch('flows/flows/list_loaded', { items: [flow] });
 }
 
+function seedCompany() {
+    getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
+        user: { user_id: 'u-chat', name: 'Chat', company_id: 'cmp-chat' },
+    });
+}
+
 function crumbLabels(chatPage: any) {
     const crumbs = qs(shadow(chatPage), 'platform-breadcrumbs');
     return [...qsa(shadow(crumbs), '.breadcrumb-item')].map((node) =>
@@ -36,6 +42,7 @@ describe('flows-chat-page Flow UI mount', () => {
     beforeEach(async () => {
         await resetPlatformState();
         bootstrapTestBus({ factories: [flowsResource] });
+        seedCompany();
     });
 
     afterEach(() => {
@@ -52,6 +59,7 @@ describe('flows-chat-page Flow UI mount', () => {
         expect(surface!.getAttribute('display')).to.equal('page');
         expect(surface!.getAttribute('profile')).to.equal('spa');
         expect(surface!.getAttribute('flow-id')).to.equal('demo-flow');
+        expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
     });
 
     it('breadcrumbs use flow name and branch name, not generic Flow/Flow', async () => {

@@ -37,7 +37,7 @@ class TestParkingContract:
         [
             (lt.local_read, "local_read", {"path": "a.txt"}),
             (lt.local_write, "local_write", {"path": "a.txt", "content": "x"}),
-            (lt.local_edit, "local_edit", {"path": "a.txt", "old_string": "a", "new_string": "b"}),
+            (lt.local_edit, "local_edit", {"path": "a.txt", "search_text": "a", "replacement_text": "b"}),
             (lt.local_glob, "local_glob", {"pattern": "**/*.py"}),
             (lt.local_grep, "local_grep", {"pattern": "needle"}),
             (lt.local_shell, "local_shell", {"command": "echo hi"}),
@@ -60,7 +60,7 @@ class TestParkingContract:
 
     async def test_edit_carries_replace_all(self):
         spec = await _invoke(
-            lt.local_edit, "local_edit", path="a.txt", old_string="x", new_string="y", replace_all=True
+            lt.local_edit, "local_edit", path="a.txt", search_text="x", replacement_text="y", replace_all=True
         )
         assert spec.arguments["replace_all"] is True
 

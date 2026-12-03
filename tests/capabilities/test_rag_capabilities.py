@@ -160,7 +160,7 @@ async def test_python_code_node_rag_create_namespace(
         "/flows/api/v1/code/execute",
         json={
             "node_type": "code",
-            "node_config": {"type": "code", "language": "python", "code": code},
+            "node_config": {"node_type": "code", "language": "python", "code": code},
             "state": {},
             "args": {"name": namespace},
         },

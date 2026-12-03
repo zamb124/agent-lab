@@ -180,7 +180,7 @@ async def test_python_code_node_sync_create_send_and_list(
         json={
             "node_type": "code",
             "node_config": {
-                "type": "code",
+                "node_type": "code",
                 "language": "python",
                 "code": code,
             },

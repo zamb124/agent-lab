@@ -31,6 +31,7 @@ from core.http.egress_route_preference import (
 from tests.core.http_proxy_helpers import (
     ClosedCallResponse,
     install_mock_httpx_client,
+    live_proxy_configs,
     unread_json_response,
 )
 
@@ -46,10 +47,10 @@ def _proxy_settings(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 @asynccontextmanager
 async def _prefer_proxy_origin(monkeypatch: pytest.MonkeyPatch, url: str) -> AsyncIterator[None]:
-    proxy = get_settings().proxy
-    monkeypatch.setattr(proxy, "enabled", True)
-    if not proxy.proxies:
-        monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
+    for proxy in live_proxy_configs():
+        monkeypatch.setattr(proxy, "enabled", True)
+        if not proxy.proxies:
+            monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
     origin = normalized_http_origin(url)
     await egress_prefer_proxy_set(origin)
     try:
@@ -69,17 +70,17 @@ async def _prefer_ttl(url: str) -> int:
 
 
 def _enable_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
-    proxy = get_settings().proxy
-    monkeypatch.setattr(proxy, "enabled", True)
-    if not proxy.proxies:
-        monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
+    for proxy in live_proxy_configs():
+        monkeypatch.setattr(proxy, "enabled", True)
+        if not proxy.proxies:
+            monkeypatch.setattr(proxy, "proxies", ["http://127.0.0.1:9"])
 
 
 def _force_proxy(monkeypatch: pytest.MonkeyPatch, proxy_url: str) -> None:
-    proxy = get_settings().proxy
-    monkeypatch.setattr(proxy, "enabled", True)
-    monkeypatch.setattr(proxy, "proxies", [proxy_url])
-    monkeypatch.setattr(proxy, "connect_timeout", 0.2)
+    for proxy in live_proxy_configs():
+        monkeypatch.setattr(proxy, "enabled", True)
+        monkeypatch.setattr(proxy, "proxies", [proxy_url])
+        monkeypatch.setattr(proxy, "connect_timeout", 0.2)
 
 
 @asynccontextmanager

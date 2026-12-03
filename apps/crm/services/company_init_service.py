@@ -474,6 +474,7 @@ class CompanyInitService:
         namespace_name: str,
         *,
         reseed: bool = False,
+        index: bool = True,
     ) -> str:
         """Идемпотентно создает CRM-сущность для namespace."""
         existing = await CRMEntity.list_by_entity_type_and_attribute(
@@ -504,7 +505,8 @@ class CompanyInitService:
         )
         try:
             entity = await CRMEntity.create(entity)
-            await index_crm_entity(self._rag, entity, replace=False)
+            if index:
+                await index_crm_entity(self._rag, entity, replace=False)
         except UniqueViolationError:
             logger.info("crm.namespace.entity.worker.company", entity_id=entity.entity_id, company=company_id)
             raced = await CRMEntity.list_by_entity_type_and_attribute(
@@ -521,7 +523,7 @@ class CompanyInitService:
             await self._entity_access.sync_entity_created(entity)
         except Exception:
             removed = await CRMEntity.delete_returning(entity.entity_id)
-            if removed is not None:
+            if index and removed is not None:
                 _ = await self._rag.delete_document(entity_namespace(removed), removed.entity_id)
             raise
 
@@ -545,8 +547,19 @@ class CompanyInitService:
         logger.info("crm.company_init.namespace_entity", entity_id=entity.entity_id, namespace=namespace_name)
         return entity.entity_id
 
-    async def ensure_namespace_entity(self, company_id: str, namespace_name: str) -> str:
-        return await self._ensure_namespace_entity(company_id, namespace_name, reseed=False)
+    async def ensure_namespace_entity(
+        self,
+        company_id: str,
+        namespace_name: str,
+        *,
+        index: bool = True,
+    ) -> str:
+        return await self._ensure_namespace_entity(
+            company_id,
+            namespace_name,
+            reseed=False,
+            index=index,
+        )
 
     async def _ensure_default_organization_entity(self, company_id: str, *, reseed: bool) -> None:
         """Организация по умолчанию для графа CRM и company_mapping (is_owner)."""

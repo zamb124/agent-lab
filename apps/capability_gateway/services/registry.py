@@ -35,8 +35,8 @@ from apps.capability_gateway.services.documents_capabilities import (
     invoke_documents_client,
 )
 from apps.capability_gateway.services.invoke_helpers import (
-    invoke_text_format_markdown,
     invoke_llm_complete,
+    invoke_text_format_markdown,
     invoke_text_summarize,
 )
 from apps.capability_gateway.services.rag_capabilities import (
@@ -2808,7 +2808,7 @@ class CapabilityRegistry:
                 envelope = await read_files_to_envelope(
                     file_refs,
                     read_args,
-                    tool_name="files.read",
+                    tool_name="read_file",
                 )
             except FileReadError as exc:
                 raise ValueError(str(exc)) from exc
@@ -2952,8 +2952,8 @@ class CapabilityRegistry:
         require_image_gen_enabled(self._image_gen, usage="images.*")
 
     async def _images_generate(self, request: CapabilityCallRequest) -> JsonObject:
-        self._require_image_gen_enabled()
         spec_kwargs = self._image_gen_spec_kwargs(request)
+        self._require_image_gen_enabled()
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
@@ -2969,9 +2969,9 @@ class CapabilityRegistry:
         return response
 
     async def _images_edit(self, request: CapabilityCallRequest) -> JsonObject:
-        self._require_image_gen_enabled()
         spec_kwargs = self._image_gen_spec_kwargs(request)
         refs = self._parse_image_gen_references(request)
+        self._require_image_gen_enabled()
         include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):

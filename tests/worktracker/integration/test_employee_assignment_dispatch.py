@@ -39,7 +39,7 @@ async def _provision_employee(flow_id: str, curator_id: str, di) -> str:
         entry="main",
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    return state",
             }
         },

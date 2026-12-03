@@ -12,11 +12,6 @@ from apps.flows.realtime.agent_skill_operations import (
     op_flows_agent_skills_remove,
     op_flows_agent_skills_update,
 )
-from apps.flows.realtime.client_tool_operations import (
-    op_flows_client_tools_claim,
-    op_flows_client_tools_pending,
-    op_flows_client_tools_release,
-)
 from apps.flows.realtime.browser_preview_operations import (
     BrowserPreviewClickPayload,
     BrowserPreviewKeyPayload,
@@ -31,6 +26,11 @@ from apps.flows.realtime.browser_preview_operations import (
     op_flows_browser_preview_takeover,
     op_flows_browser_preview_takeover_release,
     op_flows_browser_preview_text,
+)
+from apps.flows.realtime.client_tool_operations import (
+    op_flows_client_tools_claim,
+    op_flows_client_tools_pending,
+    op_flows_client_tools_release,
 )
 from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_copy_tree,
@@ -282,6 +282,10 @@ from apps.flows.src.models.agent_skill import (
     AgentSkillListPayload,
     AgentSkillUpdatePayload,
 )
+from apps.flows.src.models.client_tool_dispatch import (
+    ClientToolClaimPayload,
+    ClientToolReleasePayload,
+)
 from apps.flows.src.models.code_api import (
     CodeDocumentationPayload,
     CodeEditorStatePayload,
@@ -393,10 +397,6 @@ from apps.flows.src.models.resource import (
     ResourceIdPayload,
     ResourceListPayload,
     ResourceUpdatePayload,
-)
-from apps.flows.src.models.client_tool_dispatch import (
-    ClientToolClaimPayload,
-    ClientToolReleasePayload,
 )
 from apps.flows.src.models.session_config import SessionIdPayload, SessionListPayload
 from apps.flows.src.models.tool_reference import (

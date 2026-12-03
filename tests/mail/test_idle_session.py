@@ -24,6 +24,7 @@ class _FakeIdleClient:
         self.hold_idle: bool = False
         self.push: list[bytes] | None = None
         self.push_exc: Exception | None = None
+        self.done_exc: Exception | None = None
 
     async def idle_start(self, timeout: float = 0) -> asyncio.Future[aioimaplib.Response]:
         _ = timeout
@@ -45,6 +46,8 @@ class _FakeIdleClient:
 
     def idle_done(self) -> None:
         self.calls.append("idle_done")
+        if self.done_exc is not None:
+            raise self.done_exc
         if self._idle_future is not None and not self._idle_future.done():
             self._idle_future.set_result(_OK_RESPONSE)
 
@@ -97,6 +100,18 @@ async def test_wait_wake_wait_error_finishes_idle() -> None:
     """Ошибка wait_server_push: IDLE завершается, ошибка обёрнута в MailTransportError."""
     client = _FakeIdleClient()
     client.push_exc = ConnectionError("conn reset")
+    session = _session(client)
+    with pytest.raises(MailTransportError, match="IMAP IDLE wait failed"):
+        _ = await session.wait_wake(timeout_seconds=1)
+    assert client.calls == ["idle_start", "wait_server_push", "idle_done"]
+
+
+@pytest.mark.asyncio
+async def test_wait_wake_wait_error_survives_idle_done_failure() -> None:
+    """Сбой idle_done после ошибки wait не подменяет исходную ошибку ожидания."""
+    client = _FakeIdleClient()
+    client.push_exc = ConnectionError("conn reset")
+    client.done_exc = RuntimeError("done failed")
     session = _session(client)
     with pytest.raises(MailTransportError, match="IMAP IDLE wait failed"):
         _ = await session.wait_wake(timeout_seconds=1)

@@ -1594,7 +1594,7 @@ func run(args map[string]any, state map[string]any) (any, error) {
     for i, entry := range items {
         item, ok := entry.(map[string]any)
         if !ok {
-            return invalid(fmt.Sprintf("items[%d]: object required", i))
+            return invalid(fmt.Sprintf("items[%d]: must be an object", i))
         }
         if _, okSku := item["sku"].(string); !okSku {
             return invalid(fmt.Sprintf("items[%d].sku: string required", i))
@@ -1655,7 +1655,7 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
     {
         if (items[i] is not Dictionary<string, object?> item)
         {
-            return Invalid($"items[{i}]: object required");
+            return Invalid($"items[{i}]: must be an object");
         }
         if (!item.TryGetValue("sku", out var skuObj) || skuObj is not string)
         {

@@ -43,6 +43,7 @@ from apps.flows.src.services.landing_bundle_dev_sync import (  # noqa: E402
 from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW  # noqa: E402
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate  # noqa: E402
 from apps.flows.src.triggers.dev_polling import start_dev_polling, stop_dev_polling  # noqa: E402
+from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
 from core.api.integrations import set_flow_resume_handler  # noqa: E402
 from core.app import create_service_app  # noqa: E402
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir  # noqa: E402
@@ -52,7 +53,6 @@ from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
 from core.logging import get_logger  # noqa: E402
-from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
 from core.tasks import enqueue  # noqa: E402
 from core.websocket import WsCommandError  # noqa: E402

@@ -54,6 +54,7 @@ pytest_plugins = [
     "tests.fixtures.openfga",
     "tests.fixtures.platform_redis_stores",
     "tests.profiling.plugin",
+    "tests.timing.plugin",
     "tests.core.files.conftest",
     "tests.core.mail.live.personal_conftest",
 ]
@@ -267,6 +268,10 @@ async def setup_database_before_tests():
 
     shared_url = str(get_settings().database.shared_url)
     async with oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True):
+        from core.authz.factory import build_authz_service
+        from tests.fixtures.system_admin import ensure_test_system_admin
+
+        await ensure_test_system_admin(build_authz_service())
         yield
 
 

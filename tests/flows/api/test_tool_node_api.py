@@ -42,7 +42,7 @@ class TestCodeNodeFlowAPI:
         data = response.json()
         assert data["flow_id"] == flow_id
         assert "calculator" in data["nodes"]
-        assert data["nodes"]["calculator"]["type"] == "code"
+        assert data["nodes"]["calculator"]["node_type"] == "code"
         await client.delete(f"/flows/api/v1/{flow_id}")
 
     @pytest.mark.asyncio
@@ -300,7 +300,7 @@ class TestUpdateFlowWithCodeNode:
         assert response.status_code == 200
         data = response.json()
         assert "process" in data["nodes"]
-        assert data["nodes"]["process"]["type"] == "code"
+        assert data["nodes"]["process"]["node_type"] == "code"
         await client.delete(f"/flows/api/v1/{flow_id}", headers=auth_headers_system)
 
     @pytest.mark.asyncio

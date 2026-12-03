@@ -40,16 +40,16 @@
     "product-shop": "Shop",
     "product-worktracker": "Задачи",
     "product-stock": "Склад",
-    "product-linnex-agent": "Linnex Agent"
+    "product-linnex-agent": "{platformName} Agent"
   },
   "desktop_auth": {
-    "title": "Вход в Linnex Agent",
+    "title": "Вход в {platformName} Agent",
     "login_required": "Сначала войдите в аккаунт, затем вернитесь на эту страницу.",
     "login_cta": "Войти",
     "session_checking": "Проверяем сессию…",
     "link_invalid": "Ссылка входа неполная. Запустите вход заново в приложении.",
     "opening": "Возвращаем вас в приложение. Когда оно подтвердит вход, вкладку можно закрыть.",
-    "description": "Разрешите Linnex Agent доступ к вашему пространству. Пароль в приложение передавать не нужно.",
+    "description": "Разрешите {platformName} Agent доступ к вашему пространству. Пароль в приложение передавать не нужно.",
     "busy": "Создаём ключ…",
     "approve": "Разрешить вход",
     "approval_failed": "Не удалось разрешить вход: {{detail}}"

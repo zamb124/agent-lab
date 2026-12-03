@@ -1,8 +1,6 @@
 """HTTP API capability-gateway."""
 
 from fastapi import APIRouter, Request
-
-from core.config.testing import is_testing
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract as otel_extract
 
@@ -15,6 +13,7 @@ from core.capabilities import (
     CapabilityManifest,
 )
 from core.clients.service_client import ServiceClientError
+from core.config.testing import is_testing
 from core.types import JsonObject
 from core.websocket import WsCommandError, raise_invalid, raise_not_found, raise_upstream
 

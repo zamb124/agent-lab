@@ -26,7 +26,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "allam-2-7b",
       "object": "model",
       "created": 1737672203,
@@ -84,7 +84,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/llama-prompt-guard-2-22m",
       "object": "model",
       "created": 1748632101,
@@ -145,7 +145,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "groq/compound-mini",
       "object": "model",
       "created": 1756949707,
@@ -203,7 +203,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "canopylabs/orpheus-v1-english",
       "object": "model",
       "created": 1766186316,
@@ -261,7 +261,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-20b",
       "object": "model",
       "created": 1754407957,
@@ -329,7 +329,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "qwen/qwen3.6-27b",
       "object": "model",
       "created": 1778288776,
@@ -397,7 +397,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "meta-llama/llama-prompt-guard-2-86m",
       "object": "model",
       "created": 1748632165,
@@ -466,7 +466,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-120b",
       "object": "model",
       "created": 1754408224,
@@ -534,7 +534,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "qwen/qwen3.8-27b",
       "object": "model",
       "created": 1786984846,
@@ -601,7 +601,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "openai/gpt-oss-safeguard-20b",
       "object": "model",
       "created": 1761708789,
@@ -669,7 +669,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "whisper-large-v3-turbo",
       "object": "model",
       "created": 1728413088,
@@ -717,7 +717,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "groq/compound",
       "object": "model",
       "created": 1756949530,
@@ -775,7 +775,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "whisper-large-v3",
       "object": "model",
       "created": 1693721698,
@@ -823,7 +823,7 @@
     "availability_status": "unknown",
     "metadata_status": "discovered",
     "last_seen_at": null,
-    "raw": {
+    "payload": {
       "id": "canopylabs/orpheus-arabic-saudi",
       "object": "model",
       "created": 1765926439,

@@ -9,6 +9,7 @@ from google.protobuf.json_format import MessageToDict
 
 from apps.flows.src.a2a.ensure_submitted_task import ensure_submitted_a2a_task
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
+from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
 from apps.flows.src.observability.flow_timing import maybe_record_flow_first_content_chunk
 from apps.flows.src.state import ExecutionState
 from core.a2a import struct_from_mapping
@@ -127,6 +128,17 @@ class Emitter(BaseEmitter):
             append=append,
             last_chunk=last_chunk,
             artifact_name=artifact_name,
+        )
+
+    @override
+    async def append_task_history(self, message: Message) -> None:
+        context = require_context()
+        if context.active_company is None:
+            raise ValueError("Durable task history requires active_company")
+        await A2ATaskProjection.append_history_message(
+            company_id=context.active_company.company_id,
+            task_id=self.state.task_id,
+            message=message,
         )
 
     @override

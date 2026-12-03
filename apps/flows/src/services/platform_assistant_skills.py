@@ -33,6 +33,7 @@ LARA_PLATFORM_SKILL_ROOTS: tuple[str, ...] = (
     "litserve-platform",
     "docs-knowledge",
     "platform-workspace",
+    "desktop-workspace",
 )
 
 # Seed order: depends_on targets before parents that list them.

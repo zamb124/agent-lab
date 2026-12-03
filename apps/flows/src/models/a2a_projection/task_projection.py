@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import ClassVar
 from uuid import uuid4
 
-from a2a.types import Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from oxyde import Field as DbField
 from oxyde import Index, atomic
 from oxyde.exceptions import IntegrityError
@@ -228,6 +228,44 @@ class A2ATaskProjection(PlatformModel):
                     ) from None
             return False
         return True
+
+    @classmethod
+    async def append_history_message(
+        cls,
+        *,
+        company_id: str,
+        task_id: str,
+        message: Message,
+    ) -> None:
+        """Дописывает одно сообщение в history Task и a2a_task_messages. Повтор message_id — no-op."""
+        if message.message_id.strip() == "":
+            raise A2ATaskRepositoryError("Task history Message.message_id is required")
+        async with atomic(using="flows"):
+            task_row = await cls.objects.filter(task_id=task_id).for_update().first()
+            if task_row is None:
+                raise A2ATaskRepositoryError(
+                    f"A2A Task {task_id!r} must be ensured before history append"
+                )
+            if task_row.company_id != company_id:
+                raise A2ATaskRepositoryError("A2A Task belongs to another company")
+            current_task = task_from_row(task_row)
+            if any(existing.message_id == message.message_id for existing in current_task.history):
+                return
+            current_task.history.append(message)
+            task_row.task_json = task_to_json_dict(current_task)
+            task_row.updated_at = utcnow()
+            _ = await task_row.save()
+            _ = await A2ATaskMessage.objects.create(
+                instance=A2ATaskMessage(
+                    task_message_id=f"{task_id}:{message.message_id}",
+                    company_id=company_id,
+                    task_id=task_id,
+                    message_id=message.message_id,
+                    ordinal=len(current_task.history) - 1,
+                    message_json=message_to_json_dict(message),
+                    created_at=task_row.updated_at,
+                )
+            )
 
     @classmethod
     async def append_event(

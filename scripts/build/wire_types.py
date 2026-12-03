@@ -560,6 +560,8 @@ def _client_contract_json() -> dict[str, Any]:
 
     from pydantic import TypeAdapter
 
+    from apps.flows.src.tools.decorator import FunctionTool
+
     schemas: dict[str, Any] = {}
 
     def add(model: Any) -> str:
@@ -580,8 +582,7 @@ def _client_contract_json() -> dict[str, Any]:
     workspace_tag = local_tools_module.WORKSPACE_TAG
     tools: list[dict[str, str]] = []
     for value in vars(local_tools_module).values():
-        tags = getattr(value, "tags", None)
-        if not isinstance(tags, list) or workspace_tag not in tags:
+        if not isinstance(value, FunctionTool) or workspace_tag not in value.tags:
             continue
         tools.append(
             {

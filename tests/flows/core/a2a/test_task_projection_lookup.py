@@ -6,6 +6,7 @@ import pytest
 from a2a.types import Task, TaskState, TaskStatus
 
 from apps.flows.src.models.a2a_projection.contracts import A2ATaskRepositoryError
+from apps.flows.src.runtime.a2a_messages import build_tool_result_message
 from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
 
@@ -32,6 +33,28 @@ async def test_task_lookups_return_task_or_none(unique_id: str) -> None:
         task=task,
     )
     assert created is True
+
+    answer = build_tool_result_message(
+        "call-ask",
+        "создай",
+        "main",
+        context_id=context_id,
+        task_id=task_id,
+    )
+    await A2ATaskProjection.append_history_message(
+        company_id=company_id,
+        task_id=task_id,
+        message=answer,
+    )
+    await A2ATaskProjection.append_history_message(
+        company_id=company_id,
+        task_id=task_id,
+        message=answer,
+    )
+    with_answer = await A2ATaskProjection.any_task_in_company(company_id=company_id, task_id=task_id)
+    assert with_answer is not None
+    assert [item.message_id for item in with_answer.history] == [answer.message_id]
+    assert with_answer.history[-1].parts[0].text == "создай"
 
     found = await A2ATaskProjection.any_task_in_company(company_id=company_id, task_id=task_id)
     assert found is not None

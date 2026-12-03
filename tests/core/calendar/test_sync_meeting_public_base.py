@@ -17,6 +17,7 @@ from core.models.calendar_models import (
 )
 from core.models.identity_models import Company
 from core.types import JsonValue
+from tests.fixtures.auth import set_test_company_member_roles
 
 
 class _SyncLinkClient(ServiceClient):
@@ -185,6 +186,9 @@ async def test_sync_meeting_stores_link_from_sync_response(
             members={user_id: ["owner"]},
         )
     )
+    await set_test_company_member_roles(
+        di.authz_service, company_id=company_id, user_id=user_id, roles=["owner"]
+    )
     created = {
         "link_token": "tok-1",
         "channel_id": "ch-1",
@@ -256,6 +260,9 @@ async def test_sync_meeting_rejects_incomplete_link_response(
             owner_user_id=user_id,
             members={user_id: ["owner"]},
         )
+    )
+    await set_test_company_member_roles(
+        di.authz_service, company_id=company_id, user_id=user_id, roles=["owner"]
     )
     client = _SyncLinkClient(response)
     service = _service(di, client, ServerConfig(platform_public_base_url="https://linnex.io"))

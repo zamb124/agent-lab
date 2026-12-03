@@ -8,8 +8,8 @@ Cache miss (истёк TTL / первого read не было) → caller пе�
 
 from __future__ import annotations
 
-from core.clients.redis_client import RedisClient
 from core.clients.process_store import ProcessStore
+from core.clients.redis_client import RedisClient
 from core.files.reader.models import FileExtract
 from core.logging import get_logger
 

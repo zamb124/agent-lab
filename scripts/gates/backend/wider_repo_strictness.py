@@ -275,6 +275,12 @@ def _classify_text_marker(path: Path, line: str) -> tuple[Decision, str, str]:
             "TaskIQ retry middleware",
             "default max_retries when task labels omit explicit retry budget",
         )
+    if rel == "apps/flows/src/code_templates.py":
+        return (
+            "domain_strategy",
+            "published code samples",
+            "sample source names the deterministic second parse of the example",
+        )
     if rel == "core/clients/stt_client.py":
         return (
             "strict_rule_text",

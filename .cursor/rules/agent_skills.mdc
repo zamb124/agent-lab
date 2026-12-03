@@ -23,7 +23,7 @@ Agent Skill — запись каталога с progressive disclosure для `
 ## Инварианты
 
 1. Tier-1 индекс skills — блок `kind=skill` в `llm_context`; body и references грузятся только meta-tools `load_agent_skill` и `read_agent_skill_reference`, которые runtime добавляет сам при непустом `agent_skills` (в JSON `tools` ноды и в chips их нет).
-2. Load вставляет body и материализует `tool_refs` в активные tools; `tools_schema` пересобирается на каждой ReAct-итерации; несколько load в одном run накапливаются (union); reload идемпотентен.
+2. Load вставляет body и материализует `tool_refs`; `tools_schema` пересобирается на каждой ReAct-итерации. Id остаются в `ExecutionState.loaded_agent_skill_ids` ноды и поднимаются тем же `activate_agent_skill` в новом run до вызова LLM. `depends_on` сам не раскрывается. Повторный load в том же run идемпотентен. Child workflow и handoff поле не наследуют.
 3. `depends_on` — любая глубина, циклы допустимы, стоп безопасности на глубине ≥ 64.
 4. Скрипты skill — только через существующие tools и code-runner; FS в процессе нет.
 5. Skill ссылается только на существующие `tool_refs`; без tool контракта body ведёт по UI и не заявляет исполнение.

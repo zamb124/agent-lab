@@ -712,7 +712,7 @@ async def mail_get_thread(
     description=_DESCRIPTIONS["sync_now"],
     tags=_TAGS,
     parameters_model=_BindingArgs,
-    effects=["write"],
+    effects=["update"],
 )
 async def mail_sync_now(
     mailbox_binding_id: str,
@@ -729,7 +729,7 @@ async def mail_sync_now(
     description=_DESCRIPTIONS["send"],
     tags=_TAGS,
     parameters_model=MailSendArgs,
-    effects=["write"],
+    effects=["external_send"],
     confirmation_floor="approval",
 )
 async def mail_send(

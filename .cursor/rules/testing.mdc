@@ -75,6 +75,10 @@ alwaysApply: false
 - `BaseTool.run` (`apps/flows/src/tools/base.py`) вне HTTP-контекста исполняется под authz-контекстом фикстуры `bind_flow_tool_authz_context` (`tests/flows/_tool_authz_context.py`); обход authz-гейта тулов запрещён. `[без гейта]`
 - Процессы зачищаются только по точным сигнатурам и портам стека (`scripts/testing/process_preflight_cleanup.py`); широкие шаблоны (`taskiq.*worker`) запрещены. `[без гейта]`
 
+### Живой тайминг
+
+Плагин `tests/timing/plugin.py` включён всегда (`PLATFORM_TEST_TIMING=0` выключает). На каждый тест контроллер печатает `timing <gw> setup=…s call=…s teardown=…s` в момент отчёта teardown; сломанный setup печатается сразу. Имена фикстур — exclusive не меньше `PLATFORM_TEST_TIMING_FIXTURE_SECONDS` (0.25) или setup не меньше `PLATFORM_TEST_TIMING_SETUP_SECONDS` (1). Пока setup, call или teardown длиннее `PLATFORM_TEST_TIMING_LIVE_SECONDS` (5), строка `timing LIVE` называет текущую фикстуру. `idle` при `--dist=load` (дефолт `-n`) — очередь xdist, не лок; два gw одновременно в setup, call или teardown — convoy, тогда же снимается `pg_stat_activity`/`pg_locks`. Каталог прогона — `/tmp/platform_test_timing_<pid>/`. `[без гейта]`
+
 ### UI-тесты
 
 | Слой | Файлы | Раннер |

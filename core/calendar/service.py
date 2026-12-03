@@ -607,6 +607,10 @@ class CalendarService:
         self._server: ServerConfig = server
         self._google_client: GoogleCalendarClient = GoogleCalendarClient()
 
+    @property
+    def calendar_sync(self) -> CalendarSyncConfig:
+        return self._calendar_sync
+
     def _caldav_client_for(self, integration: CalendarIntegration) -> CalDavClient:
         base_url = resolve_caldav_base_url(
             integration.provider, integration.settings.caldav_base_url

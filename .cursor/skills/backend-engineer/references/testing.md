@@ -141,6 +141,23 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 9. `assert 0 >= 1` / `queue exhausted` в CRM — фоновый side-effect снял FIFO теста: у side-effect свой scope `{parent}:{kind}`.
 10. После починки — `make test-until-fail` или целевой набор под `-n $(WORKERS)`.
 
+## Живой тайминг
+
+Плагин `tests/timing/plugin.py` пишет скорость в терминал по ходу прогона, не после него. `--durations` печатает только итоговый список setup, call и teardown и фикстуры не называет.
+
+Строка теста: `timing gw3 setup=12.40s call=0.21s teardown=0.05s <nodeid> fixtures=service_processes:11.10s:setup:session unattributed=0.20s`. `fixtures=` есть, когда фикстура не меньше `PLATFORM_TEST_TIMING_FIXTURE_SECONDS` (0.25) или setup не меньше `PLATFORM_TEST_TIMING_SETUP_SECONDS` (1). `unattributed` — setup минус сумма exclusive: это время вне фикстур, его не приписывают соседней фикстуре. Session-фикстура попадает на первый тест воркера, её teardown — на последний; в строке есть `scope`.
+
+Пока setup, call или teardown ещё идёт: `timing LIVE gw3 setup 18s fixture=service_processes scope=session episode=setup_convoy <nodeid>`. Порог — `PLATFORM_TEST_TIMING_LIVE_SECONDS` (5), повтор не чаще 10 с. Heartbeat пишется только если этот отрезок уже длиннее 2 с.
+
+`episode`:
+
+- `self_slow` — один из setup, call, teardown долгий, соседи в `call` или не раздуты. Дорогая сама фикстура. Сравнить exclusive на `-n 0` и на `-n $(WORKERS)`: выросло только под xdist — конкуренция внутри фикстуры.
+- `scheduler_hold` — `--dist=load` (дефолт `-n` без `--dist`): есть `idle` gw, тесты ещё есть, один gw занят. Пачка лежит в его очереди. Контроль: тот же набор с `--dist=worksteal`. Exclusive тот же, а wall падает — планировщик, не лок. Дефолт `--dist` из-за этого не меняется.
+- `loadfile_tail` — то же при `--dist=loadfile` (UI E2E): хвост файла.
+- `setup_convoy` / `teardown_convoy` / `call_convoy` — два и больше gw в одной фазе дольше 5 с. На convoy снимается `pg_stat_activity` и `pg_locks` (не чаще раза в 15 с). `granted=false` — один сеанс держит остальных. `call_convoy` при коротких фикстурах — ёмкость стека, это `pytest_workers_profile`, не фикстура. Ошибка снимка роняет прогон в конце сессии.
+
+Каталог прогона: `/tmp/platform_test_timing_<pid>/` (`merged.json`, `<gw>.aggregate.json`, `<gw>.jsonl`). Повтор без прогона: `uv run python -m scripts.testing.timing_report` (самый новый каталог) или `--dir <каталог>`. Шапка сводки пишет `workers`, `dist`, `coverage`: прогон с `TEST_COVERAGE=1` примерно на 30% CPU тяжелее, числа с другим флагом не сравнивать.
+
 ## Рецепты
 
 - **Полный E2E flows** (webhook → `process_flow_task` → LLM → channel HTTP): без `real_taskiq`; `sync_tools` исполняет `enqueue(TASK_PROCESS_FLOW, ...)` in-process, ответы — `mock_llm_redis`.
@@ -182,7 +199,7 @@ uv run playwright install chromium
 
 - После правок `apps/*/ui/index.html`, import map, базовых классов (`PlatformElement`, `PlatformModal`, `*App`) или массовой замены импортов — `make test-frontend-core-browser`; затронуты shell или маршруты SPA — `uv run pytest tests/ui/`. Быстрый статический контроль — `make check-ui-canon`.
 - Каждый прогон `tests/ui/e2e` пишет perf-отчёт (`tests/ui/perf/`): `artifacts/ui-perf/<worker>/<nodeid>.json` и `artifacts/ui-perf/SUMMARY.md` (медленные тесты, API paths, long tasks, 4xx/5xx); `make test-ui` и `make test-ui-chat` чистят каталог перед прогоном. Порогов нет — отчёт для поиска hotspots.
-- Скриншоты шагов получают явный `focus` в `ScenarioRecorder.step`; движок временно рисует рамку цели и удаляет её после полного viewport-снимка (`tests/ui/scenario_doc.py`).
+- Скриншоты шагов получают явный `focus` в `ScenarioRecorder.step`; движок рисует рамку цели и удаляет её после полного viewport-снимка (`tests/ui/scenario_doc.py`).
 - `README.en.md` сценария без E2E-прогона — `uv run python -m scripts.docs.regenerate_scenario_readme_en`; отключить генерацию документации — `UI_SCENARIO_DOCS=0`; авторский стандарт инструкции — скил `documentator`, UI Kit docs → `ui_components.mdc`. Гайд — `tests/ui/README.md`.
 - Сборка документации — `make doc`; опубликованный URL сценария — `/documentation/scenarios/<service>/<slug>/` (теги схлопываются, группировка — на hub-странице сервиса).
 
@@ -213,6 +230,7 @@ uv run pytest -q tests/core/di/test_service_kit.py tests/core/di/test_service_ki
 tests/
 ├── conftest.py            # env теста, pytest_plugins, хуки таймаутов, autouse-фикстуры, MockLLM
 ├── hang_guard.py          # hang-guard xdist
+├── timing/                # живые setup/call/teardown, exclusive фикстур, convoy
 ├── fixtures/              # общие фикстуры: services, workers, clients, auth, service_processes, platform_events, эмуляторы
 ├── core/                  # core/* по доменам (di, realtime, authz, files, rag, ai, ...)
 ├── flows/                 # unit, api, core, integration, e2e, a2a_conformance, channels, tools, evals

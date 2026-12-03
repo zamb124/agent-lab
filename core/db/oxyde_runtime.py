@@ -41,7 +41,7 @@ def _bind_connection_opener(
 
 
 def _install_alias_opener() -> None:
-    if getattr(oxyde_registry.get_connection, "__name__", "") == "_open_alias_then_get":
+    if oxyde_registry.get_connection.__name__ == "_open_alias_then_get":
         return
 
     async def _open_alias_then_get(

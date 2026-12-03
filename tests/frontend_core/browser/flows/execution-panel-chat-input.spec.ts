@@ -4,8 +4,9 @@
  */
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { executionUiSlice } from '../../../../apps/flows/ui/events/resources/execution-ui.resource.js';
+import { tracesBySessionOp, tracesByTaskOp } from '../../../../apps/flows/ui/events/resources/traces.resource.js';
 import {
     FLOW_CANVAS_FACTORIES,
     SAMPLE_BRANCH_NODES,
@@ -139,13 +140,17 @@ async function mountRunWorkspace(flow: any) {
     await elementUpdated(canvas);
     const host = q(panel.renderRoot, 'platform-flow-ui');
     expect(host).to.not.equal(null);
+    expect(host!.getAttribute('company-id')).to.equal('cmp-chat');
     return { wrap, panel, canvas, host, bus };
 }
 
 describe('flows-execution-panel Flow UI host', () => {
     beforeEach(async () => {
         await resetPlatformState();
-        bootstrapTestBus({ factories: [...FLOW_CANVAS_FACTORIES, executionUiSlice] });
+        bootstrapTestBus({ factories: [...FLOW_CANVAS_FACTORIES, executionUiSlice, tracesBySessionOp, tracesByTaskOp] });
+        getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
+            user: { user_id: 'u-chat', name: 'Chat', company_id: 'cmp-chat' },
+        });
     });
 
     afterEach(() => {

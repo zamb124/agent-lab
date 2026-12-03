@@ -115,13 +115,13 @@ describe('stock/tsd_outbox reducer', () => {
     it('delivered снимает элемент по outbox_id', () => {
         let state = enqueue(initial(), makeItem({ outbox_id: 'a' }));
         state = enqueue(state, makeItem({ outbox_id: 'b' }));
-        state = reduce(state, ev(stockTsdOutboxSlice.events.DELIVERED, 'a'));
+        state = reduce(state, ev(stockTsdOutboxSlice.events.DELIVERED, { outbox_id: 'a' }));
         expect(state.items.map((i) => i.outbox_id)).toEqual(['b']);
     });
 
     it('dropped снимает элемент по outbox_id', () => {
         let state = enqueue(initial(), makeItem({ outbox_id: 'a' }));
-        state = reduce(state, ev(stockTsdOutboxSlice.events.DROPPED, 'a'));
+        state = reduce(state, ev(stockTsdOutboxSlice.events.DROPPED, { outbox_id: 'a' }));
         expect(state.items).toHaveLength(0);
     });
 

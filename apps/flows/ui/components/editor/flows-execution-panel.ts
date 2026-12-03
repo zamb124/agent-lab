@@ -384,6 +384,7 @@ export class FlowsExecutionPanel extends PlatformElement {
     private _tracesByTask: OpController;
     private _livePollTimer: ReturnType<typeof setTimeout> | null;
     private _localeSel: SelectController<string>;
+    private _companyId: SelectController<string>;
     private _panelRect: PanelRect | null;
     private _dragState: PanelPointerState | null;
     private _resizeState: PanelPointerState | null;
@@ -417,6 +418,13 @@ export class FlowsExecutionPanel extends PlatformElement {
                 throw new Error('flows-execution-panel: locale required');
             }
             return loc;
+        });
+        this._companyId = this.select((state) => {
+            const companyId = state.auth.activeCompanyId;
+            if (typeof companyId !== 'string' || companyId.trim() === '') {
+                throw new Error('flows-execution-panel: active company_id is required');
+            }
+            return companyId.trim();
         });
     }
 
@@ -1220,6 +1228,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                             profile="editor_test"
                             flow-id=${this.flowId}
                             branch-id=${this.branchId}
+                            company-id=${this._companyId.value}
                             base-url="/flows"
                             theme="auto"
                             locale=${locale}

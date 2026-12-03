@@ -11,7 +11,7 @@ from core.types import JsonObject
 class GeoAddressHit(StrictBaseModel):
     """Адрес из справочника geo."""
 
-    id: int
+    geo_address_id: int
     osm_type: str
     osm_id: int
     display_name: str

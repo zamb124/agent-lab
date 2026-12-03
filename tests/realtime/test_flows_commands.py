@@ -436,7 +436,7 @@ async def _setup_bulk_delete(ctx: LiveCtx) -> JsonObject:
         ctx,
         extra_nodes={
             "extra": {
-                "type": "code",
+                "node_type": "code",
                 "code": "async def run(args, state):\n    return state\n",
             }
         },
@@ -2960,8 +2960,11 @@ async def test_flows_op_ws_rest_identical(
         )
     ws_result = _event_payload(ws_event)
     if case.same_resource:
-        rest_payload = ws_payload
+        rest_payload = dict(ws_payload)
         rest_marker = ws_ctx.marker
+        refreshed_version = ws_result.get("version")
+        if "base_version" in rest_payload and isinstance(refreshed_version, str) and refreshed_version:
+            rest_payload["base_version"] = refreshed_version
     else:
         rest_ctx = LiveCtx(
             client=flows_client_http,

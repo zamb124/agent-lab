@@ -44,8 +44,8 @@ pub fn preview(jail: &WorkspaceJail, args: &LocalToolArgs) -> Result<Option<Prev
             let plan = local_tools::compute_edit(
                 jail,
                 &edit.path,
-                &edit.old_string,
-                &edit.new_string,
+                &edit.search_text,
+                &edit.replacement_text,
                 edit.replace_all,
                 true,
             )?;
@@ -152,8 +152,8 @@ fn execute_blocking(
         LocalToolArgs::LocalEdit(edit) => local_tools::execute_edit(
             jail,
             &edit.path,
-            &edit.old_string,
-            &edit.new_string,
+            &edit.search_text,
+            &edit.replacement_text,
             edit.replace_all,
             confirmed,
         ),
@@ -272,7 +272,7 @@ mod tests {
         let jail = WorkspaceJail::new(dir.path()).unwrap();
         let edit = args(
             "local_edit",
-            serde_json::json!({"path": "a.txt", "old_string": "two", "new_string": "TWO"}),
+            serde_json::json!({"path": "a.txt", "search_text": "two", "replacement_text": "TWO"}),
         );
         let preview = preview(&jail, &edit).unwrap().unwrap();
         assert!(preview.unified_diff.contains("+TWO"));

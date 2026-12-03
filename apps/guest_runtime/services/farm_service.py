@@ -831,10 +831,21 @@ class GuestFarmService:
             else {}
         )
         return_immediately = config_obj.get("returnImmediately") is True
-        push_config = config_obj.get("pushNotificationConfig")
+        push_config = config_obj.get("taskPushNotificationConfig")
         if return_immediately:
-            # Канон A2A: SendMessage возвращает SUBMITTED сразу; invoke едет в
-            # фоне, терминал уходит push webhook'ом по pushNotificationConfig.
+            # Канон A2A: SendMessage возвращает SUBMITTED сразу; терминал уходит
+            # webhook'ом по taskPushNotificationConfig. Без url вызывающий pending-ряд
+            # не узнает о терминале и будет ждать sweeper.
+            if not isinstance(push_config, dict):
+                raise ValueError(
+                    "returnImmediately requires configuration.taskPushNotificationConfig"
+                )
+            push = require_json_object(push_config, "a2a.taskPushNotificationConfig")
+            push_url = push.get("url")
+            if not isinstance(push_url, str) or not push_url.strip():
+                raise ValueError(
+                    "taskPushNotificationConfig.url is required when returnImmediately is true"
+                )
             submitted: JsonObject = {
                 "id": invoke_task_id,
                 "contextId": invoke_context_id,
@@ -846,11 +857,6 @@ class GuestFarmService:
                 json.dumps(submitted, ensure_ascii=False),
                 ttl_seconds=self._farm_config.max_lifetime_seconds,
             )
-            push = (
-                require_json_object(push_config, "a2a.pushNotificationConfig")
-                if isinstance(push_config, dict)
-                else None
-            )
             _ = run_with_log_context(
                 self._invoke_and_notify(
                     lease,
@@ -861,12 +867,8 @@ class GuestFarmService:
                     context_id=invoke_context_id,
                     text=text,
                     metadata=metadata,
-                    push_url=(
-                        push.get("url") if isinstance(push, dict) else None
-                    ),
-                    push_token=(
-                        push.get("token") if isinstance(push, dict) else None
-                    ),
+                    push_url=push_url,
+                    push_token=push.get("token"),
                 ),
                 name="farm_a2a_invoke",
                 background_kind="a2a_invoke",

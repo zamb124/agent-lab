@@ -3,15 +3,41 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import override
 
 import httpx2
 import pytest
 
+from core.config import get_settings
+from core.config.models import ProxyConfig
+from core.http.egress_route_preference import (
+    egress_route_preference_is_installed,
+    require_egress_route_preference,
+)
+
 _ORIGINAL_ASYNC_CLIENT = httpx2.AsyncClient
+
+
+def live_proxy_configs() -> list[ProxyConfig]:
+    """Секции прокси, которые читают клиент и установленный prefer-proxy.
+
+    Клиент всё ещё берёт ``get_settings().proxy``. Хранилище prefer-proxy держит
+    секцию из DI приложения. Это разные объекты, пока процесс теста и приложение
+    собраны из разных settings.
+    """
+    configs: list[ProxyConfig] = []
+    if egress_route_preference_is_installed():
+        configs.append(require_egress_route_preference().proxy)
+    process_proxy = get_settings().proxy
+    if all(config is not process_proxy for config in configs):
+        configs.append(process_proxy)
+    return configs
 
 
 class ClosedCallResponse(httpx2.Response):
     """Считает aclose: у Response с уже прочитанным телом is_closed сразу True."""
+
+    aclose_calls: int
 
     def __init__(self, status_code: int, *, text: str | None = None) -> None:
         if text is None:
@@ -20,6 +46,7 @@ class ClosedCallResponse(httpx2.Response):
             super().__init__(status_code, text=text)
         self.aclose_calls = 0
 
+    @override
     async def aclose(self) -> None:
         self.aclose_calls += 1
         await super().aclose()
@@ -51,7 +78,7 @@ def install_mock_httpx_client(
     transport = httpx2.MockTransport(handler)
 
     def factory(*args: object, **kwargs: object) -> httpx2.AsyncClient:
-        kwargs.setdefault("transport", transport)
+        _ = kwargs.setdefault("transport", transport)
         return _ORIGINAL_ASYNC_CLIENT(*args, **kwargs)
 
     monkeypatch.setattr(httpx2, "AsyncClient", factory)

@@ -48,7 +48,7 @@ async def _provision_employee_flow(company_id: str, flow_id: str, curator_id: st
                 flow_id=flow_id,
                 name=f"Sync employee {flow_id}",
                 entry="main",
-                nodes={"main": {"type": "code", "code": "async def run(args, state):\n    return state"}},
+                nodes={"main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}},
                 edges=[Edge(from_node="main", to_node=None)],
                 employee=FlowEmployeeConfig(enabled=True, roles=["member"], curator_user_ids=[curator_id]),
             )

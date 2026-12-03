@@ -733,7 +733,7 @@ class A2AChannel(BaseChannel):
             if _this_send_finished_in_process(prior, projected):
                 # In-process enqueue (sync_tools) finishes before the live
                 # listener reads Redis: Pub/Sub is not a queue and drops.
-                # Durable ledger is the source of truth — same as SendMessage.
+                # Хвост — события ledger после snapshot, второй Task не отдаём.
                 _ = collect_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await collect_task

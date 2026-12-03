@@ -80,13 +80,24 @@ async def test_push_channels_stack_restores_outer() -> None:
 
 @pytest.mark.asyncio
 async def test_push_channels_require_and_reset_are_balanced() -> None:
-    outer = get_push_channels()
-    reset_push_channels()
+    saved: list[PushChannels] = []
+    while True:
+        try:
+            current = get_push_channels()
+        except RuntimeError as exc:
+            if "is not installed" not in str(exc):
+                raise
+            break
+        saved.append(current)
+        reset_push_channels()
+    if not saved:
+        raise AssertionError("push channels were not installed")
     try:
         with pytest.raises(RuntimeError, match="PushChannels is not installed"):
             _ = get_push_channels()
         with pytest.raises(RuntimeError, match="install has no matching reset"):
             reset_push_channels()
     finally:
-        install_push_channels(outer)
-    assert get_push_channels() is outer
+        for channels in reversed(saved):
+            install_push_channels(channels)
+    assert get_push_channels() is saved[-1]

@@ -116,7 +116,7 @@ async def system_landing_embed_guest_capped(di, unique_id):
         entry="main",
         nodes={
             "main": {
-                "type": "code",
+                "node_type": "code",
                 "code": (
                     "async def run(args, state):\n"
                     "    state['response'] = 'ok'\n"
