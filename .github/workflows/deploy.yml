@@ -95,14 +95,17 @@ jobs:
             echo "пустой github.token" >&2
             exit 1
           fi
-          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          if [ -z "${HOST_SSH}" ]; then
+            echo "пустой HOST_SSH" >&2
+            exit 1
+          fi
           n=0
           until docker run --rm --platform linux/arm64 \
-            -e GIT_AUTH="${auth}" \
             -e GIT_BRANCH="${GITHUB_REF_NAME}" \
-            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -e GIT_REPO="${GITHUB_REPOSITORY}" \
+            -v "${HOST_SSH}:/root/.ssh:ro" \
             -v "${PWD}:/src" -w /src alpine:3.22 \
-            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
+            sh -c 'apk add --no-cache git openssh-client ca-certificates >/dev/null && GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone --depth 1 --branch "${GIT_BRANCH}" "git@gitverse.ru:${GIT_REPO}.git" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
@@ -162,14 +165,17 @@ jobs:
             echo "пустой github.token" >&2
             exit 1
           fi
-          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          if [ -z "${HOST_SSH}" ]; then
+            echo "пустой HOST_SSH" >&2
+            exit 1
+          fi
           n=0
           until docker run --rm --platform linux/arm64 \
-            -e GIT_AUTH="${auth}" \
             -e GIT_BRANCH="${GITHUB_REF_NAME}" \
-            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -e GIT_REPO="${GITHUB_REPOSITORY}" \
+            -v "${HOST_SSH}:/root/.ssh:ro" \
             -v "${PWD}:/src" -w /src alpine:3.22 \
-            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
+            sh -c 'apk add --no-cache git openssh-client ca-certificates >/dev/null && GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone --depth 1 --branch "${GIT_BRANCH}" "git@gitverse.ru:${GIT_REPO}.git" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
@@ -229,14 +235,17 @@ jobs:
             echo "пустой github.token" >&2
             exit 1
           fi
-          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          if [ -z "${HOST_SSH}" ]; then
+            echo "пустой HOST_SSH" >&2
+            exit 1
+          fi
           n=0
           until docker run --rm --platform linux/arm64 \
-            -e GIT_AUTH="${auth}" \
             -e GIT_BRANCH="${GITHUB_REF_NAME}" \
-            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -e GIT_REPO="${GITHUB_REPOSITORY}" \
+            -v "${HOST_SSH}:/root/.ssh:ro" \
             -v "${PWD}:/src" -w /src alpine:3.22 \
-            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
+            sh -c 'apk add --no-cache git openssh-client ca-certificates >/dev/null && GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone --depth 1 --branch "${GIT_BRANCH}" "git@gitverse.ru:${GIT_REPO}.git" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1

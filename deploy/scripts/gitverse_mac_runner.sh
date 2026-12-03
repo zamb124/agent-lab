@@ -68,6 +68,8 @@ runner:
   fetch_interval: 2s
   labels:
     - linnex-mac:host
+  envs:
+    HOST_SSH: ${HOME}/.ssh
 host:
   workdir_parent: ${HOME}/linnex-runner-work
 EOF
