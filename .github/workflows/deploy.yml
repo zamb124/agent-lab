@@ -86,9 +86,28 @@ jobs:
     runs-on: linnex-mac
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - name: Checkout
+        env:
+          GIT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GIT_TOKEN}" ]; then
+            echo "пустой github.token" >&2
+            exit 1
+          fi
+          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          n=0
+          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            n=$((n + 1))
+            if [ "$n" -ge 5 ]; then
+              exit 1
+            fi
+            rm -rf .git
+            sleep $((n * 10))
+          done
 
       - name: Image tag
         id: tag
@@ -132,9 +151,28 @@ jobs:
     runs-on: linnex-mac
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - name: Checkout
+        env:
+          GIT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GIT_TOKEN}" ]; then
+            echo "пустой github.token" >&2
+            exit 1
+          fi
+          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          n=0
+          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            n=$((n + 1))
+            if [ "$n" -ge 5 ]; then
+              exit 1
+            fi
+            rm -rf .git
+            sleep $((n * 10))
+          done
 
       - name: Image tag
         id: tag
@@ -178,9 +216,28 @@ jobs:
     runs-on: linnex-mac
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - name: Checkout
+        env:
+          GIT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GIT_TOKEN}" ]; then
+            echo "пустой github.token" >&2
+            exit 1
+          fi
+          auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
+          n=0
+          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            n=$((n + 1))
+            if [ "$n" -ge 5 ]; then
+              exit 1
+            fi
+            rm -rf .git
+            sleep $((n * 10))
+          done
 
       - name: Cloud.ru auth
         env:
