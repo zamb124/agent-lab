@@ -83,8 +83,8 @@ jobs:
   build_app:
     name: Build app image
     if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: linnex-mac
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
 
@@ -114,9 +114,6 @@ jobs:
           digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base)"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
       - name: Build and push app
         run: |
           set -euo pipefail
@@ -130,8 +127,8 @@ jobs:
   build_gpu:
     name: Build GPU image
     if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: linnex-mac
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
 
@@ -161,9 +158,6 @@ jobs:
           digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base-gpu)"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
       - name: Build and push GPU
         run: |
           set -euo pipefail
@@ -177,8 +171,8 @@ jobs:
   build_pg:
     name: Build postgres image
     if: ${{ github.server_url == 'https://gitverse.ru' && (inputs.image_tag == '' || github.event_name != 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: linnex-mac
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
 
@@ -187,9 +181,6 @@ jobs:
           CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
           CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
         run: bash deploy/scripts/cloudru_docker_config.sh
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
       - name: Build and push postgres
         run: |

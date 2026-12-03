@@ -38,7 +38,7 @@ make k8s-health
 
 GitVerse → Actions → Deploy → Run workflow. Опционально передать `image_tag` (по умолчанию короткий SHA).
 
-CI делает: `docker build` → push `linnex.cr.cloud.ru` → Secret **`linnex-cr-pull`** из **`CLOUD_RU_KEY_ID`** / **`CLOUD_RU_KEY_SECRET`** → pre-pull на ноду → `helm upgrade --install` (`--create-namespace`, секреты через `deploy/scripts/helm_platform_secrets_json.sh` и `--set-json platformSecrets=...`) → cluster-health.sh.
+CI делает: `docker build` на локальном раннере `linnex-mac` → push `linnex.cr.cloud.ru` → Secret **`linnex-cr-pull`** из **`CLOUD_RU_KEY_ID`** / **`CLOUD_RU_KEY_SECRET`** → pre-pull на ноду → `helm upgrade --install` (`--create-namespace`, секреты через `deploy/scripts/helm_platform_secrets_json.sh` и `--set-json platformSecrets=...`) → cluster-health.sh. Раннер поднимает `deploy/scripts/gitverse_mac_runner.sh`. Ноутбук и Docker Desktop должны быть включены на время сборки.
 
 ### Вручную (для ad-hoc образов)
 
