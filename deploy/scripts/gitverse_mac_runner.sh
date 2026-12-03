@@ -45,7 +45,7 @@ fi
 
 cat > "${DATA}/src/Dockerfile" <<'EOF'
 FROM gitverse.ru/gitverse/act-runner:4.1.0
-RUN apk add --no-cache python3 curl ca-certificates
+RUN apk add --no-cache python3 curl ca-certificates nodejs
 COPY docker /usr/local/bin/docker
 COPY cli-plugins/docker-buildx /usr/local/lib/docker/cli-plugins/docker-buildx
 RUN chmod 755 /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-buildx
