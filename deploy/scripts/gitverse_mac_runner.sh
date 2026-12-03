@@ -45,18 +45,16 @@ fi
 
 cat > "${DATA}/src/Dockerfile" <<'EOF'
 FROM gitverse.ru/gitverse/act-runner:4.1.0
-RUN apk add --no-cache python3 curl ca-certificates nodejs
+RUN apk add --no-cache python3 curl ca-certificates nodejs \
+ && git config --system http.version HTTP/1.1 \
+ && git config --system http.postBuffer 524288000
 COPY docker /usr/local/bin/docker
 COPY cli-plugins/docker-buildx /usr/local/lib/docker/cli-plugins/docker-buildx
 RUN chmod 755 /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-buildx
 EOF
 
-if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
-  log_do "образ раннера"
-  docker build --platform linux/amd64 -t "${IMAGE}" "${DATA}/src"
-else
-  log_skip "образ раннера"
-fi
+log_do "образ раннера"
+docker build --platform linux/amd64 -t "${IMAGE}" "${DATA}/src"
 
 cat > "${DATA}/config.yaml" <<'EOF'
 log:
