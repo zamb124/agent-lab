@@ -56,13 +56,15 @@ RUN bash /tmp/apt_rf_mirrors.sh \
     && apt-get install -y --no-install-recommends sox \
     && rm -rf /var/lib/apt/lists/* /tmp/apt_rf_mirrors.sh
 
-# qwen-tts-compat добавлен в pyproject позже последней сборки agent-lab-base-gpu —
-# ставим явно, пока база не пересобрана с новым lockfile.
-RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" "qwen-tts-compat==0.1.1.post1"; do \
+# qwen-tts-compat добавлен в pyproject позже последней сборки agent-lab-base-gpu.
+# --no-deps: resolver тянет другой torch и сносит CUDA-сборку базы.
+# torchvision закрепляем повторно: qwen-слой не должен оставлять 0.28+ рядом с torch 2.12.
+RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --no-deps "qwen-tts-compat==0.1.1.post1"; do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \
-    done
+    done \
+    && uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --force-reinstall --no-deps "torchvision==0.27.1"
 
 COPY core/ ./core/
 COPY apps/ ./apps/

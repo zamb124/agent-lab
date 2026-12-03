@@ -23,6 +23,7 @@ HELM_CHART ?= ./deploy/helm/agent-lab
 HELM_VALUES ?= $(HELM_CHART)/values.yaml
 HELM_VALUES_PROD ?= $(HELM_CHART)/values-prod.yaml
 IMAGE_TAG ?=
+LITSERVE_IMAGE ?= linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG)
 # Первый helm install (много образов, StatefulSets, hook миграций) часто >15m.
 HELM_WAIT_TIMEOUT ?= 30m
 PLATFORM_RUNTIME_DIR ?= $(HOME)/.cache/agent-lab/runtimes
@@ -303,10 +304,8 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	JSON_ARGS=(); \
 	OPENFGA_SET_ARGS=(); \
 	eval "$$(PLATFORM_NS="$(K8S_NAMESPACE)" bash deploy/scripts/openfga_load_pinned_ids.sh)"; \
-	if [ -n "$${POSTGRES_PASSWORD:-}" ]; then \
-	  JSON_ARGS=(--set-json "platformSecrets=$$(bash deploy/scripts/helm_platform_secrets_json.sh)"); \
-	  HELM_WILL_CREATE_PLATFORM_SECRET=1 HELM_RELEASE="$(K8S_RELEASE)" HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_precheck_install_secret_conflict.sh; \
-	fi; \
+	JSON_ARGS=(--set-json "platformSecrets=$$(HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_platform_secrets_keep.sh)"); \
+	HELM_WILL_CREATE_PLATFORM_SECRET=1 HELM_RELEASE="$(K8S_RELEASE)" HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_precheck_install_secret_conflict.sh; \
 	if [ -n "$${OPENFGA_STORE_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.storeId=$${OPENFGA_STORE_ID}"); fi; \
 	if [ -n "$${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.authorizationModelId=$${OPENFGA_AUTHORIZATION_MODEL_ID}"); fi; \
 	helm upgrade --install $(K8S_RELEASE) $(HELM_CHART) \
@@ -315,7 +314,7 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	  --values $(HELM_VALUES) \
 	  --values $(HELM_VALUES_PROD) \
 	  --set image.tag=$(IMAGE_TAG) \
-	  --set litserve.image=linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG) \
+	  --set litserve.image=$(LITSERVE_IMAGE) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
 	  $${JSON_ARGS[@]+"$${JSON_ARGS[@]}"} \
 	  --wait --timeout $(HELM_WAIT_TIMEOUT); \

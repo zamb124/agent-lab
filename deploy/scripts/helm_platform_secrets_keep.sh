@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# JSON для helm --set-json platformSecrets.
+# POSTGRES_PASSWORD задан — значения из окружения.
+# Нет — Secret platform-secrets уже в кластере, его и отдаём в Helm.
+# Пустое окружение и отсутствие Secret — ошибка: иначе Helm удалит Secret из релиза.
+
+set -euo pipefail
+
+if [ -n "${POSTGRES_PASSWORD:-}" ]; then
+  bash "$(dirname "$0")/helm_platform_secrets_json.sh"
+  exit 0
+fi
+
+NS="${HELM_NAMESPACE:-${PLATFORM_NS:-platform}}"
+export HELM_PLATFORM_SECRET_NS="$NS"
+python3 - <<'PY'
+import base64
+import json
+import os
+import subprocess
+import sys
+
+namespace = os.environ["HELM_PLATFORM_SECRET_NS"]
+completed = subprocess.run(
+    ["kubectl", "get", "secret", "platform-secrets", "-n", namespace, "-o", "json"],
+    check=False,
+    capture_output=True,
+    text=True,
+)
+if completed.returncode != 0:
+    sys.stderr.write(
+        "нужен POSTGRES_PASSWORD: Secret platform-secrets в кластере не найден\n"
+    )
+    sys.exit(1)
+
+encoded = json.loads(completed.stdout).get("data")
+if not isinstance(encoded, dict):
+    sys.stderr.write("Secret platform-secrets без data\n")
+    sys.exit(1)
+
+def value(key: str) -> str:
+    raw = encoded.get(key)
+    if raw is None:
+        return ""
+    return base64.b64decode(raw).decode()
+
+if value("postgres-password") == "" or value("auth-jwt-secret") == "":
+    sys.stderr.write("Secret platform-secrets без postgres-password или auth-jwt-secret\n")
+    sys.exit(1)
+
+fields = {
+    "postgresPassword": "postgres-password",
+    "openfgaApiToken": "openfga-api-token",
+    "authJwtSecret": "auth-jwt-secret",
+    "executionTokenPrivateKey": "execution-token-private-key",
+    "executionTokenPublicKey": "execution-token-public-key",
+    "secretsEncryptionKey": "secrets-encryption-key",
+    "hfToken": "hf-token",
+    "authYandexClientId": "auth-yandex-client-id",
+    "authYandexClientSecret": "auth-yandex-client-secret",
+    "authGoogleClientId": "auth-google-client-id",
+    "authGoogleClientSecret": "auth-google-client-secret",
+    "authGithubClientId": "auth-github-client-id",
+    "authGithubClientSecret": "auth-github-client-secret",
+    "authAmocrmClientId": "auth-amocrm-client-id",
+    "authAmocrmClientSecret": "auth-amocrm-client-secret",
+    "authApplePrivateKey": "auth-apple-private-key",
+    "authDemoPassword": "auth-demo-password",
+    "pushVapidPublicKey": "push-vapid-public-key",
+    "pushVapidPrivateKey": "push-vapid-private-key",
+    "pushApnsPrivateKey": "push-apns-private-key",
+    "pushFcmCredentialsJson": "push-fcm-credentials-json",
+    "pushFcmProjectId": "push-fcm-project-id",
+    "s3AccessKey": "s3-access-key",
+    "s3SecretKey": "s3-secret-key",
+    "livekitApiKey": "livekit-api-key",
+    "livekitApiSecret": "livekit-api-secret",
+    "centrifugoApiKey": "centrifugo-api-key",
+    "turnSecret": "turn-secret",
+    "onlyofficeJwtSecret": "onlyoffice-jwt-secret",
+    "grafanaAdminPassword": "grafana-admin-password",
+    "telegramAlertsBotToken": "alerts-telegram-bot-token",
+    "telegramAlertsChatId": "alerts-telegram-chat-id",
+    "llmOpenrouterApiKey": "llm-openrouter-api-key",
+    "llmOpenrouterApiKeys": "llm-openrouter-api-keys",
+    "llmBothubApiKey": "llm-bothub-api-key",
+    "llmBothubApiKeys": "llm-bothub-api-keys",
+    "llmGroqApiKey": "llm-groq-api-key",
+    "llmGroqApiKeys": "llm-groq-api-keys",
+    "llmCerebrasApiKey": "llm-cerebras-api-key",
+    "llmCerebrasApiKeys": "llm-cerebras-api-keys",
+    "llmGoogleApiKey": "llm-google-api-key",
+    "llmGoogleApiKeys": "llm-google-api-keys",
+    "llmGithubApiKey": "llm-github-api-key",
+    "llmGithubApiKeys": "llm-github-api-keys",
+    "llmHuggingfaceApiKey": "llm-huggingface-api-key",
+    "llmHuggingfaceApiKeys": "llm-huggingface-api-keys",
+    "llmNvidiaApiKey": "llm-nvidia-api-key",
+    "llmNvidiaApiKeys": "llm-nvidia-api-keys",
+    "llmMistralApiKey": "llm-mistral-api-key",
+    "llmMistralApiKeys": "llm-mistral-api-keys",
+    "llmZaiApiKey": "llm-zai-api-key",
+    "llmZaiApiKeys": "llm-zai-api-keys",
+    "llmSambanovaApiKey": "llm-sambanova-api-key",
+    "llmSambanovaApiKeys": "llm-sambanova-api-keys",
+    "llmDeepinfraApiKey": "llm-deepinfra-api-key",
+    "llmDeepinfraApiKeys": "llm-deepinfra-api-keys",
+    "llmCailaApiKey": "llm-caila-api-key",
+    "llmCailaApiKeys": "llm-caila-api-keys",
+    "llmYandexApiKey": "llm-yandex-api-key",
+    "llmYandexApiKeys": "llm-yandex-api-keys",
+    "llmYandexFolderId": "llm-yandex-folder-id",
+    "sttCloudRuApiKey": "stt-cloud-ru-api-key",
+    "sttYandexApiKey": "stt-yandex-api-key",
+    "sttYandexFolderId": "stt-yandex-folder-id",
+    "sttSberClientId": "stt-sber-client-id",
+    "sttSberClientSecret": "stt-sber-client-secret",
+    "ttsCloudRuApiKey": "tts-cloud-ru-api-key",
+    "ttsYandexApiKey": "tts-yandex-api-key",
+    "ttsYandexFolderId": "tts-yandex-folder-id",
+    "ttsSberClientId": "tts-sber-client-id",
+    "ttsSberClientSecret": "tts-sber-client-secret",
+    "ragEmbeddingApiKey": "rag-embedding-api-key",
+    "tinkoffTerminalKey": "tinkoff-terminal-key",
+    "tinkoffTerminalPassword": "tinkoff-terminal-password",
+    "proxyEnabled": "proxy-enabled",
+    "proxyProxies": "proxy-proxies",
+    "proxyUrl": "proxy-url",
+    "searchTinyfishApiKey": "search-tinyfish-api-key",
+    "searchLinkupApiKey": "search-linkup-api-key",
+    "searchSerperApiKey": "search-serper-api-key",
+    "searchTavilyApiKey": "search-tavily-api-key",
+    "mailSystemIspmanagerAuthinfoPassword": "mail-system-ispmanager-authinfo-password",
+    "customerAuthTgBotToken": "customer-auth-tg-bot-token",
+    "customerAuthTgBotUsername": "customer-auth-tg-bot-username",
+    "customerAuthTgWebhookSecret": "customer-auth-tg-webhook-secret",
+    "customerAuthMaxAccessToken": "customer-auth-max-access-token",
+    "customerAuthMaxBotName": "customer-auth-max-bot-name",
+    "customerAuthMaxWebhookSecret": "customer-auth-max-webhook-secret",
+    "customerAuthYandexClientId": "customer-auth-yandex-client-id",
+    "customerAuthYandexClientSecret": "customer-auth-yandex-client-secret",
+    "customerAuthVkClientId": "customer-auth-vk-client-id",
+    "customerAuthVkClientSecret": "customer-auth-vk-client-secret",
+    "customerAuthSberClientId": "customer-auth-sber-client-id",
+    "customerAuthSberClientSecret": "customer-auth-sber-client-secret",
+    "customerAuthSmsruApiId": "customer-auth-smsru-api-id",
+    "customerAuthSmsruSender": "customer-auth-smsru-sender",
+}
+payload = {"create": True}
+for field, key in fields.items():
+    payload[field] = value(key)
+if payload["proxyEnabled"] == "":
+    payload["proxyEnabled"] = "false"
+if payload["proxyProxies"] == "":
+    payload["proxyProxies"] = "[]"
+if payload["proxyUrl"] == "":
+    proxies = json.loads(payload["proxyProxies"])
+    if isinstance(proxies, list) and proxies and isinstance(proxies[0], str):
+        payload["proxyUrl"] = proxies[0]
+sys.stdout.write(json.dumps(payload))
+PY
