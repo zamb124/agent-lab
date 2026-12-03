@@ -34,11 +34,13 @@ make k8s-health
 
 ## 2. Деплой нового релиза
 
-### Через CI (стандартно)
+### Команда
 
-GitVerse → Actions → Deploy → Run workflow. Опционально передать `image_tag` (по умолчанию короткий SHA).
+```bash
+make prod
+```
 
-CI делает: `docker build` на локальном раннере `linnex-mac` → push `linnex.cr.cloud.ru` → Secret **`linnex-cr-pull`** из **`CLOUD_RU_KEY_ID`** / **`CLOUD_RU_KEY_SECRET`** → pre-pull на ноду → `helm upgrade --install` (`--create-namespace`, секреты через `deploy/scripts/helm_platform_secrets_json.sh` и `--set-json platformSecrets=...`) → cluster-health.sh. Раннер поднимает `deploy/scripts/gitverse_mac_runner.sh`. Ноутбук и Docker Desktop должны быть включены на время сборки.
+Берёт текущий коммит. Образа `linnex.cr.cloud.ru/agent-lab:<sha>` или `agent-lab-gpu:<sha>` нет — собирает `linux/amd64` и пушит. Оба тега уже есть — сразу pre-pull и Helm. Postgres пересобирается, когда меняется дерево `deploy/postgres`. Нужны Docker, kubectl, helm и `CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET`. Сборка на раннерах GitHub и GitVerse запрещена.
 
 ### Вручную (для ad-hoc образов)
 

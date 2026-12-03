@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Выкатка продакшена с любой машины, где есть репозиторий, Docker и kubectl.
+# Образ коммита уже в linnex.cr.cloud.ru — только pre-pull и Helm.
+# Тега нет — сборка linux/amd64 этого коммита и push, затем выкатка.
+
+# shellcheck source=deploy/scripts/_common.sh
+source "$(dirname "$0")/_common.sh"
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+require_command git || exit 1
+require_command docker || exit 1
+require_command python3 || exit 1
+require_command helm || exit 1
+require_command kubectl || exit 1
+
+if [ -z "${CLOUD_RU_KEY_ID:-}" ] || [ -z "${CLOUD_RU_KEY_SECRET:-}" ]; then
+  if ! command -v security >/dev/null 2>&1; then
+    log_error "нужны CLOUD_RU_KEY_ID и CLOUD_RU_KEY_SECRET"
+    exit 1
+  fi
+  CLOUD_RU_KEY_ID="$(security find-generic-password -s cloudru-linnex -a key-id -w)"
+  CLOUD_RU_KEY_SECRET="$(security find-generic-password -s cloudru-linnex -a key-secret -w)"
+  export CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET
+fi
+if [ -z "${CLOUD_RU_KEY_ID}" ] || [ -z "${CLOUD_RU_KEY_SECRET}" ]; then
+  log_error "пустой ключ linnex.cr.cloud.ru"
+  exit 1
+fi
+
+SHA="$(git rev-parse HEAD)"
+TAG="${SHA:0:7}"
+if [ "${#TAG}" -ne 7 ]; then
+  log_error "короткий SHA не собрался из ${SHA}"
+  exit 1
+fi
+PG_REV="$(git rev-parse "HEAD:deploy/postgres" | cut -c1-12)"
+if [ "${#PG_REV}" -ne 12 ]; then
+  log_error "ревизия deploy/postgres не собралась"
+  exit 1
+fi
+
+REGISTRY="linnex.cr.cloud.ru"
+APP_IMAGE="${REGISTRY}/agent-lab:${TAG}"
+GPU_IMAGE="${REGISTRY}/agent-lab-gpu:${TAG}"
+PG_IMAGE="${REGISTRY}/agent-lab-postgres:latest"
+
+log_section "prod ${TAG}"
+if [ -n "$(git status --porcelain)" ]; then
+  log_info "в образ входит коммит ${SHA}, незакоммиченные файлы не входят"
+fi
+
+have_manifest() {
+  local repo="$1"
+  local tag="$2"
+  local code
+  set +e
+  bash deploy/scripts/cloudru_manifest_digest.sh "$repo" "$tag" >/dev/null
+  code=$?
+  set -e
+  if [ "$code" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$code" -eq 44 ]; then
+    return 1
+  fi
+  exit "$code"
+}
+
+TREE=""
+cleanup() {
+  if [ -n "${TREE}" ]; then
+    rm -rf "${TREE}"
+  fi
+}
+trap cleanup EXIT
+
+ensure_tree() {
+  if [ -n "${TREE}" ]; then
+    return 0
+  fi
+  TREE="$(mktemp -d)"
+  log_do "дерево коммита ${TAG}"
+  git archive --format=tar HEAD | tar -x -C "${TREE}"
+  if [ ! -f "${TREE}/Dockerfile" ]; then
+    log_error "в архиве ${SHA} нет Dockerfile"
+    exit 1
+  fi
+}
+
+bash deploy/scripts/cloudru_docker_config.sh
+
+if have_manifest agent-lab "${TAG}"; then
+  log_skip "образ ${APP_IMAGE}"
+else
+  ensure_tree
+  base_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base)"
+  log_do "сборка ${APP_IMAGE}"
+  docker buildx build --platform linux/amd64 --pull --push \
+    --target full \
+    --build-arg "BASE_IMAGE=${REGISTRY}/agent-lab-base@${base_digest}" \
+    -t "${APP_IMAGE}" \
+    "${TREE}"
+fi
+
+if have_manifest agent-lab-gpu "${TAG}"; then
+  log_skip "образ ${GPU_IMAGE}"
+else
+  ensure_tree
+  gpu_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base-gpu)"
+  log_do "сборка ${GPU_IMAGE}"
+  docker buildx build --platform linux/amd64 --pull --push \
+    --file "${TREE}/Dockerfile.gpu" \
+    --build-arg "BASE_GPU_IMAGE=${REGISTRY}/agent-lab-base-gpu@${gpu_digest}" \
+    -t "${GPU_IMAGE}" \
+    "${TREE}"
+fi
+
+if have_manifest agent-lab-postgres "${PG_REV}"; then
+  log_skip "образ postgres ${PG_REV}"
+else
+  ensure_tree
+  log_do "сборка ${PG_IMAGE}"
+  docker buildx build --platform linux/amd64 --pull --push \
+    --file "${TREE}/deploy/postgres/Dockerfile" \
+    -t "${PG_IMAGE}" \
+    -t "${REGISTRY}/agent-lab-postgres:${PG_REV}" \
+    "${TREE}"
+  PREPULL_PULL_SECRET=linnex-cr-pull PREPULL_PULL_POLICY=Always PREPULL_TIMEOUT_SEC=1500 \
+    bash deploy/scripts/prepull-image.sh "${PG_IMAGE}"
+fi
+
+log_do "pre-pull ${GPU_IMAGE}"
+PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh "${GPU_IMAGE}"
+
+log_do "helm ${TAG}"
+make k8s-deploy IMAGE_TAG="${TAG}"
+
+log_do "проверка кластера"
+bash deploy/scripts/cluster-health.sh
+log_ok "prod ${TAG}"

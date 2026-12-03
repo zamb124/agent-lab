@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Печатает Docker-Content-Digest тега latest в linnex.cr.cloud.ru.
-# Аргумент — имя репозитория, например agent-lab-base.
+# Печатает Docker-Content-Digest тега в linnex.cr.cloud.ru.
+# Аргументы: имя репозитория и тег (по умолчанию latest).
+# Нет манифеста — exit 44.
 # Реестр не принимает Basic на манифест: сначала bearer по www-authenticate.
 
 set -euo pipefail
 
 repo="${1:-}"
+tag="${2:-latest}"
 if [ -z "${repo}" ]; then
   echo "нужно имя репозитория, например agent-lab-base" >&2
+  exit 1
+fi
+if [ -z "${tag}" ]; then
+  echo "пустой тег ${repo}" >&2
   exit 1
 fi
 if [ -z "${CLOUD_RU_KEY_ID:-}" ] || [ -z "${CLOUD_RU_KEY_SECRET:-}" ]; then
@@ -16,6 +22,7 @@ if [ -z "${CLOUD_RU_KEY_ID:-}" ] || [ -z "${CLOUD_RU_KEY_SECRET:-}" ]; then
 fi
 
 export CLOUD_RU_REPO="${repo}"
+export CLOUD_RU_TAG="${tag}"
 python3 - <<'PY'
 import json
 import os
@@ -23,9 +30,10 @@ import subprocess
 import urllib.parse
 
 repo = os.environ["CLOUD_RU_REPO"]
+tag = os.environ["CLOUD_RU_TAG"]
 user = os.environ["CLOUD_RU_KEY_ID"]
 secret = os.environ["CLOUD_RU_KEY_SECRET"]
-manifest_url = f"https://linnex.cr.cloud.ru/v2/{repo}/manifests/latest"
+manifest_url = f"https://linnex.cr.cloud.ru/v2/{repo}/manifests/{tag}"
 accept = (
     "application/vnd.oci.image.index.v1+json, "
     "application/vnd.docker.distribution.manifest.list.v2+json, "
@@ -68,7 +76,11 @@ if not token:
 manifest = subprocess.run(
     [
         "curl",
-        "-fsSI",
+        "-sS",
+        "-D",
+        "-",
+        "-o",
+        "/dev/null",
         "-H",
         f"Authorization: Bearer {token}",
         "-H",
@@ -79,12 +91,21 @@ manifest = subprocess.run(
     capture_output=True,
     text=True,
 ).stdout
+status = ""
 digest = ""
 for line in manifest.splitlines():
-    if line.lower().startswith("docker-content-digest:"):
+    if line.startswith("HTTP/"):
+        parts = line.split()
+        if len(parts) < 2:
+            raise SystemExit(f"пустой статус манифеста {repo}:{tag}")
+        status = parts[1]
+    elif line.lower().startswith("docker-content-digest:"):
         digest = line.split(":", 1)[1].strip()
-        break
+if status == "404":
+    raise SystemExit(44)
+if status != "200":
+    raise SystemExit(f"манифест {repo}:{tag} ответил {status}")
 if not digest.startswith("sha256:"):
-    raise SystemExit(f"нет docker-content-digest у {repo}:latest")
+    raise SystemExit(f"нет docker-content-digest у {repo}:{tag}")
 print(digest)
 PY

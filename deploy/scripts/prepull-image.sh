@@ -4,7 +4,7 @@
 #
 # Запуск: bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:<tag>
 #   или   IMAGE_REF=... bash deploy/scripts/prepull-image.sh
-# Вызывается из CI (.github/workflows/deploy.yml, шаг до "Helm upgrade --install") и make k8s-deploy.
+# Вызывается из make prod и make k8s-deploy до helm upgrade.
 # Идемпотентен: образ уже на ноде → pull-pod завершается за секунды. Провал → старые поды ещё живы.
 
 # shellcheck source=deploy/scripts/_common.sh
@@ -33,7 +33,7 @@ if [ -z "${IMAGE_REF}" ]; then
 fi
 
 # Tag — DNS-1123-совместимый (sha); sanitize на случай ':'/'.' в нестандартных тегах.
-POD_NAME="prepull-$(printf '%s' "${IMAGE_REF##*:}" | tr -c 'a-z0-9-' '-' | cut -c1-40)"
+POD_NAME="prepull-$(printf '%s' "${IMAGE_REF##*/}" | tr -c 'a-z0-9-' '-' | cut -c1-50)"
 
 cleanup_pod() {
   $K delete pod "$POD_NAME" -n "$NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true

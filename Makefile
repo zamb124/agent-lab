@@ -2,7 +2,7 @@
 .PHONY: test-frontend test-rag test-crawl-llm-live
 .PHONY: check-ui-canon check-i18n check-i18n-keys check-inline-docs check-ui-factories check-command-rest-mirror check-platform-events-canon check-realtime-canon check-core-frontend-canon check-embed-esm check-events-canon check-logging check-voice-resolver check-speakable-parity check-voice-canon check-field-canon check-rag-post-retrieval-rerank check-company-ai check-files-canon check-tool-tags check-taskiq-canon check-dependency-injection-canon check-a2a-fixtures check-a2a-fixtures-remote build-i18n
 .PHONY: clean-i18n-unused base
-.PHONY: render-helm-app-conf require-image-tag k8s-deploy k8s-template k8s-lint k8s-status k8s-logs k8s-rollback k8s-helm-clear-pending k8s-helm-adopt-orphans k8s-secrets-sync k8s-uninstall k8s-health k8s-backup k8s-restore k8s-reset-databases k8s-decommission-compose k8s-cluster-reset k8s-openfga-bootstrap k8s-openfga-backfill k8s-gpu-sync k8s-gpu-prune
+.PHONY: render-helm-app-conf require-image-tag prod k8s-deploy k8s-template k8s-lint k8s-status k8s-logs k8s-rollback k8s-helm-clear-pending k8s-helm-adopt-orphans k8s-secrets-sync k8s-uninstall k8s-health k8s-backup k8s-restore k8s-reset-databases k8s-decommission-compose k8s-cluster-reset k8s-openfga-bootstrap k8s-openfga-backfill k8s-gpu-sync k8s-gpu-prune
 
 STRESS_NUMERIC_TARGETS := $(shell seq 1 300 2>/dev/null)
 STRESS_GOAL_RPS := $(firstword $(filter $(STRESS_NUMERIC_TARGETS),$(MAKECMDGOALS)))
@@ -289,6 +289,10 @@ k8s-template: render-helm-app-conf require-image-tag
 		--values $(HELM_VALUES_PROD) \
 		--set image.tag=$(IMAGE_TAG)
 
+# Собрать отсутствующие образы коммита и выкатить их. Повторный запуск те же теги не собирает.
+prod:
+	bash deploy/scripts/prod.sh
+
 # Применить чарт в текущий kubeconfig-кластер. Атомарно, ждёт rollout.
 # Секреты: jq + deploy/scripts/helm_platform_secrets_json.sh → helm --set-json (устойчиво к многострочным значениям).
 # После helm — openfga_bootstrap_cluster.sh (Secret openfga-ids + pin store/model).
@@ -311,6 +315,7 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	  --values $(HELM_VALUES) \
 	  --values $(HELM_VALUES_PROD) \
 	  --set image.tag=$(IMAGE_TAG) \
+	  --set litserve.image=linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
 	  $${JSON_ARGS[@]+"$${JSON_ARGS[@]}"} \
 	  --wait --timeout $(HELM_WAIT_TIMEOUT); \
@@ -501,6 +506,7 @@ help:
 	@echo "  make render-helm-app-conf - conf.json + overlay -> files/app-conf.json"
 	@echo "  make k8s-lint            - helm lint чарта"
 	@echo "  make k8s-template        - Рендер всех манифестов в stdout (без apply)"
+	@echo "  make prod                - собрать отсутствующие образы коммита и выкатить прод"
 	@echo "  make k8s-deploy          - helm upgrade --install (--wait, timeout=$(HELM_WAIT_TIMEOUT))"
 	@echo "  make k8s-deploy IMAGE_TAG=<sha> HELM_WAIT_TIMEOUT=45m - долгий первый install"
 	@echo "  make k8s-status          - Снимок: nodes, pods, svc, ingress, pvc"
