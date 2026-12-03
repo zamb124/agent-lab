@@ -97,16 +97,17 @@ jobs:
           fi
           auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
           n=0
-          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
-            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
-            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
+          until docker run --rm --platform linux/arm64 \
+            -e GIT_AUTH="${auth}" \
+            -e GIT_BRANCH="${GITHUB_REF_NAME}" \
+            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -v "${PWD}:/src" -w /src alpine:3.22 \
+            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
             fi
-            rm -rf .git
+            find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
             sleep $((n * 10))
           done
 
@@ -163,16 +164,17 @@ jobs:
           fi
           auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
           n=0
-          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
-            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
-            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
+          until docker run --rm --platform linux/arm64 \
+            -e GIT_AUTH="${auth}" \
+            -e GIT_BRANCH="${GITHUB_REF_NAME}" \
+            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -v "${PWD}:/src" -w /src alpine:3.22 \
+            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
             fi
-            rm -rf .git
+            find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
             sleep $((n * 10))
           done
 
@@ -229,16 +231,17 @@ jobs:
           fi
           auth="$(printf 'x-access-token:%s' "${GIT_TOKEN}" | base64 | tr -d '\n')"
           n=0
-          until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
-            -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
-            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
+          until docker run --rm --platform linux/arm64 \
+            -e GIT_AUTH="${auth}" \
+            -e GIT_BRANCH="${GITHUB_REF_NAME}" \
+            -e GIT_URL="https://gitverse.ru/${GITHUB_REPOSITORY}.git" \
+            -v "${PWD}:/src" -w /src alpine:3.22 \
+            sh -c 'apk add --no-cache git ca-certificates >/dev/null && git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c "http.extraheader=AUTHORIZATION: basic ${GIT_AUTH}" clone --depth 1 --branch "${GIT_BRANCH}" "${GIT_URL}" .'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
             fi
-            rm -rf .git
+            find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
             sleep $((n * 10))
           done
 

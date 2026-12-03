@@ -56,7 +56,8 @@ EOF
 log_do "образ раннера"
 docker build --platform linux/amd64 -t "${IMAGE}" "${DATA}/src"
 
-cat > "${DATA}/config.yaml" <<'EOF'
+mkdir -p "${HOME}/linnex-runner-work"
+cat > "${DATA}/config.yaml" <<EOF
 log:
   level: info
 runner:
@@ -67,6 +68,8 @@ runner:
   fetch_interval: 2s
   labels:
     - linnex-mac:host
+host:
+  workdir_parent: ${HOME}/linnex-runner-work
 EOF
 
 if [ ! -s "${DATA}/.runner" ]; then
@@ -117,6 +120,7 @@ docker run -d \
   --platform linux/amd64 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "${DATA}:/data" \
+  -v "${HOME}/linnex-runner-work:${HOME}/linnex-runner-work" \
   -e INSTANCE_URL=https://gitverse.ru \
   -e RUNNER_NAME=linnex-mac \
   -e RUNNER_LABELS=linnex-mac:host \
