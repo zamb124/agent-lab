@@ -99,8 +99,9 @@ jobs:
           n=0
           until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
             -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
+            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
@@ -164,8 +165,9 @@ jobs:
           n=0
           until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
             -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
+            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
@@ -229,8 +231,9 @@ jobs:
           n=0
           until git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
             -c "http.extraheader=AUTHORIZATION: basic ${auth}" \
-            clone --depth 1 --branch "${GITHUB_REF_NAME}" \
-            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" .; do
+            clone --depth 1 --filter=blob:none --sparse --branch "${GITHUB_REF_NAME}" \
+            "https://gitverse.ru/${GITHUB_REPOSITORY}.git" . \
+            && git sparse-checkout set --no-cone '/*' '!/deploy/bin/'; do
             n=$((n + 1))
             if [ "$n" -ge 5 ]; then
               exit 1
