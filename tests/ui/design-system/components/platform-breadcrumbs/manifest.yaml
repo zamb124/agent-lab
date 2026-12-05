@@ -6,7 +6,15 @@ title_en: Breadcrumbs
 import: "@platform/lib/components/platform-breadcrumbs.js"
 variants:
   - id: default
-    props: {}
+    props:
+      current-label: "Договор поставки"
+      trail:
+      - label: "Документы"
+        routeKey: "documents"
+        params: {}
+      - label: "Договоры"
+        routeKey: "documents.folder"
+        params: {}
     scenarios: [render]
 playwright:
   min_steps: 2

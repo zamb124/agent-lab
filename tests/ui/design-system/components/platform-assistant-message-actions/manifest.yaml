@@ -6,7 +6,11 @@ title_en: Assistant Message Actions
 import: "@platform/lib/components/platform-assistant-message-actions.js"
 variants:
   - id: default
-    props: {}
+    props:
+      text: "Письмо отправлено клиенту"
+      credentials: "Пример текста"
+      show-edit: true
+      tone: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

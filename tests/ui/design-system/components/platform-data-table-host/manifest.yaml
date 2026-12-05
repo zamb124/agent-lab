@@ -6,7 +6,15 @@ title_en: Data Table Host
 import: "@platform/lib/components/platform-data-table-host.js"
 variants:
   - id: default
-    props: {}
+    props:
+      openConfig:
+      enabled: true
+      mode: "auto"
+      file-id: "demo-1"
+      table-name: "Анна Смирнова"
+      view-mode: "default"
+      page-size: 320
+      interaction: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,8 @@ title_en: Trace Viewer
 import: "@platform/lib/components/platform-trace-viewer.js"
 variants:
   - id: default
-    props: {}
+    props:
+      displayMode: "default"
     scenarios: [render]
 playwright:
   min_steps: 2

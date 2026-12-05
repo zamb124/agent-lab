@@ -6,7 +6,12 @@ title_en: Cron Field
 import: "@platform/lib/components/platform-cron-field.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      label: "Основные документы"
+      name: "Анна Смирнова"
+      error: "Пример текста"
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2

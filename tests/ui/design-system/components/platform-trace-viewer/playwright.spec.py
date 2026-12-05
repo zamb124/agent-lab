@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-trace-viewer",
     variant="default",
     doc_slug="platform-trace-viewer",
-    title="Trace Viewer",
-    description="Visual demonstration of platform-trace-viewer variant default in the UI Kit playground.",
+    title="Цепочка операций",
+    description="Для диагностики поддержкой: вся цепочка действий системы по вашему запросу — видно, где и сколько времени занял каждый шаг.",
 )
 @pytest.mark.asyncio
 async def test_platform_trace_viewer_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_trace_viewer_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-trace-viewer", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_trace_viewer_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

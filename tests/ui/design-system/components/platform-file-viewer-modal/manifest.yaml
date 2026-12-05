@@ -6,7 +6,8 @@ title_en: File Viewer Modal
 import: "@platform/lib/components/platform-file-viewer-modal.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
     scenarios: [render]
 playwright:
   min_steps: 2

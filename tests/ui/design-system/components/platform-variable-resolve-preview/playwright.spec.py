@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-variable-resolve-preview",
     variant="default",
     doc_slug="platform-variable-resolve-preview",
-    title="Variable Resolve Preview",
-    description="Visual demonstration of platform-variable-resolve-preview variant default in the UI Kit playground.",
+    title="Предпросмотр подстановки",
+    description="Прежде чем отправить, проверьте, как переменные превратятся в реальные значения — сюрпризов не будет.",
 )
 @pytest.mark.asyncio
 async def test_platform_variable_resolve_preview_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_variable_resolve_preview_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-variable-resolve-preview", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_variable_resolve_preview_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

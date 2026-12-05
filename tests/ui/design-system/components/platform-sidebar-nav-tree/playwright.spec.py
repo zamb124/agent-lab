@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-sidebar-nav-tree",
     variant="default",
     doc_slug="platform-sidebar-nav-tree",
-    title="Sidebar Nav Tree",
-    description="Visual demonstration of platform-sidebar-nav-tree variant default in the UI Kit playground.",
+    title="Дерево разделов",
+    description="Вложенные разделы показаны деревом: раскрывайте ветки и быстро находите нужное место.",
 )
 @pytest.mark.asyncio
 async def test_platform_sidebar_nav_tree_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_sidebar_nav_tree_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-sidebar-nav-tree", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_sidebar_nav_tree_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

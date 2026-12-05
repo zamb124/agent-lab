@@ -1,16 +1,26 @@
-# Switch
+# Тумблер
 
-Platform component `platform-switch`.
+Включить или выключить настройку — одно движение. Состояние видно сразу: цветной — включено.
 
-The hit area covers both the toggle and its `label`: clicking the label flips the
-state, like a native `<label>`. There is a single `change` event with
-`detail.value`.
+**Component:** `platform-switch`  
+**Variant:** `default`
 
-Documentation status: **backfill**.
+## Step 1. Open the default variant
 
-## Run tests
+The playground loads the variant properties from manifest.yaml. Check the component layout and visible state.
+
+![Step 1](platform-switch--01-default-visible.png)
+
+## Step 2. Verify the visual result
+
+The component root remains visible after rendering. The screenshot records the documented state for visual review.
+
+![Step 2](platform-switch--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-switch/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-switch/playwright.spec.py -v
+make ui-doc
 ```

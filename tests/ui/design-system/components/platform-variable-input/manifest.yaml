@@ -6,7 +6,15 @@ title_en: Variable Input
 import: "@platform/lib/components/platform-variable-input.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      label: "Основные документы"
+      placeholder: "Введите значение"
+      previewValues:
+      name: "ООО «Ромашка»"
+      inn: "7701234567"
+      city: "Москва"
+      syntax: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-work-item-board",
     variant="default",
     doc_slug="platform-work-item-board",
-    title="Work Item Board",
-    description="Visual demonstration of platform-work-item-board variant default in the UI Kit playground.",
+    title="Доска задач",
+    description="Задачи на доске по колонкам-статусам — как канбан: перетаскивайте карточки, и вся команда видит прогресс.",
 )
 @pytest.mark.asyncio
 async def test_platform_work_item_board_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_work_item_board_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-work-item-board", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_work_item_board_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

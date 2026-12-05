@@ -6,7 +6,9 @@ title_en: Shell Page
 import: "@platform/lib/components/platform-shell-page.js"
 variants:
   - id: default
-    props: {}
+    props:
+      kind: "Пример текста"
+      home-href: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

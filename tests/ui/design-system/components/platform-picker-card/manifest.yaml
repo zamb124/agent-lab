@@ -6,7 +6,12 @@ title_en: Picker Card
 import: "@platform/lib/components/platform-picker-card.js"
 variants:
   - id: default
-    props: {}
+    props:
+      selected: true
+      icon: "check"
+      title: "Заявки за неделю"
+      subtitle: "Заявки за неделю"
+      value: "Пример значения"
     scenarios: [render]
 playwright:
   min_steps: 2

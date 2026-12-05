@@ -79,6 +79,7 @@ const EMBED_ENTRYPOINTS = [
 const PAGE_ENTRYPOINTS = [
     'flow-ui/shell/page-host.ts',
     'flow-ui/components/platform-flow-ui.ts',
+    'design-system/preview-bootstrap.ts',
 ];
 const DESIGN_SYSTEM_MANIFESTS_DIR = path.join(ROOT, 'tests', 'ui', 'design-system', 'components');
 const DESIGN_SYSTEM_IMPORT_PREFIX = '@platform/lib/';

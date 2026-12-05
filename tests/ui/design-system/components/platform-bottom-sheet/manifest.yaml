@@ -6,7 +6,10 @@ title_en: Bottom Sheet
 import: "@platform/lib/components/layout/platform-bottom-sheet.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
+      title: "Фильтры заказов"
+    content: "<div style=\"padding: 8px 0\"><p>Период: <b>последние 30 дней</b></p><p>Статус: все, кроме отменённых</p></div>"
     scenarios: [render]
 playwright:
   min_steps: 2

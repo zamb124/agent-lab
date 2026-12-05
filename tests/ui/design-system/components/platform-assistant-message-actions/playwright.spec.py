@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-assistant-message-actions",
     variant="default",
     doc_slug="platform-assistant-message-actions",
-    title="Assistant Message Actions",
-    description="Visual demonstration of platform-assistant-message-actions variant default in the UI Kit playground.",
+    title="Действия с ответом ассистента",
+    description="Под каждым ответом ассистента есть кнопки: озвучить текст голосом, скопировать или попросить исправить. Наведите на ответ — и они появятся.",
 )
 @pytest.mark.asyncio
 async def test_platform_assistant_message_actions_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_assistant_message_actions_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-assistant-message-actions", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_assistant_message_actions_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

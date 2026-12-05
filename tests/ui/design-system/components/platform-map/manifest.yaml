@@ -6,7 +6,10 @@ title_en: Platform map widget
 import: "@platform/lib/components/platform-map.js"
 variants:
   - id: default
-    props: {}
+    props:
+      config:
+      enabled: true
+      mode: "auto"
     scenarios: [render]
 playwright:
   min_steps: 2

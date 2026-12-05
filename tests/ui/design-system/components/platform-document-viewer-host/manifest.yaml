@@ -6,7 +6,12 @@ title_en: Document Viewer Host
 import: "@platform/lib/components/platform-document-viewer-host.js"
 variants:
   - id: default
-    props: {}
+    props:
+      openConfig:
+              handler: "text"
+              text:
+                text: "ДОГОВОР ПОСТАВКИ № 1042\n\n1. Предмет договора\nПоставщик обязуется передать, а Покупатель — принять и оплатить товар в ассортименте согласно Спецификации.\n\n2. Срок поставки\nПоставка осуществляется в течение 10 рабочих дней с момента подписания."
+              capabilities: {}
     scenarios: [render]
 playwright:
   min_steps: 2

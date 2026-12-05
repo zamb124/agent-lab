@@ -6,7 +6,16 @@ title_en: Help Hint
 import: "@platform/lib/components/platform-help-hint.js"
 variants:
   - id: default
-    props: {}
+    props:
+      text: "Письмо отправлено клиенту"
+      summary: "Пример текста"
+      details: "Пример текста"
+      doc-href: "Пример текста"
+      doc-label: "Основные документы"
+      label: "Основные документы"
+      strategy: "Пример текста"
+      placement: "Пример текста"
+      size: "md"
     scenarios: [render]
 playwright:
   min_steps: 2

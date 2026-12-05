@@ -1,15 +1,26 @@
-# Switch
+# Тумблер
 
-Платформенный компонент `platform-switch`.
+Включить или выключить настройку — одно движение. Состояние видно сразу: цветной — включено.
 
-Зона нажатия — тумблер и подпись `label`: клик по подписи переключает состояние,
-как у нативного `<label>`. Событие одно — `change` с `detail.value`.
+**Component:** `platform-switch`  
+**Variant:** `default`
 
-Статус документации: **backfill**.
+## Шаг 1. Откройте вариант default
 
-## Запуск тестов
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-switch--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-switch--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-switch/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-switch/playwright.spec.py -v
+make ui-doc
 ```

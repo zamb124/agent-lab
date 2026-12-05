@@ -6,7 +6,19 @@ title_en: Sidebar Namespace Select
 import: "@platform/lib/components/layout/platform-sidebar-namespace-select.js"
 variants:
   - id: default
-    props: {}
+    props:
+      label: "Основные документы"
+      value: "Пример значения"
+      config:
+      enabled: true
+      mode: "auto"
+      show-edit: true
+      show-add: true
+      edit-title: "Заявки за неделю"
+      add-title: "Заявки за неделю"
+      edit-icon: "check"
+      field-class: "Пример текста"
+      pill-density: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

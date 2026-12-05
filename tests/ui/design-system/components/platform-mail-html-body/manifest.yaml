@@ -6,7 +6,8 @@ title_en: Mail HTML Body
 import: "@platform/lib/components/platform-mail-html-body.js"
 variants:
   - id: default
-    props: {}
+    props:
+      html: "<div style='font-family: sans-serif;'><p>Здравствуйте, Анна!</p><p>Спасибо за вашу заявку. Мы получили документы и передали их в отдел обработки. Ориентировочный срок рассмотрения — <b>2 рабочих дня</b>.</p><ul><li>Номер заявки: <b>AB-1042</b></li><li>Ответственный менеджер: Игорь Соколов</li></ul><p>Если потребуются уточнения, мы напишем вам на эту почту.</p><p style='color:#667;'>С уважением,<br/>Команда поддержки</p></div>"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -75,7 +75,51 @@ async def show_focus_overlay(page: Page, focus: Locator, step_no: int) -> None:
     if count != 1:
         raise ValueError(f"scenario.step: focus должен находить ровно один элемент, найдено {count}")
     if not await focus.is_visible():
-        raise ValueError("scenario.step: focus должен быть видимым")
+        # Overlay-компоненты (модалки, sheets) позиционируют содержимое fixed внутри
+        # shadow root: хост нулевой высоты. Focus-рамка обводит первый видимый
+        # shadow-потомок — документируемое содержимое компонента, а не точку монтирования.
+        shadow_child = await focus.evaluate_handle(
+            """(el) => {
+                const painted = (node) => {
+                    const rect = node.getBoundingClientRect();
+                    if (rect.width <= 0 || rect.height <= 0) return false;
+                    const style = window.getComputedStyle(node);
+                    return style.display !== 'none' && style.visibility !== 'hidden';
+                };
+                if (el.shadowRoot) {
+                    const queue = [...el.shadowRoot.children];
+                    while (queue.length) {
+                        const node = queue.shift();
+                        if (!(node instanceof HTMLElement)) continue;
+                        if (painted(node)) return node;
+                        queue.push(...node.children);
+                        // Композиции вида hover-card → popover: содержимое во вложенном shadow root.
+                        if (node.shadowRoot) queue.push(...node.shadowRoot.children);
+                    }
+                }
+                // Стек-контейнеры: sheets/modals порталят себя в document.body.
+                const mount = document.getElementById('mount');
+                for (const node of document.body.children) {
+                    if (!(node instanceof HTMLElement)) continue;
+                    if (mount && mount.contains(node)) continue;
+                    if (!node.tagName.toLowerCase().startsWith('platform-')) continue;
+                    if (painted(node)) return node;
+                    if (node.shadowRoot) {
+                        const inner = [...node.shadowRoot.querySelectorAll('*')];
+                        for (const candidate of inner) {
+                            if (candidate instanceof HTMLElement && painted(candidate)) return candidate;
+                        }
+                    }
+                }
+                return null;
+            }"""
+        )
+        element = shadow_child.as_element() if shadow_child else None
+        if element is None:
+            raise ValueError("scenario.step: focus должен быть видимым")
+        focus = element  # type: ignore[assignment]
+        if not await focus.is_visible():
+            raise ValueError("scenario.step: focus должен быть видимым")
     await focus.scroll_into_view_if_needed()
     box = await focus.bounding_box()
     if box is None:
@@ -193,6 +237,9 @@ async def _await_no_blocking_loaders(page: Page) -> None:
     _ = await page.wait_for_function(
         """
         (selector) => {
+            // UI Kit preview документирует компоненты, включая сами loader'ы:
+            // там спиннер — содержимое, а не признак незавершённой загрузки.
+            if (window.__UI_KIT_PREVIEW__) return true;
             const matches = [];
             const walk = (root) => {
                 if (!root || !root.querySelectorAll) return;

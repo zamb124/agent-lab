@@ -6,7 +6,8 @@ title_en: Mermaid Host
 import: "@platform/lib/components/platform-mermaid-host.js"
 variants:
   - id: default
-    props: {}
+    props:
+      source: "sequenceDiagram\n    participant К as Клиент\n    participant М as Менеджер\n    participant С as Склад\n    К->>М: Заявка на поставку\n    М->>С: Проверка остатков\n    С-->>М: Остатки подтверждены\n    М-->>К: Счёт на оплату"
     scenarios: [render]
 playwright:
   min_steps: 2

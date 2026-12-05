@@ -6,7 +6,15 @@ title_en: File Attachments
 import: "@platform/lib/components/platform-file-attachments.js"
 variants:
   - id: default
-    props: {}
+    props:
+      readonly: true
+      files:
+      - name: "Договор поставки.pdf"
+        size: 250880
+        mimeType: "application/pdf"
+      - name: "Спецификация.xlsx"
+        size: 100352
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,9 @@ title_en: Animated Number
 import: "@platform/lib/components/platform-animated-number.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: 128450
+      locale: "ru"
     scenarios: [render]
 playwright:
   min_steps: 2

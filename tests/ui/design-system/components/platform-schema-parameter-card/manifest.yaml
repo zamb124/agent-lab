@@ -6,7 +6,8 @@ title_en: Schema Parameter Card
 import: "@platform/lib/components/schema/platform-schema-parameter-card.js"
 variants:
   - id: default
-    props: {}
+    props:
+      index: 1
     scenarios: [render]
 playwright:
   min_steps: 2

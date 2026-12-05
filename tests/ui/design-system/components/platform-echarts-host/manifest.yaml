@@ -6,7 +6,26 @@ title_en: Echarts Host
 import: "@platform/lib/components/platform-echarts-host.js"
 variants:
   - id: default
-    props: {}
+    props:
+      option:
+              backgroundColor: "transparent"
+              xAxis:
+                type: "category"
+                data: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+              yAxis:
+                type: "value"
+                name: "Заявки"
+              series:
+                - type: "bar"
+                  data: [12, 19, 8, 15, 22, 9, 5]
+                  itemStyle:
+                    color: "#6b7cff"
+                    borderRadius: [6, 6, 0, 0]
+              grid:
+                left: 48
+                right: 24
+                top: 32
+                bottom: 32
     scenarios: [render]
 playwright:
   min_steps: 2

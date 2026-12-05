@@ -6,7 +6,9 @@ title_en: Field String
 import: "@platform/lib/components/fields/platform-field-string.js"
 variants:
   - id: default
-    props: {}
+    props:
+      label: "Название компании"
+      value: "ООО «Ромашка»"
     scenarios: [render]
 playwright:
   min_steps: 2

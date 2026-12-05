@@ -6,7 +6,16 @@ title_en: Field Array
 import: "@platform/lib/components/fields/platform-field-array.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value:
+      name: "ООО «Ромашка»"
+      inn: "7701234567"
+      city: "Москва"
+      mode: "default"
+      config:
+      enabled: true
+      mode: "auto"
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2

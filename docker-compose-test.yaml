@@ -15,7 +15,9 @@ services:
       POSTGRES_PASSWORD: admin
       POSTGRES_HOST_AUTH_METHOD: trust
     ports:
-      - "54322:5432"
+      # Только loopback: тесты ходят на localhost, а бинд на LAN-интерфейсе
+      # коллидирует с ephemeral-портами системных демонов хоста (apsd).
+      - "127.0.0.1:54322:5432"
     shm_size: 1g
     volumes:
       - postgres-test-data:/var/lib/postgresql
@@ -209,7 +211,7 @@ services:
     networks:
       - test-net
 
-  # OnlyOffice Document Server — те же JWT и URL, что в tests_runner (OFFICE__*).
+  # OnlyOffice Document Server — те же JWT и URL, что у host-local тестового стека (OFFICE__*).
   onlyoffice-documentserver:
     platform: "linux/amd64"
     image: onlyoffice/documentserver:10.0.0.1
@@ -242,41 +244,9 @@ services:
     networks:
       - test-net
 
-  provider_litserve:
-    platform: "linux/amd64"
-    image: ${AGENT_LAB_IMAGE:-ghcr.io/zamb124/agent-lab:local}
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: full
-    container_name: agentlab_provider_litserve_test
-    command: ["python", "-m", "apps.provider_litserve.main"]
-    ports:
-      - "18014:8014"
-    volumes:
-      - ./conf.json:/app/conf.json:ro
-    environment:
-      - PROVIDER_LITSERVE__INFRA__BACKEND=placeholder
-      - PROVIDER_LITSERVE__INFRA__HOST=0.0.0.0
-      - PROVIDER_LITSERVE__INFRA__GATEWAY_PORT=8014
-      - TRACING__OTLP_ENDPOINT=http://alloy-test:4317
-    depends_on:
-      redis-test:
-        condition: service_healthy
-      postgres-test:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8014/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 20s
-    networks:
-      - test-net
-
   test-a2a-agent:
     platform: "linux/amd64"
-    image: ${AGENT_LAB_TEST_A2A_IMAGE:-ghcr.io/zamb124/agent-lab-test-a2a:local}
+    image: ${AGENT_LAB_TEST_A2A_IMAGE:-linnex.cr.cloud.ru/agent-lab-test-a2a:local}
     build:
       context: .
       dockerfile: apps/test_a2a_sample/Dockerfile
@@ -297,104 +267,10 @@ services:
       - test-net
 
   # TaskIQ воркеры (flows_worker, rag_worker, scheduler, sync_worker, crm_worker,
-  # idle_worker) запускаются ТОЛЬКО локальным subprocess из tests/fixtures/workers.py
-  # (или изнутри tests_runner). Контейнеры в test-compose «запекают» код в образ
-  # и приводят к double-consumer гонке на общей Redis-очереди при изменениях
-  # моделей/handler'ов. Канон — один источник правды: текущий рабочий код.
-
-  tests_runner:
-    platform: "linux/amd64"
-    image: ${AGENT_LAB_TEST_IMAGE:-ghcr.io/zamb124/agent-lab-test:local}
-    build:
-      context: .
-      dockerfile: Dockerfile.test
-      target: default
-      args:
-        TEST_BASE_IMAGE: ${TEST_BASE_IMAGE:-ghcr.io/zamb124/agent-lab-test-base:latest}
-    container_name: agentlab_tests_runner
-    depends_on:
-      redis-test:
-        condition: service_healthy
-      postgres-test:
-        condition: service_healthy
-      seaweedfs-test:
-        condition: service_healthy
-      test-a2a-agent:
-        condition: service_healthy
-      provider_litserve:
-        condition: service_healthy
-      livekit-test:
-        condition: service_healthy
-      centrifugo-test:
-        condition: service_healthy
-      onlyoffice-documentserver:
-        condition: service_healthy
-      loki-test:
-        condition: service_started
-      tempo-test:
-        condition: service_started
-      alloy-test:
-        condition: service_started
-      grafana-test:
-        condition: service_started
-    environment:
-      - DATABASE__SHARED_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_shared
-      - DATABASE__FLOWS_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_agents
-      - DATABASE__CRM_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_crm
-      - DATABASE__SYNC_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_sync
-      - DATABASE__RAG_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_rag
-      - DATABASE__OFFICE_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_office
-      - DATABASE__TRACING_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_tracing
-      - DATABASE__SECRETS_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_secrets
-      - SECRETS__ENCRYPTION_KEY=test-secrets-encryption-key-fixed
-      - DATABASE__WIKI_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_wiki
-      - DATABASE__REALTIME_URL=postgresql+asyncpg://platform_user:admin@postgres-test:5432/platform_realtime
-      - DATABASE__REDIS_URL=redis://redis-test:6379/0
-      - TASKS__BROKER_URL=redis://redis-test:6379/1
-      - TESTING=true
-      - AUTH__INTERNAL_SERVICE_KEY=test-internal-service-key
-      - AUTH__ADMIN_API_KEY=test-admin-api-key
-      - EXTERNAL_TEST_A2A_AGENT_URL=http://test-a2a-agent:8005
-      - EXTERNAL_TEST_A2A_AGENT_API_KEY=test-api-key-12345
-      - PYTEST_WORKERS=${PYTEST_WORKERS:-4}
-      - S3__ENABLED=true
-      - S3__ENDPOINT_URL=http://seaweedfs-test:8333
-      - S3__BUCKET_NAME=test-bucket
-      - S3__ACCESS_KEY_ID=s3admin
-      - S3__SECRET_ACCESS_KEY=s3admin
-      - S3__PROVIDER=seaweedfs
-      - S3__PATH_STYLE=true
-      - CALLS__LIVEKIT_URL=ws://livekit-test:7880
-      - CALLS__LIVEKIT_API_KEY=devkey
-      - CALLS__LIVEKIT_API_SECRET=platform-test-livekit-secret-32b!
-      - VOICE__STT__PROVIDER=mock
-      - VOICE__STT__MOCK_TRANSCRIPT_TEXT=Тестовая транскрипция docker worker
-      - OFFICE__JWT_SECRET=test-onlyoffice-jwt-secret
-      - OFFICE__DOCUMENT_SERVER_PUBLIC_URL=http://onlyoffice-documentserver
-      - OFFICE__CALLBACK_PUBLIC_BASE_URL=http://testserver
-      - PROVIDER_LITSERVE__API__BASE_URL=http://provider_litserve:8014/v1
-      - SERVER__SEARCH_SERVICE_URL=http://localhost:9010
-      - SERVER__CAPABILITY_GATEWAY_SERVICE_URL=http://localhost:9016
-      - SERVER__CODE_RUNNER_PYTHON_SERVICE_URL=http://localhost:9017
-      - SERVER__CODE_RUNNER_NODE_SERVICE_URL=http://localhost:9018
-      - SERVER__CODE_RUNNER_GO_SERVICE_URL=http://localhost:9019
-      - SERVER__CODE_RUNNER_CSHARP_SERVICE_URL=http://localhost:9020
-      - SERVER__WIKI_SERVICE_URL=http://localhost:9023
-      - SERVER__GUEST_RUNTIME_SERVICE_URL=http://localhost:9024
-      - SERVER__REALTIME_SERVICE_URL=http://localhost:9025
-      - REALTIME__CENTRIFUGO_API_URL=http://centrifugo-test:8000/api
-      - REALTIME__CENTRIFUGO_API_KEY=platform-test-centrifugo-http-api-key
-      - CENTRIFUGO_WS_URL=ws://centrifugo-test:8000/connection/websocket
-      - TRACING__OTLP_ENDPOINT=http://alloy-test:4317
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    command: ["sh", "-c", "test -d /app/test-results || mkdir -p /app/test-results; test -d /app/htmlcov || mkdir -p /app/htmlcov; chmod -R 777 /app/test-results /app/htmlcov 2>/dev/null || true; python -m pytest tests/ -v -n ${PYTEST_WORKERS} --junitxml=/app/test-results/junit.xml --cov=apps --cov=core --cov-report=term-missing --cov-report=html"]
-    restart: "no"
-    volumes:
-      - ./test-results:/app/test-results:rw
-      - ./htmlcov:/app/htmlcov:rw
-    networks:
-      - test-net
+  # idle_worker) и pytest запускаются ТОЛЬКО host-local процессами через
+  # scripts/testing/stack.py и tests/fixtures/workers.py. Контейнеры в test-compose
+  # «запекают» код в образ и приводят к double-consumer гонке на общей
+  # Redis-очереди при изменениях моделей/handler'ов. Канон — текущий рабочий код.
 
   livekit-test:
     image: livekit/livekit-server:v1.13.11

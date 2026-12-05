@@ -6,7 +6,9 @@ title_en: Document Media Viewer
 import: "@platform/lib/components/platform-document-media-viewer.js"
 variants:
   - id: default
-    props: {}
+    props:
+      kind: "Пример текста"
+      original-name: "Анна Смирнова"
     scenarios: [render]
 playwright:
   min_steps: 2

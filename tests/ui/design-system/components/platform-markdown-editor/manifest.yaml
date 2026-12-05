@@ -6,7 +6,25 @@ title_en: Markdown Editor
 import: "@platform/lib/components/platform-markdown-editor.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      htmlValue: "Пример значения"
+      label: "Основные документы"
+      hint: "Нажмите, чтобы открыть подробности"
+      placeholder: "Введите значение"
+      primary-label: "Основные документы"
+      variant: "primary"
+      view-mode: "default"
+      show-header: true
+      show-preview: true
+      show-hint: true
+      show-primary: true
+      show-attach: true
+      show-discard: true
+      show-format-toggle: true
+      show-format-toolbar: true
+      variable-syntax: "Пример текста"
+      min-height: 0
     scenarios: [render]
 playwright:
   min_steps: 2

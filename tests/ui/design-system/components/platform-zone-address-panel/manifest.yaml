@@ -6,7 +6,9 @@ title_en: Zone address panel
 import: "@platform/lib/components/platform-zone-address-panel.js"
 variants:
   - id: default
-    props: {}
+    props:
+      addresses-op-name: "Анна Смирнова"
+      page-size: 320
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,8 @@ title_en: Service Switcher Sheet
 import: "@platform/lib/components/sheets/platform-service-switcher-sheet.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-span-attributes-viewer",
     variant="default",
     doc_slug="platform-span-attributes-viewer",
-    title="Span Attributes Viewer",
-    description="Visual demonstration of platform-span-attributes-viewer variant default in the UI Kit playground.",
+    title="Детали операции",
+    description="Технические подробности каждой операции для диагностики: поддержка увидит, что именно происходило внутри.",
 )
 @pytest.mark.asyncio
 async def test_platform_span_attributes_viewer_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_span_attributes_viewer_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-span-attributes-viewer", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_span_attributes_viewer_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

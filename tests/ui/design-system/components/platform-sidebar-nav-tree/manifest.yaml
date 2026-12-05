@@ -6,7 +6,21 @@ title_en: Sidebar Nav Tree
 import: "@platform/lib/components/layout/platform-sidebar-nav-tree.js"
 variants:
   - id: default
-    props: {}
+    props:
+      active-item-id: "contracts"
+      nodes:
+            - id: "docs"
+              label: "Документы"
+              children:
+                - id: "contracts"
+                  label: "Договоры"
+                  routeKey: "documents.folder"
+                - id: "invoices"
+                  label: "Счета"
+                  routeKey: "documents.folder"
+            - id: "reports"
+              label: "Отчёты"
+              routeKey: "documents"
     scenarios: [render]
 playwright:
   min_steps: 2

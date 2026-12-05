@@ -312,7 +312,8 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     search_mcp_server = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company("search"))
     assert search_mcp_server is not None
     synced_tool_ids, _ = await sync_mcp_server_tools(
-        di=di,
+        variables_service=di.variables_service,
+        flow_access_service=di.flow_access_service,
         server_config=search_mcp_server,
     )
     assert set(synced_tool_ids) >= {
@@ -355,7 +356,9 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     assert search_artifact["result_insights"]
 
     for tool_name in ["meta_web_search", "search_suggest", "search_result_insights"]:
-        tool_ref = await ToolReference.get(mcp_tool_reference_id("search", tool_name))
+        tool_ref = await ToolReference.get(
+            ToolReference.row_id_for_active_company(mcp_tool_reference_id("search", tool_name))
+        )
         assert tool_ref is not None
         assert tool_ref.mcp_server_id == "search"
         assert tool_ref.mcp_tool_name == tool_name
@@ -605,7 +608,9 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
     mock_llm_capture,
     unique_id,
 ) -> None:
-    tool_ref = await ToolReference.get("browser_page_markdown")
+    tool_ref = await ToolReference.get(
+            ToolReference.row_id_for_active_company("browser_page_markdown")
+        )
     assert tool_ref is not None
     assert "tools.call_builtin" not in (tool_ref.code or "")
 

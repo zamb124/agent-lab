@@ -6,7 +6,8 @@ title_en: User
 import: "@platform/lib/components/platform-user.js"
 variants:
   - id: default
-    props: {}
+    props:
+      documentation-tag: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,12 @@ title_en: Viz Host
 import: "@platform/lib/components/platform-viz-host.js"
 variants:
   - id: default
-    props: {}
+    props:
+      openConfig:
+      enabled: true
+      mode: "auto"
+      file-id: "demo-1"
+      show-toolbar: true
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,12 @@ title_en: Confirm Modal
 import: "@platform/lib/components/platform-confirm-modal.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
+      title: "Удалить документ?"
+      message: "Договор поставки.pdf будет удалён без возможности восстановления."
+      confirmText: "Удалить"
+      cancelText: "Отмена"
     scenarios: [render]
   - id: prompt
     props:

@@ -6,7 +6,9 @@ title_en: Button
 import: "@platform/lib/components/platform-button.js"
 variants:
   - id: default
-    props: {}
+    props:
+      variant: "primary"
+    content: "<span>Сохранить изменения</span>"
     scenarios: [render]
 playwright:
   min_steps: 2

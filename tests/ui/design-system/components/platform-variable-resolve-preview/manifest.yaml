@@ -6,7 +6,8 @@ title_en: Variable Resolve Preview
 import: "@platform/lib/components/variables/platform-variable-resolve-preview.js"
 variants:
   - id: default
-    props: {}
+    props:
+      variable-key: "demo"
     scenarios: [render]
 playwright:
   min_steps: 2

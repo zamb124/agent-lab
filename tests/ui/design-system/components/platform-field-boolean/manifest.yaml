@@ -6,7 +6,8 @@ title_en: Field Boolean
 import: "@platform/lib/components/fields/platform-field-boolean.js"
 variants:
   - id: default
-    props: {}
+    props:
+      mode: "default"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -1,12 +1,26 @@
-# Bottom Sheet Stack
+# Стек нижних шторок
 
-Платформенный компонент `platform-bottom-sheet-stack`.
+Когда из одной шторки открывается вторая, они выстраиваются стопкой: можно вернуться назад шаг за шагом, ничего не потеряв.
 
-Статус документации: **backlog**.
+**Component:** `platform-bottom-sheet-stack`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-bottom-sheet-stack--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-bottom-sheet-stack--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-bottom-sheet-stack/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-bottom-sheet-stack/playwright.spec.py -v
+make ui-doc
 ```

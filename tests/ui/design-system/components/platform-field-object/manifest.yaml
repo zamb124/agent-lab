@@ -6,7 +6,12 @@ title_en: Field Object
 import: "@platform/lib/components/fields/platform-field-object.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value:
+      name: "ООО «Ромашка»"
+      inn: "7701234567"
+      city: "Москва"
+      mode: "default"
     scenarios: [render]
 playwright:
   min_steps: 2

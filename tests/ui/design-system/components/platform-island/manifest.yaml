@@ -6,7 +6,9 @@ title_en: Island
 import: "@platform/lib/components/layout/platform-island.js"
 variants:
   - id: default
-    props: {}
+    props:
+      variant: "primary"
+      padding: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

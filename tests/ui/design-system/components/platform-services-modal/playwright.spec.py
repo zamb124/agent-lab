@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-services-modal",
     variant="default",
     doc_slug="platform-services-modal",
-    title="Services Modal",
-    description="Visual demonstration of platform-services-modal variant default in the UI Kit playground.",
+    title="Окно сервисов",
+    description="Все сервисы платформы в аккуратном окне: выберите нужный — и вы уже в нём.",
 )
 @pytest.mark.asyncio
 async def test_platform_services_modal_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_services_modal_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-services-modal", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_services_modal_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

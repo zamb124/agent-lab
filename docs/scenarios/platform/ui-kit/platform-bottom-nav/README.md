@@ -1,12 +1,26 @@
-# Bottom Nav
+# Нижняя навигация на телефоне
 
-Платформенный компонент `platform-bottom-nav`.
+На телефоне внизу экрана всегда под большим пальцем плавает панель с главными разделами — не нужно тянуться наверх.
 
-Статус документации: **backlog**.
+**Component:** `platform-bottom-nav`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-bottom-nav--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-bottom-nav--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-bottom-nav/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-bottom-nav/playwright.spec.py -v
+make ui-doc
 ```

@@ -6,7 +6,9 @@ title_en: Mail Calendar Rail
 import: "@platform/lib/components/platform-mail-calendar-rail.js"
 variants:
   - id: default
-    props: {}
+    props:
+      surface: "Пример текста"
+      show-settings: true
     scenarios: [render]
 playwright:
   min_steps: 2

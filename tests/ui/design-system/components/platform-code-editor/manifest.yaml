@@ -6,7 +6,11 @@ title_en: Code Editor
 import: "@platform/lib/components/platform-code-editor.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      language: "Пример текста"
+      show-toolbar: true
+      min-height: 0
     scenarios: [render]
 playwright:
   min_steps: 2

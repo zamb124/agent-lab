@@ -1,12 +1,26 @@
-# Json Tree
+# Дерево данных
 
-Платформенный компонент `platform-json-tree`: дерево JSON с значениями листьев и превью base64-картинок.
+Сложные структуры данных показаны раскрывающимся деревом — можно развернуть любую ветку и рассмотреть содержимое.
 
-Статус документации: **production**.
+**Component:** `platform-json-tree`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-json-tree--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-json-tree--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-json-tree/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-json-tree/playwright.spec.py -v
+make ui-doc
 ```

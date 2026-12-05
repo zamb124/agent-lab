@@ -6,7 +6,12 @@ title_en: Resizable Split
 import: "@platform/lib/components/platform-resizable-split.js"
 variants:
   - id: default
-    props: {}
+    props:
+      size: 320
+      side: "left"
+      storage-key: "ui_kit_split.demo"
+      storage-scope: "frontend"
+    content: "<div slot=\"side\" style=\"padding: 12px\"><b>Документы</b><p>Договор поставки.pdf</p><p>Счёт на оплату.xlsx</p></div><div style=\"padding: 12px\"><b>Свойства файла</b><p>Размер: 245 КБ</p><p>Изменён: 12.05.2026</p></div>"
     scenarios: [render]
 playwright:
   min_steps: 2

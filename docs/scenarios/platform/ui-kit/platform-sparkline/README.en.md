@@ -1,12 +1,26 @@
-# Sparkline
+# График-линия тренда
 
-Platform component `platform-sparkline`.
+Крошечный график-линия прямо в карточке показателя: тренд вверх или вниз виден мгновенно.
 
-Documentation status: **backlog**.
+**Component:** `platform-sparkline`  
+**Variant:** `default`
 
-## Run tests
+## Step 1. Open the default variant
+
+The playground loads the variant properties from manifest.yaml. Check the component layout and visible state.
+
+![Step 1](platform-sparkline--01-default-visible.png)
+
+## Step 2. Verify the visual result
+
+The component root remains visible after rendering. The screenshot records the documented state for visual review.
+
+![Step 2](platform-sparkline--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-sparkline/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-sparkline/playwright.spec.py -v
+make ui-doc
 ```

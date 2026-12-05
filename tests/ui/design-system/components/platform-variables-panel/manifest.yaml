@@ -6,7 +6,8 @@ title_en: Variables Panel
 import: "@platform/lib/components/platform-variables-panel.js"
 variants:
   - id: default
-    props: {}
+    props:
+      section-title: "Заявки за неделю"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,20 @@ title_en: Agent Plan
 import: "@platform/lib/components/platform-agent-plan.js"
 variants:
   - id: default
-    props: {}
+    props:
+      plan:
+              agent_plan_id: "plan-demo-1"
+              title: "Подготовка отчёта по продажам"
+              steps:
+                - step_id: "s1"
+                  title: "Собрать данные из CRM"
+                  status: "done"
+                - step_id: "s2"
+                  title: "Сформировать сводную таблицу"
+                  status: "in_progress"
+                - step_id: "s3"
+                  title: "Отправить отчёт руководителю"
+                  status: "pending"
     scenarios: [render]
 playwright:
   min_steps: 2

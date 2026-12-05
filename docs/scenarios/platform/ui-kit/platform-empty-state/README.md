@@ -1,12 +1,26 @@
-# Пустое состояние
+# Пустой раздел
 
-Платформенный компонент `platform-empty-state`.
+Когда в разделе пока ничего нет, платформа не показывает пустоту, а подсказывает, что здесь будет и с чего начать.
 
-Статус документации: **backlog**.
+**Component:** `platform-empty-state`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-empty-state--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-empty-state--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-empty-state/contract.spec.ts
+npm run test:ui-kit -- tests/ui/design-system/components/platform-empty-state/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-empty-state/playwright.spec.py -v
+make ui-doc
 ```

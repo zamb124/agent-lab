@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-confirm-modal",
     variant="default",
     doc_slug="platform-confirm-modal",
-    title="Confirm Modal",
-    description="Visual demonstration of platform-confirm-modal variant default in the UI Kit playground.",
+    title="Окно подтверждения",
+    description="Перед необратимым действием — удалением или оплатой — платформа всегда спросит «Вы уверены?». Случайно ничего не удалится.",
 )
 @pytest.mark.asyncio
 async def test_platform_confirm_modal_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_confirm_modal_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-confirm-modal", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_confirm_modal_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

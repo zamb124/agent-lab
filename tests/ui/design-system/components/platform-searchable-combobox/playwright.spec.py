@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-searchable-combobox",
     variant="default",
     doc_slug="platform-searchable-combobox",
-    title="Searchable Combobox",
-    description="Visual demonstration of platform-searchable-combobox variant default in the UI Kit playground.",
+    title="Выбор с поиском",
+    description="Длинный список — например, тысяча товаров — не проблема: начните печатать название, и нужный вариант найдётся мгновенно.",
 )
 @pytest.mark.asyncio
 async def test_platform_searchable_combobox_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_searchable_combobox_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-searchable-combobox", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_searchable_combobox_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

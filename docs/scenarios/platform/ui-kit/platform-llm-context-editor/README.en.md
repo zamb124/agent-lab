@@ -1,12 +1,26 @@
-# Llm Context Editor
+# Контекст агента
 
-Platform component `platform-llm-context-editor`.
+Здесь задаётся, что агент знает о вашей компании: инструкции, регламенты, тон общения — редактируется как обычный текст.
 
-Documentation status: **backlog**.
+**Component:** `platform-llm-context-editor`  
+**Variant:** `default`
 
-## Run tests
+## Step 1. Open the default variant
+
+The playground loads the variant properties from manifest.yaml. Check the component layout and visible state.
+
+![Step 1](platform-llm-context-editor--01-default-visible.png)
+
+## Step 2. Verify the visual result
+
+The component root remains visible after rendering. The screenshot records the documented state for visual review.
+
+![Step 2](platform-llm-context-editor--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-llm-context-editor/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-llm-context-editor/playwright.spec.py -v
+make ui-doc
 ```

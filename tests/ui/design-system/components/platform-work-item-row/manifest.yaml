@@ -6,7 +6,14 @@ title_en: Work Item Row
 import: "@platform/lib/components/platform-work-item-row.js"
 variants:
   - id: default
-    props: {}
+    props:
+      work-item-id: "demo-1"
+      selected: true
+      show-preview: true
+      item:
+      id: "1"
+      label: "Договор поставки"
+      title: "Договор поставки"
     scenarios: [render]
 playwright:
   min_steps: 2

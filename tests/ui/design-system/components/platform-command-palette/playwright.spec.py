@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-command-palette",
     variant="default",
     doc_slug="platform-command-palette",
-    title="Command Palette",
-    description="Visual demonstration of platform-command-palette variant default in the UI Kit playground.",
+    title="Командная строка (Ctrl+K)",
+    description="Нажмите Ctrl+K — и начните печатать, что ищете: документ, клиента или действие. Платформа найдёт и сразу откроет. Самый быстрый способ навигации.",
 )
 @pytest.mark.asyncio
 async def test_platform_command_palette_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_command_palette_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-command-palette", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_command_palette_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

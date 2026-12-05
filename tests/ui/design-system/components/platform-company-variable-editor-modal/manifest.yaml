@@ -6,7 +6,8 @@ title_en: Company Variable Editor Modal
 import: "@platform/lib/components/variables/platform-company-variable-editor-modal.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
     scenarios: [render]
 playwright:
   min_steps: 2

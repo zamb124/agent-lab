@@ -45,7 +45,7 @@ _COV_ARGS_APPEND :=
 endif
 
 test-static:
-	@echo "Preflight: зачистка stale pytest/granian/taskiq/code-runner процессов..."
+	@echo "Preflight: зачистка stale pytest/granian/taskiq процессов..."
 	@uv run python -m scripts.testing.process_preflight_cleanup
 	@$(MAKE) --no-print-directory _lint-py
 	@uv run python -m scripts.gates --suite static
@@ -60,11 +60,11 @@ check-wider-repo-strictness:
 test-up: runtime-bootstrap ui-build
 	@echo "Preflight: остановка предыдущего test_stack (granian + TaskIQ)..."
 	@uv run python -m scripts.testing.stack down 2>/dev/null || true
-	@echo "Preflight: зачистка stale pytest/granian/taskiq/code-runner процессов..."
+	@echo "Preflight: зачистка stale pytest/granian/taskiq процессов..."
 	@uv run python -m scripts.testing.process_preflight_cleanup
 	@uv run python -m scripts.testing.ensure_compose_images
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver provider_litserve test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
-	@echo "Ожидание готовности сервисов (postgres, redis, redis-realtime, centrifugo, seaweedfs, seaweedfs-ext, onlyoffice, provider_litserve, test-a2a-agent, livekit, livekit-egress, livekit-cli, loki, tempo, alloy, grafana, greenmail)..."
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
+	@echo "Ожидание готовности сервисов (postgres, redis, redis-realtime, centrifugo, seaweedfs, seaweedfs-ext, onlyoffice, test-a2a-agent, livekit, livekit-egress, livekit-cli, loki, tempo, alloy, grafana, greenmail)..."
 	@sleep 7
 	@echo "Сброс тестовой БД (TRUNCATE managed таблиц + Redis FLUSHDB)..."
 	@uv run python -m scripts.testing.db_reset
@@ -83,7 +83,7 @@ test-reset:
 
 test-down:
 	@uv run python -m scripts.testing.stack down
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver provider_litserve test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
 
 # Запуск unit/API тестов параллельно (без browser тестов)
 test-unit: test-up
@@ -229,7 +229,7 @@ test-ui-kit: runtime-bootstrap
 test-ui-kit-playwright: test-up
 	@echo "UI Kit L2: Playwright component doc scenarios..."
 	@trap 'uv run python -m scripts.testing.stack down' EXIT; \
-	uv run pytest tests/ui/design-system/components/**/playwright.spec.py -v -m ui_component
+	uv run pytest tests/ui/design-system/components/*/playwright.spec.py -v -m ui_component --import-mode=importlib
 
 test-ui-kit-doc: test-ui-kit-playwright
 	@echo "UI Kit: regenerate docs/scenarios/platform/ui-kit/**"

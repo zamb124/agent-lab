@@ -6,7 +6,9 @@ title_en: Mini Bar Chart
 import: "@platform/lib/components/platform-mini-bar-chart.js"
 variants:
   - id: default
-    props: {}
+    props:
+      locale: "ru"
+      emptyLabel: "Основные документы"
     scenarios: [render]
 playwright:
   min_steps: 2

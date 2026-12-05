@@ -6,7 +6,10 @@ title_en: Empty state
 import: "@platform/lib/components/platform-empty-state.js"
 variants:
   - id: default
-    props: {}
+    props:
+      icon: "inbox"
+      title: "Здесь пока ничего нет"
+      hint: "Создайте первый документ, и он появится в этом списке"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,9 @@ title_en: Audio Message Player
 import: "@platform/lib/components/platform-audio-message-player.js"
 variants:
   - id: default
-    props: {}
+    props:
+      src: "/static/core/lib/assets/brand-sync-bootstrap.js"
+      duration: 12
     scenarios: [render]
 playwright:
   min_steps: 2

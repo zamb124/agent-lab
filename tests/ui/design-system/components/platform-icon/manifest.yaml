@@ -6,7 +6,9 @@ title_en: Icon
 import: "@platform/lib/components/platform-icon.js"
 variants:
   - id: default
-    props: {}
+    props:
+      name: "check"
+      size: 32
     scenarios: [render]
 playwright:
   min_steps: 2

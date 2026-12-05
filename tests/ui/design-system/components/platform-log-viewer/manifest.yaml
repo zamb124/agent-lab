@@ -6,7 +6,8 @@ title_en: Log Viewer
 import: "@platform/lib/components/platform-log-viewer.js"
 variants:
   - id: default
-    props: {}
+    props:
+      emptyLabel: "Основные документы"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,11 @@ title_en: File Row
 import: "@platform/lib/components/platform-file-row.js"
 variants:
   - id: default
-    props: {}
+    props:
+      item-kind: "file"
+      file-name: "Счёт на оплату.xlsx"
+      mime-type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      size-label: "98 КБ"
     scenarios: [render]
 playwright:
   min_steps: 2

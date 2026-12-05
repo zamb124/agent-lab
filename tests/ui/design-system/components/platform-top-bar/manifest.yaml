@@ -6,7 +6,10 @@ title_en: Top Bar
 import: "@platform/lib/components/layout/platform-top-bar.js"
 variants:
   - id: default
-    props: {}
+    props:
+      title-text: "Договоры и документы"
+    content: "<platform-button variant=\"primary\" slot=\"right\"><span>Новый документ</span></platform-button>"
+    viewport: { width: 390, height: 844 }
     scenarios: [render]
 playwright:
   min_steps: 2

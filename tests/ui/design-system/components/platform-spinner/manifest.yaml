@@ -6,7 +6,9 @@ title_en: Spinner
 import: "@platform/lib/components/platform-spinner.js"
 variants:
   - id: default
-    props: {}
+    props:
+      size: "md"
+      text: "Письмо отправлено клиенту"
     scenarios: [render]
 playwright:
   min_steps: 2

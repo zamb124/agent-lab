@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-modal-stack",
     variant="default",
     doc_slug="platform-modal-stack",
-    title="Modal Stack",
-    description="Visual demonstration of platform-modal-stack variant default in the UI Kit playground.",
+    title="Стопка окон",
+    description="Если из одного окна открывается другое, они выстраиваются стопкой: верхнее активно, остальные ждут за полупрозрачной шторкой. Закроете верхнее — вернётесь к предыдущему.",
 )
 @pytest.mark.asyncio
 async def test_platform_modal_stack_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_modal_stack_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-modal-stack", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_modal_stack_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

@@ -1,12 +1,26 @@
-# Field Text
+# Многострочное текстовое поле
 
-Платформенный компонент `platform-field-text`.
+Для длинных текстов — описаний, комментариев, условий договора: поле растягивается по мере ввода.
 
-Статус документации: **backlog**.
+**Component:** `platform-field-text`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-field-text--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-field-text--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-field-text/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-field-text/playwright.spec.py -v
+make ui-doc
 ```

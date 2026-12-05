@@ -6,7 +6,10 @@ title_en: Modal Search Field
 import: "@platform/lib/components/platform-modal-search-field.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      placeholder: "Введите значение"
+      layout: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-help-hint",
     variant="default",
     doc_slug="platform-help-hint",
-    title="Help Hint",
-    description="Visual demonstration of platform-help-hint variant default in the UI Kit playground.",
+    title="Знак вопроса-подсказка",
+    description="Маленький значок «?» рядом с настройками: наведите — появится короткое объяснение, что делает этот параметр.",
 )
 @pytest.mark.asyncio
 async def test_platform_help_hint_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_help_hint_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-help-hint", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_help_hint_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

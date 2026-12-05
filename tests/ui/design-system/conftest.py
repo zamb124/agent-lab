@@ -9,6 +9,30 @@ from playwright.async_api import Locator, Page
 from tests.ui.design_system_doc import ComponentDocRecorder
 
 
+def _variant_viewport(component: str, variant: str) -> dict[str, int] | None:
+    """Viewport варианта из manifest.yaml: mobile-only компоненты (top-bar,
+    bottom-nav) видны только в узком viewport — это их документированное состояние.
+    """
+    import yaml  # noqa: PLC0415
+
+    manifest_path = (
+        __file__.rsplit("/", 2)[0]
+        + f"/design-system/components/{component}/manifest.yaml"
+    )
+    try:
+        with open(manifest_path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh)
+    except OSError:
+        return None
+    for item in (data or {}).get("variants") or []:
+        if item.get("id") != variant:
+            continue
+        vp = item.get("viewport")
+        if isinstance(vp, dict) and vp.get("width") and vp.get("height"):
+            return {"width": int(vp["width"]), "height": int(vp["height"])}
+    return None
+
+
 class UiKitPage:
     def __init__(self, page: Page, *, base_url: str) -> None:
         self.page = page
@@ -19,6 +43,9 @@ class UiKitPage:
     async def load(self, component: str, variant: str) -> None:
         self._component = component
         self._variant = variant
+        viewport = _variant_viewport(component, variant)
+        if viewport is not None:
+            await self.page.set_viewport_size(viewport)
         url = (
             f"{self._base_url}/frontend/design-system/preview"
             f"?component={component}&variant={variant}"
@@ -26,11 +53,41 @@ class UiKitPage:
         await self.page.goto(url, wait_until="domcontentloaded")
         await self.page.locator('[data-testid="ui-kit-root"]').wait_for(state="attached", timeout=30_000)
 
+    async def wait_rendered(self, timeout: int = 15_000) -> None:
+        """Компонент отрендерен: присоединён к DOM и его shadow root непуст.
+
+        Overlay-компоненты (модалки, sheets) позиционируют содержимое fixed и
+        имеют нулевую высоту хоста — видимость хоста не является признаком рендера.
+        """
+        root = self.root_locator
+        await root.wait_for(state="attached", timeout=timeout)
+        await self.page.wait_for_function(
+            """(component) => {
+                const el = document.querySelector(component);
+                if (!el) return false;
+                if (el.shadowRoot && el.shadowRoot.childElementCount > 0) return true;
+                if (el.childElementCount > 0) return true;
+                // Стек-контейнеры (bottom-sheet-stack, modal-stack): sheets/modals
+                // порталят себя в document.body — это и есть продукт контейнера,
+                // а preview-страница рендерит ровно один компонент.
+                const mount = document.getElementById('mount');
+                for (const node of document.body.children) {
+                    if (mount && mount.contains(node)) continue;
+                    if (node.tagName && node.tagName.toLowerCase().startsWith('platform-')) return true;
+                }
+                return false;
+            }""",
+            arg=self._component,
+            timeout=timeout,
+        )
+
     @property
     def root_locator(self) -> Locator:
         if not self._component:
             raise ValueError("UiKitPage.load(component, variant) must be called first")
-        return self.page.locator(f'[data-testid="ui-kit-root"] {self._component}')
+        # Портальные компоненты (модалки, sheets) переносят себя в document.body
+        # через data-portal при подключении — ищем по тегу во всём документе.
+        return self.page.locator(self._component)
 
 
 @pytest_asyncio.fixture

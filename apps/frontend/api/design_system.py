@@ -61,6 +61,10 @@ async def design_system_preview(
         variant_id=resolved.id,
         import_url=manifest.import_url,
         props=resolved.props,
+        content=resolved.content,
+        invoke=resolved.invoke,
+        imports=list(resolved.imports),
+        dispatch=list(resolved.dispatch),
         title=manifest.title_ru,
     )
     return HTMLResponse(content=html_out)

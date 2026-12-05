@@ -13,7 +13,7 @@ from apps.search.errors import SearchIndexNotFoundError, SearchIndexSearchDisabl
 from apps.search.services.search_index_service import SearchIndexService
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClientError
-from core.context import clear_context, set_context
+from core.context import reset_context, set_context
 from core.identity.system_bootstrap import build_system_admin_job_context
 from core.rag.models import RAGMetadata, RAGSearchResult
 from core.rag_indexing_schema import SearchChannelsDefaults
@@ -203,7 +203,7 @@ class IndexSearchProvider:
 
         retrieve_limit = self._resolve_retrieve_limit(request, definitions)
         trace_id = f"search:index:{uuid.uuid4().hex}"
-        _ = set_context(
+        context_token = set_context(
             await build_system_admin_job_context(
                 trace_id=trace_id,
                 session_id=f"search:{trace_id}",
@@ -259,7 +259,7 @@ class IndexSearchProvider:
                 billing_resource_name="search:index",
             )
         finally:
-            clear_context()
+            reset_context(context_token)
 
     def _resolve_retrieve_limit(
         self,

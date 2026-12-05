@@ -6,7 +6,16 @@ title_en: Work Item Badge
 import: "@platform/lib/components/platform-work-item-badge.js"
 variants:
   - id: default
-    props: {}
+    props:
+      work-item-id: "demo-1"
+      size: "md"
+      variant: "primary"
+      interactive: true
+      show-preview: true
+      item:
+      id: "1"
+      label: "Договор поставки"
+      title: "Договор поставки"
     scenarios: [render]
 playwright:
   min_steps: 2

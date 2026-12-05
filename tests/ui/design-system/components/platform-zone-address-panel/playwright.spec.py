@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-zone-address-panel",
     variant="default",
     doc_slug="platform-zone-address-panel",
-    title="Zone address panel",
-    description="Visual demonstration of platform-zone-address-panel variant default in the UI Kit playground.",
+    title="Панель адресов и зон",
+    description="Адреса точек и зоны обслуживания на карте: редактируйте границы зон доставки прямо на карте.",
 )
 @pytest.mark.asyncio
 async def test_platform_zone_address_panel_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_zone_address_panel_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-zone-address-panel", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_zone_address_panel_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

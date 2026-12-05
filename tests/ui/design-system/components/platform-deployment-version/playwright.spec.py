@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-deployment-version",
     variant="default",
     doc_slug="platform-deployment-version",
-    title="Deployment Version",
-    description="Visual demonstration of platform-deployment-version variant default in the UI Kit playground.",
+    title="Версия платформы",
+    description="Внизу страницы видно текущую версию платформы — полезно, когда пишете в поддержку: мы сразу поймём, с какой версией вы работаете.",
 )
 @pytest.mark.asyncio
 async def test_platform_deployment_version_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_deployment_version_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-deployment-version", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_deployment_version_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

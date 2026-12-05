@@ -7,6 +7,13 @@ import: "@platform/lib/components/platform-modal-stack.js"
 variants:
   - id: default
     props: {}
+    imports:
+          - "/static/core/lib/components/platform-services-modal.js"
+    dispatch:
+          - type: "ui/modal/open"
+            payload:
+              kind: "platform.services"
+              props: {}
     scenarios: [render]
 playwright:
   min_steps: 2

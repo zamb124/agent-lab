@@ -6,7 +6,9 @@ title_en: Date Picker
 import: "@platform/lib/components/platform-date-picker.js"
 variants:
   - id: default
-    props: {}
+    props:
+      mode: "date"
+      label: "Дата начала работ"
     scenarios: [render]
 playwright:
   min_steps: 2

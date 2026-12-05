@@ -6,7 +6,10 @@ title_en: Sparkline
 import: "@platform/lib/components/platform-sparkline.js"
 variants:
   - id: default
-    props: {}
+    props:
+      stroke: "Пример текста"
+      fill: "Пример текста"
+      emptyLabel: "Основные документы"
     scenarios: [render]
 playwright:
   min_steps: 2

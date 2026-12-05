@@ -6,7 +6,12 @@ title_en: Rich Editor
 import: "@platform/lib/components/platform-rich-editor.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value:
+      name: "ООО «Ромашка»"
+      inn: "7701234567"
+      city: "Москва"
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-data-table-host",
     variant="default",
     doc_slug="platform-data-table-host",
-    title="Data Table Host",
-    description="Visual demonstration of platform-data-table-host variant default in the UI Kit playground.",
+    title="Таблица данных",
+    description="Большие таблицы — остатки, прайсы, реестры — открываются быстрой таблицей с поиском и фильтрами по колонкам, как в привычных электронных таблицах.",
 )
 @pytest.mark.asyncio
 async def test_platform_data_table_host_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_data_table_host_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-data-table-host", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_data_table_host_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

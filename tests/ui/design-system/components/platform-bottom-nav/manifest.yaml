@@ -6,7 +6,21 @@ title_en: Bottom Nav
 import: "@platform/lib/components/layout/platform-bottom-nav.js"
 variants:
   - id: default
-    props: {}
+    props:
+      items:
+            - id: "home"
+              label: "Главная"
+              icon: "check"
+              routeKey: "home"
+            - id: "docs"
+              label: "Документы"
+              icon: "check"
+              routeKey: "documents"
+            - id: "profile"
+              label: "Профиль"
+              icon: "check"
+              routeKey: "home"
+    viewport: { width: 390, height: 844 }
     scenarios: [render]
 playwright:
   min_steps: 2

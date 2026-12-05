@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-echarts-host",
     variant="default",
     doc_slug="platform-echarts-host",
-    title="Echarts Host",
-    description="Visual demonstration of platform-echarts-host variant default in the UI Kit playground.",
+    title="Графики и диаграммы",
+    description="Показатели бизнеса наглядно: графики продаж, столбики заказов, динамика по дням. Наведите курсор — увидите точные цифры.",
 )
 @pytest.mark.asyncio
 async def test_platform_echarts_host_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_echarts_host_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-echarts-host", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_echarts_host_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

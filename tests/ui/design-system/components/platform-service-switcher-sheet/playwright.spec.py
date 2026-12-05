@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-service-switcher-sheet",
     variant="default",
     doc_slug="platform-service-switcher-sheet",
-    title="Service Switcher Sheet",
-    description="Visual demonstration of platform-service-switcher-sheet variant default in the UI Kit playground.",
+    title="Меню всех сервисов",
+    description="Все разделы платформы в одном меню: документы, задачи, склад, магазин, карты — переходите между ними одним нажатием.",
 )
 @pytest.mark.asyncio
 async def test_platform_service_switcher_sheet_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_service_switcher_sheet_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-service-switcher-sheet", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_service_switcher_sheet_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

@@ -6,7 +6,10 @@ title_en: Variable Value Editor
 import: "@platform/lib/components/variables/platform-variable-value-editor.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value-kind: "Пример значения"
+      value: "Пример значения"
+      expression: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

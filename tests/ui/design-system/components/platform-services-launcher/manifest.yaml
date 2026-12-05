@@ -6,7 +6,12 @@ title_en: Services Launcher
 import: "@platform/lib/components/platform-services-launcher.js"
 variants:
   - id: default
-    props: {}
+    props:
+      includeServiceIds:
+      - "crm"
+      - "sync"
+      - "documents"
+      - "flows"
     scenarios: [render]
 playwright:
   min_steps: 2

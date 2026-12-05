@@ -6,7 +6,10 @@ title_en: Voice Dictation
 import: "@platform/lib/components/platform-voice-dictation.js"
 variants:
   - id: default
-    props: {}
+    props:
+      language: "Пример текста"
+      company-id: "demo-1"
+      density: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

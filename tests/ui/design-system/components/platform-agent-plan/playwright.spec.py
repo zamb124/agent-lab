@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-agent-plan",
     variant="default",
     doc_slug="platform-agent-plan",
-    title="Agent Plan",
-    description="Visual demonstration of platform-agent-plan variant default in the UI Kit playground.",
+    title="План работы агента",
+    description="Когда агент выполняет для вас сложную задачу, он показывает план: какие шаги уже сделаны, что делает сейчас и что осталось. Вы всегда видите, на каком этапе работа.",
 )
 @pytest.mark.asyncio
 async def test_platform_agent_plan_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_agent_plan_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-agent-plan", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_agent_plan_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

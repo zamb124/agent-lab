@@ -6,7 +6,8 @@ title_en: Field Date
 import: "@platform/lib/components/fields/platform-field-date.js"
 variants:
   - id: default
-    props: {}
+    props:
+      label: "Дата начала"
     scenarios: [render]
 playwright:
   min_steps: 2

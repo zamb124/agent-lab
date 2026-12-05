@@ -6,7 +6,17 @@ title_en: Work Item Board
 import: "@platform/lib/components/platform-work-item-board.js"
 variants:
   - id: default
-    props: {}
+    props:
+      items:
+      - work_item_id: "wi-1"
+        title: "Подготовить договор поставки"
+        state: "in_progress"
+      - work_item_id: "wi-2"
+        title: "Согласовать счёт с бухгалтерией"
+        state: "new"
+      - work_item_id: "wi-3"
+        title: "Отправить акты клиенту"
+        state: "done"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,7 +6,15 @@ title_en: Hover Card
 import: "@platform/lib/components/platform-hover-card.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
+      placement: "bottom-start"
+      anchor:
+              x: 120
+              y: 120
+              width: 140
+              height: 32
+    content: "<div style=\"padding: 12px; max-width: 260px\"><b>ООО «Ромашка»</b><p style=\"margin: 6px 0 0\">ИНН 7701234567 · Москва<br/>Клиент с марта 2024</p></div>"
     scenarios: [render]
 playwright:
   min_steps: 2

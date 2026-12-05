@@ -6,7 +6,13 @@ title_en: Service Sidebar
 import: "@platform/lib/components/layout/platform-service-sidebar.js"
 variants:
   - id: default
-    props: {}
+    props:
+      mobileOpen: true
+      logo-text: "Письмо отправлено клиенту"
+      width: "demo-1"
+      collapsed-width: "demo-1"
+      mobile-breakpoint: 3
+      logo-opens-services: true
     scenarios: [render]
 playwright:
   min_steps: 2

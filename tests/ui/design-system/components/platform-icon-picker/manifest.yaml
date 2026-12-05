@@ -6,7 +6,9 @@ title_en: Icon Picker
 import: "@platform/lib/components/platform-icon-picker.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2

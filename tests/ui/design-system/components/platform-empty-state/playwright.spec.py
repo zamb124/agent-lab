@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-empty-state",
     variant="default",
     doc_slug="platform-empty-state",
-    title="Empty state",
-    description="Visual demonstration of platform-empty-state variant default in the UI Kit playground.",
+    title="Пустой раздел",
+    description="Когда в разделе пока ничего нет, платформа не показывает пустоту, а подсказывает, что здесь будет и с чего начать.",
 )
 @pytest.mark.asyncio
 async def test_platform_empty_state_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_empty_state_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-empty-state", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_empty_state_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

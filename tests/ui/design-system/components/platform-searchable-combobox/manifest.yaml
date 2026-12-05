@@ -6,7 +6,31 @@ title_en: Searchable Combobox
 import: "@platform/lib/components/platform-searchable-combobox.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      options:
+      - id: "1"
+        label: "Заявки"
+        title: "Заявки"
+        value: "first"
+        icon: "inbox"
+      - id: "2"
+        label: "Документы"
+        title: "Документы"
+        value: "second"
+        icon: "file"
+      - id: "3"
+        label: "Клиенты"
+        title: "Клиенты"
+        value: "third"
+        icon: "user"
+      label: "Основные документы"
+      placeholder: "Введите значение"
+      emptyLabel: "Основные документы"
+      createLabel: "Основные документы"
+      createQueryLabel: "Основные документы"
+      aria-label: "Основные документы"
+      density: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

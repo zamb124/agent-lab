@@ -187,6 +187,11 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/api/leads", auth_required=False, context_type="anonymous"),
     RouteRule("/api/i18n/*", auth_required=False, context_type="anonymous"),
     RouteRule("/api/public/legal", auth_required=False, context_type="anonymous"),
+    # Публичный UI Kit: каталог компонентов и playground preview (документация дизайн-системы)
+    RouteRule("/api/design-system/catalog", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/api/design-system/catalog", auth_required=False, context_type="anonymous"),
+    RouteRule("/design-system/preview", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/design-system/preview", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/public/legal", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/public/docs-assistant/session", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/public/landing-agents", auth_required=False, context_type="anonymous"),

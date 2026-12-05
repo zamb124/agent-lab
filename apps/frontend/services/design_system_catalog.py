@@ -19,6 +19,10 @@ _IMPORT_URL_PREFIX = "/static/core/lib/"
 class UiKitVariant:
     id: str
     props: JsonObject
+    content: str = ""
+    invoke: str = ""
+    imports: tuple[str, ...] = ()
+    dispatch: tuple[JsonObject, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -111,7 +115,28 @@ def load_manifest(component: str) -> UiKitManifest:
         if not isinstance(variant_id, str) or not variant_id:
             raise ValueError(f"{component}: variant id is required")
         props = require_json_object(props_raw, f"{component} variant props")
-        variants.append(UiKitVariant(id=variant_id, props=props))
+        content_raw = variant.get("content")
+        if content_raw is not None and not isinstance(content_raw, str):
+            raise ValueError(f"{component} variant content must be a string")
+        invoke_raw = variant.get("invoke")
+        if invoke_raw is not None and (not isinstance(invoke_raw, str) or not invoke_raw.isidentifier()):
+            raise ValueError(f"{component} variant invoke must be a method name")
+        imports_raw = variant.get("imports") or []
+        if not isinstance(imports_raw, list) or not all(isinstance(i, str) for i in imports_raw):
+            raise ValueError(f"{component} variant imports must be a list of strings")
+        dispatch_raw = variant.get("dispatch") or []
+        if not isinstance(dispatch_raw, list) or not all(isinstance(d, dict) for d in dispatch_raw):
+            raise ValueError(f"{component} variant dispatch must be a list of objects")
+        variants.append(
+            UiKitVariant(
+                id=variant_id,
+                props=props,
+                content=content_raw or "",
+                invoke=invoke_raw or "",
+                imports=tuple(imports_raw),
+                dispatch=tuple(dispatch_raw),
+            )
+        )
     for key in ("doc_slug", "tier", "title_ru", "title_en"):
         value = manifest.get(key)
         if not isinstance(value, str) or not value:

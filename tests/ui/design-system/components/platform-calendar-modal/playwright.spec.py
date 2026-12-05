@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-calendar-modal",
     variant="default",
     doc_slug="platform-calendar-modal",
-    title="Calendar Modal",
-    description="Visual demonstration of platform-calendar-modal variant default in the UI Kit playground.",
+    title="Календарь",
+    description="Ваши встречи и события в привычном виде календаря на месяц. Дни с событиями отмечены — откройте день, чтобы увидеть подробности.",
 )
 @pytest.mark.asyncio
 async def test_platform_calendar_modal_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_calendar_modal_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-calendar-modal", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_calendar_modal_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

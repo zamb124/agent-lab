@@ -6,7 +6,11 @@ title_en: Field Text
 import: "@platform/lib/components/fields/platform-field-text.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      mode: "default"
+      placeholder: "Введите значение"
+      aria-label: "Основные документы"
     scenarios: [render]
 playwright:
   min_steps: 2

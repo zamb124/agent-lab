@@ -6,7 +6,12 @@ title_en: Timezone Picker
 import: "@platform/lib/components/platform-timezone-picker.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      label: "Основные документы"
+      error: "Пример текста"
+      placeholder: "Введите значение"
+      name: "Анна Смирнова"
     scenarios: [render]
 playwright:
   min_steps: 2

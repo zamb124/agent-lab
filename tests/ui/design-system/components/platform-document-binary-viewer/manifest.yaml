@@ -6,7 +6,10 @@ title_en: Document Binary Viewer
 import: "@platform/lib/components/platform-document-binary-viewer.js"
 variants:
   - id: default
-    props: {}
+    props:
+      original-name: "Анна Смирнова"
+      content-type: "info"
+      file-size: 320
     scenarios: [render]
 playwright:
   min_steps: 2

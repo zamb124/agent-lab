@@ -1,12 +1,26 @@
-# Mail Calendar Rail
+# Панель почты и календаря
 
-Платформенный компонент `platform-mail-calendar-rail`.
+Быстрый доступ к почте и календарю — узкая панель сбоку, всегда под рукой.
 
-Статус документации: **backlog**.
+**Component:** `platform-mail-calendar-rail`  
+**Variant:** `default`
 
-## Запуск тестов
+## Шаг 1. Откройте вариант default
+
+Playground загружает свойства варианта из manifest.yaml. Проверьте компоновку и видимое состояние компонента.
+
+![Step 1](platform-mail-calendar-rail--01-default-visible.png)
+
+## Шаг 2. Проверьте визуальный результат
+
+Корень компонента остаётся видимым после рендера. Снимок фиксирует документированное состояние для визуальной проверки.
+
+![Step 2](platform-mail-calendar-rail--02-default-verified.png)
+
+## Run tests locally
 
 ```bash
 npm run test:ui-kit -- tests/ui/design-system/components/platform-mail-calendar-rail/contract.spec.js
 uv run pytest tests/ui/design-system/components/platform-mail-calendar-rail/playwright.spec.py -v
+make ui-doc
 ```

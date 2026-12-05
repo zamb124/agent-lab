@@ -6,7 +6,24 @@ title_en: Menu
 import: "@platform/lib/components/platform-menu.js"
 variants:
   - id: default
-    props: {}
+    props:
+      items:
+      - id: "1"
+        label: "Заявки"
+        title: "Заявки"
+        value: "first"
+        icon: "inbox"
+      - id: "2"
+        label: "Документы"
+        title: "Документы"
+        value: "second"
+        icon: "file"
+      - id: "3"
+        label: "Клиенты"
+        title: "Клиенты"
+        value: "third"
+        icon: "user"
+      aria-label: "Основные документы"
     scenarios: [render]
 playwright:
   min_steps: 2

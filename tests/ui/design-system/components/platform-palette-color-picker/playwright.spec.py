@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-palette-color-picker",
     variant="default",
     doc_slug="platform-palette-color-picker",
-    title="Palette Color Picker",
-    description="Visual demonstration of platform-palette-color-picker variant default in the UI Kit playground.",
+    title="Выбор цвета",
+    description="Настройте цвет раздела или метки: палитра готовых цветов — один клик, без кодов и значений.",
 )
 @pytest.mark.asyncio
 async def test_platform_palette_color_picker_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_palette_color_picker_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-palette-color-picker", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_palette_color_picker_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

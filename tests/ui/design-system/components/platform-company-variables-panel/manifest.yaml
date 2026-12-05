@@ -6,7 +6,8 @@ title_en: Company Variables Panel
 import: "@platform/lib/components/variables/platform-company-variables-panel.js"
 variants:
   - id: default
-    props: {}
+    props:
+      show-help: true
     scenarios: [render]
 playwright:
   min_steps: 2

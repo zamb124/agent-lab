@@ -13,8 +13,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-sidebar-namespace-select",
     variant="default",
     doc_slug="platform-sidebar-namespace-select",
-    title="Sidebar Namespace Select",
-    description="Visual demonstration of platform-sidebar-namespace-select variant default in the UI Kit playground.",
+    title="Выбор пространства",
+    description="Пространства — это папки верхнего уровня для отделов и проектов. Переключайтесь между ними в верхней части панели.",
 )
 @pytest.mark.asyncio
 async def test_platform_sidebar_namespace_select_default_gallery(
@@ -23,7 +23,7 @@ async def test_platform_sidebar_namespace_select_default_gallery(
 ) -> None:
     await ui_kit_page.load("platform-sidebar-namespace-select", "default")
     root = ui_kit_page.root_locator
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,7 +39,7 @@ async def test_platform_sidebar_namespace_select_default_gallery(
             "Check the component layout and visible state."
         ),
     )
-    await root.wait_for(state="visible", timeout=15_000)
+    await ui_kit_page.wait_rendered()
     await component_doc.step(
         "Проверьте визуальный результат",
         page=ui_kit_page.page,

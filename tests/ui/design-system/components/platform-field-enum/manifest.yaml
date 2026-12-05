@@ -6,7 +6,13 @@ title_en: Field Enum
 import: "@platform/lib/components/fields/platform-field-enum.js"
 variants:
   - id: default
-    props: {}
+    props:
+      value: "Пример значения"
+      mode: "default"
+      config:
+      enabled: true
+      mode: "auto"
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2

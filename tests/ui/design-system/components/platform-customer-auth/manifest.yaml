@@ -9,6 +9,7 @@ variants:
     props:
       api-base: /customer-auth-emu
       company-id: cmp_emu
+    invoke: "open"
     scenarios: [render, interaction]
   - id: dark
     props:

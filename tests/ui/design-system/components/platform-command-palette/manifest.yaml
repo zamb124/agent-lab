@@ -6,7 +6,9 @@ title_en: Command Palette
 import: "@platform/lib/components/platform-command-palette.js"
 variants:
   - id: default
-    props: {}
+    props:
+      open: true
+      placeholder: "Введите значение"
     scenarios: [render]
 playwright:
   min_steps: 2
