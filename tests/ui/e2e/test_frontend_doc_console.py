@@ -351,6 +351,9 @@ async def test_platform_calendar_modal(
     modal = page.locator("platform-calendar-modal")
     await expect(modal).to_be_visible(timeout=30000)
     await expect(modal.locator(".calendar-shell")).to_be_visible(timeout=30000)
+    await expect(
+        modal.locator(".month-grid, .week-grid, .day-timeline").first
+    ).to_be_visible(timeout=30000)
     await scenario.step(
         "В меню пользователя откройте «Календарь»",
         page,
@@ -975,7 +978,7 @@ async def test_frontend_access_explorer(
         label_en="Review the employee grants",
         details="Каждая строка — одно право: к чему оно относится и какую роль даёт (просмотр, редактирование и т.д.). Названия написаны обычными словами, без технических кодов.",
         details_en="Each row is one grant: what it applies to and which role it gives (view, edit, etc.). Names are written in plain words, without technical codes.",
-        focus=access_page.locator(".grant-row").filter(has_text="mailbind"),
+        focus=grant_row,
     )
     await grant_row.click()
     why = access_page.locator(".why-drawer")
