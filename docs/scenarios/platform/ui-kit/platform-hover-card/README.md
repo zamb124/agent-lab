@@ -1,6 +1,6 @@
-# Hover Card
+# Карточка при наведении
 
-Visual demonstration of platform-hover-card variant default in the UI Kit playground.
+Наведите курсор на клиента или сотрудника — всплывёт карточка с ключевой информацией, не нужно никуда переходить.
 
 **Component:** `platform-hover-card`  
 **Variant:** `default`

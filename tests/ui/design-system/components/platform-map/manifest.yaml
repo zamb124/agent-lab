@@ -7,9 +7,17 @@ import: "@platform/lib/components/platform-map.js"
 variants:
   - id: default
     props:
+      style: "height: 420px; display: block"
       config:
-      enabled: true
-      mode: "auto"
+        center: [37.6176, 55.7558]
+        zoom: 11
+        interactive: true
+        controls:
+          zoom: true
+          locate: true
+        markers:
+          - coordinates: [37.6176, 55.7558]
+            title: "Офис компании"
     scenarios: [render]
 playwright:
   min_steps: 2

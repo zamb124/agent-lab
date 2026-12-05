@@ -46,7 +46,9 @@ async def test_platform_hover_card_default_gallery(
         label_en="Verify the visual result",
         screenshot_name="default-verified",
         full_page=False,
-        focus=root,
+        # Hover-карточка — floating-ui overlay: позиционируется от вьюпорта внутри
+        # вложенного shadow root, осмысленной статичной цели для рамки нет.
+        focus=None,
         details=(
             "Корень компонента остаётся видимым после рендера. "
             "Снимок фиксирует документированное состояние для визуальной проверки."

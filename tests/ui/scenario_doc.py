@@ -120,7 +120,10 @@ async def show_focus_overlay(page: Page, focus: Locator, step_no: int) -> None:
         focus = element  # type: ignore[assignment]
         if not await focus.is_visible():
             raise ValueError("scenario.step: focus должен быть видимым")
-    await focus.scroll_into_view_if_needed()
+    # Нативный scrollIntoView: playwright strict-вариант ждёт стабильности кадров,
+    # чего нет у floating-ui popover'ов, и не умеет shadow DOM цепочки. Нативный
+    # вызов мгновенен и корректен для любых элементов; fixed-позиция от него не зависит.
+    await focus.evaluate("(el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' })")
     box = await focus.bounding_box()
     if box is None:
         raise ValueError("scenario.step: focus не имеет bounding box")
