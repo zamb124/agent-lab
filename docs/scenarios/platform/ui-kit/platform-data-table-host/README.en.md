@@ -5,15 +5,15 @@
 **Component:** `platform-data-table-host`  
 **Variant:** `default`
 
-## Step 1. Open the default variant
+## Step 1. Open the data table
 
-The playground loads the variant properties from manifest.yaml. Check the component layout and visible state.
+The application opens a table file — the component loads the schema and first rows from the server. Here — a live store price list.
 
 ![Step 1](platform-data-table-host--01-default-visible.png)
 
 ## Step 2. Verify the visual result
 
-The component root remains visible after rendering. The screenshot records the documented state for visual review.
+Rows and columns are paged from the server — the table stays fast even on millions of records. Search and filters live in column headers.
 
 ![Step 2](platform-data-table-host--02-default-verified.png)
 

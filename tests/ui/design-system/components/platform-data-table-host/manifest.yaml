@@ -7,14 +7,8 @@ import: "@platform/lib/components/platform-data-table-host.js"
 variants:
   - id: default
     props:
-      openConfig:
-      enabled: true
-      mode: "auto"
-      file-id: "demo-1"
-      table-name: "Анна Смирнова"
-      view-mode: "default"
-      page-size: 320
-      interaction: "Пример текста"
+      page-size: 50
+      view-mode: "data"
     scenarios: [render]
 playwright:
   min_steps: 2
