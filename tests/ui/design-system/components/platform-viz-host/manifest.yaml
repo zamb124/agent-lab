@@ -7,11 +7,32 @@ import: "@platform/lib/components/platform-viz-host.js"
 variants:
   - id: default
     props:
-      openConfig:
-      enabled: true
-      mode: "auto"
-      file-id: "demo-1"
-      show-toolbar: true
+      document:
+        kind: "chart"
+        engine: "echarts"
+        title: "Выручка по неделям"
+        spec:
+          option:
+            xAxis:
+              type: "category"
+              data: ["1 нед", "2 нед", "3 нед", "4 нед"]
+            yAxis:
+              type: "value"
+              name: "тыс. руб."
+            series:
+              - type: "line"
+                smooth: true
+                data: [120, 185, 148, 230]
+                lineStyle:
+                  color: "#6b7cff"
+                  width: 3
+                areaStyle:
+                  color: "rgba(107, 124, 255, 0.15)"
+            grid:
+              left: 56
+              right: 24
+              top: 32
+              bottom: 32
     scenarios: [render]
 playwright:
   min_steps: 2
