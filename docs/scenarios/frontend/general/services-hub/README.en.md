@@ -1,10 +1,10 @@
 # Services hub: open another product
 
-**What for:** the platform is several products (Tasks, Documents, Chat and more). The hub opens any of them in one click.
+**Purpose:** complete “Services hub: open another product” confidently in the interface.
 
-**Problems solved:** no addresses to remember — every product sits in one grid with its status.
+**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
 
-**Result:** you are inside the right product and know how to get back.
+**Result:** “Services hub: open another product” is complete and confirmed on the final screen.
 
 ## Step 1. Open the services hub
 
@@ -12,10 +12,22 @@ The logo button at the top of the sidebar (or the Apps item in the account menu)
 
 ![Open the services hub](services-hub--01-services-hub.png)
 
-## Step 2. Open a product from the hub
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](services-hub--02-starting-screen.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](services-hub--03-main-controls.png)
+
+## Step 4. Open a product from the hub
 
 **Result demonstration.** The Tasks tile opened the tasks app — Flows, Documents, Chat and the rest launch the same way.
 
 **Summary.** Every product opens from the services hub or the dashboard.
 
-![Open a product from the hub](services-hub--02-service-opened.png)
+![Open a product from the hub](services-hub--04-service-opened.png)

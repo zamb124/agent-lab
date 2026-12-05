@@ -1581,7 +1581,7 @@ async def test_frontend_user_menu_preferences(
         label_en="Switch on the dark theme",
         details="Пункт «Тёмная тема» переключает оформление всей консоли — привычнее работать вечером. Повторный клик возвращает светлую.",
         details_en="The Dark theme item re-skins the whole console — easier on the eyes in the evening. Click again to go back to light.",
-        focus=page.keyboard,
+        focus=None,
     )
     menu = await _open_user_menu(page)
     await menu.locator("[data-menu-action='theme']").click()
@@ -1627,8 +1627,8 @@ async def test_frontend_services_hub(
     _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
     await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
     await _dismiss_cookie_banner(page)
-    launcher_btn = page.locator("[aria-label*='launcher' i], [title*='launcher' i]").first
-    await launcher_btn.click()
+    menu = await _open_user_menu(page)
+    await menu.locator("[data-menu-action='apps']").click()
     services_modal = page.locator("platform-services-modal")
     await expect(services_modal).to_be_visible(timeout=30000)
     tasks_tile = services_modal.locator("[data-service-id='worktracker']")
