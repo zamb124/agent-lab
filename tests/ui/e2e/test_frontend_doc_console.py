@@ -1226,7 +1226,7 @@ async def test_frontend_sign_in(
     title="Войти в компанию по приглашению",
     title_en="Join a company via an invite link",
     description="**Для чего:** коллега прислал вам ссылку-приглашение — по ней вы попадаете в его компанию без поиска и регистрации вручную.\n\n**Какие проблемы решает:** не нужно знать адрес компании или просить доступ у администратора: ссылка сама показывает, куда вы приглашены и на какую роль.\n\n**Результат:** вы принимаете приглашение и компания появляется в вашем списке — можно переключиться и работать.",
-    description_en="**Purpose:** complete “Join a company via an invite link” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Join a company via an invite link” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** accept a company invitation by link — from the first click to the company appearing in your list.\n\n**Problems solved:** no separate registration needed — the invitation link leads through a clear acceptance screen; before joining you see which company invites you and who invited you.\n\n**Result:** the company appeared in your list — you are on the team.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1313,7 +1313,7 @@ async def test_frontend_join_company(
     title="Настройки компании: имя, бюджет и подключения",
     title_en="Company settings: name, budget and connections",
     description="**Для чего:** страница «Настройки» собирает всё про компанию: как она называется, сколько может тратить и какие сервисы подключены.\n\n**Какие проблемы решает:** владельцу и администратору не нужно искать параметры по разным разделам — профиль компании, AI-провайдеры и интеграции на одной странице.\n\n**Результат:** вы видите данные компании, понимаете, где менять название и месячный бюджет, и где подключать сервисы.",
-    description_en="**Purpose:** complete “Company settings: name, budget and connections” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Company settings: name, budget and connections” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** configure the company — name, AI budget, connected providers and integrations in one place.\n\n**Problems solved:** all settings are organized in tabs — no need to hunt across services; AI provider state is visible at once: what is connected and ready.\n\n**Result:** settings reviewed and understood, the company is ready to work.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1385,7 +1385,7 @@ async def test_frontend_company_settings(
     title="Написать в поддержку",
     title_en="Contact support",
     description="**Для чего:** страница поддержки помогает задать вопрос команде платформы — по почте или через форму.\n\n**Какие проблемы решает:** не нужно искать контакты: адрес и форма собраны на одной странице, доступной даже без входа.\n\n**Результат:** вы знаете, куда писать при вопросах и сбоях — форма откроет письмо в вашей почтовой программе.",
-    description_en="**Purpose:** complete “Contact support” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Contact support” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** contact support right from the platform — the request form on one page.\n\n**Problems solved:** no need to look for a support email or chat — the form is always at hand; the request goes with your account context, so answers come faster.\n\n**Result:** the request filled and sent — the answer will arrive in your platform.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1453,7 +1453,7 @@ async def test_frontend_support_page(
     title="Создать ещё одну компанию",
     title_en="Create another company",
     description="**Для чего:** один аккаунт может вести несколько компаний — например, отдельное юрлицо или тестовую площадку.\n\n**Какие проблемы решает:** не нужна вторая учётная запись: новая компания создаётся из меню аккаунта и сразу доступна в переключателе.\n\n**Результат:** у вас появилась новая компания, платформа сама переключилась на неё — можно приглашать людей и настраивать.",
-    description_en="**Purpose:** complete “Create another company” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Create another company” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** create another company — for a second business, project or testing, without leaving your account.\n\n**Problems solved:** creation takes one field — just the name; the new company appears in the switcher at once, and you enter it with one click.\n\n**Result:** the company is created and available in the company switcher.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1536,7 +1536,7 @@ async def test_frontend_create_company(
     title="Меню аккаунта: тема, язык и выход",
     title_en="Account menu: theme, language and sign-out",
     description="**Для чего:** меню аккаунта внизу слева собирает личные настройки: сменить тему, язык интерфейса, открыть документацию или выйти.\n\n**Какие проблемы решает:** не нужно искать настройки по разделам — тёмная тема и английский язык включаются в два клика.\n\n**Результат:** интерфейс выглядит и говорит так, как удобно вам.",
-    description_en="**Purpose:** complete “Account menu: theme, language and sign-out” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Account menu: theme, language and sign-out” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** personalize the interface — dark or light theme, language, sign-out.\n\n**Problems solved:** everything personal is collected in one menu — no need to hunt settings across services; theme and language apply instantly, no reload.\n\n**Result:** the interface looks and speaks the way you prefer.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1613,7 +1613,7 @@ async def test_frontend_user_menu_preferences(
     title="Каталог сервисов: открыть другой продукт",
     title_en="Services hub: open another product",
     description="**Для чего:** платформа — это несколько продуктов (Задачи, Документы, Чат и другие). Каталог открывает любой из них в один клик.\n\n**Какие проблемы решает:** не нужно помнить адреса и выходить в меню браузера — все продукты собраны в одной сетке со статусами.\n\n**Результат:** вы внутри нужного продукта и понимаете, как туда попадать снова.",
-    description_en="**Purpose:** complete “Services hub: open another product” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Services hub: open another product” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** the catalog of all platform services — quick access to any product from one screen.\n\n**Problems solved:** no need to remember addresses — all products are shown as a showcase with icons and names; jumping to the needed service takes one click.\n\n**Result:** you can open any platform service from the catalog.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1690,7 +1690,7 @@ async def test_frontend_services_hub(
     title="Публичные страницы: продукты, блог, о компании",
     title_en="Public pages: products, blog, about",
     description="**Для чего:** часть сайта открыта без входа: страницы продуктов, блог, информация о компании и роадмап.\n\n**Какие проблемы решает:** можно спокойно изучить платформу до регистрации и поделиться ссылкой с коллегой.\n\n**Результат:** вы знаете, что смотреть на публичном сайте и где лежат условия и политики.",
-    description_en="**Purpose:** complete “Public pages: products, blog, about” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Public pages: products, blog, about” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** the public part of the platform — product pages, blog and company information, available without signing in.\n\n**Problems solved:** you can explore platform capabilities before registration; the blog tells about new features and work practices.\n\n**Result:** you know where to read about the platform's products and news.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

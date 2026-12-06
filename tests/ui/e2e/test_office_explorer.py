@@ -26,8 +26,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="explorer-search-and-organize",
     title="Office: проводник — поиск и организация",
     title_en="Office: explorer search and organize",
-    description="**Для чего:** пройти маршрут «Office: проводник — поиск и организация» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: проводник — поиск и организация» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: explorer search and organize” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: explorer search and organize” is complete and confirmed on the final screen.",
+    description="**Для чего:** освоить проводник документов — поиск по названию, виды списка, избранное и панель сведений о файле.\n\n**Какие проблемы решает:** поиск фильтрует список на лету — не нужно листать длинные каталоги; звёздочка избранного собирает частые файлы в одном месте; переключатель список/сетка подстраивает вид под задачу.\n\n**Результат:** нужные документы находятся за секунды, важное добавлено в избранное.",
+    description_en="**Purpose:** master the document explorer — search by name, list views, favorites and the file details panel.\n\n**Problems solved:** search filters the list instantly — no need to scroll long catalogs; the favorite star collects frequent files in one place; the list/grid toggle adapts the view to the task.\n\n**Result:** needed documents are found in seconds, important ones added to favorites.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -151,8 +151,8 @@ async def test_office_explorer_search_and_organize(
     doc_slug="explorer-nested-catalog-row",
     title="Office: подкаталог в таблице проводника",
     title_en="Office: nested catalog in explorer table",
-    description="**Для чего:** пройти маршрут «Office: подкаталог в таблице проводника» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: подкаталог в таблице проводника» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: nested catalog in explorer table” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: nested catalog in explorer table” is complete and confirmed on the final screen.",
+    description="**Для чего:** навигация по вложенным каталогам в проводнике — папки открываются прямо из общего списка, как на компьютере.\n\n**Какие проблемы решает:** документы и подкаталоги живут в едином списке — привычная навигация без обучения; панель сведений показывает всё о выбранном каталоге, а цепочка пути не даёт заблудиться.\n\n**Результат:** вы уверенно перемещаетесь по иерархии любой глубины.",
+    description_en="**Purpose:** navigate nested catalogs in the explorer — folders open right from the common list, like on a computer.\n\n**Problems solved:** documents and subcatalogs live in a single list — familiar navigation with no training; the details panel shows everything about the selected catalog, and the breadcrumb path keeps you oriented.\n\n**Result:** you confidently move through hierarchies of any depth.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

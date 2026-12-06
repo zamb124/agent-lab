@@ -24,8 +24,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="catalog-rag-and-semantic-search",
     title="Office: RAG-индексация и семантический поиск",
     title_en="Office: RAG indexing and semantic search",
-    description="**Для чего:** пройти маршрут «Office: RAG-индексация и семантический поиск» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: RAG-индексация и семантический поиск» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: RAG indexing and semantic search” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: RAG indexing and semantic search” is complete and confirmed on the final screen.",
+    description="**Для чего:** включить умный поиск по содержимому документов — файлы находятся по смыслу, даже если вы не помните точные слова.\n\n**Какие проблемы решает:** индексация привязывает каталог к поисковому пространству один раз — дальше всё автоматически; семантический поиск понимает формулировки своими словами: «договор с поставщиком» найдёт и «соглашение о поставках».\n\n**Результат:** документы находятся по смыслу за секунды, нужный открывается прямо из результатов.",
+    description_en="**Purpose:** enable smart search over document content — files are found by meaning even if you don't remember exact words.\n\n**Problems solved:** indexing binds the catalog to a search namespace once — everything else is automatic; semantic search understands phrasing in your own words: 'supplier contract' also finds 'supply agreement'.\n\n**Result:** documents are found by meaning in seconds, the right one opens straight from results.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

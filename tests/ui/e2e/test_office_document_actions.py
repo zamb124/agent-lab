@@ -25,8 +25,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="document-actions-move-rename-delete",
     title="Office: действия с документами",
     title_en="Office: document actions",
-    description="**Для чего:** пройти маршрут «Office: действия с документами» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: действия с документами» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: document actions” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: document actions” is complete and confirmed on the final screen.",
+    description="**Для чего:** ежедневные операции над документами — переименование, перемещение и удаление через меню действий файла.\n\n**Какие проблемы решает:** все действия собраны в одном меню у документа — не нужно искать их по разным экранам; удаление отправляет файл в корзину, откуда его можно вернуть.\n\n**Результат:** документы переименованы и упорядочены, ненужное лежит в корзине.",
+    description_en="**Purpose:** daily operations on documents — renaming, moving and deleting through the file actions menu.\n\n**Problems solved:** all actions are collected in one menu on the document — no need to hunt across screens; deletion sends the file to the trash from where it can be restored.\n\n**Result:** documents renamed and organized, unneeded ones lie in the trash.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

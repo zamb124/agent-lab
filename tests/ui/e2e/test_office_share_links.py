@@ -24,8 +24,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="share-catalog-and-document",
     title="Office: доступ и публичная ссылка",
     title_en="Office: access and public link",
-    description="**Для чего:** пройти маршрут «Office: доступ и публичная ссылка» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: доступ и публичная ссылка» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: access and public link” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: access and public link” is complete and confirmed on the final screen.",
+    description="**Для чего:** делиться документами — выдать доступ коллегам внутри компании или отправить публичную ссылку внешнему человеку.\n\n**Какие проблемы решает:** публичная ссылка открывает документ даже без аккаунта — удобно для клиентов и партнёров; перевыпуск ссылки мгновенно отзывает доступ, если она попала не туда.\n\n**Результат:** доступ выдан точечно, ссылка скопирована и готова к отправке.",
+    description_en="**Purpose:** share documents — grant access to colleagues inside the company or send a public link to an external person.\n\n**Problems solved:** the public link opens the document even without an account — convenient for clients and partners; reissuing the link instantly revokes access if it leaked.\n\n**Result:** access granted pointwise, link copied and ready to send.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

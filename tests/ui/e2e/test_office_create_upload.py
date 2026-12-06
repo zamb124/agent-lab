@@ -28,8 +28,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="create-and-upload-documents",
     title="Office: создание и загрузка документов",
     title_en="Office: create and upload documents",
-    description="**Для чего:** пройти маршрут «Office: создание и загрузка документов» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: создание и загрузка документов» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: create and upload documents” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: create and upload documents” is complete and confirmed on the final screen.",
+    description="**Для чего:** два способа наполнить каталог — создать документ с нуля прямо в сервисе или загрузить готовые файлы с компьютера.\n\n**Какие проблемы решает:** документы Word, Sheet и Slide создаются одной формой без установки программ; загрузка принимает файлы перетаскиванием — целую папку переносят за минуту.\n\n**Результат:** в каталоге лежат и созданные внутри документы, и загруженные файлы.",
+    description_en="**Purpose:** two ways to fill a catalog — create a document from scratch right in the service or upload ready files from your computer.\n\n**Problems solved:** Word, Sheet and Slide documents are created with one form without installing software; upload accepts drag-and-drop — a whole folder moves in a minute.\n\n**Result:** the catalog holds both internally created documents and uploaded files.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

@@ -28,8 +28,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="edit-in-onlyoffice",
     title="Office: редактирование в OnlyOffice",
     title_en="Office: edit in OnlyOffice",
-    description="**Для чего:** пройти маршрут «Office: редактирование в OnlyOffice» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: редактирование в OnlyOffice» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: edit in OnlyOffice” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: edit in OnlyOffice” is complete and confirmed on the final screen.",
+    description="**Для чего:** редактировать документы Word, таблицы и презентации прямо в браузере — полноценный офисный редактор без установки программ.\n\n**Какие проблемы решает:** редактор открывается двойным кликом и сохраняет всё автоматически — потерять правки невозможно; повторное открытие показывает, что изменения на месте.\n\n**Результат:** документ отредактирован и сохранён, интеграция редактора работает штатно.",
+    description_en="**Purpose:** edit Word documents, spreadsheets and presentations right in the browser — a full office editor without installing software.\n\n**Problems solved:** the editor opens with a double click and saves everything automatically — losing edits is impossible; reopening shows changes in place.\n\n**Result:** the document is edited and saved, the editor integration works normally.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -130,8 +130,8 @@ async def test_office_edit_in_onlyoffice(
     doc_slug="view-other-file-types",
     title="Office: просмотр текстовых и других файлов",
     title_en="Office: view text and other file types",
-    description="**Для чего:** пройти маршрут «Office: просмотр текстовых и других файлов» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: просмотр текстовых и других файлов» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: view text and other file types” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: view text and other file types” is complete and confirmed on the final screen.",
+    description="**Для чего:** быстро просматривать текстовые файлы, заметки и логи без открытия редактора — встроенный просмотрщик показывает содержимое мгновенно.\n\n**Какие проблемы решает:** не нужно ждать загрузки редактора ради одного взгляда в файл; после просмотра вы возвращаетесь ровно в то же место списка.\n\n**Результат:** содержимое просмотрено, позиция в списке документов сохранена.",
+    description_en="**Purpose:** quickly view text files, notes and logs without opening an editor — the built-in viewer shows content instantly.\n\n**Problems solved:** no need to wait for an editor to load for a single glance at a file; after viewing you return exactly to the same place in the list.\n\n**Result:** content viewed, position in the document list preserved.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

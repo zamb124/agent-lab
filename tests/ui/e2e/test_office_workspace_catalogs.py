@@ -26,8 +26,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     timeout_seconds=120,
     title="Office: пространство и каталоги",
     title_en="Office: workspace and catalogs",
-    description="**Для чего:** пройти маршрут «Office: пространство и каталоги» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: пространство и каталоги» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: workspace and catalogs” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: workspace and catalogs” is complete and confirmed on the final screen.",
+    description="**Для чего:** построить структуру хранения с нуля — рабочее пространство, корневые и вложенные каталоги любой глубины.\n\n**Какие проблемы решает:** пространство отделяет документы проекта или команды от остальных; дерево каталогов и цепочка пути дают обзор всей структуры — видно, где вы находитесь и что к чему относится.\n\n**Результат:** иерархия каталогов построена и готова к наполнению документами.",
+    description_en="**Purpose:** build the storage structure from scratch — workspace, root and nested catalogs of any depth.\n\n**Problems solved:** the workspace separates a project's or team's documents from the rest; the catalog tree and breadcrumb path give an overview of the whole structure — you see where you are and what belongs where.\n\n**Result:** the catalog hierarchy is built and ready for documents.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

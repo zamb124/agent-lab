@@ -23,8 +23,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="mobile-documents-workflow",
     title="Office: мобильный интерфейс документов",
     title_en="Office: mobile documents workflow",
-    description="**Для чего:** пройти маршрут «Office: мобильный интерфейс документов» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: мобильный интерфейс документов» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: mobile documents workflow” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: mobile documents workflow” is complete and confirmed on the final screen.",
+    description="**Для чего:** работа с документами с телефона — весь сервис адаптирован под мобильный экран и управление одной рукой.\n\n**Какие проблемы решает:** нижняя навигация держит разделы под большим пальцем; вкладки Files/Recent переключаются свайпом; при открытии редактора навигация прячется, отдавая экран документу.\n\n**Результат:** документы доступны с мобильного так же полно, как с компьютера.",
+    description_en="**Purpose:** working with documents from a phone — the whole service adapted to mobile screens and one-handed control.\n\n**Problems solved:** bottom navigation keeps sections under your thumb; Files/Recent tabs switch with a swipe; when the editor opens, navigation hides, giving the screen to the document.\n\n**Result:** documents are as fully available on mobile as on a computer.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

@@ -25,8 +25,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="views-and-trash",
     title="Office: недавние, избранное и корзина",
     title_en="Office: recent, starred, and trash",
-    description="**Для чего:** пройти маршрут «Office: недавние, избранное и корзина» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: недавние, избранное и корзина» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: recent, starred, and trash” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: recent, starred, and trash” is complete and confirmed on the final screen.",
+    description="**Для чего:** быстрый доступ к рабочим документам и безопасное удаление — разделы «Недавние», «Избранное» и корзина.\n\n**Какие проблемы решает:** «Недавние» возвращают к утреннему файлу в один клик; удалённое не исчезает бесследно — корзина хранит файлы до окончательного решения, восстановление занимает одно нажатие.\n\n**Результат:** вы умеете находить рабочие файлы мгновенно и не боитесь случайных удалений.",
+    description_en="**Purpose:** quick access to working documents and safe deletion — the Recents, Favorites and trash sections.\n\n**Problems solved:** Recents return you to this morning's file in one click; deleted items don't vanish — the trash keeps files until the final decision, restoration takes one click.\n\n**Result:** you can find working files instantly and don't fear accidental deletions.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

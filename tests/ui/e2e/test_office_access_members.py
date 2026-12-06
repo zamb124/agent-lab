@@ -25,8 +25,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="catalog-access-and-members",
     title="Office: доступ и участники каталога",
     title_en="Office: catalog access and members",
-    description="**Для чего:** пройти маршрут «Office: доступ и участники каталога» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: доступ и участники каталога» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: catalog access and members” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: catalog access and members” is complete and confirmed on the final screen.",
+    description="**Для чего:** управлять, кто видит документы каталога — от полностью приватного до общего на всю компанию.\n\n**Какие проблемы решает:** доступ выдаётся на весь каталог сразу — не нужно приглашать коллег в каждый документ отдельно; переключение в общий режим открывает каталог всей компании одним действием.\n\n**Результат:** участники добавлены, коллега видит каталог со всем содержимым у себя.",
+    description_en="**Purpose:** manage who sees a catalog's documents — from fully private to shared with the whole company.\n\n**Problems solved:** access is granted to the whole catalog at once — no need to invite colleagues to each document separately; switching to shared mode opens the catalog to the entire company in one action.\n\n**Result:** members added, the colleague sees the catalog with all its content.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

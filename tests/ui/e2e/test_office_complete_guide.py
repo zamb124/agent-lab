@@ -33,8 +33,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="documents-complete-guide",
     title="Office: полная инструкция по сервису",
     title_en="Office: complete service guide",
-    description="**Для чего:** пройти маршрут «Office: полная инструкция по сервису» и уверенно выполнить его в интерфейсе.\n\n**Какие проблемы решает:** инструкция показывает последовательность действий, назначение элементов и видимые признаки успешного выполнения.\n\n**Результат:** задача «Office: полная инструкция по сервису» выполнена и подтверждена на итоговом экране.",
-    description_en="**Purpose:** complete “Office: complete service guide” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: complete service guide” is complete and confirmed on the final screen.",
+    description="**Для чего:** полный маршрут по сервису «Документы» от первого входа до редактирования — пройдя его, вы освоите всю ежедневную работу с файлами.\n\n**Какие проблемы решает:** рабочее пространство, каталоги, создание и загрузка документов, редактирование в браузере — каждый шаг показан на живом экране с пояснениями; не нужно искать кнопки методом тыка.\n\n**Результат:** вы умеете создавать структуру хранения, наполнять её документами и редактировать их онлайн.",
+    description_en="**Purpose:** the complete Documents service walkthrough from first login to editing — after it you will master all daily file work.\n\n**Problems solved:** workspace, catalogs, document creation and upload, browser editing — every step shown on live screens with explanations; no need to hunt for buttons.\n\n**Result:** you can build the storage structure, fill it with documents and edit them online.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

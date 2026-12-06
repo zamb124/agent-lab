@@ -21,7 +21,7 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     title="Как посмотреть и создать пространство компании",
     description="**Для чего:** эта инструкция поможет администратору открыть список пространств компании в консоли и создать новое рабочее пространство.\n\n**Какие проблемы решает:** вы узнаете, где в консоли лежат пространства сотрудников и отделов, как отфильтровать личные каталоги и как добавить лёгкое пространство без CRM-шаблона.\n\n**Результат:** новое пространство видно в списке с именем, которое вы задали.",
     title_en="How to view and create a company namespace",
-    description_en="**Purpose:** complete “How to view and create a company namespace” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “How to view and create a company namespace” is complete and confirmed on the final screen.",
+    description_en="**Purpose:** company namespaces — areas that separate documents, knowledge bases and data by teams and projects.\n\n**Problems solved:** the filter shows personal or shared namespaces — quick lookup; creation takes one form, and the new namespace is ready at once.\n\n**Result:** you can browse and create company namespaces.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
