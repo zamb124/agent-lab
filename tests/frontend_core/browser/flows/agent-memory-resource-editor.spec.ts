@@ -18,7 +18,7 @@ import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { ty
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/fields/platform-field.js';
 import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
-import { namespaceEnsureOp } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
+import { namespaceEnsureOp, namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -80,7 +80,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -255,6 +255,61 @@ describe('flows agent-memory resource — привязка памяти имен
         const box = editor().getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: '/tmp/flows-agent-memory-open-link.png',
+            x: Math.max(0, box.x - 16),
+            y: Math.max(0, box.y - 16),
+            width: Math.min(box.width + 32, 900),
+            height: Math.min(box.height + 32, 700),
+        });
+    });
+    it('поле имени предлагает существующие банки памяти компании — выбор в один клик, без угадывания имён', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+        void stage;
+
+        // Бэкенд отвечает списком пространств компании: два банка памяти и одно
+        // обычное рабочее пространство — в подсказки обязаны попасть только банки
+        getPlatformBus().dispatch(
+            'crm/namespaces/list_loaded',
+            {
+                items: [
+                    { name: 'agent-brain', kind: 'company_workspace', crm_settings: { agent_memory_bank: true } },
+                    { name: 'sales-memory', kind: 'company_workspace', crm_settings: { agent_memory_bank: true } },
+                    { name: 'clients', kind: 'company_workspace', crm_settings: { agent_memory_bank: false } },
+                ],
+                total: 3,
+                limit: 200,
+                offset: 0,
+            },
+            { source: 'system' },
+        );
+
+        // datalist с подсказками появляется внутри виджета поля — глубокий обход shadow
+        await waitUntil(() => {
+            const field = editor().shadowRoot!.querySelector('platform-field');
+            if (!(field instanceof HTMLElement) || field.shadowRoot === null) return false;
+            const datalist = deepQuery(field.shadowRoot!, 'datalist');
+            return datalist instanceof HTMLDataListElement && datalist.querySelectorAll('option').length === 2;
+        }, 'memory bank suggestions rendered', { timeout: 6000 });
+
+        const field = editor().shadowRoot!.querySelector('platform-field');
+        if (!(field instanceof HTMLElement) || field.shadowRoot === null) throw new Error('namespace field required');
+        const datalist = deepQuery(field.shadowRoot!, 'datalist');
+        if (!(datalist instanceof HTMLDataListElement)) throw new Error('suggestions datalist required');
+        const values = [...datalist.querySelectorAll('option')].map((option) => option.value);
+        expect(values).to.deep.equal(['agent-brain', 'sales-memory']);
+
+        // Кадр поля с готовыми подсказками — пользователь не угадывает имена банков
+        const box = editor().getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-agent-memory-bank-picker.png',
             x: Math.max(0, box.x - 16),
             y: Math.max(0, box.y - 16),
             width: Math.min(box.width + 32, 900),

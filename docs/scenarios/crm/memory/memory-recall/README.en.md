@@ -23,3 +23,17 @@ The search box on top of the feed is a question to the memory. Type words from t
 Memory understands meaning, not just exact words: ask «как Иван любит отчёты» — the record is found even without that phrase in it. The search mode switch sits beside the box.
 
 ![Query by meaning](memory-recall--03-memory-search-semantic.png)
+
+## Step 4. Honest don't know
+
+Ask what the memory does not hold — «марсианские переговоры» — and the bank honestly shows emptiness instead of an invented answer. A memory that does not fantasize is the only memory you can trust.
+
+![Honest don't know](memory-recall--04-memory-search-honest-empty.png)
+
+## Step 5. Feed restored
+
+**Result demonstration.** Clear the box — all memory is back in the feed. Search deletes nothing: it only answers questions.
+
+**Summary.** Asking the memory is mastered: by words, by meaning, and with an honest don't know.
+
+![Feed restored](memory-recall--05-memory-feed-restored.png)

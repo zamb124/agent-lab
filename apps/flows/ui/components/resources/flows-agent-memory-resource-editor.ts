@@ -5,7 +5,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
@@ -37,6 +37,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _companyId: SelectController<string | null>;
     private _namespaceEnsure: OpController;
+    private _namespaces: ResourceController;
+    private _namespacesLoaded: boolean;
 
     constructor() {
         super();
@@ -45,6 +47,42 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this.compactHeader = false;
         this._companyId = this.select((state) => state.auth.activeCompanyId);
         this._namespaceEnsure = this.useOp('crm/namespace_ensure');
+        this._namespaces = this.useResource('crm/namespaces');
+        this._namespacesLoaded = false;
+    }
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        if (!this._namespacesLoaded) {
+            this._namespacesLoaded = true;
+            this._namespaces.load({});
+        }
+    }
+
+    /** Имена существующих банков памяти компании — подсказки в поле имени:
+     *  пользователь выбирает готовый банк из списка или вписывает имя нового. */
+    private _memoryBankSuggestions(): string[] {
+        const items = this._namespaces.items;
+        if (!Array.isArray(items)) {
+            return [];
+        }
+        const names: string[] = [];
+        for (const item of items) {
+            if (item === null || typeof item !== 'object') {
+                continue;
+            }
+            const record = item as Record<string, unknown>;
+            const settings = record.crm_settings;
+            const isBank =
+                settings !== null &&
+                typeof settings === 'object' &&
+                (settings as Record<string, unknown>).agent_memory_bank === true;
+            const name = typeof record.name === 'string' ? record.name : '';
+            if (isBank && name.length > 0 && !names.includes(name)) {
+                names.push(name);
+            }
+        }
+        return names;
     }
 
     /** Активирует пространство памяти в NetWorkle до перехода по href — выбор читается при старте CRM.
@@ -88,6 +126,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     mode="edit"
                     .label=${this.t('agent_memory_resource_editor.field_namespace')}
                     .hint=${this.t('agent_memory_resource_editor.hint_namespace')}
+                    .suggestions=${this._memoryBankSuggestions()}
                     .value=${namespace}
                     @change=${(e: CustomEvent) => {
                         const value = typeof e.detail?.value === 'string' ? e.detail.value : '';
