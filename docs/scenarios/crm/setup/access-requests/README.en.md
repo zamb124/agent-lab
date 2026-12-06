@@ -16,13 +16,13 @@ The Access requests section lists every request waiting for your decision. Each 
 
 Find the request in the pending list and inspect the linked record. You can then approve or reject it.
 
-![Open the request for a decision](access-requests--02-access-requests-approved.png)
+![Open the request for a decision](access-requests--02-checkpoint-2.png)
 
 ## Step 3. Review the request reason
 
 Read who requests access and why. This lets you decide from the work context, not only the record name.
 
-![Review the request reason](access-requests--02-access-requests-approved.png)
+![Review the request reason](access-requests--03-checkpoint-3.png)
 
 ## Step 4. Request approved
 
@@ -32,4 +32,4 @@ Approve immediately opens the record to the colleague — the request leaves the
 
 **Summary.** Access requests are a tidy access queue: the requester explains why they need the record, you decide in one click.
 
-![Request approved](access-requests--02-access-requests-approved.png)
+![Request approved](access-requests--04-access-requests-approved.png)

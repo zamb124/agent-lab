@@ -564,7 +564,7 @@ async def test_crm_ai_note_analysis_scenario(
     await expect(apply_btn).to_be_visible(timeout=30_000)
     await apply_btn.click()
     await expect(
-        analysis_modal.get_by_text(re.compile("Применено|Applied", re.I), exact=False).first
+        analysis_modal.get_by_text(re.compile("применён|applied", re.I), exact=False).first
     ).to_be_visible(timeout=60_000)
 
     await page.goto(f"{crm_ui.origin}/crm/entities", wait_until="domcontentloaded")

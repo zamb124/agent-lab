@@ -234,7 +234,7 @@ async def test_crm_access_requests_scenario(
     await expect(approve).to_be_visible(timeout=30_000)
     await approve.click()
     await expect(pending_card).not_to_be_visible(timeout=60_000)
-    approved_chip = requests_page.get_by_role("button", name=re.compile("Одобренные|Approved"))
+    approved_chip = requests_page.get_by_role("button", name=re.compile("Одобрены|Approved"))
     await approved_chip.click()
     approved_card = requests_page.locator(".request", has_text=entity_name)
     await expect(approved_card).to_be_visible(timeout=60_000)
