@@ -60,8 +60,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Documents service opened",
         screenshot_name="documents-service-opened",
-        details="Открыт сервис Документы. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Documents service opened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Сервис «Документы» открыт: слева дерево каталогов, справа содержимое. Это центральное место работы с файлами компании.",
+        details_en="The Documents service is open: catalog tree on the left, content on the right. This is the central place for working with company files.",
         focus=None,
     )
     await office_e2e_create_namespace_ui(ui_page_system, namespace)
@@ -70,8 +70,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Workspace created",
         screenshot_name="workspace-created",
-        details="Создано рабочее пространство. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Workspace created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Новое рабочее пространство создано — отдельная область для документов команды или проекта. Теперь в нём можно строить свою структуру каталогов.",
+        details_en="A new workspace is created — a separate area for a team's or project's documents. Now you can build its own catalog structure.",
         focus=None,
     )
     await office_e2e_create_catalog_ui(ui_page_system, catalog_title)
@@ -81,8 +81,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Document catalog created",
         screenshot_name="document-catalog-created",
-        details="Создан каталог документов. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Document catalog created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Каталог документов создан и виден в дереве — рабочая структура готова. Теперь в него можно складывать файлы.",
+        details_en="The documents catalog is created and visible in the tree — the working structure is ready. Now you can put files in it.",
         focus=None,
     )
     await office_e2e_create_empty_document(ui_page_system, doc_title)
@@ -92,8 +92,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Empty Word document created",
         screenshot_name="empty-word-document-created",
-        details="Создан пустой документ Word. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Empty Word document created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Пустой документ Word создан и лежит в каталоге. Он открывается в полноценном редакторе прямо в браузере — ничего устанавливать не нужно.",
+        details_en="An empty Word document is created and placed in the catalog. It opens in a full-featured editor right in the browser — nothing to install.",
         focus=None,
     )
     back = ui_page_system.locator("office-document-editor-page button.stage-back").first
@@ -116,8 +116,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="File uploaded to catalog",
         screenshot_name="file-uploaded-to-catalog",
-        details="Файл загружен в каталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="File uploaded to catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Файл загружен и появился в списке каталога. Загрузить можно что угодно: документы, таблицы, картинки, архивы — всё хранится в одном месте.",
+        details_en="The file is uploaded and appeared in the catalog list. You can upload anything: documents, spreadsheets, pictures, archives — all stored in one place.",
         focus=office_e2e_explorer(ui_page_system)
         .locator("platform-file-row, platform-file-card")
         .filter(has_text=upload_title.replace(".png", ""))
@@ -135,8 +135,8 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Document opened in editor",
         screenshot_name="document-opened-in-editor",
-        details="Документ открыт в редакторе. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document opened in editor. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ открыт в редакторе — можно печатать, форматировать и вставлять таблицы с картинками. Всё сохраняется автоматически, кнопку «Сохранить» искать не нужно.",
+        details_en="The document is open in the editor — you can type, format and insert tables and pictures. Everything saves automatically, no need to look for a Save button.",
         focus=viewer_img,
     )
     await back.click()
@@ -151,7 +151,7 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Editor and OnlyOffice integration ready",
         screenshot_name="editor-and-onlyoffice-integration-ready",
-        details="Редактор и интеграция OnlyOffice готовы. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Editor and OnlyOffice integration ready. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Редактор готов к работе, интеграция настроена. Документы открываются двойным кликом и сохраняются автоматически — можно работать.",
+        details_en="The editor is ready, the integration configured. Documents open with a double click and save automatically — you can work.",
         focus=None,
     )

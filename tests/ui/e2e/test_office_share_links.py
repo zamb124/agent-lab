@@ -62,8 +62,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Catalog with document ready",
         screenshot_name="catalog-with-document-ready",
-        details="Каталог с документом готов. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Catalog with document ready. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Каталог с документом внутри готов к работе: структура создана, файл на месте. Теперь с ним можно работать — открывать, делиться, индексировать.",
+        details_en="The catalog with a document inside is ready: structure created, file in place. Now you can work with it — open, share, index.",
         focus=None,
     )
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "Доступ", "Access")
@@ -74,8 +74,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Catalog access modal",
         screenshot_name="catalog-access-modal",
-        details="Модалка доступа к каталогу. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Catalog access modal. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Окно доступа показывает, кто видит этот каталог. Добавьте коллегу из списка — и он сразу получит доступ ко всем документам внутри, без отдельных приглашений на каждый файл.",
+        details_en="The access window shows who can see this catalog. Add a colleague from the list — and they instantly get access to all documents inside, without separate invitations for each file.",
         focus=access_modal,
     )
     link_switch = (
@@ -99,8 +99,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Public link enabled",
         screenshot_name="public-link-enabled",
-        details="Публичная ссылка включена. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Public link enabled. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Публичная ссылка активна — документ теперь доступен любому, у кого есть ссылка, даже без аккаунта. Удобно отправить файл клиенту или партнёру.",
+        details_en="The public link is active — the document is now available to anyone with the link, even without an account. Convenient for sending a file to a client or partner.",
         focus=access_modal,
     )
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "Доступ", "Access")
@@ -128,8 +128,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Link copied",
         screenshot_name="link-copied",
-        details="Ссылка скопирована. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Link copied. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Ссылка в буфере обмена — вставляйте в мессенджер или письмо. Получатель откроет документ в браузере, ничего устанавливать не нужно.",
+        details_en="The link is in the clipboard — paste it into a messenger or email. The recipient opens the document in a browser, nothing to install.",
         focus=access_modal.get_by_role(
             "button", name=re.compile("Скопировать ссылку|Copy link|Copy share link")
         ),
@@ -141,8 +141,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Link rotated",
         screenshot_name="link-rotated",
-        details="Ссылка обновлена. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Link rotated. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Ссылка перевыпущена: старая перестала работать, действует только новая. Так отзывают доступ, если ссылка попала не туда.",
+        details_en="The link is reissued: the old one stopped working, only the new one is valid. This is how access is revoked if a link leaked.",
         focus=access_modal.locator(".link-url"),
     )
     link_switch = (
@@ -159,8 +159,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Public link disabled",
         screenshot_name="public-link-disabled",
-        details="Публичная ссылка отключена. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Public link disabled. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Публичная ссылка отключена — внешний доступ закрыт, документ снова виден только участникам. Старые ссылки перестают работать мгновенно.",
+        details_en="The public link is off — external access closed, the document is again visible only to members. Old links stop working instantly.",
         focus=access_modal,
     )
     row = ui_page_system.locator("platform-file-row").filter(has_text=doc_title).first
@@ -173,8 +173,8 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Document-level access",
         screenshot_name="document-level-access",
-        details="Доступ к отдельному документу. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document-level access. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Доступ можно выдать точечно — на один документ, не открывая весь каталог. Остальные файлы каталога останутся закрытыми для этого участника.",
+        details_en="Access can be granted pointwise — to a single document without opening the whole catalog. The catalog's other files stay closed for this member.",
         focus=None,
     )
     _ = file_id

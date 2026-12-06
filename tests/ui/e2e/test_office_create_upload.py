@@ -89,8 +89,8 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Catalog selected for documents",
         screenshot_name="catalog-selected-for-documents",
-        details="Каталог выбран для документов. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Catalog selected for documents. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Каталог выбран — его содержимое показано в основной области. Хлебные крошки наверху подтверждают, где вы находитесь.",
+        details_en="The catalog is selected — its content shows in the main area. The breadcrumbs on top confirm where you are.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=word_title)
         .first,
@@ -107,8 +107,8 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Empty document form",
         screenshot_name="empty-document-form",
-        details="Форма создания пустого документа. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Empty document form. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Форма создания спрашивает только название и тип документа: Word для текстов, Sheet для таблиц, Slide для презентаций. Одно нажатие — и файл готов к работе.",
+        details_en="The creation form asks only for a name and document type: Word for texts, Sheet for spreadsheets, Slide for presentations. One click — and the file is ready.",
         focus=modal.locator("button.btn-secondary"),
     )
     await expect(
@@ -122,8 +122,8 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Word, Sheet, and Slide documents created",
         screenshot_name="word-sheet-and-slide-documents-created",
-        details="Созданы документы Word, Sheet и Slide. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Word, Sheet, and Slide documents created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="В каталоге теперь три документа разных типов — текст, таблица и презентация. У каждого свой значок, так что тип файла узнаётся с первого взгляда.",
+        details_en="The catalog now has three documents of different types — text, spreadsheet and presentation. Each has its own icon, so the file type is recognized at a glance.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=slide_title)
         .first,
@@ -136,8 +136,8 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Upload modal with drag-and-drop",
         screenshot_name="upload-modal-with-drag-and-drop",
-        details="Модалка загрузки с drag-and-drop. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Upload modal with drag-and-drop. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Окно загрузки принимает файлы простым перетаскиванием с рабочего стола. Можно выбрать и через кнопку — несколько файлов загружаются одной партией.",
+        details_en="The upload window accepts files by simple drag-and-drop from your desktop. You can also pick via the button — several files upload in one batch.",
         focus=upload_modal.locator("button.btn-secondary"),
     )
     png_path = office_e2e_min_png_path(tmp_path, upload_name)
@@ -150,8 +150,8 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Uploaded file in list",
         screenshot_name="uploaded-file-in-list",
-        details="Загруженный файл в списке. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Uploaded file in list. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Загруженный файл виден в списке со своим размером и типом. Он уже доступен коллегам с доступом к каталогу — ничего пересылать не нужно.",
+        details_en="The uploaded file is visible in the list with its size and type. It is already available to colleagues with catalog access — nothing to forward.",
         focus=office_e2e_explorer(ui_page_system)
         .locator("platform-file-row, platform-file-card")
         .first,
@@ -163,7 +163,7 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Document list toolbar actions",
         screenshot_name="document-list-toolbar-actions",
-        details="Панель действий над списком документов. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document list toolbar actions. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Панель действий появляется над списком при выборе документов: переместить, удалить, выдать доступ — массовые операции над несколькими файлами сразу.",
+        details_en="The actions panel appears above the list when documents are selected: move, delete, share — bulk operations over several files at once.",
         focus=None,
     )

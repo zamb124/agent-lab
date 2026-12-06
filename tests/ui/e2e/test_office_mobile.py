@@ -49,8 +49,8 @@ async def test_office_mobile_documents_workflow(
         ui_page_system,
         label_en="Mobile bottom navigation",
         screenshot_name="mobile-bottom-navigation",
-        details="Мобильная нижняя навигация. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Mobile bottom navigation. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Нижняя панель навигации на мобильном держит основные разделы под большим пальцем: файлы, поиск, избранное. Одной рукой доступно всё.",
+        details_en="The bottom navigation bar on mobile keeps the main sections under your thumb: files, search, favorites. Everything within one-handed reach.",
         focus=bottom_nav,
     )
     await bottom_nav.locator("button.nav-tab").filter(has_text="Недавние").click()
@@ -60,8 +60,8 @@ async def test_office_mobile_documents_workflow(
         ui_page_system,
         label_en="Files and Recent tabs",
         screenshot_name="files-and-recent-tabs",
-        details="Переключение Files / Recent. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Files and Recent tabs. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Вкладки сверху переключают два режима: Files — вся структура каталогов, Recent — последние открытые документы. Быстрый доступ к текущей работе и полный обзор архива в одном окне.",
+        details_en="The tabs on top switch two modes: Files — the whole catalog structure, Recent — recently opened documents. Quick access to current work and full archive overview in one window.",
         focus=office_e2e_explorer(ui_page_system),
     )
     await bottom_nav.locator("button.nav-tab").filter(has_text="Файлы").click()
@@ -83,8 +83,8 @@ async def test_office_mobile_documents_workflow(
         ui_page_system,
         label_en="Mobile catalog picker",
         screenshot_name="mobile-catalog-picker",
-        details="Выбор каталога на мобильном. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Mobile catalog picker. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="На телефоне каталоги открываются тем же деревом, адаптированным под палец: крупные строки, свайп-навигация. Вся работа с документами доступна с мобильного.",
+        details_en="On the phone catalogs open in the same tree, adapted for touch: large rows, swipe navigation. All document work is available on mobile.",
         focus=mobile_catalog_btn,
     )
     await office_e2e_select_catalog_mobile(ui_page_system, f"mobile-{unique_id}")
@@ -102,8 +102,8 @@ async def test_office_mobile_documents_workflow(
         ui_page_system,
         label_en="Editor hides bottom nav",
         screenshot_name="editor-hides-bottom-nav",
-        details="Редактор скрывает bottom nav. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Editor hides bottom nav. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Когда открыт редактор, нижняя навигация прячется — весь экран отдан документу. Панель вернётся сама, как только редактор закроется.",
+        details_en="When the editor is open, the bottom navigation hides — the whole screen is given to the document. The bar returns by itself once the editor closes.",
         focus=None,
     )
     _ = file_id

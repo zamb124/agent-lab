@@ -63,8 +63,8 @@ async def test_office_document_actions(
         ui_page_system,
         label_en="Document in catalog",
         screenshot_name="document-in-catalog",
-        details="Документ в каталоге. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Document in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Документ на месте: строка в списке каталога с названием, типом и датой. Всё готово к открытию и редактированию.",
+        details_en="The document is in place: a row in the catalog list with name, type and date. Everything is ready for opening and editing.",
         focus=None,
     )
     await office_e2e_open_document_by_title(ui_page_system, original_title)
@@ -74,8 +74,8 @@ async def test_office_document_actions(
         ui_page_system,
         label_en="Document opened and closed",
         screenshot_name="document-opened-and-closed",
-        details="Документ открыт и закрыт. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document opened and closed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ закрыт, и вы снова в списке каталога. Правки сохранены автоматически — можно спокойно переходить к следующему файлу.",
+        details_en="The document is closed and you are back in the catalog list. Edits saved automatically — you can safely move to the next file.",
         focus=office_e2e_explorer(ui_page_system)
         .locator("platform-file-row, platform-file-card")
         .filter(has_text=original_title)
@@ -93,8 +93,8 @@ async def test_office_document_actions(
         ui_page_system,
         label_en="Document renamed",
         screenshot_name="document-renamed",
-        details="Документ переименован. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document renamed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ получил новое название — оно обновилось везде: в списке, в дереве и в недавних. Содержимое файла при этом не меняется.",
+        details_en="The document got a new name — it updated everywhere: in the list, in the tree and in recents. The file content is unchanged.",
         focus=office_e2e_explorer(ui_page_system)
         .locator("platform-file-row, platform-file-card")
         .filter(has_text=renamed_title)
@@ -128,7 +128,7 @@ async def test_office_document_actions(
         ui_page_system,
         label_en="Document deleted",
         screenshot_name="document-deleted",
-        details="Документ удалён. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document deleted. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Документ перемещён в «Удалённые» — корзину, откуда его можно восстановить. Случайное удаление не страшно: файл лежит там и ждёт решения.",
+        details_en="The document moved to 'Deleted' — the trash from where it can be restored. Accidental deletion is not scary: the file lies there awaiting your decision.",
         focus=None,
     )

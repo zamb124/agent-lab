@@ -64,8 +64,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Dashboard shows the company's main services. System-only services are hidden from a regular company.",
         screenshot_name="dashboard-shows-the-company-s-main-services-system-only-services-are-hidden-from-a-regular-company",
-        details="Dashboard показывает основные сервисы компании. Системные сервисы здесь не показываются обычной компании.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Dashboard shows the company's main services. System-only services are hidden from a regular company.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Главный экран показывает сервисы вашей компании: документы, чаты, задачи — всё рабочее пространство в одном окне. Служебные системные сервисы скрыты, чтобы не отвлекать.",
+        details_en="The main screen shows your company's services: documents, chats, tasks — the whole workspace in one window. Internal system services are hidden so they don't distract.",
         focus=None,
     )
     menu = await _open_user_menu(page)
@@ -82,8 +82,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Open the user menu. It contains apps, profile, company, calendar, documentation, language, theme, and sign out.",
         screenshot_name="open-the-user-menu-it-contains-apps-profile-company-calendar-documentation-language-theme-and-sign-out",
-        details="Открываем меню пользователя. Здесь находятся сервисы, профиль, компания, календарь, документация, язык, тема и выход.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Open the user menu. It contains apps, profile, company, calendar, documentation, language, theme, and sign out.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Меню пользователя раскрыто: здесь профиль, переключение компании, язык, тема оформления и выход из аккаунта. Всё личное собрано в одном месте — искать по настройкам не нужно.",
+        details_en="The user menu is open: profile, company switching, language, color theme and sign-out. Everything personal is collected in one place — no need to hunt through settings.",
         focus=menu.locator("[data-menu-action='logout']"),
     )
     await menu.locator("[data-menu-action='company-selector']").click()
@@ -94,8 +94,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="The company row opens the company list. The checkmark shows the active company, and Create company starts a new company.",
         screenshot_name="the-company-row-opens-the-company-list-the-checkmark-shows-the-active-company-and-create-company-starts-a-new-company",
-        details="Пункт с названием компании раскрывает список компаний. Галочка показывает текущую компанию, а Create company создает новую компанию.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="The company row opens the company list. The checkmark shows the active company, and Create company starts a new company.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Пункт с названием компании раскрывает список ваших компаний. Галочка показывает, где вы сейчас; переключение — одним нажатием, а новая компания создаётся кнопкой внизу списка.",
+        details_en="The company-name item expands the list of your companies. The checkmark shows where you are now; switching takes one click, and a new company is created with the button at the list bottom.",
         focus=menu.locator("[data-menu-action='create-company']"),
     )
     await menu.locator("[data-menu-action='apps']").click()
@@ -108,8 +108,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, RAG, Sync, or Documents.",
         screenshot_name="apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows-networkle-rag-sync-or-documents",
-        details="Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, RAG, Sync или Documents.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, RAG, Sync, or Documents.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Пункт Apps открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.",
+        details_en="The Apps item opens the showcase of all platform services. One click — and you are in the tool you need: documents, chat, knowledge base or automations.",
         focus=services_modal.locator("[data-service-id='litserve']"),
     )
     await _close_modal(page, "platform-services-modal")
@@ -122,8 +122,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Profile opens the user card with name, email, roles, and account actions.",
         screenshot_name="profile-opens-the-user-card-with-name-email-roles-and-account-actions",
-        details="Пункт Profile открывает карточку пользователя: имя, email, роли и действия с аккаунтом.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Profile opens the user card with name, email, roles, and account actions.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Карточка профиля показывает ваше имя, email и роли в компании. Здесь же меняются личные настройки аккаунта.",
+        details_en="The profile card shows your name, email and roles in the company. Personal account settings are changed here too.",
         focus=profile_modal,
     )
     await _close_modal(page, "platform-user-info-modal")
@@ -139,8 +139,8 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="The lower menu items: Documentation opens help, Language changes the locale, Theme switches appearance, and Logout signs out.",
         screenshot_name="the-lower-menu-items-documentation-opens-help-language-changes-the-locale-theme-switches-appearance-and-logout-signs-out",
-        details="Нижние пункты меню: Documentation открывает справку, Language меняет язык, Theme переключает тему, Logout выходит из аккаунта.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="The lower menu items: Documentation opens help, Language changes the locale, Theme switches appearance, and Logout signs out.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Нижняя часть меню: справка, переключение языка, светлая/тёмная тема и выход из аккаунта. Интерфейс говорит по-русски и по-английски — язык меняется мгновенно.",
+        details_en="The menu bottom: help, language switch, light/dark theme and sign-out. The interface speaks Russian and English — language changes instantly.",
         focus=menu.locator("[data-menu-action='logout']"),
     )
     await menu.locator("[data-menu-action='calendar']").click()
@@ -167,7 +167,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.",
         screenshot_name="calendar-opens-the-fullscreen-calendar-the-modal-stays-inside-the-viewport-and-is-ready-to-use",
-        details="Пункт Calendar открывает календарь на весь экран. Модалка не уезжает за край окна и готова к работе.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Календарь раскрывается на весь экран — встречи и события видны без прокрутки. Окно вписано в экран аккуратно, ничего не обрезано.",
+        details_en="The calendar expands full-screen — meetings and events visible without scrolling. The window fits the screen neatly, nothing is cut off.",
         focus=None,
     )

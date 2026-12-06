@@ -75,8 +75,8 @@ async def test_office_catalog_access_and_members(
         ui_page_system,
         label_en="Private catalog members modal",
         screenshot_name="private-catalog-members-modal",
-        details="Модалка участников приватного каталога. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Private catalog members modal. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="В приватном каталоге список участников строго ограничен — здесь видно каждого, кто имеет доступ. Посторонний сотрудник такой каталог даже не увидит в своём дереве.",
+        details_en="In a private catalog the member list is strictly limited — here you see everyone who has access. An outside employee will not even see such a catalog in their tree.",
         focus=members_modal,
     )
     search = members_modal.locator("platform-field").first
@@ -92,8 +92,8 @@ async def test_office_catalog_access_and_members(
         ui_page_system,
         label_en="Member added to catalog",
         screenshot_name="member-added-to-catalog",
-        details="Участник добавлен в каталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Member added to catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Участник появился в списке доступа — теперь каталог виден и ему. Права можно изменить или отозвать в любой момент этим же окном.",
+        details_en="The member appeared in the access list — the catalog is now visible to them. Rights can be changed or revoked anytime in this same window.",
         focus=members_modal,
     )
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "Редактировать", "Edit")
@@ -107,8 +107,8 @@ async def test_office_catalog_access_and_members(
         ui_page_system,
         label_en="Catalog made company-visible",
         screenshot_name="catalog-made-company-visible",
-        details="Каталог сделан общим для компании. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Catalog made company-visible. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Каталог стал общим: его видят все сотрудники компании без индивидуальных приглашений. Подходит для регламентов, шаблонов и общих архивов.",
+        details_en="The catalog became shared: every company employee sees it without individual invitations. Suitable for regulations, templates and shared archives.",
         focus=edit_modal,
     )
     await office_e2e_open_with_namespace(
@@ -125,8 +125,8 @@ async def test_office_catalog_access_and_members(
         ui_page_system_member,
         label_en="Company member sees catalog",
         screenshot_name="company-member-sees-catalog",
-        details="Участник компании видит каталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Company member sees catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Проверка глазами коллеги: каталог отображается у него в дереве и открывается с тем же содержимым. Совместная работа настроена — оба видите одни и те же документы.",
+        details_en="Check through the colleague's eyes: the catalog shows in their tree and opens with the same content. Collaboration is set up — you both see the same documents.",
         focus=None,
     )
     _ = catalog_id

@@ -46,8 +46,8 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Workspace selected",
         screenshot_name="workspace-selected",
-        details="Выбрано рабочее пространство. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Workspace selected. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Рабочее пространство выбрано — его документы и каталоги показаны в проводнике. У каждого пространства своя структура и свои участники.",
+        details_en="The workspace is selected — its documents and catalogs show in the explorer. Each workspace has its own structure and members.",
         focus=None,
     )
     await office_e2e_create_catalog_ui(ui_page_system, root_title)
@@ -57,8 +57,8 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Root catalog created",
         screenshot_name="root-catalog-created",
-        details="Создан корневой каталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Root catalog created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Новый каталог появился в дереве слева и в общем списке. Теперь в него можно складывать документы и создавать вложенные папки — структура хранения готова.",
+        details_en="The new catalog appeared in the tree on the left and in the general list. Now you can put documents in it and create nested folders — the storage structure is ready.",
         focus=None,
     )
     await office_e2e_create_subcatalog_ui(ui_page_system, root_title, child_title)
@@ -67,8 +67,8 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Nested catalog created",
         screenshot_name="nested-catalog-created",
-        details="Создан вложенный каталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Nested catalog created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Вложенный каталог создан внутри родительского — в дереве он отображается с отступом. Так выстраивается иерархия любой глубины: например, «Договоры → 2024 → Январь».",
+        details_en="The nested catalog is created inside its parent — in the tree it shows with an indent. This builds a hierarchy of any depth: for example, 'Contracts → 2024 → January'.",
         focus=None,
     )
     await office_e2e_catalog_context_action(ui_page_system, child_title, "Редактировать", "Edit")
@@ -82,8 +82,8 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Catalog renamed",
         screenshot_name="catalog-renamed",
-        details="Каталог переименован. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Catalog renamed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Каталог получил новое название — оно сразу обновилось в дереве и в списке. Все документы внутри остались на месте, переименование ничего не перемещает.",
+        details_en="The catalog got a new name — it updated immediately in the tree and in the list. All documents inside stayed in place, renaming moves nothing.",
         focus=edit_modal,
     )
     await office_e2e_select_catalog(ui_page_system, renamed_title)
@@ -96,7 +96,7 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Catalog tree and breadcrumbs",
         screenshot_name="catalog-tree-and-breadcrumbs",
-        details="Дерево каталогов и breadcrumbs. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Catalog tree and breadcrumbs. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Слева — дерево всех каталогов, сверху — цепочка пути: видно, где вы находитесь, и любой уровень открывается одним нажатием на сегмент пути. Заблудиться во вложенных папках невозможно.",
+        details_en="On the left is the tree of all catalogs, on top the breadcrumb path: you always see where you are, and any level opens with one click on a path segment. It is impossible to get lost in nested folders.",
         focus=None,
     )

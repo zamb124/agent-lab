@@ -66,8 +66,8 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="Word document in catalog",
         screenshot_name="word-document-in-catalog",
-        details="Документ Word в каталоге. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Word document in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Документ Word виден в списке каталога со своим значком и датой изменения. Нажмите на него — откроется редактор.",
+        details_en="The Word document is visible in the catalog list with its icon and modification date. Click it — the editor opens.",
         focus=None,
     )
     await office_e2e_open_document_by_title(ui_page_system, doc_title)
@@ -77,8 +77,8 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="OnlyOffice editor opened",
         screenshot_name="onlyoffice-editor-opened",
-        details="OnlyOffice редактор открыт. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="OnlyOffice editor opened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Полноценный офисный редактор открыт в браузере: стили, таблицы, картинки, колонтитулы — как в Word на компьютере. Совместное редактирование работает в реальном времени.",
+        details_en="A full office editor is open in the browser: styles, tables, pictures, headers — like Word on a computer. Real-time collaborative editing works.",
         focus=None,
     )
     await ui_page_system.locator("office-document-editor-page button.stage-back").click()
@@ -88,8 +88,8 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="Back to document list",
         screenshot_name="back-to-document-list",
-        details="Возврат к списку документов. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Back to document list. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Снова открыт список документов каталога. Все предыдущие действия — создание, переименование — отражены в нём.",
+        details_en="The catalog's document list is open again. All previous actions — creation, renaming — are reflected in it.",
         focus=office_e2e_explorer(ui_page_system),
     )
     await office_e2e_open_document_by_title(ui_page_system, doc_title)
@@ -100,8 +100,8 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="Same document reopened",
         screenshot_name="same-document-reopened",
-        details="Тот же документ открыт повторно. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Same document reopened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ открыт повторно — и все внесённые правки на месте. Автосохранение работает: ничего не теряется даже при закрытии вкладки.",
+        details_en="The document is reopened — and all edits are in place. Autosave works: nothing is lost even when the tab is closed.",
         focus=None,
     )
     response = await office_client_http.get(
@@ -118,8 +118,8 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="Document Server integration active",
         screenshot_name="document-server-integration-active",
-        details="Интеграция Document Server активна. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document Server integration active. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Document Server подключён и обслуживает редактирование. Статус интеграции виден в настройках — зелёный индикатор значит, что редакторы работают штатно.",
+        details_en="Document Server is connected and serves editing. The integration status is visible in settings — a green indicator means editors work normally.",
         focus=None,
     )
 
@@ -168,8 +168,8 @@ async def test_office_view_other_file_types(
         ui_page_system,
         label_en="Text file in catalog",
         screenshot_name="text-file-in-catalog",
-        details="Текстовый файл в каталоге. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Text file in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Текстовый файл лежит в каталоге как обычный документ. Такие файлы открываются встроенным просмотрщиком — мгновенно, без редактора.",
+        details_en="The text file sits in the catalog as a regular document. Such files open in the built-in viewer — instantly, without an editor.",
         focus=None,
     )
     await office_e2e_open_document_by_title(ui_page_system, txt_title.replace(".txt", ""))
@@ -179,8 +179,8 @@ async def test_office_view_other_file_types(
         ui_page_system,
         label_en="Text viewer opened",
         screenshot_name="text-viewer-opened",
-        details="Текстовый просмотрщик открыт. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Text viewer opened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Встроенный просмотрщик показывает содержимое файла прямо поверх списка — код, заметки, логи читаются без открытия редактора. Быстрый способ заглянуть внутрь файла.",
+        details_en="The built-in viewer shows the file content right above the list — code, notes, logs read without opening an editor. A fast way to peek inside a file.",
         focus=None,
     )
     await ui_page_system.locator("office-document-editor-page button.stage-back").click()
@@ -190,8 +190,8 @@ async def test_office_view_other_file_types(
         ui_page_system,
         label_en="Back to explorer",
         screenshot_name="back-to-explorer",
-        details="Возврат к проводнику. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Back to explorer. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Вы вернулись в проводник — список документов на том же месте, где остановились. Контекст работы не теряется при переходах.",
+        details_en="You are back in the explorer — the document list is exactly where you left it. Work context is not lost during navigation.",
         focus=office_e2e_explorer(ui_page_system),
     )
     await expect(
@@ -202,7 +202,7 @@ async def test_office_view_other_file_types(
         ui_page_system,
         label_en="Document list after preview",
         screenshot_name="document-list-after-preview",
-        details="Список документов после просмотра. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document list after preview. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="После закрытия просмотрщика вы возвращаетесь ровно в то же место списка — позиция и фильтры сохраняются. Работа продолжается без лишних переходов.",
+        details_en="After closing the viewer you return exactly to the same place in the list — position and filters are preserved. Work continues without extra navigation.",
         focus=None,
     )

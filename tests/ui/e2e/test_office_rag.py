@@ -66,8 +66,8 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Catalog with document for indexing",
         screenshot_name="catalog-with-document-for-indexing",
-        details="Каталог с документом для индексации. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\nЭто обзорный кадр всего экрана, поэтому выделение отдельного элемента не используется.",
-        details_en="Catalog with document for indexing. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\nThis is a full-screen overview, so no single control is highlighted.",
+        details="Подготовлен каталог с документом — сейчас включим для него умный поиск. Индексация позволит находить этот файл по смыслу, а не только по названию.",
+        details_en="A catalog with a document is prepared — now we will enable smart search for it. Indexing will allow finding this file by meaning, not just by name.",
         focus=None,
     )
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "RAG", "RAG-индексация")
@@ -78,8 +78,8 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="RAG indexing modal",
         screenshot_name="rag-indexing-modal",
-        details="Модалка RAG-индексации. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="RAG indexing modal. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Окно индексации привязывает каталог к поисковому пространству. Выберите namespace — и содержимое начнёт индексироваться автоматически при каждом изменении.",
+        details_en="The indexing window binds the catalog to a search namespace. Choose a namespace — and the content starts indexing automatically on every change.",
         focus=rag_modal,
     )
     enable_switch = rag_modal.locator("platform-switch").first
@@ -94,8 +94,8 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Catalog indexing enabled",
         screenshot_name="catalog-indexing-enabled",
-        details="Индексация каталога включена. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Catalog indexing enabled. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Индексация включена — документы каталога попали в семантический поиск. Теперь их находит и обычный запрос, и формулировка своими словами.",
+        details_en="Indexing is on — the catalog's documents entered semantic search. Now they are found both by exact query and by phrasing in your own words.",
         focus=rag_modal,
     )
     semantic_btn = office_e2e_toolbar(ui_page_system).get_by_role("button", name="Семантика")
@@ -105,8 +105,8 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Semantic search mode",
         screenshot_name="semantic-search-mode",
-        details="Режим семантического поиска. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Semantic search mode. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Семантический поиск понимает смысл, а не только точные слова: запрос «договор с поставщиком» найдёт и «соглашение о поставках». Переключатель режима — рядом со строкой поиска.",
+        details_en="Semantic search understands meaning, not just exact words: the query 'supplier contract' will also find 'supply agreement'. The mode toggle is next to the search box.",
         focus=semantic_btn,
     )
     await office_e2e_search_documents(ui_page_system, query)
@@ -117,8 +117,8 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Semantic search results",
         screenshot_name="semantic-search-results",
-        details="Результаты семантического поиска. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Semantic search results. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Результаты отсортированы по релевантности — самый подходящий документ первым. У каждого виден фрагмент, где встретился смысл запроса, так что нужный файл узнаётся до открытия.",
+        details_en="Results are sorted by relevance — the best matching document first. Each shows the fragment where the query meaning matched, so the right file is recognized before opening.",
         focus=results,
     )
     result_row = results.locator(".result-title").first
@@ -132,7 +132,7 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Document opened from search result",
         screenshot_name="document-opened-from-search-result",
-        details="Документ открыт из результата поиска. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document opened from search result. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Документ открылся прямо из результатов поиска — не нужно идти в каталог и искать его вручную. Путь от запроса до файла занимает два клика.",
+        details_en="The document opened straight from the search results — no need to go to the catalog and look for it manually. The path from query to file takes two clicks.",
         focus=None,
     )

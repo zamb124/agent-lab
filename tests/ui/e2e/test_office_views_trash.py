@@ -72,8 +72,8 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Document in recent",
         screenshot_name="document-in-recent",
-        details="Документ в недавних. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document in recent. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ появился в разделе «Недавние» сразу после открытия. Список ведётся автоматически — ничего отмечать вручную не нужно.",
+        details_en="The document appeared in 'Recents' right after opening. The list is maintained automatically — nothing to mark manually.",
         focus=explorer,
     )
     await office_e2e_select_nav_view(ui_page_system, "Недавние", "Recent")
@@ -85,8 +85,8 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Recent view",
         screenshot_name="recent-view",
-        details="Раздел «Недавние». Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Recent view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="«Недавние» показывает документы, с которыми вы работали в последние дни, — в порядке открытия. Вернуться к утреннему файлу проще всего именно здесь.",
+        details_en="'Recents' shows the documents you worked with in the last days — in opening order. Getting back to this morning's file is easiest right here.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=doc_title)
         .first,
@@ -106,8 +106,8 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Starred view",
         screenshot_name="starred-view",
-        details="Раздел «Избранное». Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Starred view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="«Избранное» собирает отмеченные звёздочкой документы со всех каталогов в одном месте. Часто используемые файлы всегда под рукой — не нужно вспоминать, где они лежат.",
+        details_en="'Favorites' collects starred documents from all catalogs in one place. Frequently used files are always at hand — no need to remember where they live.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=doc_title)
         .first,
@@ -125,8 +125,8 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Deleted view",
         screenshot_name="deleted-view",
-        details="Раздел «Удалённые». Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Deleted view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Раздел «Удалённые» — это корзина: здесь лежат все удалённые файлы. Отсюда документ можно вернуть одним нажатием или стереть навсегда.",
+        details_en="The 'Deleted' section is the trash: all removed files lie here. From here a document can be restored with one click or erased forever.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=doc_title)
         .first,
@@ -146,8 +146,8 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Document restored",
         screenshot_name="document-restored",
-        details="Документ восстановлен. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document restored. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Документ вернулся из корзины на своё прежнее место со всем содержимым. Восстановление занимает одно нажатие.",
+        details_en="The document returned from the trash to its original place with all content. Restoration takes one click.",
         focus=explorer.locator("platform-file-row, platform-file-card")
         .filter(has_text=doc_title)
         .first,
@@ -168,7 +168,7 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Document permanently deleted",
         screenshot_name="document-permanently-deleted",
-        details="Документ удалён навсегда. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Document permanently deleted. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Документ удалён окончательно — из корзины и из системы. Это действие необратимое, поэтому система спрашивает подтверждение.",
+        details_en="The document is permanently deleted — from the trash and from the system. This action is irreversible, so the system asks for confirmation.",
         focus=None,
     )

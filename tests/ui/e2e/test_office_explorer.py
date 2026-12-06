@@ -72,8 +72,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="Documents listed in catalog",
         screenshot_name="documents-listed-in-catalog",
-        details="Список документов в каталоге. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Documents listed in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Откройте каталог — все его документы и вложенные папки видны одним списком: название, тип и дата изменения у каждой строки. Отсюда документ открывается одним нажатием, а по папке можно провалиться вглубь.",
+        details_en="Open the catalog — all its documents and nested folders are listed with name, type and modification date. A document opens with one click, and a folder can be entered to go deeper.",
         focus=office_e2e_explorer(ui_page_system),
     )
     await office_e2e_set_view_mode(ui_page_system, "grid")
@@ -85,8 +85,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="List and grid toggle",
         screenshot_name="list-and-grid-toggle",
-        details="Переключение списка и сетки. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="List and grid toggle. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Над списком есть переключатель вида. Список удобен, когда важны даты и сортировка; сетка показывает документы крупными карточками — так проще узнавать файлы визуально. Выбранный вид запоминается.",
+        details_en="Above the list there is a view toggle. The list is convenient for dates and sorting; the grid shows documents as large cards — easier to recognize files visually. The chosen view is remembered.",
         focus=ui_page_system.locator("platform-file-row").first,
     )
     await office_e2e_search_documents(ui_page_system, "Alpha")
@@ -101,8 +101,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="Search by name",
         screenshot_name="search-by-name",
-        details="Поиск по названию. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Search by name. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Начните вводить название в строке поиска — список отфильтруется на лету и оставит только подходящие документы. Так не нужно листать длинные каталоги: пара букв — и нужный файл перед вами.",
+        details_en="Start typing a name in the search box — the list filters instantly and keeps only matching documents. No need to scroll long catalogs: a couple of letters and the file you need is in front of you.",
         focus=office_e2e_explorer(ui_page_system)
         .locator("platform-file-row, platform-file-card")
         .filter(has_text="Alpha")
@@ -117,8 +117,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="File details panel",
         screenshot_name="file-details-panel",
-        details="Панель сведений о файле. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="File details panel. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Панель сведений справа показывает всё о выбранном файле: размер, автор, даты, кто имеет доступ. Отсюда же выполняются действия — переименовать, поделиться, удалить.",
+        details_en="The details panel on the right shows everything about the selected file: size, author, dates, who has access. Actions are performed from here too — rename, share, delete.",
         focus=details,
     )
     star_btn = details.get_by_role("button", name="В избранное")
@@ -128,8 +128,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="Document starred",
         screenshot_name="document-starred",
-        details="Документ добавлен в избранное. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Document starred. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Звёздочка на документе зажглась — файл попал в «Избранное». Теперь он доступен в один клик из одноимённого раздела, где бы он ни лежал.",
+        details_en="The star on the document lit up — the file is in 'Favorites'. Now it is one click away in the eponymous section, wherever it is stored.",
         focus=star_btn,
     )
     await office_e2e_refresh_documents(ui_page_system)
@@ -139,8 +139,8 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="List refreshed",
         screenshot_name="list-refreshed",
-        details="Список обновлён. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="List refreshed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Список обновился и показывает актуальное состояние каталога. Изменения подтягиваются автоматически — если коллега добавил файл, вы это увидите.",
+        details_en="The list refreshed and shows the catalog's current state. Changes pull in automatically — if a colleague adds a file, you will see it.",
         focus=None,
     )
 
@@ -195,8 +195,8 @@ async def test_office_explorer_nested_catalog_in_table(
         ui_page_system,
         label_en="Nested catalog as file row",
         screenshot_name="nested-catalog-as-file-row",
-        details="Подкаталог в таблице как строка файла. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Nested catalog as file row. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Вложенный каталог отображается в списке как обычная строка с иконкой папки. Документы и папки живут в едином списке — навигация привычная, как на компьютере.",
+        details_en="The nested catalog shows in the list as a regular row with a folder icon. Documents and folders live in a single list — familiar navigation, like on a computer.",
         focus=catalog_row,
     )
     await scenario.step(
@@ -216,8 +216,8 @@ async def test_office_explorer_nested_catalog_in_table(
         ui_page_system,
         label_en="Selected catalog details",
         screenshot_name="selected-catalog-details",
-        details="Сведения выбранного каталога. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="Selected catalog details. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
+        details="Панель сведений показывает всё о каталоге: название, владельца, количество документов и дату создания. Здесь же доступны основные действия — переименовать, открыть доступ или удалить.",
+        details_en="The details panel shows everything about the catalog: name, owner, document count and creation date. The main actions are here too — rename, share or delete.",
         focus=details,
     )
     await office_e2e_set_view_mode(ui_page_system, "grid")
@@ -243,7 +243,7 @@ async def test_office_explorer_nested_catalog_in_table(
         ui_page_system,
         label_en="Double-click opens nested catalog",
         screenshot_name="double-click-opens-nested-catalog",
-        details="Двойной клик открывает подкаталог. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Double-click opens nested catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details="Вложенная папка открывается двойным кликом — как в проводнике на компьютере. Внутри видны её документы, а вернуться назад поможет цепочка пути наверху.",
+        details_en="A nested folder opens with a double click — like in your computer's file manager. Inside you see its documents, and the breadcrumb path on top helps you go back.",
         focus=None,
     )
