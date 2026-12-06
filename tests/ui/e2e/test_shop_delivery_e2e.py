@@ -25,6 +25,10 @@ from tests.ui.e2e.test_shop_storefront_desktop import (
 )
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 
+from datetime import UTC, datetime
+
+from oxyde import execute_raw
+
 _ZONE = {
     "type": "Polygon",
     "coordinates": [
@@ -39,15 +43,56 @@ _ZONE = {
 }
 
 
+# Вечные адреса справочника (generation=0, osm_type='manual', отрицательные
+# osm_id): видны при любом поколении импорта и не трутся cleanup — каноничный
+# способ платформы для ручных адресов админа. Координаты — внутри _ZONE.
+_ZONE_ADDRESSES: list[tuple[int, str, str, str, str, str, float, float]] = [
+    (-900001, "Тверская улица, 1", "Москва", "Тверская улица", "1", "125009", 55.75010, 37.61730),
+    (-900002, "Тверская улица, 3", "Москва", "Тверская улица", "3", "", 55.75030, 37.61780),
+    (-900003, "Тверская улица, 7", "Москва", "Тверская улица", "7", "", 55.75000, 37.61750),
+]
+_ZONE_ADDRESS_IDS = [row[0] for row in _ZONE_ADDRESSES]
+
+
+async def _seed_zone_addresses() -> None:
+    """Справочник адресов зоны доставки в общей geo-БД — читает живой geo-сервис."""
+    _ = await execute_raw(
+        "DELETE FROM geo_addresses WHERE osm_type = 'manual' AND osm_id IN (-900001, -900002, -900003)",
+        [],
+        using="geo",
+    )
+    for osm_id, name, city, street, house, postcode, lat, lng in _ZONE_ADDRESSES:
+        _ = await execute_raw(
+            """
+            INSERT INTO geo_addresses (
+                osm_type, osm_id, display_name, city, street, housenumber,
+                postcode, lat, lng, generation, created_at
+            ) VALUES ('manual', $1, $2, $3, $4, $5, $6, $7, $8, 0, $9)
+            """,
+            [osm_id, name, city, street, house, postcode, lat, lng,
+             datetime.now(UTC)],
+            using="geo",
+        )
+
+
+async def _drop_zone_addresses() -> None:
+    _ = await execute_raw(
+        "DELETE FROM geo_addresses WHERE osm_type = 'manual' AND osm_id IN (-900001, -900002, -900003)",
+        [],
+        using="geo",
+    )
+
+
 @pytest_asyncio.fixture
 async def zoned_storefront(
     shop_client_http: httpx2.AsyncClient,
     shop_worker: None,
     auth_headers_system: dict[str, str],
     unique_id: str,
-) -> Storefront:
-    """Витрина с включённой доставкой и GeoJSON-полигоном зоны."""
-    return await _create_storefront(
+):
+    """Витрина с включённой доставкой, GeoJSON-полигоном зоны и адресами в ней."""
+    await _seed_zone_addresses()
+    storefront = await _create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"zoned{unique_id[:8]}",
@@ -59,6 +104,10 @@ async def zoned_storefront(
             "delivery_zone": _ZONE,
         },
     )
+    try:
+        yield storefront
+    finally:
+        await _drop_zone_addresses()
 
 
 @pytest_asyncio.fixture
