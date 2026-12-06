@@ -71,7 +71,7 @@ async def test_rag_upload_and_index(
     await _rag_create_namespace(page, namespace_name)
     await _rag_upload(page, tmp_path)
     doc_status = page.locator("rag-namespace-page .doc-status").first
-    await expect(doc_status).to_contain_text("Indexed", timeout=90000)
+    await expect(doc_status).to_have_attribute("data-status", "completed", timeout=90000)
     await scenario.step(
         "Дождитесь индексации документа",
         page,
@@ -134,8 +134,8 @@ async def test_rag_semantic_search(
     namespace_name = f"kb-{unique_id[:6]}"
     await _rag_create_namespace(page, namespace_name)
     await _rag_upload(page, tmp_path)
-    await expect(page.locator("rag-namespace-page .doc-status").first).to_contain_text(
-        "Indexed", timeout=90000
+    await expect(page.locator("rag-namespace-page .doc-status").first).to_have_attribute(
+        "data-status", "completed", timeout=90000
     )
     await _rag_nav(page, 1, page_selector="rag-search-page")
     await ui_set_platform_field(
@@ -151,7 +151,7 @@ async def test_rag_semantic_search(
         label_en="Ask in your own words",
         details="Откройте «Поиск» в меню слева, выберите пространство и напишите вопрос как спросили бы коллегу — например, «как упаковывают бьющийся товар». Точных слов «пупырчатая плёнка» в запросе нет — умный поиск ищет по смыслу.",
         details_en="Open «Search» in the left menu, pick the space and type the question as you would ask a colleague — e.g. «how do they pack fragile goods». The exact words «bubble wrap» are not in the query — semantic search works by meaning.",
-        focus=page.locator("rag-namespace-page .doc-status").first,
+        focus=page.locator("rag-search-page .query-field").first,
     )
     await scenario.step(
         "Проверьте исходный экран",

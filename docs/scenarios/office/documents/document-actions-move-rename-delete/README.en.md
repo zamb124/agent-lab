@@ -10,6 +10,8 @@
 
 Document in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
 
+This is a full-screen overview, so no single control is highlighted.
+
 ![Document in catalog](document-actions-move-rename-delete--01-document-in-catalog.png)
 
 ## Step 2. Document opened and closed
@@ -26,7 +28,7 @@ Document renamed. Complete the action on the shown screen. Verify the visible in
 
 ## Step 4. File actions menu
 
-File actions menu. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The ⋯ button in the document row opens the actions menu: open, rename, share a link or delete. Everything you can do with a file is in one place — no need to hunt for actions across screens.
 
 ![File actions menu](document-actions-move-rename-delete--04-file-actions-menu.png)
 

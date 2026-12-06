@@ -16,11 +16,13 @@ Choose «Settings» in the left menu. The «Providers» section lists engines th
 
 Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
 
-![Check the starting screen](rag-settings--02-settings-about.png)
+![Check the starting screen](rag-settings--02-starting-screen.png)
 
 ## Step 3. Find the main controls
 
 Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](rag-settings--03-main-controls.png)
 
 ## Step 4. Read how the search works
 
@@ -31,3 +33,5 @@ Below is the «About RAG Service» box: it briefly explains how semantic search 
 **Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
 
 **Summary.** You can repeat the route and verify its result in the interface.
+
+![Read how the search works](rag-settings--04-settings-about.png)

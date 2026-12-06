@@ -26,10 +26,8 @@ Type like in a regular editor: '# ' makes a heading, '- ' a list item. No manual
 
 ## Step 4. Open access for the company
 
-The page menu has an Access entry: here you see who can read and edit, and enable company-wide visibility. Turn the switch on — and the page appears for colleagues.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Open access for the company](wiki-complete-guide--04-access-modal.png)
-
-**Result demonstration.** The final screen shows the completed outcome.
-
-**Summary.** The user completed the practical task and can repeat it independently.

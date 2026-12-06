@@ -55,6 +55,8 @@ async def test_rag_first_namespace(
     await expect(create_btn).to_be_enabled(timeout=10000)
     await create_btn.click()
     await expect(modal).to_be_hidden(timeout=30000)
+    created_card = page.locator("namespace-card", has_text=namespace_name).first
+    await expect(created_card).to_be_visible(timeout=15000)
     await scenario.step(
         "Создайте пространство знаний",
         page,
@@ -62,7 +64,7 @@ async def test_rag_first_namespace(
         label_en="Create a knowledge space",
         details="На странице «Пространства» нажмите «Создать» и дайте пространству имя латиницей — например, `kb-docs` (это техническое имя: только английские буквы, цифры и дефис). Пространство — это отдельная полка для документов: уставы отдельно, инструкции отдельно.",
         details_en="On the «Namespaces» page click «Create» and give the space a latin name — e.g. `kb-docs` (a technical name: English letters, digits and dashes only). A namespace is a separate shelf for documents: charters here, manuals there.",
-        focus=modal,
+        focus=created_card,
     )
     await scenario.step(
         "Проверьте исходный экран",

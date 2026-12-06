@@ -26,10 +26,8 @@ Click an earlier revision — the difference with the current text is highlighte
 
 ## Step 4. Press Restore — the page rolls back
 
-The Restore button brings back the chosen version: the page looks like it did before the last edit. The rollback itself is recorded in history too — nothing is lost.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Press Restore — the page rolls back](page-version-history--04-revision-restored.png)
-
-**Result demonstration.** The final screen shows the completed outcome.
-
-**Summary.** The user completed the practical task and can repeat it independently.

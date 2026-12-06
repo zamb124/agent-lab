@@ -1,6 +1,10 @@
 # Meet Geo: map, addresses, sources, labs
 
-A tour of the Geo sections: city map, address directory, geodata sources and the route/map labs.
+**Purpose:** become familiar with the main Geo sections.
+
+**Problems solved:** the tour shows where to search addresses, inspect sources, and work with routes and maps.
+
+**Result:** you can navigate Geo and understand each section.
 
 ## Step 1. Home — the live city map
 
@@ -28,6 +32,8 @@ The «Coverage» section shows geodata sources: what was imported, when it updat
 
 ## Step 5. «Map Lab» — the widget showcase
 
-**Summary.** «Map Lab» shows the map widget: markers, clusters and search in miniature. You now know every Geo section: map on home, address directory, source coverage and two labs for routes and the map.
+**Result demonstration.** «Map Lab» shows markers, clusters, and search on a working map.
+
+**Summary.** The map widget includes markers, clusters and search in miniature. You now know every Geo section: map on home, address directory, source coverage and two labs for routes and the map.
 
 ![«Map Lab» — the widget showcase](geo-overview-tour--05-geo-map-lab.png)

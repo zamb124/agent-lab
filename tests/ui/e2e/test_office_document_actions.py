@@ -76,7 +76,10 @@ async def test_office_document_actions(
         screenshot_name="document-opened-and-closed",
         details="Документ открыт и закрыт. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
         details_en="Document opened and closed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
-        focus=ui_page_system.locator("office-document-editor-page button.stage-back"),
+        focus=office_e2e_explorer(ui_page_system)
+        .locator("platform-file-row, platform-file-card")
+        .filter(has_text=original_title)
+        .first,
     )
     await office_e2e_rename_document(ui_page_system, original_title, renamed_title)
     await expect(
@@ -100,17 +103,18 @@ async def test_office_document_actions(
     row = ui_page_system.locator("platform-file-row").filter(has_text=renamed_title).first
     menu = row.locator("office-file-actions-menu button.trigger").first
     await menu.click()
-    await expect(ui_page_system.locator("office-file-actions-menu .item").first).to_be_visible()
-    await ui_page_system.keyboard.press("Escape")
+    menu_dropdown = ui_page_system.locator("office-file-actions-menu .menu").first
+    await expect(menu_dropdown).to_be_visible()
     await scenario.step(
         "Меню действий файла",
         ui_page_system,
         label_en="File actions menu",
         screenshot_name="file-actions-menu",
-        details="Меню действий файла. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
-        details_en="File actions menu. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
-        focus=ui_page_system.keyboard,
+        details="Кнопка ⋯ в строке документа открывает меню действий: открыть, переименовать, поделиться ссылкой или удалить. Всё, что можно сделать с файлом, собрано в одном месте — не нужно искать действия по разным экранам.",
+        details_en="The ⋯ button in the document row opens the actions menu: open, rename, share a link or delete. Everything you can do with a file is in one place — no need to hunt for actions across screens.",
+        focus=menu_dropdown,
     )
+    await ui_page_system.keyboard.press("Escape")
     await office_e2e_delete_document(ui_page_system, renamed_title)
     await ui_page_system.reload(wait_until="domcontentloaded")
     await office_e2e_select_catalog(ui_page_system, f"actions-{unique_id}")

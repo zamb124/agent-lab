@@ -16,20 +16,18 @@ The editor understands markup while typing: '# ' heading, '> ' quote, '- ' list,
 
 Add a heading and a list to split the text into clear blocks. The editor should show the page structure.
 
-![Add page structure](editor-blocks--02-blocks-rendered.png)
+![Add page structure](editor-blocks--02-checkpoint-1.png)
 
 ## Step 3. Review content before saving
 
 Review the blocks and ensure their order matches your guide. The page can then be saved.
 
-![Review content before saving](editor-blocks--02-blocks-rendered.png)
+![Review content before saving](editor-blocks--03-checkpoint-2.png)
 
 ## Step 4. Everything became blocks
 
-Here is the same page through the reader's eyes: a big heading, a striped quote, a bullet list and highlighted code. Every block can be dragged and reordered.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
 
-![Everything became blocks](editor-blocks--02-blocks-rendered.png)
+**Summary.** This stage is complete; continue to the next action in the guide.
 
-**Result demonstration.** The final screen shows the completed outcome.
-
-**Summary.** The user completed the practical task and can repeat it independently.
+![Everything became blocks](editor-blocks--04-blocks-rendered.png)

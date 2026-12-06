@@ -16,11 +16,13 @@ Open the space and upload a file with the «Upload» button or drag it into the 
 
 Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
 
-![Check the starting screen](upload-and-index-documents--02-document-card-actions.png)
+![Check the starting screen](upload-and-index-documents--02-starting-screen.png)
 
 ## Step 3. Find the main controls
 
 Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](upload-and-index-documents--03-main-controls.png)
 
 ## Step 4. Delete the document if needed
 
@@ -31,3 +33,5 @@ Each card has a trash button on the right: it removes the document from the spac
 **Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
 
 **Summary.** You can repeat the route and verify its result in the interface.
+
+![Delete the document if needed](upload-and-index-documents--04-document-card-actions.png)
