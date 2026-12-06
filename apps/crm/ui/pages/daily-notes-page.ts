@@ -1869,8 +1869,12 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                         ` : filteredNotes.length === 0 ? html`
                             <platform-empty-state
                                 icon="book-open"
-                                title=${this.t('daily_notes_page.empty_period')}
-                                hint=${this.t('daily_notes_page.empty_period_hints')}
+                                title=${this._query.trim().length > 0
+                                    ? this.t('daily_notes_page.empty_search')
+                                    : this.t('daily_notes_page.empty_period')}
+                                hint=${this._query.trim().length > 0
+                                    ? this.t('daily_notes_page.empty_search_hints')
+                                    : this.t('daily_notes_page.empty_period_hints')}
                             ></platform-empty-state>
                         ` : html`
                             <div class="cards-grid">

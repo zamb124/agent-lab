@@ -959,7 +959,9 @@
         "mobile_header_search": "Search",
         "mobile_header_close_search": "Close search",
         "note_preview_analysis_failed_title": "Analysis error",
-        "analysis_tooltip_after_error": "Analysis failed — click to retry"
+        "analysis_tooltip_after_error": "Analysis failed — click to retry",
+        "empty_search": "Nothing found for this query",
+        "empty_search_hints": "Try different words or clear the search field — the memory bank honestly shows only what is actually recorded."
     },
     "namespaces_page": {
         "title": "Namespaces",
