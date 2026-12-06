@@ -20,6 +20,9 @@ _JSON_DICT = TypeAdapter(dict[str, JsonValue])
 
 _FIXTURE = Path(__file__).resolve().parent / "fixtures" / "tiles"
 _PMTILES_BYTES = _FIXTURE.joinpath("basemap.pmtiles").read_bytes()
+_FONT_REGULAR = _FIXTURE.joinpath("fonts/Noto Sans Regular/0-255.pbf").read_bytes()
+_FONT_COMPOSITE = _FIXTURE.joinpath("fonts/Noto Sans Regular,Noto Sans Bold/0-255.pbf").read_bytes()
+_SPRITE_LIGHT_JSON = _FIXTURE.joinpath("sprites/v4/light.json").read_bytes()
 _GEO_BASE = "http://127.0.0.1:9028"
 _BASE = "/geo/api/v1/tiles"
 
@@ -92,14 +95,14 @@ async def test_basemap_missing_404(geo_client: AsyncClient) -> None:
 async def test_fonts_get(geo_client: AsyncClient) -> None:
     resp = await geo_client.get(f"{_BASE}/fonts/Noto Sans Regular/0-255.pbf")
     assert resp.status_code == 200
-    assert resp.content == b"glyphs-0-255-fixture"
+    assert resp.content == _FONT_REGULAR
 
 
 async def test_fonts_composite_stack_get(geo_client: AsyncClient) -> None:
     """MapLibre склеивает text-font массив запятыми — стек с запятой валиден."""
     resp = await geo_client.get(f"{_BASE}/fonts/Noto%20Sans%20Regular,Noto%20Sans%20Bold/0-255.pbf")
     assert resp.status_code == 200
-    assert resp.content == b"glyphs-0-255-composite-fixture"
+    assert resp.content == _FONT_COMPOSITE
 
 
 async def test_fonts_stack_member_fallback(geo_client: AsyncClient) -> None:
@@ -110,7 +113,7 @@ async def test_fonts_stack_member_fallback(geo_client: AsyncClient) -> None:
     """
     resp = await geo_client.get(f"{_BASE}/fonts/Noto%20Sans%20Bold,Noto%20Sans%20Regular/0-255.pbf")
     assert resp.status_code == 200
-    assert resp.content == b"glyphs-0-255-fixture"
+    assert resp.content == _FONT_REGULAR
 
 
 async def test_fonts_unknown_stack_local_fallback(geo_client: AsyncClient) -> None:
@@ -123,7 +126,7 @@ async def test_fonts_unknown_stack_local_fallback(geo_client: AsyncClient) -> No
         f"{_BASE}/fonts/Open%20Sans%20Regular,Arial%20Unicode%20MS%20Regular/0-255.pbf"
     )
     assert resp.status_code == 200
-    assert resp.content == b"glyphs-0-255-fixture"
+    assert resp.content == _FONT_REGULAR
 
 
 async def test_fonts_missing_range_404_despite_fallback(geo_client: AsyncClient) -> None:
@@ -148,7 +151,7 @@ async def test_fonts_bad_name_404(geo_client: AsyncClient) -> None:
 async def test_sprites_get(geo_client: AsyncClient) -> None:
     resp = await geo_client.get(f"{_BASE}/sprites/v4/light.json")
     assert resp.status_code == 200
-    assert resp.content == b'{"poi":{}}'
+    assert resp.content == _SPRITE_LIGHT_JSON
     png = await geo_client.get(f"{_BASE}/sprites/v4/light.png")
     assert png.status_code == 200
     assert png.headers["content-type"] == "image/png"
