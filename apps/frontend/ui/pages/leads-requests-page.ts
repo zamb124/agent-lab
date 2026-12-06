@@ -21,7 +21,7 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
-import type { LeadRequestRecord } from '@platform/lib/events/wire/frontend.gen.js';
+import type { LeadRequest } from '@platform/lib/events/wire/frontend.gen.js';
 
 export class FrontendLeadsRequestsPage extends PlatformPage {
     static override styles: CSSResultGroup = [
@@ -117,7 +117,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
         `;
     }
 
-    _renderTable(list: readonly LeadRequestRecord[]) {
+    _renderTable(list: readonly LeadRequest[]) {
         return html`
             <table>
                 <thead><tr>

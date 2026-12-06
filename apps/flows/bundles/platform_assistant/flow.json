@@ -1,12 +1,10 @@
 {
   "flow_id": "platform_assistant",
   "name": "Платформенный ассистент",
-  "description": "Alias Lara skills catalog (deprecated product entry — use flow lara).",
+  "description": "Универсальный ассистент платформы с полным каталогом навыков: консоль, NetWorkle, flows, sync, документы, wiki и worktracker.",
   "tags": [
     "assistant",
-    "skills",
-    "deprecated",
-    "alias"
+    "skills"
   ],
   "permission": [
     "admin",

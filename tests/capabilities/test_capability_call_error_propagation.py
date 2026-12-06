@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.requests import Request
 
-from apps.capability_gateway.api.v1.capabilities import call_capability
+from apps.sandbox.capability.api.v1.capabilities import call_capability
 from apps.flows.di import FlowsDi
 from core.capabilities import (
     CapabilityCallRequest,
@@ -75,14 +75,14 @@ def _request(
 
 @pytest.mark.asyncio
 async def test_call_capability_propagates_invalid_tool_arguments(
-    capability_gateway_di,
+    sandbox_capability_di,
     di: FlowsDi,
 ) -> None:
     _ = di
     context = _signed_context(user_id="test_user", allowed_capabilities=["tools.ask_user"])
     with pytest.raises(WsCommandError) as raised:
         await call_capability(
-            capability_gateway_di,
+            sandbox_capability_di,
             _request(context, name="tools.ask_user", kwargs={}),
             _http_request(),
         )
@@ -94,7 +94,7 @@ async def test_call_capability_propagates_invalid_tool_arguments(
 
 @pytest.mark.asyncio
 async def test_call_capability_keeps_peer_500_as_exception(
-    capability_gateway_di,
+    sandbox_capability_di,
     di: FlowsDi,
 ) -> None:
     _ = di
@@ -104,7 +104,7 @@ async def test_call_capability_keeps_peer_500_as_exception(
     )
     with pytest.raises(ServiceClientError) as raised:
         await call_capability(
-            capability_gateway_di,
+            sandbox_capability_di,
             _request(
                 context,
                 name="tools.hitl_operator_task",

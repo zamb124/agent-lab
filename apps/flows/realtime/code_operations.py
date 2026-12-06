@@ -73,7 +73,7 @@ from core.capabilities import (
     CodeExecutionKind,
     match_capability_language,
 )
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.context import get_context
 from core.docs.models import CodeTemplate
 from core.errors import CodeExecutionRuntimeError, ImanBaseError
@@ -100,15 +100,6 @@ type SourceObject = (
     ModuleType | type | MethodType | FunctionType | TracebackType | FrameType
 )
 
-CODE_RUNNER_SERVICE_BY_LANGUAGE = {
-    "python": "code_runner_python",
-    "javascript": "code_runner_node",
-    "typescript": "code_runner_node",
-    "go": "code_runner_go",
-    "csharp": "code_runner_csharp",
-}
-
-
 class ParsedFunctionParameter(TypedDict):
     type: str
     python_type: str
@@ -134,18 +125,18 @@ def _require_capability_language(language: str) -> CapabilityLanguage:
 async def _capability_documentation(
     language: CapabilityLanguage,
     *,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> CapabilityDocumentation:
-    return await capability_gateway_client.get_documentation(language)
+    return await sandbox_client.get_documentation(language)
 
 
 async def _capability_markdown(
     language: CapabilityLanguage,
     *,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> str:
     docs = await _capability_documentation(
-        language, capability_gateway_client=capability_gateway_client
+        language, sandbox_client=sandbox_client
     )
     return docs.markdown
 
@@ -450,7 +441,7 @@ async def op_flows_code_documentation(
     return CodeDocumentationResponse(
         markdown=await _capability_markdown(
             capability_language,
-            capability_gateway_client=di.capability_gateway_client,
+            sandbox_client=di.sandbox_client,
         ),
         language=capability_language,
     )
@@ -949,7 +940,7 @@ async def op_flows_code_validate(
             error=f"Invalid {capability_language} entrypoint name: {entrypoint_for_validation!r}",
         )
 
-    runner = di.code_runners.runner(capability_language)
+    runner = di.sandbox_runners.runner(capability_language)
     try:
         validation = await runner.validate_remote(
             code=code,
@@ -969,7 +960,7 @@ async def op_flows_code_validate(
             valid=False,
             error=str(exc),
             stage="service",
-            service=CODE_RUNNER_SERVICE_BY_LANGUAGE[capability_language],
+            service="sandbox",
             exception_type=type(exc).__name__,
             warnings=warnings,
         )

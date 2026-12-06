@@ -359,7 +359,7 @@ export class FlowsLogsModal extends PlatformModal {
         }
 
         if (this._isGuestRuntimeMode()) {
-            this._mode = 'guest_runtime';
+            this._mode = 'guest';
         } else if (
             changed.has('sessionId')
             || changed.has('traceId')
@@ -403,11 +403,11 @@ export class FlowsLogsModal extends PlatformModal {
 
     _load() {
         const runs = [];
-        if (this._mode === 'guest_runtime') {
+        if (this._mode === 'guest') {
             const flowId = typeof this.flowId === 'string' ? this.flowId : '';
             const nodeId = typeof this.nodeId === 'string' ? this.nodeId : '';
             if (flowId.length === 0 || nodeId.length === 0) {
-                throw new Error('flows-logs-modal: flowId and nodeId required for guest_runtime');
+                throw new Error('flows-logs-modal: flowId and nodeId required for guest');
             }
             const payload: Record<string, string> = { flow_id: flowId, node_id: nodeId };
             const taskId = typeof this.taskId === 'string' ? this.taskId : '';
@@ -480,7 +480,7 @@ export class FlowsLogsModal extends PlatformModal {
 
     _setMode(mode: string) {
         if (this._isGuestRuntimeMode()) {
-            this._mode = 'guest_runtime';
+            this._mode = 'guest';
             return;
         }
         if (!['trace', 'session', 'request', 'span', 'user'].includes(mode)) {
@@ -564,14 +564,14 @@ export class FlowsLogsModal extends PlatformModal {
                 timestamp,
                 level: failed ? 'error' : 'info',
                 message: line.length > 0 ? line : event,
-                service: 'guest_runtime',
+                service: 'sandbox',
                 raw: item,
             };
         });
     }
 
     _activeData() {
-        if (this._mode === 'guest_runtime') {
+        if (this._mode === 'guest') {
             return this._guestLogs.lastResult;
         }
         if (this._mode === 'trace') {
@@ -590,7 +590,7 @@ export class FlowsLogsModal extends PlatformModal {
     }
 
     _activeEntries() {
-        if (this._mode === 'guest_runtime') {
+        if (this._mode === 'guest') {
             const data = this._guestLogs.lastResult;
             if (data === null) {
                 return [];
@@ -606,7 +606,7 @@ export class FlowsLogsModal extends PlatformModal {
     }
 
     _hasLoadTarget() {
-        if (this._mode === 'guest_runtime') {
+        if (this._mode === 'guest') {
             return this._isGuestRuntimeMode();
         }
         if (this._mode === 'trace') {
@@ -799,7 +799,7 @@ export class FlowsLogsModal extends PlatformModal {
             || this._byRequest.busy
             || this._bySpan.busy
             || this._byUser.busy;
-        if (this._mode === 'guest_runtime') {
+        if (this._mode === 'guest') {
             const waiting = this._waitingForLogs(entries, listBusy, false);
             return html`
                 <div class="logs-modal-stack">

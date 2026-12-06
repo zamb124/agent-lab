@@ -484,3 +484,40 @@ __all__ = [
     "CrmSuggestIdArgs",
     "CrmKnowledgeImportStatusArgs",
 ]
+class CrmMemoryRetainArgs(BaseModel):
+    """Args for POST /crm/api/v1/memory/retain — запись в пространство памяти NetWorkle."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    namespace: str = Field(
+        ...,
+        min_length=1,
+        description="Namespace.name пространства памяти (шаблон agent_memory). Обязателен; без имени вызов не выполняется.",
+    )
+    content: str = Field(..., min_length=1, description="Текст для записи в память.")
+    idempotency_key: str = Field(
+        ...,
+        min_length=1,
+        description="Ключ идемпотентности; повтор с тем же ключом не создаёт вторую заметку.",
+    )
+    title: str | None = Field(None, description="Заголовок заметки; иначе первая строка content.")
+    metadata: JsonObject | None = Field(None, description="Дополнительные атрибуты заметки.")
+
+
+class CrmMemoryRecallArgs(BaseModel):
+    """Args for POST /crm/api/v1/memory/recall — чтение памяти NetWorkle четырьмя руками."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    namespace: str = Field(
+        ...,
+        min_length=1,
+        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
+    )
+    query: str = Field(..., min_length=1, description="Вопрос или поисковый текст.")
+    budget: str = Field(
+        "standard",
+        description="narrow | standard | wide — ширина кандидатов и глубина обхода графа.",
+    )
+    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов ответа.")
+    include_source: bool = Field(False, description="Вернуть кусок исходной заметки вместе с фактом.")

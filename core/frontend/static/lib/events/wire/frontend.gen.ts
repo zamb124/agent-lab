@@ -478,7 +478,7 @@ export interface CompanySettingsResponse {
 
 /**
  * Обновление базовых настроек компании.
- * 
+ *
  * AI-провайдеры конфигурируются отдельным CRUD-роутером ``/ai-providers``
  * (см. core.ai.company_settings). Поля legacy (``rag_embedding`` / ``rag_rerank`` /
  * ``crm_summarize_provider``) удалены вместе с парсерами в ``core.ai.company_settings``.
@@ -749,10 +749,10 @@ export interface CreatePaymentResponse {
 }
 
 /**
- * CursorPage[LeadRequestRecord]
+ * CursorPage[LeadRequest]
  */
-export interface CursorPage_LeadRequestRecord_ {
-    "items": LeadRequestRecord[];
+export interface CursorPage_LeadRequest_ {
+    "items": LeadRequest[];
     "next_cursor"?: string | null | undefined;
     "prev_cursor"?: string | null | undefined;
     "has_more": boolean;
@@ -838,6 +838,55 @@ export interface DashboardStats {
 }
 
 /**
+ * Подтверждение входа: state и PKCE challenge клиента, его loopback-порт и имя устройства.
+ *
+ * ``callback_port`` — порт, который клиент слушает на ``127.0.0.1`` (RFC 8252);
+ * ``device_name`` становится именем ключа устройства в консоли компании.
+ */
+export interface DesktopAuthApprovePayload {
+    "handoff_state": string;
+    "code_challenge": string;
+    "device_name": string;
+    "callback_port": number;
+    [key: string]: unknown;
+}
+
+/**
+ * DesktopAuthApproved
+ */
+export interface DesktopAuthApproved {
+    "handoff_code": string;
+    "redirect_url": string;
+    "expires_in_seconds": number;
+    [key: string]: unknown;
+}
+
+/**
+ * DesktopAuthExchangePayload
+ */
+export interface DesktopAuthExchangePayload {
+    "handoff_code": string;
+    "code_verifier": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Секрет ``api_key`` возвращается один раз; в БД остаётся только sha256.
+ *
+ * ``user_name`` и ``company_subdomain`` — значения ``User.name`` и ``Company.subdomain``
+ * как есть: имя пользователя бывает пустым, поддомена у компании может не быть.
+ */
+export interface DesktopAuthExchanged {
+    "api_key": string;
+    "company_id": string;
+    "company_name": string;
+    "company_subdomain": string | null;
+    "user_id": string;
+    "user_name": string;
+    [key: string]: unknown;
+}
+
+/**
  * EmbedCodePayload
  */
 export interface EmbedCodePayload {
@@ -867,7 +916,7 @@ export interface EmbedCodeResponse {
 
 /**
  * Виджет. Глобальная таблица ``embed_configs`` в ``platform_shared``.
- * 
+ *
  * Публичный адрес и первичный ключ — ``embed_id``. ``company_id`` — колонка владельца.
  * Список консоли фильтрует ``company_id``.
  */
@@ -1109,7 +1158,7 @@ export type JsonValue = unknown;
 
 /**
  * Config for one concrete LLM attempt.
- * 
+ *
  * The same typed payload is used for the primary and ordered secondary attempts.
  * Authoring-time configs may omit provider/model only where the resolver fills
  * them before execution.
@@ -1162,7 +1211,6 @@ export interface LLMContextPatch {
     "profile"?: string | null | undefined;
     "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
     "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
-    "memory"?: "off" | "session" | "node" | "flow" | "company" | null | undefined;
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
@@ -1299,18 +1347,18 @@ export interface LLMProviderRuntimeStatus {
 }
 
 /**
- * Каноническая запись заявки в shared storage и ответе system UI.
+ * Одна заявка. ``cursor_page_by_created_at_desc`` — лента для компании system.
  */
-export interface LeadRequestRecord {
+export interface LeadRequest {
+    "lead_request_id": string;
     "contact_name": string;
     "email"?: string | null | undefined;
     "phone"?: string | null | undefined;
     "organization_name"?: string | null | undefined;
     "comment"?: string | null | undefined;
     "job_title"?: string | null | undefined;
-    "headcount_range": "1_49" | "50_199" | "200_499" | "500_plus";
-    "interested_products": ProductKey[];
-    "lead_request_id": string;
+    "headcount_range": string;
+    "interested_products": string[];
     "created_at": string;
     [key: string]: unknown;
 }
@@ -1334,7 +1382,7 @@ export interface ListResponse_TransactionResponse_ {
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -1419,6 +1467,12 @@ export interface NamespaceCRMSettings {
     "default_flow_by_entity_type"?: Record<string, string> | undefined;
     "automation_rules"?: NamespaceAutomationRule[] | undefined;
     "suggests"?: SuggestsSettings | undefined;
+    /**
+     * True только у пространства, созданного из шаблона agent_memory
+     */
+    "agent_memory_bank"?: boolean | undefined;
+    "agent_memory_recall_mission"?: string | null | undefined;
+    "agent_memory_observation_mission"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1509,6 +1563,17 @@ export interface OffsetPage_Namespace_ {
 }
 
 /**
+ * OffsetPage[PlatformBillingCompanyOverviewItem]
+ */
+export interface OffsetPage_PlatformBillingCompanyOverviewItem_ {
+    "items": PlatformBillingCompanyOverviewItem[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
  * OffsetPage[TeamMemberResponse]
  */
 export interface OffsetPage_TeamMemberResponse_ {
@@ -1540,7 +1605,7 @@ export interface OffsetPayload {
 }
 
 /**
- * Источник пополнения в хранимой Transaction. Новые Init — только tinkoff/grant.
+ * Источник пополнения. Новые Init — только tinkoff/grant.
  */
 export type PaymentProviderType = "tinkoff" | "grant" | "yoomoney";
 
@@ -1576,15 +1641,6 @@ export interface PlatformBillingBalanceGrantResponse {
     "company_id": string;
     "amount": number;
     "balance": number;
-    [key: string]: unknown;
-}
-
-/**
- * Страница списка компаний с полями биллинга.
- */
-export interface PlatformBillingCompaniesOverviewResponse {
-    "items": PlatformBillingCompanyOverviewItem[];
-    "has_more": boolean;
     [key: string]: unknown;
 }
 
@@ -1785,11 +1841,6 @@ export interface PlatformTracingSpanItem {
 }
 
 /**
- * Ключи публичных продуктов платформы — pydantic-контракт и OpenAPI-enum.
- */
-export type ProductKey = "agents" | "rag" | "crm" | "sync" | "documents" | "geo" | "wiki" | "shop";
-
-/**
  * Как применять несколько совпавших правил после учёта exclusive_group.
  */
 export type SettlementApplicationMode = "all_matching" | "first_win";
@@ -1848,7 +1899,7 @@ export interface SettlementRulesDocument {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {
@@ -2196,6 +2247,8 @@ export interface FrontendCommandMap {
     "frontend/company_storages/probe_requested": { payload: StorageConnectionPayload; result: StorageProbeResult },
     "frontend/company_storages/rotate_credentials_requested": { payload: CompanyStorageRotatePayload; result: ObjectStorage },
     "frontend/dashboard/stats_requested": { payload: EmptyPayload; result: DashboardStats },
+    "frontend/desktop_auth/approve_requested": { payload: DesktopAuthApprovePayload; result: DesktopAuthApproved },
+    "frontend/desktop_auth/exchange_requested": { payload: DesktopAuthExchangePayload; result: DesktopAuthExchanged },
     "frontend/embed_configs/code_requested": { payload: EmbedCodePayload; result: EmbedCodeResponse },
     "frontend/embed_configs/create_requested": { payload: CreateEmbedConfigRequest; result: EmbedConfig },
     "frontend/embed_configs/item_requested": { payload: EmbedIdPayload; result: EmbedConfig },
@@ -2203,7 +2256,7 @@ export interface FrontendCommandMap {
     "frontend/embed_configs/remove_requested": { payload: EmbedIdPayload; result: EmbedConfigDeleted },
     "frontend/embed_configs/update_requested": { payload: EmbedConfigUpdatePayload; result: EmbedConfig },
     "frontend/invites/generate_requested": { payload: InviteGeneratePayload; result: InviteGenerated },
-    "frontend/lead_requests/list_requested": { payload: LeadRequestsListPayload; result: CursorPage_LeadRequestRecord_ },
+    "frontend/lead_requests/list_requested": { payload: LeadRequestsListPayload; result: CursorPage_LeadRequest_ },
     "frontend/llm_model_scores/delete_requested": { payload: LLMModelScoreDeletePayload; result: LLMModelScoreDeleteResponse },
     "frontend/llm_model_scores/list_requested": { payload: EmptyPayload; result: LLMModelScoreListResponse },
     "frontend/llm_model_scores/probe_providers_requested": { payload: EmptyPayload; result: LLMModelScoreListResponse },
@@ -2213,7 +2266,7 @@ export interface FrontendCommandMap {
     "frontend/namespaces/list_requested": { payload: ConsoleNamespacesListPayload; result: OffsetPage_Namespace_ },
     "frontend/namespaces/personal_requested": { payload: EmptyPayload; result: Namespace },
     "frontend/platform_billing/balance_grant_requested": { payload: PlatformBillingBalanceGrantRequest; result: PlatformBillingBalanceGrantResponse },
-    "frontend/platform_billing/companies_overview_requested": { payload: PlatformBillingOverviewPayload; result: PlatformBillingCompaniesOverviewResponse },
+    "frontend/platform_billing/companies_overview_requested": { payload: PlatformBillingOverviewPayload; result: OffsetPage_PlatformBillingCompanyOverviewItem_ },
     "frontend/platform_billing/company_prices_requested": { payload: PlatformBillingCompanyIdPayload; result: PlatformBillingCompanyPricesResponse },
     "frontend/platform_billing/company_prices_update_requested": { payload: PlatformBillingCompanyPricesPutPayload; result: StatusOk },
     "frontend/platform_billing/company_resolve_requested": { payload: PlatformBillingCompanyQueryPayload; result: PlatformBillingCompanyResolveResponse },
@@ -2367,6 +2420,12 @@ export interface FrontendEventMap {
     "frontend/dashboard/stats_failed": PlatformCommandEventPayload,
     "frontend/dashboard/stats_requested": PlatformCommandEventPayload,
     "frontend/dashboard/stats_succeeded": PlatformCommandEventPayload,
+    "frontend/desktop_auth/approve_failed": PlatformCommandEventPayload,
+    "frontend/desktop_auth/approve_requested": PlatformCommandEventPayload,
+    "frontend/desktop_auth/approve_succeeded": PlatformCommandEventPayload,
+    "frontend/desktop_auth/exchange_failed": PlatformCommandEventPayload,
+    "frontend/desktop_auth/exchange_requested": PlatformCommandEventPayload,
+    "frontend/desktop_auth/exchange_succeeded": PlatformCommandEventPayload,
     "frontend/embed_configs/code_failed": PlatformCommandEventPayload,
     "frontend/embed_configs/code_requested": PlatformCommandEventPayload,
     "frontend/embed_configs/code_succeeded": PlatformCommandEventPayload,

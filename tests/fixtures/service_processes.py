@@ -51,7 +51,7 @@ _SERVICE_APP_MODULES: dict[str, str] = {
     "secrets": "apps.secrets.main",
     "search": "apps.search.main",
     "shop": "apps.shop.main",
-    "capability_gateway": "apps.capability_gateway.main",
+    "sandbox_capability": "apps.sandbox.capability.main",
 }
 
 _SERVICE_OF_DI: dict[type[ServiceDi], str] = {

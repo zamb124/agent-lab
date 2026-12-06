@@ -26,14 +26,14 @@ class CodeContract(StrictBaseModel):
 
 
 class CodeContractAnalyzeRequest(StrictBaseModel):
-    """Запрос статического анализа кода в code-runner."""
+    """Запрос статического анализа кода в sandbox."""
 
     language: str
     code: str
 
 
 class CodeContractAnalyzeResponse(StrictBaseModel):
-    """Ответ статического анализа кода code-runner."""
+    """Ответ статического анализа кода sandbox."""
 
     language: str
     contract: CodeContract

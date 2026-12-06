@@ -12,7 +12,7 @@ from core.capabilities import (
     CodeLspSessionCreateRequest,
     build_lsp_workspace,
 )
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
 from core.logging import get_logger
@@ -21,11 +21,11 @@ from core.websocket.auth import get_user_from_websocket
 logger = get_logger(__name__)
 
 RUNNER_LSP_PREFIXES: dict[CapabilityLanguage, tuple[str, str]] = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/lsp"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/lsp"),
-    "typescript": ("code_runner_node", "/code-runner-node/api/v1/lsp"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/lsp"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/lsp"),
+    "python": ("sandbox", "/sandbox/api/v1/lsp/python"),
+    "javascript": ("sandbox", "/sandbox/api/v1/lsp/javascript"),
+    "typescript": ("sandbox", "/sandbox/api/v1/lsp/typescript"),
+    "go": ("sandbox", "/sandbox/api/v1/lsp/go"),
+    "csharp": ("sandbox", "/sandbox/api/v1/lsp/csharp"),
 }
 
 _PUBLIC_WS_PREFIX = "/flows/api/v1/code/lsp/ws"
@@ -38,10 +38,10 @@ class CodeLspService:
     def __init__(
         self,
         service_client: ServiceClient,
-        capability_gateway_client: CapabilityGatewayClient,
+        sandbox_client: SandboxClient,
     ) -> None:
         self._http = service_client
-        self._gateway = capability_gateway_client
+        self._gateway = sandbox_client
 
     async def create(self, request: CodeLspSessionCreateRequest) -> CodeLspSession:
         documentation = await self._gateway.get_documentation(request.language)

@@ -1,4 +1,4 @@
-"""Межсервисный WebSocket: flows LSP proxy → code-runner language server."""
+"""Межсервисный WebSocket: flows LSP proxy → sandbox language server."""
 
 from __future__ import annotations
 
@@ -34,10 +34,16 @@ def _websocket_close_code(exc: ConnectionClosed) -> int:
     return 1011
 
 
-async def proxy_service_websocket(client_ws: WebSocket, service: str, path: str) -> None:
+async def proxy_service_websocket(
+    client_ws: WebSocket,
+    service: str,
+    path: str,
+    *,
+    base_url: str | None = None,
+) -> None:
     """Проксирует JSON-текст кадры на peer-сервис. Не httpx2."""
     settings = get_settings()
-    base = settings.server.get_service_url(service).rstrip("/")
+    base = base_url.rstrip("/") if base_url is not None else settings.server.get_service_url(service).rstrip("/")
     parsed = urlparse(base)
     if parsed.netloc == "":
         raise RuntimeError(f"service websocket url missing host: {service}")

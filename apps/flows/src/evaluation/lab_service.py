@@ -146,7 +146,7 @@ from apps.flows.src.runtime.effective_llm_config import (
     llm_capability_from_node_config,
     resolve_effective_llm_config_for_node,
 )
-from apps.flows.src.runtime.execution_context import CodeRunnerRegistry
+from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
 from apps.flows.src.runtime.nodes import NodeConstructor, create_node
 from apps.flows.src.services.flow_factory import FlowFactory
 from apps.flows.src.state import ExecutionState
@@ -2499,7 +2499,7 @@ class EvaluationLabService:
         response: str,
         dialog: list[EvaluationDialogMessage],
     ) -> CheckOutcome:
-        runner = CodeRunnerRegistry().runner(check.language)
+        runner = SandboxRunnerRegistry().runner(check.language)
         dialog_payload: list[JsonValue] = [
             require_json_object(message.model_dump(mode="json"), "evaluation.dialog[]")
             for message in dialog
@@ -2676,7 +2676,7 @@ class EvaluationLabService:
         if isinstance(input_config, EvaluationInputText):
             return input_config.content
         if isinstance(input_config, EvaluationInputInlineCode):
-            runner = CodeRunnerRegistry().runner(input_config.language)
+            runner = SandboxRunnerRegistry().runner(input_config.language)
             result = await runner.execute_tool(
                 input_config.source,
                 {},

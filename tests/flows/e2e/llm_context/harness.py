@@ -10,7 +10,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models import Edge, FlowConfig, ResourceDefinition, ResourceType
 from apps.flows.src.resources.rag_resource import RAGResource
 from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
-from apps.flows.src.runtime.llm_context_memory_store import llm_context_memory_namespace_id
 from apps.flows.src.state import ExecutionState
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
@@ -252,24 +251,6 @@ def call_text(call: dict[str, Any]) -> str:
     return "\n".join(str(message.get("text") or "") for message in call["messages"])
 
 
-async def wait_for_compacted_memory(
-    *, di: FlowsDi, flow_id: str, session_id: str
-) -> None:
-    namespace_id = llm_context_memory_namespace_id("system")
-    filters = {
-        "flow_id": flow_id,
-        "session_id": session_id,
-        "source": "llm_context_compaction",
-    }
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        documents = await _documents_matching(namespace_id, filters, limit=10)
-        if documents:
-            return
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"Timed out waiting for compacted LLM memory: {filters}")
-
-
 async def cleanup_flow_context(
     *,
     di: FlowsDi,
@@ -282,12 +263,6 @@ async def cleanup_flow_context(
         await FlowConfig.delete_by_flow_id(flow_id)
         for resource_id in resource_ids or []:
             await ResourceDefinition.delete_by_id(ResourceDefinition.resource_row_id_for_active_company(resource_id))
-        memory_namespace = llm_context_memory_namespace_id("system")
-        compacted_documents = await _documents_matching(
-            memory_namespace, {"flow_id": flow_id, "source": "llm_context_compaction"}, limit=100
-        )
-        for document in compacted_documents:
-            _ = await VectorDocument.delete_by_namespace_and_document_id(memory_namespace, document.document_id)
         for namespace in namespaces:
             _ = await VectorDocument.delete_by_namespace(namespace)
             _ = await di.namespace_service.delete(namespace)

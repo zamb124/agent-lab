@@ -27,7 +27,7 @@ from apps.flows.src.state.state_utils import find_file
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
 from core.files.reader.models import (
     MAX_NESTED_DEFAULT,
@@ -206,7 +206,7 @@ async def read_file(
     max_nested: int = MAX_NESTED_DEFAULT,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     all_files = state.files
     if not all_files:
@@ -265,7 +265,7 @@ async def read_file(
         state,
         allowed_capabilities=["files.read"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.read",
@@ -302,7 +302,7 @@ async def create_file(
     content_mode: Literal["auto", "markdown", "base64", "raw"] = "auto",
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     """Создаёт файл в хранилище через capability files.create. Подробное описание и примеры JSON — в description tool (см. _CREATE_FILE_TOOL_DESCRIPTION)."""
     name = original_name.strip()
@@ -317,7 +317,7 @@ async def create_file(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
@@ -366,14 +366,14 @@ async def replace_file(
     content_mode: Literal["auto", "markdown", "base64", "raw"] = "raw",
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.replace"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.replace",
@@ -420,14 +420,14 @@ async def edit_file(
     replace_all: bool = False,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.edit"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.edit",
@@ -466,14 +466,14 @@ async def list_files(
     limit: int = 50,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.list"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.list",
@@ -505,14 +505,14 @@ async def glob_files(
     limit: int = 50,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.glob"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.glob",
@@ -551,7 +551,7 @@ async def grep_files(
     limit: int = 50,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     if glob == "":
         raise ValueError("glob must be a non-empty string")
@@ -563,7 +563,7 @@ async def grep_files(
     kwargs: JsonObject = {"pattern": pattern, "name": name, "limit": limit}
     if glob is not None:
         kwargs["glob"] = glob
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.grep",
@@ -584,14 +584,14 @@ async def grep_files(
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def delete_file(
-    file_id: str, *, state: ExecutionState, capability_gateway_client: CapabilityGatewayClient
+    file_id: str, *, state: ExecutionState, sandbox_client: SandboxClient
 ) -> JsonObject:
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
     execution_context = capability_execution_context(
         state,
         allowed_capabilities=["files.delete"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.delete",
@@ -674,7 +674,7 @@ async def files_locate_image_regions(
     crop_prompt_template: str,
     studio_prompt_template: str = "",
     include_bytes_b64: bool = False,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     _ = require_json_array(sections, "files_locate_image_regions.sections")
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
@@ -682,7 +682,7 @@ async def files_locate_image_regions(
         state,
         allowed_capabilities=["files.locate_image_regions"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.locate_image_regions",
@@ -717,7 +717,7 @@ async def files_materialize_image_regions(
     sections: JsonArray,
     attachment_file_ids: list[str] | None = None,
     include_bytes_b64: bool = False,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     _ = require_json_array(sections, "files_materialize_image_regions.sections")
     ids = attachment_file_ids if attachment_file_ids is not None else []
@@ -726,7 +726,7 @@ async def files_materialize_image_regions(
         state,
         allowed_capabilities=["files.materialize_image_regions"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.materialize_image_regions",

@@ -18,8 +18,8 @@ from apps.flows.src.state.state_utils import find_file
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.clients.files_client import FilesClient
+from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
 from core.types import JsonObject, require_json_object
 from core.viz.models import (
@@ -106,7 +106,7 @@ async def _write_viz_file(
     original_name: str,
     state: ExecutionState,
     *,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> FileRef:
     payload = json.dumps(document.model_dump(mode="json"), ensure_ascii=False, indent=2)
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
@@ -114,7 +114,7 @@ async def _write_viz_file(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
@@ -271,7 +271,7 @@ async def create_viz(
     original_name: str | None = None,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonDict:
     document = _build_viz_document(
         kind=kind,
@@ -289,7 +289,7 @@ async def create_viz(
     if not name.lower().endswith(VIZ_EXTENSION):
         name = f"{name}{VIZ_EXTENSION}"
     file_item = await _write_viz_file(
-        document, name, state, capability_gateway_client=capability_gateway_client
+        document, name, state, sandbox_client=sandbox_client
     )
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
@@ -320,7 +320,7 @@ async def update_viz(
     spec: JsonObject | None = None,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
     files_client: FilesClient,
 ) -> JsonDict:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=None)
@@ -347,7 +347,7 @@ async def update_viz(
         document,
         item.original_name or _slug_filename(document.title),
         state,
-        capability_gateway_client=capability_gateway_client,
+        sandbox_client=sandbox_client,
     )
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
@@ -375,7 +375,7 @@ async def export_viz(
     format: Literal["svg", "json"] = "svg",
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
     files_client: FilesClient,
 ) -> JsonDict:
     item = _pick_state_file(list(state.files), file_id=file_id, file_name=None)
@@ -396,7 +396,7 @@ async def export_viz(
         state,
         allowed_capabilities=["files.create"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",

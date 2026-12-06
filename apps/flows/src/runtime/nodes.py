@@ -9,7 +9,7 @@
 - CodeNode - выполнение кода (Python, JavaScript, Go)
 - FlowNode - вложенный flow
 - RemoteFlowNode - внешний flow по A2A протоколу
-- CodeAgentNode - агент из дерева исходников + контейнер guest_runtime
+- CodeAgentNode - агент из дерева исходников + контейнер sandbox guest
 - ExternalAPINode - вызов внешнего HTTP API
 - MCPNode - вызов MCP tool
 - DatasourceNode - живая БД (DatasourceProtocol)
@@ -77,6 +77,7 @@ from apps.flows.src.reflection import (
     evaluate_reflection_gate,
 )
 from apps.flows.src.runners.remote import load_sandbox_capability_manifest
+from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_namespace_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
@@ -91,7 +92,6 @@ from apps.flows.src.runtime.execution_context import (
 )
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.runtime.llm_context_memory import resolve_memory_context_source_for_runtime
-from apps.flows.src.runtime.llm_context_memory_store import RAGLLMContextMemoryStore
 from apps.flows.src.runtime.llm_context_rag import resolve_rag_context_source_registry_for_runtime
 from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
 from apps.flows.src.runtime.llm_resource_config import (
@@ -148,24 +148,20 @@ from core.capabilities import (
     issue_execution_token,
 )
 from core.clients.a2a_client import A2AClient, A2AClientError
-from core.clients.guest_runtime_client import GuestRuntimeClient
+from core.clients.crm_client import CrmClient
 from core.clients.llm.mock_control import (
     MOCK_MISS,
     MockMiss,
     resolve_entity_node_mock_result,
 )
+from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
+from core.clients.sandbox_client import SandboxClient
 from core.config.models import ImageGenConfig, ServerConfig
 from core.context import get_context as get_request_context
 from core.datasources.models import DatasourceOperation
 from core.datasources.service import DatasourceExecutors, DatasourceService
 from core.errors import NodeWallClockTimeoutError
-from core.guest_runtime.env import (
-    guest_env_key_is_reserved,
-    guest_env_key_is_valid,
-    validate_guest_env,
-)
-from core.guest_runtime.models import GuestEnsureLeaseRequest, GuestInvokeKind, GuestLanguage
 from core.integrations.mcp import mcp_tool_reference_id
 from core.llm_context import (
     LLMContextPatch,
@@ -176,6 +172,12 @@ from core.llm_context import (
 from core.logging import get_log_context, get_logger
 from core.mail.service import MailService
 from core.namespace.service import NamespaceService
+from core.sandbox.guest.env import (
+    guest_env_key_is_reserved,
+    guest_env_key_is_valid,
+    validate_guest_env,
+)
+from core.sandbox.guest.models import GuestEnsureLeaseRequest, GuestInvokeKind, GuestLanguage
 from core.test_scope import resolve_test_scope
 from core.text_transforms.service import TextTransformService
 from core.tracing.attributes import (
@@ -1024,7 +1026,8 @@ class LlmNode(BaseNode):
         execution: FlowExecutionContext,
         redis_client: RedisClient,
         flow_factory: FlowFactoryProtocol,
-        llm_context_memory_store: RAGLLMContextMemoryStore,
+        crm_client: CrmClient,
+        rag_client: RagClient,
         namespace_service: NamespaceService,
         authz_service: AuthzService,
         tool_registry: ToolRegistryProtocol,
@@ -1042,7 +1045,9 @@ class LlmNode(BaseNode):
             redis_client=redis_client,
         )
         self.flow_factory: FlowFactoryProtocol = flow_factory
-        self.llm_context_memory_store: RAGLLMContextMemoryStore = llm_context_memory_store
+        self.crm_client: CrmClient = crm_client
+        self._memory_namespace: str | None = None
+        self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
         self.tool_registry: ToolRegistryProtocol = tool_registry
@@ -1199,7 +1204,7 @@ class LlmNode(BaseNode):
             prompt=prompt,
             llm_node=self,
             workflow_runtime=self.workflow_runtime,
-            memory_store=self.llm_context_memory_store,
+            crm_client=self.crm_client,
             text_transform_service=self.text_transform_service,
             llm_runtime=self.llm_runtime,
             llm_models_service=self.llm_models_service,
@@ -1209,6 +1214,7 @@ class LlmNode(BaseNode):
             tool_registry=self.tool_registry,
             llm_context_policy=llm_context_policy,
             llm_context_source_registry=llm_context_source_registry,
+            memory_namespace=self._memory_namespace,
             agent_skill_host=agent_skill_host,
         )
 
@@ -1427,16 +1433,16 @@ class LlmNode(BaseNode):
         state: ExecutionState | None,
         policy: LLMContextProfile,
     ) -> LLMContextSourceRegistry | None:
-        if policy.mode == "off" or policy.retrieval.mode == "off":
+        self._memory_namespace = None
+        if policy.mode == "off":
             return None
 
         node_resources_raw: dict[str, ResourceReferenceInput] = dict(base.resources or {})
         if not node_resources_raw:
             node_resources_raw = _config_resource_refs(self.config)
-        has_node_resources = bool(node_resources_raw)
         if state is None:
-            if has_node_resources:
-                raise ValueError("ExecutionState is required for LLM context RAG resources")
+            if node_resources_raw:
+                raise ValueError("ExecutionState is required for LLM context resources")
             return None
 
         flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
@@ -1444,26 +1450,34 @@ class LlmNode(BaseNode):
             state.branch_id,
             state.flow_config_version,
         )
+        memory_namespace = await resolve_agent_memory_namespace_for_runtime(
+            flow_resources=flow_resources or {},
+            skill_resources=skill_resources,
+            node_resources_raw=node_resources_raw,
+        )
+        self._memory_namespace = memory_namespace
+
         sources: list[LLMContextSource] = []
         memory_source = resolve_memory_context_source_for_runtime(
-            store=self.llm_context_memory_store,
+            crm_client=self.crm_client,
+            namespace=memory_namespace,
             state=state,
-            node_id=self.node_id,
         )
         if memory_source is not None:
             sources.append(memory_source)
 
-        rag_registry = await resolve_rag_context_source_registry_for_runtime(
-            flow_resources=flow_resources or {},
-            skill_resources=skill_resources,
-            node_resources_raw=node_resources_raw,
-            namespace_service=self.namespace_service,
-            state=state,
-            rag_client=self.llm_context_memory_store.rag_client,
-            authz=self.authz_service,
-        )
-        if rag_registry is not None:
-            sources.extend(rag_registry.sources)
+        if policy.retrieval.mode != "off":
+            rag_registry = await resolve_rag_context_source_registry_for_runtime(
+                flow_resources=flow_resources or {},
+                skill_resources=skill_resources,
+                node_resources_raw=node_resources_raw,
+                namespace_service=self.namespace_service,
+                state=state,
+                rag_client=self.rag_client,
+                authz=self.authz_service,
+            )
+            if rag_registry is not None:
+                sources.extend(rag_registry.sources)
         if not sources:
             return None
         return LLMContextSourceRegistry(sources)
@@ -1629,7 +1643,7 @@ class CodeNode(BaseNode):
 
     def _get_runner(self):
         """Возвращает isolated runner для текущего языка."""
-        return self.execution.code_runners.runner(self.language)
+        return self.execution.sandbox_runners.runner(self.language)
 
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
@@ -2458,15 +2472,15 @@ def code_agent_flows_llm_url(server: ServerConfig) -> str:
     return f"{base}/flows/api/v1/llm/v1"
 
 
-def code_agent_capability_gateway_url(server: ServerConfig) -> str:
-    base = server.get_service_url("capability_gateway").strip().rstrip("/")
+def code_agent_capability_url(server: ServerConfig) -> str:
+    base = server.get_service_url("sandbox").strip().rstrip("/")
     if base == "":
-        raise ValueError("server.capability_gateway_service_url is required")
+        raise ValueError("server.sandbox_service_url is required")
     return base
 
 
 class CodeAgentNode(BaseNode):
-    """Агент из дерева исходников Documents + контейнер на ферме guest_runtime."""
+    """Агент из дерева исходников Documents + контейнер на ферме sandbox guest."""
 
     node_type: ClassVar[NodeType | None] = NodeType.CODE_AGENT
 
@@ -2480,14 +2494,14 @@ class CodeAgentNode(BaseNode):
         a2a_client: A2AClient,
         emitter_factory: EmitterFactory,
         code_agent_source_service: CodeAgentSourceService,
-        guest_runtime_client: GuestRuntimeClient,
+        sandbox_client: SandboxClient,
         server: ServerConfig,
     ):
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
         self.a2a_client: A2AClient = a2a_client
         self.emitter_factory: EmitterFactory = emitter_factory
         self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
-        self.guest_runtime_client: GuestRuntimeClient = guest_runtime_client
+        self.sandbox_client: SandboxClient = sandbox_client
         self._server: ServerConfig = server
         cfg = self.config
         self.catalog_id: str | None = _config_optional_string(cfg, "catalog_id")
@@ -2518,7 +2532,7 @@ class CodeAgentNode(BaseNode):
         platform: dict[str, str] = {
             "OPENAI_API_KEY": execution_token,
             "OPENAI_BASE_URL": llm_url,
-            "CAPABILITY_GATEWAY_URL": gateway_url,
+            "CAPABILITY_URL": gateway_url,
             "PLATFORM_EXECUTION_TOKEN": execution_token,
             "PLATFORM_SESSION_ID": state.session_id,
             "PLATFORM_TASK_ID": state.task_id,
@@ -2595,7 +2609,7 @@ class CodeAgentNode(BaseNode):
             execution_token = issue_execution_token(claims)
             files = await self.code_agent_source_service.list_files(catalog_id=catalog_id)
             llm_url = code_agent_flows_llm_url(self._server)
-            gateway_url = code_agent_capability_gateway_url(self._server)
+            gateway_url = code_agent_capability_url(self._server)
             platform_env = self._platform_env(
                 execution_token=execution_token,
                 llm_url=llm_url,
@@ -2626,7 +2640,7 @@ class CodeAgentNode(BaseNode):
                 ),
                 _code_agent_metadata_from_inputs(inputs),
             )
-            lease = await self.guest_runtime_client.ensure_lease(
+            lease = await self.sandbox_client.ensure_lease(
                 GuestEnsureLeaseRequest(
                     flow_id=state.session_flow_id,
                     node_id=self.node_id,
@@ -2641,7 +2655,7 @@ class CodeAgentNode(BaseNode):
                     files=files,
                     execution_token=execution_token,
                     llm_proxy_base_url=llm_url,
-                    capability_gateway_base_url=gateway_url,
+                    capability_base_url=gateway_url,
                     session_id=state.session_id,
                     task_id=state.task_id,
                     context_id=state.context_id,
@@ -3825,7 +3839,8 @@ class NodeConstructor:
         workflow_runtime: DurableWorkflowRuntime,
         redis_client: RedisClient,
         emitter_factory: EmitterFactory,
-        llm_context_memory_store: RAGLLMContextMemoryStore,
+        crm_client: CrmClient,
+        rag_client: RagClient,
         namespace_service: NamespaceService,
         authz_service: AuthzService,
         text_transform_service: TextTransformService,
@@ -3836,7 +3851,7 @@ class NodeConstructor:
         handoff_orchestrator_service: HandoffOrchestratorService,
         a2a_client: A2AClient,
         code_agent_source_service: CodeAgentSourceService,
-        guest_runtime_client: GuestRuntimeClient,
+        sandbox_client: SandboxClient,
         variables_service: VariablesService,
         flow_access_service: FlowAccessService,
         datasource_service: DatasourceService,
@@ -3848,7 +3863,8 @@ class NodeConstructor:
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self.redis_client: RedisClient = redis_client
         self.emitter_factory: EmitterFactory = emitter_factory
-        self.llm_context_memory_store: RAGLLMContextMemoryStore = llm_context_memory_store
+        self.crm_client: CrmClient = crm_client
+        self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
         self.text_transform_service: TextTransformService = text_transform_service
@@ -3859,7 +3875,7 @@ class NodeConstructor:
         self.handoff_orchestrator_service: HandoffOrchestratorService = handoff_orchestrator_service
         self.a2a_client: A2AClient = a2a_client
         self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
-        self.guest_runtime_client: GuestRuntimeClient = guest_runtime_client
+        self.sandbox_client: SandboxClient = sandbox_client
         self.variables_service: VariablesService = variables_service
         self.flow_access_service: FlowAccessService = flow_access_service
         self.datasource_service: DatasourceService = datasource_service
@@ -3887,7 +3903,8 @@ class NodeConstructor:
                 execution=execution,
                 redis_client=redis_client,
                 flow_factory=flow_factory,
-                llm_context_memory_store=self.llm_context_memory_store,
+                crm_client=self.crm_client,
+                rag_client=self.rag_client,
                 namespace_service=self.namespace_service,
                 authz_service=self.authz_service,
                 tool_registry=tool_registry,
@@ -3928,7 +3945,7 @@ class NodeConstructor:
                 a2a_client=self.a2a_client,
                 emitter_factory=emitter_factory,
                 code_agent_source_service=self.code_agent_source_service,
-                guest_runtime_client=self.guest_runtime_client,
+                sandbox_client=self.sandbox_client,
                 server=self.server,
             )
         if node_cls is ExternalAPINode:

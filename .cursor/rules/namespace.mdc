@@ -31,6 +31,9 @@ alwaysApply: false
 6. Списки: `list_company_workspaces` — продуктовые пикеры (CRM, Sync, Office); `NamespaceService.list()` без `kinds` — консоль (`company_workspace` + `personal`, без `technical`).
 7. Personal namespace — не CRM-сущность `member`: CRM-сущности живут в `company_workspace`.
 
+### Пространства памяти
+Память агента не получает отдельный `NamespaceKind`, префикс или имя от `flow_id`. Это обычный `company_workspace` namespace с явным именем, созданный через CRM-шаблон `agent_memory`; признак банка живёт в `NamespaceCRMSettings`.
+
 ## Интеграции
 
 - Sync хранит только `Namespace.sync_settings`; имя, описание и `crm_settings` меняет CRM → `sync.mdc`, `crm.mdc`.

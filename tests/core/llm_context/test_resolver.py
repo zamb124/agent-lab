@@ -52,7 +52,6 @@ def _config() -> LLMContextConfig:
             "compact": LLMContextProfile(
                 mode="window",
                 budget=small,
-                memory="off",
                 retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
                 compaction="auto",
                 cache="auto",
@@ -60,7 +59,6 @@ def _config() -> LLMContextConfig:
             "agent": LLMContextProfile(
                 mode="agent",
                 budget=large,
-                memory="session",
                 retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=32, rerank=True),
                 compaction="auto",
                 cache="provider_hints",
@@ -73,14 +71,12 @@ def test_resolver_applies_layers_in_platform_company_resource_node_call_order() 
     policy = resolve_llm_context_policy(
         config=_config(),
         company={"budget": "large", "retrieval": "semantic"},
-        resource={"memory": "flow"},
-        node={"profile": "agent", "memory": "node"},
+        node={"profile": "agent"},
         call={"retrieval": {"top_k": 7, "rerank": False}, "cache": "off"},
     )
 
     assert policy.mode == "agent"
     assert policy.budget.max_input_tokens == 10_000
-    assert policy.memory == "node"
     assert policy.retrieval.mode == "hybrid"
     assert policy.retrieval.top_k == 7
     assert policy.retrieval.rerank is False
@@ -93,7 +89,6 @@ def test_platform_default_context_profile_is_off() -> None:
 
     assert config.default_profile == "off"
     assert policy.mode == "off"
-    assert policy.memory == "off"
     assert policy.retrieval.mode == "off"
 
 
@@ -155,14 +150,13 @@ def test_merge_layers_and_token_counters_are_concrete_implementations() -> None:
 
 
 def test_company_metadata_can_store_context_patch_without_affecting_llm_capabilities() -> None:
-    providers = CompanyAIProviders(llm_context=LLMContextPatch(profile="agent", memory="company"))
+    providers = CompanyAIProviders(llm_context=LLMContextPatch(profile="agent"))
     metadata: JsonObject = {METADATA_KEY: providers.to_metadata_dict()}
 
     restored = CompanyAIProviders.from_metadata(metadata)
 
     assert restored.llm_context is not None
     assert restored.llm_context.profile == "agent"
-    assert restored.llm_context.memory == "company"
     assert restored.llm_chat is None
 
 

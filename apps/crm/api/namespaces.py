@@ -28,6 +28,7 @@ from apps.crm.realtime.operations import (
     CrmTemplateUpdatePayload,
     op_namespaces_create,
     op_namespaces_editability,
+    op_namespaces_ensure,
     op_namespaces_list,
     op_namespaces_update,
     op_templates_create,
@@ -193,6 +194,18 @@ async def create_namespace(
     di: Di,
 ) -> NamespaceResponse:
     return await op_namespaces_create(
+        body,
+        user=require_context().user,
+        di=di,
+    )
+
+
+@router.post("/ensure", response_model=NamespaceResponse)
+async def ensure_namespace(
+    body: NamespaceCreateRequest,
+    di: Di,
+) -> NamespaceResponse:
+    return await op_namespaces_ensure(
         body,
         user=require_context().user,
         di=di,

@@ -12,9 +12,9 @@ from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.models.execution_limits import (
     get_node_execution_wall_time_cap_seconds,
-    get_remote_code_runner_http_timeout_seconds,
+    get_remote_exec_http_timeout_seconds,
 )
-from apps.flows.src.runners.base import BaseCodeRunner
+from apps.flows.src.runners.base import BaseSandboxRunner
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -65,7 +65,7 @@ from core.logging import get_log_context, get_logger
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, JsonValue
 
-CAPABILITY_MANIFEST_PATH = "/capability-gateway/api/v1/capabilities/manifest"
+CAPABILITY_MANIFEST_PATH = "/sandbox/api/v1/capabilities/manifest"
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 _GATEWAY_MANIFEST_TTL_SECONDS = 60.0
 _TOOLS_MANIFEST_TTL_SECONDS = 5.0
@@ -170,7 +170,7 @@ async def _load_gateway_manifest(client: ServiceClient, timeout: float) -> Capab
         if cached is not None:
             return cached
         raw_gateway = await client.get(
-            "capability_gateway",
+            "sandbox",
             CAPABILITY_MANIFEST_PATH,
             timeout=timeout,
         )
@@ -266,7 +266,7 @@ def apply_runner_returned_state(
         )
     if changed_frozen:
         logger.warning(
-            "code_runner.returned_state_echoed_frozen_fields",
+            "code_execution.state_echoed_frozen_fields",
             changed_fields=changed_frozen,
         )
         _restore_frozen_fields_from_snapshot(returned_state, snapshot)
@@ -277,8 +277,8 @@ def apply_runner_returned_state(
     )
 
 
-class RemoteCodeRunner(BaseCodeRunner):
-    """BaseCodeRunner adapter over isolated code-runner HTTP services."""
+class RemoteSandboxRunner(BaseSandboxRunner):
+    """BaseSandboxRunner adapter over isolated code-runner HTTP services."""
 
     language: str = "remote"
 
@@ -360,31 +360,31 @@ class RemoteCodeRunner(BaseCodeRunner):
             capability_manifest=manifest,
         )
         async with traced_operation(
-            "flows.code_runner.validate",
-            event_type="code_runner.validate_requested",
-            operation_category="code_runner",
+            "flows.sandbox_exec.validate",
+            event_type="code_execution.validate_requested",
+            operation_category="code_execution",
             resource_type="flow",
             resource_id=context.flow_id,
             extra_attributes={
-                "platform.code_runner.language": self._language,
-                "platform.code_runner.kind": kind,
-                "platform.code_runner.entrypoint": entrypoint or "<first_function>",
-                "platform.code_runner.service": runner_service,
-                "platform.code_runner.path": runner_path,
+                "platform.sandbox_exec.language": self._language,
+                "platform.sandbox_exec.kind": kind,
+                "platform.sandbox_exec.entrypoint": entrypoint or "<first_function>",
+                "platform.sandbox_exec.service": runner_service,
+                "platform.sandbox_exec.path": runner_path,
                 "platform.flow.branch_id": context.branch_id,
                 "platform.flow.session_id": context.session_id,
                 "platform.flow.task_id": context.task_id,
                 "platform.flow.context_id": context.context_id,
-                "platform.code_runner.sandbox_profile": request.sandbox.profile,
-                "platform.code_runner.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.code_runner.sandbox_network": request.sandbox.network.mode,
+                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
+                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
+                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
             },
         ):
             raw_response = await self._client.post(
                 runner_service,
                 runner_path,
                 json=request.model_dump(mode="json", exclude_none=True),
-                timeout=get_remote_code_runner_http_timeout_seconds(),
+                timeout=get_remote_exec_http_timeout_seconds(),
             )
         return CodeValidationResponse.model_validate(raw_response)
 
@@ -417,31 +417,31 @@ class RemoteCodeRunner(BaseCodeRunner):
         )
         frozen_snapshot = snapshot_frozen_fields(state)
         async with traced_operation(
-            "flows.code_runner.execute",
-            event_type="code_runner.execute_requested",
-            operation_category="code_runner",
+            "flows.sandbox_exec.execute",
+            event_type="code_execution.execute_requested",
+            operation_category="code_execution",
             resource_type="flow",
             resource_id=state.session_flow_id,
             extra_attributes={
-                "platform.code_runner.language": self._language,
-                "platform.code_runner.kind": kind,
-                "platform.code_runner.entrypoint": entrypoint or "<first_function>",
-                "platform.code_runner.service": runner_service,
-                "platform.code_runner.path": runner_path,
+                "platform.sandbox_exec.language": self._language,
+                "platform.sandbox_exec.kind": kind,
+                "platform.sandbox_exec.entrypoint": entrypoint or "<first_function>",
+                "platform.sandbox_exec.service": runner_service,
+                "platform.sandbox_exec.path": runner_path,
                 "platform.flow.branch_id": state.branch_id,
                 "platform.flow.session_id": state.session_id,
                 "platform.flow.task_id": state.task_id,
                 "platform.flow.context_id": state.context_id,
-                "platform.code_runner.sandbox_profile": request.sandbox.profile,
-                "platform.code_runner.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.code_runner.sandbox_network": request.sandbox.network.mode,
+                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
+                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
+                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
             },
         ):
             raw_response = await self._client.post(
                 runner_service,
                 runner_path,
                 json=request.model_dump(mode="json", exclude_none=True),
-                timeout=get_remote_code_runner_http_timeout_seconds(),
+                timeout=get_remote_exec_http_timeout_seconds(),
             )
         response = CodeExecutionResponse.model_validate(raw_response)
         if response.status == "failed":
@@ -542,7 +542,7 @@ class RemoteCodeRunner(BaseCodeRunner):
                 exception_type="CodeExecutionFailure",
             )
         logger.error(
-            "code_runner.execution_failed",
+            "code_execution.failed",
             language=error.language,
             runner_service=error.service,
             stage=error.stage,

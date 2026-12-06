@@ -87,7 +87,7 @@ async def test_upsert_span_updates_existing_row_in_place(
         duration_ms=None,
         status="RUNNING",
         status_message=None,
-        service_name="capability_gateway",
+        service_name="sandbox",
         company_id="system",
         namespace="default",
         user_id="user1",

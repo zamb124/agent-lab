@@ -19,6 +19,8 @@ import './platform-icon.js';
 import './fields/platform-field.js';
 
 export class PlatformConfirmModal extends PlatformModal {
+    static i18nNamespace = 'platform';
+
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         buttonStyles,
@@ -162,13 +164,25 @@ export class PlatformConfirmModal extends PlatformModal {
 
     constructor() {
         super();
+        this._resolvePromise = null;
+        this._resetDefaults();
+    }
+
+    /**
+     * Дефолты синглтона: пустые строки резолвятся в i18n на рендере —
+     * никакого зашитого языка в компоненте. Вызывается и из конструктора,
+     * и из confirm(): синглтон платформы не должен наследовать тексты,
+     * вариант и опасность предыдущего диалога (до сброса cancel из
+     * wiki delete утекал в следующее подтверждение любого экрана).
+     */
+    _resetDefaults(): void {
         this.size = 'sm';
-        this.title = 'Подтверждение действия';
+        this.title = '';
         this.subtitle = '';
-        this.message = 'Вы уверены что хотите продолжить?';
+        this.message = '';
         this.variant = 'warning';
-        this.confirmText = 'Да, продолжить';
-        this.cancelText = 'Нет, отменить';
+        this.confirmText = '';
+        this.cancelText = '';
         this.confirmVariant = 'primary';
         this.extraText = '';
         this.extraVariant = 'danger';
@@ -176,7 +190,22 @@ export class PlatformConfirmModal extends PlatformModal {
         this.inputLabel = '';
         this.inputValue = '';
         this.inputPlaceholder = '';
-        this._resolvePromise = null;
+    }
+
+    _effectiveTitle(): string {
+        return this.title.length > 0 ? this.title : this.t('confirm_modal.title');
+    }
+
+    _effectiveMessage(): string {
+        return this.message.length > 0 ? this.message : this.t('confirm_modal.message');
+    }
+
+    _effectiveConfirmText(): string {
+        return this.confirmText.length > 0 ? this.confirmText : this.t('confirm_modal.confirm');
+    }
+
+    _effectiveCancelText(): string {
+        return this.cancelText.length > 0 ? this.cancelText : this.t('confirm_modal.cancel');
     }
 
     _getIconName(): string {
@@ -196,11 +225,9 @@ export class PlatformConfirmModal extends PlatformModal {
      * @returns {Promise<boolean|string|void>}
      */
     async confirm(options: ConfirmModalOptions = {}): Promise<boolean | string | undefined> {
-        // Сброс prompt-режима от предыдущего вызова — options без inputLabel
-        // не должны оставлять поле и старое значение.
-        this.inputLabel = '';
-        this.inputValue = '';
-        this.inputPlaceholder = '';
+        // Полный сброс синглтона к дефолтам — options без текста, варианта
+        // или inputLabel не наследуют ничего от предыдущего вызова.
+        this._resetDefaults();
         Object.assign(this, options);
         this.closing = false;
         this.open = true;
@@ -375,7 +402,7 @@ export class PlatformConfirmModal extends PlatformModal {
                                 <platform-icon name="${this._getIconName()}" size="24"></platform-icon>
                             </div>
                             <div class="confirm-title-block">
-                                <h2 class="modal-title confirm-title" id="confirm-modal-title">${this.title}</h2>
+                                <h2 class="modal-title confirm-title" id="confirm-modal-title">${this._effectiveTitle()}</h2>
                                 ${this.subtitle
                                     ? html`<div class="modal-subtitle">${this.subtitle}</div>`
                                     : ''}
@@ -401,7 +428,7 @@ export class PlatformConfirmModal extends PlatformModal {
                     </div>
 
                     <div class="modal-content">
-                        <div class="modal-message">${this.message}</div>
+                        <div class="modal-message">${this._effectiveMessage()}</div>
                         ${this.inputLabel
                             ? html`
                                   <platform-field
@@ -444,11 +471,11 @@ export class PlatformConfirmModal extends PlatformModal {
                                           class="btn btn-secondary"
                                           @click=${this._onCancel}
                                       >
-                                          ${this.cancelText}
+                                          ${this._effectiveCancelText()}
                                       </button>
                                   `}
                             <button type="button" class="btn ${confirmClass}" @click=${this._onConfirm}>
-                                ${this.confirmText}
+                                ${this._effectiveConfirmText()}
                             </button>
                         </div>
                     </div>

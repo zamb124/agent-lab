@@ -43,7 +43,6 @@ async def test_context_layer_compacts_huge_tool_result_in_prompt(
             llm_context=context_config(
                 mode="smart",
                 retrieval_mode="off",
-                memory="off",
                 max_input_tokens=2_048,
                 active_window_tokens=2_000,
                 tool_result_tokens=32,

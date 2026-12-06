@@ -55,6 +55,10 @@ from apps.crm.models.api import (
     IntegrationManifestItem,
     IntegrationSyncStats,
     LaraNamespaceSummaryResponse,
+    MemoryRecallRequest,
+    MemoryRecallResponse,
+    MemoryRetainRequest,
+    MemoryRetainResponse,
     NamespaceCreateRequest,
     NamespaceEditabilityResponse,
     NamespaceResponse,
@@ -379,6 +383,25 @@ async def op_namespaces_create(
     except ValueError as error:
         _raise_service_error(error)
     logger.info("crm.namespace_created", namespace=payload.name)
+    return await _namespace_response(di, namespace, scope)
+
+
+async def op_namespaces_ensure(
+    payload: NamespaceCreateRequest,
+    *,
+    user: User,
+    di: Di,
+) -> NamespaceResponse:
+    _ = user
+    scope = _company_scope()
+    try:
+        namespace = await di.namespace_template_service.ensure_namespace_from_template(
+            namespace_name=payload.name,
+            namespace_description=payload.description,
+            template_id=payload.template_id,
+        )
+    except ValueError as error:
+        _raise_service_error(error)
     return await _namespace_response(di, namespace, scope)
 
 
@@ -1174,6 +1197,8 @@ async def op_entities_create(
             attachment_ids=payload.attachment_ids,
             user_id=payload.user_id,
             note_date=payload.note_date,
+            occurred_start=payload.occurred_start,
+            occurred_end=payload.occurred_end,
             voice_entity_id=payload.voice_entity_id,
             context_entity_id=payload.context_entity_id,
             voice_entity_in_payload="voice_entity_id" in payload.model_fields_set,
@@ -3012,3 +3037,25 @@ async def op_namespace_integrations_custom_fields_sync(
     except ValueError as exc:
         raise_invalid(exc)
     return IntegrationSyncStats(items=stats)
+
+
+async def op_memory_retain(
+    payload: MemoryRetainRequest,
+    *,
+    user: User,
+    di: Di,
+) -> MemoryRetainResponse:
+    """Retain в пространство памяти: заметка + очередь разбора. Один путь для REST, tool и capability."""
+    _ = user
+    return await di.task_service.retain_memory(payload)
+
+
+async def op_memory_recall(
+    payload: MemoryRecallRequest,
+    *,
+    user: User,
+    di: Di,
+) -> MemoryRecallResponse:
+    """Recall четырёх рук по названному и читаемым пространствам компании."""
+    _ = user
+    return await di.entity_service.recall_memory(payload)

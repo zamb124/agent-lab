@@ -1,0 +1,394 @@
+/**
+ * Страница детали memory-сущности — полный экран наблюдения в банке памяти.
+ *
+ * Глазами обычного пользователя: из ленты или графа памяти пользователь
+ * открывает наблюдение — и видит полную страницу, как у любой рабочей
+ * сущности компании: человеческое имя, тип, описание, атрибуты и цепочку
+ * доказательств — какие факты подтверждают наблюдение и какое старое
+ * наблюдение оно заменило. Никакого отдельного «экрана памяти» нет —
+ * та же страница детали NetWorkle, что у клиента или сделки.
+ */
+
+import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
+import {
+    entitiesResource,
+    entityCardOp,
+    entityUpdateOp,
+    entityCreateForm,
+    entityEditForm,
+    entitySearchOp,
+} from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
+import { relationshipsResource } from '../../../../apps/crm/ui/events/resources/relationships.resource.js';
+import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
+import {
+    attachmentsListOp,
+    attachmentUploadOp,
+    attachmentDeleteOp,
+} from '../../../../apps/crm/ui/events/resources/attachments.resource.js';
+import { grantsListOp } from '../../../../apps/crm/ui/events/resources/grants.resource.js';
+import { relatedEntitiesOp, influenceGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
+import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
+import '../../../../apps/crm/ui/pages/entity-detail-page.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+
+const SHOT = '/tmp/crm-entity-detail-agent-memory.png';
+const realRequest = platformWs.request;
+
+const FACTORIES = [
+    entitiesResource,
+    entityCardOp,
+    entityUpdateOp,
+    entityCreateForm,
+    entityEditForm,
+    entitySearchOp,
+    entityTypesResource,
+    relationshipsResource,
+    relationshipTypesResource,
+    attachmentsListOp,
+    attachmentUploadOp,
+    attachmentDeleteOp,
+    grantsListOp,
+    relatedEntitiesOp,
+    influenceGraphOp,
+    graphViewSlice,
+];
+
+const ENTITY = {
+    entity_id: 'obs-new-1',
+    name: 'Quarterly target moved to 420 units',
+    description: 'Confirmed in two consecutive ops syncs: client expanded the quarterly commitment from 380 to 420 units.',
+    status: 'active',
+    namespace: 'agent-brain',
+    entity_type: 'observation',
+    entity_subtype: '',
+    attributes: {
+        confidence_note: 'Supported by the signed expansion letter of intent.',
+    },
+    tags: ['q4-plan'],
+};
+
+const CARD_BUNDLE = {
+    entity: ENTITY,
+    relationships: [
+        {
+            relationship_id: 'r-sup',
+            source_entity_id: 'obs-new-1',
+            target_entity_id: 'obs-old-1',
+            relationship_type: 'supersedes',
+            confidence: 0.95,
+        },
+        {
+            relationship_id: 'r-sup-fact',
+            source_entity_id: 'obs-new-1',
+            target_entity_id: 'fact-1',
+            relationship_type: 'supports',
+            confidence: 0.92,
+        },
+    ],
+    related_entities: [
+        {
+            entity_id: 'obs-old-1',
+            name: 'Quarterly target was 380 units',
+            entity_type: 'observation',
+            namespace: 'agent-brain',
+        },
+        {
+            entity_id: 'fact-1',
+            name: 'Client signed the expansion letter of intent',
+            entity_type: 'fact',
+            namespace: 'agent-brain',
+        },
+    ],
+    attachments: [],
+};
+
+const ENTITY_TYPES = [
+    {
+        type_id: 'observation',
+        list_entity_type: 'observation',
+        name: 'Observation',
+        icon: 'sparkle',
+        color: '#7c3aed',
+        namespace: 'agent-brain',
+        required_fields: {},
+        optional_fields: {
+            confidence_note: { type: 'text', label: 'Confidence rationale' },
+        },
+    },
+    {
+        type_id: 'fact',
+        list_entity_type: 'fact',
+        name: 'Fact',
+        icon: 'pin',
+        color: '#0f766e',
+        namespace: 'agent-brain',
+        required_fields: {},
+        optional_fields: {},
+    },
+];
+
+
+const INFLUENCE_GRAPH = {
+    root_entity_id: 'obs-new-1',
+    nodes: [
+        { entity_id: 'obs-new-1', name: 'Quarterly target moved to 420 units', entity_type: 'observation', level: 0 },
+        { entity_id: 'obs-old-1', name: 'Quarterly target was 380 units', entity_type: 'observation', level: 1 },
+        { entity_id: 'fact-1', name: 'Client signed the expansion letter of intent', entity_type: 'fact', level: 1 },
+        { entity_id: 'mm-1', name: 'How Ivan verifies numbers', entity_type: 'mental_model', level: 1 },
+    ],
+    edges: [
+        { source_entity_id: 'obs-new-1', target_entity_id: 'obs-old-1', relationship_type: 'supersedes', weight: 1 },
+        { source_entity_id: 'obs-new-1', target_entity_id: 'fact-1', relationship_type: 'supports', weight: 1 },
+        { source_entity_id: 'mm-1', target_entity_id: 'obs-new-1', relationship_type: 'supports', weight: 1 },
+    ],
+};
+
+const REL_TYPES = [
+    { namespace: 'agent-brain', type_id: 'supports', name: 'Supports' },
+    { namespace: 'agent-brain', type_id: 'supersedes', name: 'Supersedes' },
+    { namespace: 'agent-brain', type_id: 'derived_from', name: 'Derived from' },
+];
+
+function seedCrm(): void {
+    const bus = getPlatformBus();
+    const prevEn = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...prevEn, crm: crmEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'en', default_namespace: 'crm' },
+        { source: 'system' },
+    );
+}
+
+describe('crm entity detail — memory observation page', function () {
+    this.timeout(20_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        setDefaultI18nNamespace('crm');
+        platformWs.request = (opts) => {
+            if (opts.type === 'crm/entities/item_requested') {
+                return Promise.resolve(ENTITY);
+            }
+            if (opts.type === 'crm/entities/card_requested') {
+                return Promise.resolve(CARD_BUNDLE);
+            }
+            if (opts.type === 'crm/entity_types/list_requested') {
+                return Promise.resolve({ items: ENTITY_TYPES, total: ENTITY_TYPES.length, limit: 200, offset: 0 });
+            }
+            if (opts.type === 'crm/entities/influence_graph_requested') {
+                return Promise.resolve(INFLUENCE_GRAPH);
+            }
+            if (opts.type === 'crm/relationship_types/list_requested') {
+                return Promise.resolve({ items: REL_TYPES, total: REL_TYPES.length, limit: 200, offset: 0 });
+            }
+            if (opts.type.endsWith('/list_requested')) {
+                return Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 });
+            }
+            return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
+        };
+        bootstrapTestBus({ factories: FACTORIES });
+        seedCrm();
+        await ensureTokensLoaded();
+        await setViewport({ width: 1280, height: 1100 });
+        document.body.style.margin = '0';
+        document.body.style.color = 'var(--text-primary)';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        platformWs.request = realRequest;
+        fixtureCleanup();
+    });
+
+    it('страница наблюдения показывает убеждение, тип и цепочку доказательств человеческими именами', async () => {
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:var(--space-4);">
+                <crm-entity-detail-page itemId="obs-new-1" style="display:block;"></crm-entity-detail-page>
+            </div>
+        `);
+        void stage;
+        seedCrm();
+
+        const headerTitle = () => {
+            const page = document.querySelector('crm-entity-detail-page');
+            if (!(page instanceof HTMLElement) || !page.shadowRoot) return '';
+            const header = page.shadowRoot.querySelector('page-header');
+            return header instanceof HTMLElement ? (header as unknown as { title: string }).title ?? '' : '';
+        };
+
+        await waitUntil(() => {
+            return headerTitle().includes('Quarterly target moved to 420 units');
+        }, 'memory observation detail rendered', { timeout: 8000 });
+        seedCrm();
+
+        const page = document.querySelector('crm-entity-detail-page');
+        if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('detail page required');
+
+        // Убеждение — заголовком страницы человеческим именем
+        expect(headerTitle()).to.include('Quarterly target moved to 420 units');
+
+        // Доказательства цепочки рендерит встроенная crm-entity-card — имена
+        // строк связей проверяем по innerHTML карточки: часть контента живёт
+        // во вложенных shadow-компонентах строк, невидимых для textContent
+        // Строки связей — отдельные компоненты crm-related-entity-cards со своими
+        // shadow root: ни textContent, ни innerHTML карточки их не видят.
+        // Рекурсивный deep-text проходит все вложенные shadow — канонический
+        // приём harness для составных компонентов платформы.
+        const deepText = (root: ParentNode): string => {
+            let text = root.textContent ?? '';
+            for (const el of root.querySelectorAll('*')) {
+                if (el instanceof HTMLElement && el.shadowRoot) text += ' ' + deepText(el.shadowRoot);
+            }
+            return text;
+        };
+        const cardDeepText = () => {
+            const cards = [...(page.shadowRoot?.querySelectorAll('crm-entity-card') ?? [])];
+            return cards
+                .map((card) => (card instanceof HTMLElement && card.shadowRoot ? deepText(card.shadowRoot) : ''))
+                .join('\n');
+        };
+        await waitUntil(() => {
+            return cardDeepText().includes('Quarterly target was 380 units');
+        }, 'superseded evidence rendered', { timeout: 6000 });
+        expect(cardDeepText()).to.include('Quarterly target was 380 units');
+        expect(cardDeepText()).to.include('Client signed the expansion letter of intent');
+        const box = page.getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: SHOT,
+            x: Math.max(0, box.x),
+            y: Math.max(0, box.y),
+            width: Math.min(box.width, 1200),
+            height: Math.min(box.height, 1050),
+        });
+    });
+
+    it('таб Graph показывает окрестность памяти графом с типовыми цветами', async function () {
+        this.timeout(15_000);
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:var(--space-4);height:1000px;display:flex;flex-direction:column;">
+                <crm-entity-detail-page itemId="obs-new-1" style="display:block;flex:1;min-height:0;"></crm-entity-detail-page>
+            </div>
+        `);
+        void stage;
+        seedCrm();
+
+        await waitUntil(() => {
+            const page = document.querySelector('crm-entity-detail-page');
+            if (!(page instanceof HTMLElement) || !page.shadowRoot) return false;
+            const header = page.shadowRoot.querySelector('page-header');
+            const title = header instanceof HTMLElement ? (header as unknown as { title: string }).title ?? '' : '';
+            return title.includes('Quarterly target moved to 420 units');
+        }, 'detail rendered before graph tab', { timeout: 8000 });
+
+        const page = document.querySelector('crm-entity-detail-page');
+        if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('detail page required');
+
+        // Клик по табу Graph — как обычный пользователь
+        const graphTab = [...page.shadowRoot.querySelectorAll('button, [role="tab"]')]
+            .find((el) => el.textContent?.trim() === 'Graph');
+        if (!(graphTab instanceof HTMLElement)) throw new Error('Graph tab required');
+        graphTab.click();
+
+        // Мини-граф загружает окрестность и рисует узлы памяти
+        await waitUntil(() => {
+            const mini = page.shadowRoot?.querySelector('crm-mini-graph');
+            if (!(mini instanceof HTMLElement) || !mini.shadowRoot) return false;
+            const canvas = mini.shadowRoot.querySelector('crm-mindmap-canvas');
+            return canvas instanceof HTMLElement;
+        }, 'mini graph mounted with mindmap', { timeout: 8000 });
+        seedCrm();
+
+        const host = page.shadowRoot.querySelector('.entity-graph-preview-host');
+        if (!(host instanceof HTMLElement)) throw new Error('graph host required');
+        const box = host.getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/crm-entity-detail-memory-graph-tab.png',
+            x: Math.max(0, box.x),
+            y: Math.max(0, box.y),
+            width: box.width,
+            height: box.height,
+        });
+    });
+
+    it('таб Relations показывает цепочку доказательств памяти строками с человеческими типами и confidence', async function () {
+        this.timeout(15_000);
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:var(--space-4);">
+                <crm-entity-detail-page itemId="obs-new-1" style="display:block;"></crm-entity-detail-page>
+            </div>
+        `);
+        void stage;
+        seedCrm();
+
+        await waitUntil(() => {
+            const page = document.querySelector('crm-entity-detail-page');
+            if (!(page instanceof HTMLElement) || !page.shadowRoot) return false;
+            const header = page.shadowRoot.querySelector('page-header');
+            const title = header instanceof HTMLElement ? (header as unknown as { title: string }).title ?? '' : '';
+            return title.includes('Quarterly target moved to 420 units');
+        }, 'detail rendered before relations tab', { timeout: 8000 });
+        seedCrm();
+
+        const page = document.querySelector('crm-entity-detail-page');
+        if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('detail page required');
+
+        // Клик по табу Relations — как обычный пользователь
+        const relationsTab = [...page.shadowRoot.querySelectorAll('button, [role="tab"]')]
+            .find((el) => el.textContent?.trim() === 'Relations');
+        if (!(relationsTab instanceof HTMLElement)) throw new Error('Relations tab required');
+        relationsTab.click();
+
+        const deepText = (root: ParentNode): string => {
+            let text = root.textContent ?? '';
+            for (const el of root.querySelectorAll('*')) {
+                if (el instanceof HTMLElement && el.shadowRoot) text += ' ' + deepText(el.shadowRoot);
+            }
+            return text;
+        };
+        const rowsText = () => {
+            const rows = page.shadowRoot?.querySelector('crm-related-neighbor-rows');
+            return rows instanceof HTMLElement && rows.shadowRoot ? deepText(rows.shadowRoot) : '';
+        };
+
+        // Обе строки цепочки доказательств — человеческими именами
+        // Гонка async bootstrap i18n: поздний ответ эффекта перезаписывает бандл
+        // и строки связей показывают сырые ключи neighbor_row.* — пересеиваем на каждом полле
+        await waitUntil(() => {
+            seedCrm();
+            return rowsText().includes('Quarterly target was 380 units');
+        }, 'superseded neighbor row rendered', { timeout: 8000 });
+        expect(rowsText()).to.include('Quarterly target was 380 units');
+        expect(rowsText()).to.include('Client signed the expansion letter of intent');
+        // Типы связей человеческими словами — не машинными supports/supersedes
+        expect(rowsText()).to.include('Supersedes');
+        expect(rowsText()).to.include('Supports');
+        // Типы сущностей человеческими именами каталога — не машинными type_id
+        expect(rowsText()).to.include('Observation');
+        expect(rowsText()).to.include('Fact');
+        // Confidence процентами — пользователь видит силу убеждения
+        expect(rowsText()).to.match(/9[0-9]\s*%/);
+
+        const section = page.shadowRoot.querySelector('.card-section');
+        if (!(section instanceof HTMLElement)) throw new Error('relations section required');
+        const box = section.getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/crm-entity-detail-memory-relations-tab.png',
+            x: Math.max(0, box.x),
+            y: Math.max(0, box.y),
+            width: Math.min(box.width, 1200),
+            height: Math.min(box.height + 80, 700),
+        });
+    });
+});

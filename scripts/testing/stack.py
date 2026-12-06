@@ -105,11 +105,7 @@ COMMON_TEST_ENV: dict[str, str] = {
     "SERVER__SEARCH_SERVICE_URL": "http://localhost:9010",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
     "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
-    "SERVER__CAPABILITY_GATEWAY_SERVICE_URL": "http://127.0.0.1:9016",
-    "SERVER__CODE_RUNNER_PYTHON_SERVICE_URL": "http://localhost:9017",
-    "SERVER__CODE_RUNNER_NODE_SERVICE_URL": "http://localhost:9018",
-    "SERVER__CODE_RUNNER_GO_SERVICE_URL": "http://localhost:9019",
-    "SERVER__CODE_RUNNER_CSHARP_SERVICE_URL": "http://localhost:9020",
+    "SERVER__SANDBOX_SERVICE_URL": "http://127.0.0.1:9029",
     "SERVER__WORKTRACKER_SERVICE_URL": "http://localhost:9021",
     "SERVER__SECRETS_SERVICE_URL": "http://localhost:9022",
     "SERVER__SHOP_SERVICE_URL": "http://localhost:9027",
@@ -306,12 +302,12 @@ def service_worker_count(
     )
 
 
-def _scaled_code_runner_python_workers(pytest_workers: int | None = None) -> int:
+def _scaled_sandbox_python_workers(pytest_workers: int | None = None) -> int:
     # Каждый granian worker — отдельный процесс со своими пулами и event loop.
     # Параллельных code-exec вызовов не больше pytest-воркеров; baseline 12×4=48
     # процессов на 14 ядрах — чистая перепровизия: CPU starvation и swap.
     return service_worker_count(
-        "code_runner_python", 6, pytest_workers, stress_default=4
+        "sandbox_python", 6, pytest_workers, stress_default=4
     )
 
 
@@ -330,7 +326,44 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
 
 
 def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianService, ...]:
-    code_runner_workers = _scaled_code_runner_python_workers(pytest_workers)
+    sandbox_python_workers = _scaled_sandbox_python_workers(pytest_workers)
+    gateway_workers = service_worker_count(
+        "sandbox_capability", 4, pytest_workers, stress_default=8
+    )
+    sandbox_env: dict[str, str] = {
+        "SANDBOX__CAPABILITY_PORT": "9016",
+        "SANDBOX__PYTHON_PORT": "9017",
+        "SANDBOX__NODE_PORT": "9018",
+        "SANDBOX__GO_PORT": "9019",
+        "SANDBOX__CSHARP_PORT": "9020",
+        "SANDBOX__GUEST_PORT": "9024",
+        "SANDBOX__CAPABILITY_WORKERS": str(gateway_workers),
+        "SANDBOX__PYTHON_WORKERS": str(sandbox_python_workers),
+        "SANDBOX__NODE_WORKERS": str(sandbox_python_workers),
+        "SANDBOX__GO_WORKERS": str(sandbox_python_workers),
+        "SANDBOX__CSHARP_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__PYTHON_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__NODE_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__GO_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__CSHARP_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
+        "SANDBOX_GUEST__EXECUTOR": "inprocess",
+        "SANDBOX_GUEST__MAX_LEASES_PER_COMPANY": "32",
+        "SANDBOX_GUEST__MAX_LEASES_CLUSTER": "128",
+    }
+    if stress_profile_enabled():
+        sandbox_env["SANDBOX_EXEC__PYTHON_MAX_CONCURRENT"] = os.environ.get(
+            "STRESS_CODE_RUNNER_PYTHON_MAX_CONCURRENT", "16"
+        )
+        sandbox_env["SANDBOX_EXEC__NODE_MAX_CONCURRENT"] = os.environ.get(
+            "STRESS_CODE_RUNNER_NODE_MAX_CONCURRENT", "16"
+        )
+        sandbox_env["SANDBOX_EXEC__GO_MAX_CONCURRENT"] = os.environ.get(
+            "STRESS_CODE_RUNNER_GO_MAX_CONCURRENT", "8"
+        )
+        sandbox_env["SANDBOX_EXEC__CSHARP_MAX_CONCURRENT"] = os.environ.get(
+            "STRESS_CODE_RUNNER_CSHARP_MAX_CONCURRENT", "8"
+        )
     return (
     GranianService(
         name="secrets",
@@ -399,87 +432,11 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     ),
     GranianService(name="voice", app_path="apps.voice.main:app", port=9015, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(
-        name="capability_gateway",
-        app_path="apps.capability_gateway.main:app",
-        port=9016,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=service_worker_count("capability_gateway", 4, pytest_workers, stress_default=8),
-    ),
-    GranianService(
-        name="code_runner_python",
-        app_path="apps.code_runner_python.main:app",
-        port=9017,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=code_runner_workers,
-        env={
-            "CODE_RUNNER__PYTHON_WORKERS": str(code_runner_workers),
-            **(
-                {
-                    "CODE_RUNNER__PYTHON_MAX_CONCURRENT": os.environ.get(
-                        "STRESS_CODE_RUNNER_PYTHON_MAX_CONCURRENT", "16"
-                    )
-                }
-                if stress_profile_enabled()
-                else {}
-            ),
-        },
-    ),
-    GranianService(
-        name="code_runner_node",
-        app_path="apps.code_runner_node.main:app",
-        port=9018,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=code_runner_workers,
-        env={
-            "CODE_RUNNER__NODE_WORKERS": str(code_runner_workers),
-            **(
-                {
-                    "CODE_RUNNER__NODE_MAX_CONCURRENT": os.environ.get(
-                        "STRESS_CODE_RUNNER_NODE_MAX_CONCURRENT", "16"
-                    )
-                }
-                if stress_profile_enabled()
-                else {}
-            ),
-        },
-    ),
-    GranianService(
-        name="code_runner_go",
-        app_path="apps.code_runner_go.main:app",
-        port=9019,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=code_runner_workers,
-        env={
-            "CODE_RUNNER__GO_WORKERS": str(code_runner_workers),
-            **(
-                {
-                    "CODE_RUNNER__GO_MAX_CONCURRENT": os.environ.get(
-                        "STRESS_CODE_RUNNER_GO_MAX_CONCURRENT", "8"
-                    )
-                }
-                if stress_profile_enabled()
-                else {}
-            ),
-        },
-    ),
-    GranianService(
-        name="code_runner_csharp",
-        app_path="apps.code_runner_csharp.main:app",
-        port=9020,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=code_runner_workers,
-        env={
-            "CODE_RUNNER__CSHARP_WORKERS": str(code_runner_workers),
-            **(
-                {
-                    "CODE_RUNNER__CSHARP_MAX_CONCURRENT": os.environ.get(
-                        "STRESS_CODE_RUNNER_CSHARP_MAX_CONCURRENT", "8"
-                    )
-                }
-                if stress_profile_enabled()
-                else {}
-            ),
-        },
+        name="sandbox",
+        app_path="apps.sandbox.main:app",
+        port=9029,
+        readiness_timeout=max(STACK_READINESS_TIMEOUT_SEC, 300.0),
+        env=sandbox_env,
     ),
     GranianService(
         name="worktracker",
@@ -498,17 +455,6 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         app_path="apps.wiki.main:app",
         port=9023,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    GranianService(
-        name="guest_runtime",
-        app_path="apps.guest_runtime.main:app",
-        port=9024,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        env={
-            "GUEST_RUNTIME__EXECUTOR": "inprocess",
-            "GUEST_RUNTIME__MAX_LEASES_PER_COMPANY": "32",
-            "GUEST_RUNTIME__MAX_LEASES_CLUSTER": "128",
-        },
     ),
     GranianService(
         name="realtime",
@@ -710,34 +656,6 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 
 
 def _build_process_env(service_env: dict[str, str], *, service_name: str = "") -> dict[str, str]:
-    if service_name.startswith("code_runner_"):
-        runner_env: dict[str, str] = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": os.environ.get("HOME", "/tmp"),
-            "LANG": os.environ.get("LANG", "C.UTF-8"),
-            **(
-                {"PYTHON_GIL": os.environ["PYTHON_GIL"]}
-                if "PYTHON_GIL" in os.environ
-                else {}
-            ),
-            "PYTHONUNBUFFERED": "1",
-            "TESTING": "true",
-            "SERVER__ENV": "test",
-            "SERVER__CAPABILITY_GATEWAY_SERVICE_URL": COMMON_TEST_ENV[
-                "SERVER__CAPABILITY_GATEWAY_SERVICE_URL"
-            ],
-            "TRACING__POSTGRES_ENABLED": "false",
-            "TRACING__TEMPO_ENABLED": "false",
-            "CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
-            "NO_PROXY": TEST_DATABASE_ENV["NO_PROXY"],
-            "no_proxy": TEST_DATABASE_ENV["no_proxy"],
-            **service_env,
-        }
-        for passthrough_key in ("DOTNET_ROOT", "GOROOT", "GOPATH", "UV_PYTHON_INSTALL_DIR"):
-            val = os.environ.get(passthrough_key)
-            if val:
-                runner_env[passthrough_key] = val
-        return runner_env
     process_env: dict[str, str] = {
         **os.environ,
         **COMMON_TEST_ENV,
@@ -832,21 +750,21 @@ def _http_post_json(url: str, payload: JsonObject, *, timeout_seconds: float) ->
         return require_json_value(json.loads(response.read().decode("utf-8")), field_name="response")
 
 
-def _probe_capability_gateway_manifest() -> str | None:
-    url = "http://127.0.0.1:9016/capability-gateway/api/v1/capabilities/manifest"
+def _probe_sandbox_capabilities_manifest() -> str | None:
+    url = "http://127.0.0.1:9029/sandbox/api/v1/capabilities/manifest"
     try:
         payload = require_json_object(
             _http_get_json(url, timeout_seconds=10.0),
-            field_name="capability_gateway_manifest",
+            field_name="sandbox_capabilities_manifest",
         )
         if "version" not in payload:
-            return f"capability_gateway manifest probe: unexpected payload {payload!r}"
+            return f"sandbox capabilities manifest probe: unexpected payload {payload!r}"
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return f"capability_gateway manifest probe failed: {exc}"
+        return f"sandbox capabilities manifest probe failed: {exc}"
     return None
 
 
-def _probe_code_runner_python_execute() -> str | None:
+def _probe_sandbox_python_execute() -> str | None:
     claims = CapabilityExecutionTokenClaims(
         company_id="system",
         user_id="test_stack_probe_user",
@@ -856,7 +774,7 @@ def _probe_code_runner_python_execute() -> str | None:
         task_id="test_stack_probe_task",
         context_id="test_stack_probe_context",
         channel="a2a",
-        request_id="test-stack-code-runner-probe",
+        request_id="test-stack-sandbox-probe",
         exp=execution_token_exp(300),
     )
     wall_time_limit_seconds = 30
@@ -886,29 +804,29 @@ def _probe_code_runner_python_execute() -> str | None:
             context_id=claims.context_id,
             channel=claims.channel,
             request_id=claims.request_id,
-            trace_id="test-stack-code-runner-probe-trace",
+            trace_id="test-stack-sandbox-probe-trace",
         ),
         capability_manifest=CapabilityManifest(version="test-stack-probe", capabilities=[]),
     )
-    url = "http://127.0.0.1:9017/code-runner-python/api/v1/execute"
+    url = "http://127.0.0.1:9029/sandbox/api/v1/exec"
     try:
         payload = require_json_object(
             _http_post_json(url, request.model_dump(mode="json"), timeout_seconds=30.0),
-            field_name="code_runner_execute_response",
+            field_name="sandbox_execute_response",
         )
         if payload.get("status") != "completed":
-            return f"code_runner_python execute probe failed: {payload!r}"
+            return f"sandbox python execute probe failed: {payload!r}"
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return f"code_runner_python execute probe failed: {exc}"
+        return f"sandbox python execute probe failed: {exc}"
     return None
 
 
 def _warm_sandbox_caches() -> list[str]:
-    """Прогрев sandbox-кэшей code-runner'ов до pytest: npm/pip install под flock
+    """Прогрев sandbox-кэшей до pytest: npm/pip install под flock
     здесь идёт один раз серийно — в параллельных тестах только fast-path,
     иначе первый попавшийся тест держит лок минуты, а остальные висят в setup."""
-    from apps.code_runner_node.services.executor import ensure_node_sandbox_modules
-    from apps.code_runner_python.services.executor import ensure_python_sandbox_site
+    from apps.sandbox.node.services.executor import ensure_node_sandbox_modules
+    from apps.sandbox.python.services.executor import ensure_python_sandbox_site
 
     errors: list[str] = []
     for name, ensure in (
@@ -931,7 +849,7 @@ def _run_sandbox_execute_probes() -> list[str]:
         if attempt > 0:
             time.sleep(delay)
         errors = []
-        for probe in (_probe_capability_gateway_manifest, _probe_code_runner_python_execute):
+        for probe in (_probe_sandbox_capabilities_manifest, _probe_sandbox_python_execute):
             failure = probe()
             if failure is not None:
                 errors.append(failure)

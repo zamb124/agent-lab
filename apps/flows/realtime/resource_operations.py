@@ -78,6 +78,7 @@ async def op_flows_resources_create(
     existing = await ResourceDefinition.get(ResourceDefinition.resource_row_id_for_active_company(payload.resource_id))
     if existing is not None:
         raise_conflict(ValueError(f"Resource '{payload.resource_id}' already exists"))
+    await di.agent_memory_provisioner.ensure_resource_definition(payload)
     _ = await ResourceDefinition.set(payload)
     logger.info("flows.resource.created", resource_id=payload.resource_id)
     return payload
@@ -123,6 +124,7 @@ async def op_flows_resources_update(
         _ = updated_resource.get_typed_config()
     except ValueError as exc:
         raise_invalid(exc)
+    await di.agent_memory_provisioner.ensure_resource_definition(updated_resource)
     _ = await ResourceDefinition.set(updated_resource)
     logger.info("flows.resource.updated", resource_id=payload.resource_id)
     return updated_resource

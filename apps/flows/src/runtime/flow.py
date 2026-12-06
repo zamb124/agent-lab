@@ -1288,7 +1288,7 @@ class Flow:
             language=language,
             entrypoint=entrypoint,
             state=state,
-            code_runners=self.execution.code_runners,
+            sandbox_runners=self.execution.sandbox_runners,
         )
 
     async def _durable_edge_activity_id(

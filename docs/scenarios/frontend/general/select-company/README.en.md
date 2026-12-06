@@ -12,10 +12,22 @@ Each card is a company you belong to. The active one is highlighted: its data is
 
 ![Open the company picker](select-company--01-select-company-cards.png)
 
-## Step 2. Click a card or create a company
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](select-company--02-starting-screen.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](select-company--03-main-controls.png)
+
+## Step 4. Click a card or create a company
 
 **Result demonstration.** The active company is marked with a colored border — clicking another card switches the console to it. «Create company» registers a new organisation: for a separate business or a client.
 
 **Summary.** Switching takes a second; switch back the same way — via this page or the user menu.
 
-![Click a card or create a company](select-company--02-select-company-active.png)
+![Click a card or create a company](select-company--04-select-company-active.png)

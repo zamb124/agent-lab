@@ -12,7 +12,7 @@
         "apps/*/ui/**/*.ts",
         "tests/frontend_core/**/*.ts",
         "tests/ui/**/*.ts",
-        "apps/guest_runtime/examples/**/*.ts",
+        "apps/sandbox/guest/examples/**/*.ts",
         "scripts/stress/**/*.ts",
         "docs/**/*.ts",
         "scripts/build/**/*.ts",

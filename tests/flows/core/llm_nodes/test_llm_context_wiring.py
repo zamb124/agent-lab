@@ -47,7 +47,7 @@ async def _persist_state(app: FastAPI, state) -> FlowsDi:
     [
         ({"profile": "off"}, False),
         ({"profile": "compact"}, False),
-        ({"profile": "standard"}, True),
+        ({"profile": "standard"}, False),
         ({"mode": "smart", "retrieval": {"mode": "off", "rerank": False}}, False),
     ],
 )
@@ -57,7 +57,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
     llm_context: dict[str, object],
     expect_registry: bool,
 ) -> None:
-    """Registry (memory/RAG sources) создаётся только при mode!=off и retrieval!=off."""
+    """Без ресурсов agent_memory/rag источников нет ни при одном профиле."""
     flow_id = f"ctx_registry_{unique_id}"
     node_config = NodeConfig(
         node_id=f"node_{unique_id}",
@@ -84,7 +84,8 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         execution=execution_context_for(di.node_constructor.workflow_runtime),
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+        crm_client=di.node_constructor.crm_client,
+        rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
@@ -102,6 +103,61 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         assert runner.llm_context_source_registry.has_sources is True
     else:
         assert runner.llm_context_source_registry is None
+
+
+@pytest.mark.asyncio
+async def test_llm_node_memory_source_follows_agent_memory_resource(
+    app: FastAPI,
+    unique_id: str,
+) -> None:
+    """Memory source есть только когда у ноды склеенный agent_memory ресурс с именем пространства."""
+    flow_id = f"ctx_memory_src_{unique_id}"
+    node_config = NodeConfig(
+        node_id=f"node_{unique_id}",
+        node_type=NodeType.LLM_NODE,
+        name="Memory source",
+        description="",
+        prompt="Hi",
+        tools=[],
+        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
+        llm_context=LLMContextPatch.model_validate(
+            {"profile": "standard", "retrieval": {"mode": "off", "rerank": False}}
+        ),
+        resources={
+            "mem": {"resource_type": "agent_memory", "config": {"namespace": f"mem-test-{unique_id}"}}
+        },
+    )
+    state = make_skill_state(flow_id=flow_id, unique_id=unique_id)
+    di = await _persist_state(app, state)
+    await ensure_workflow_started(
+        di=di,
+        state=state,
+        flow_id=flow_id,
+        branch_id=state.branch_id,
+    )
+    node = LlmNode(
+        node_id=node_config.node_id,
+        config=cast(JsonObject, node_config.model_dump(mode="json")),
+        node_config=node_config,
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        redis_client=di.node_constructor.redis_client,
+        flow_factory=di.flow_factory,
+        crm_client=di.node_constructor.crm_client,
+        rag_client=di.node_constructor.rag_client,
+        namespace_service=di.node_constructor.namespace_service,
+        authz_service=di.node_constructor.authz_service,
+        tool_registry=di.tool_registry,
+        workflow_runtime=di.node_constructor.workflow_runtime,
+        text_transform_service=di.node_constructor.text_transform_service,
+        emitter_factory=di.node_constructor.emitter_factory,
+        llm_runtime=di.node_constructor.llm_runtime,
+        llm_models_service=di.node_constructor.llm_models_service,
+        image_gen=get_settings().image_gen,
+    )
+    runner = await node.get_runner(state)
+    assert runner.llm_context_source_registry is not None
+    assert runner.llm_context_source_registry.has_sources is True
+    assert runner.memory_namespace == f"mem-test-{unique_id}"
 
 
 @pytest.mark.asyncio
@@ -145,7 +201,8 @@ async def test_llm_node_applies_company_llm_context_patch(
             execution=execution_context_for(di.node_constructor.workflow_runtime),
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            llm_context_memory_store=di.node_constructor.llm_context_memory_store,
+            crm_client=di.node_constructor.crm_client,
+            rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
@@ -160,6 +217,6 @@ async def test_llm_node_applies_company_llm_context_patch(
         assert runner.llm_context_policy is not None
         assert runner.llm_context_policy.mode == "smart"
         assert runner.llm_context_policy.retrieval.mode == "hybrid"
-        assert runner.llm_context_source_registry is not None
+        assert runner.llm_context_source_registry is None
     finally:
         clear_context()

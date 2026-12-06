@@ -146,8 +146,8 @@ async def test_starter_executes_end_to_end(
     template = await _fetch_starter_template(flows_client_http, auth_headers_system, language)
     manifest_raw = await fetch_manifest(sandbox_services)
     manifest = CapabilityManifest.model_validate(manifest_raw)
-    gateway = sandbox_services["capability_gateway"]
-    manifest_url = f"{gateway}/capability-gateway/api/v1/capabilities/manifest"
+    gateway = sandbox_services["sandbox"]
+    manifest_url = f"{gateway}/sandbox/api/v1/capabilities/manifest"
     request = CodeExecutionRequest(
         kind="node",
         language=language,

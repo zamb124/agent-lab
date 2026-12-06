@@ -423,15 +423,6 @@ from core.datasources.models import (
     DatasourceSchemaArgs,
     DatasourceSqlCallArgs,
 )
-from core.guest_runtime.models import (
-    CodeAgentCopyTreeRequest,
-    CodeAgentDeletePayload,
-    CodeAgentImportArchiveRequest,
-    CodeAgentImportGitRequest,
-    CodeAgentLogsPayload,
-    CodeAgentNodeRefPayload,
-    CodeAgentRebuildRequest,
-)
 from core.integrations.operations import (
     INTEGRATIONS_CREDENTIALS_LIST_OPERATION,
     INTEGRATIONS_CREDENTIALS_REMOVE_OPERATION,
@@ -446,6 +437,15 @@ from core.models.flow_ui_share import (
     FlowUIShareListPayload,
 )
 from core.models.voice_providers_catalog import VoiceProvidersCatalogPayload
+from core.sandbox.guest.models import (
+    CodeAgentCopyTreeRequest,
+    CodeAgentDeletePayload,
+    CodeAgentImportArchiveRequest,
+    CodeAgentImportGitRequest,
+    CodeAgentLogsPayload,
+    CodeAgentNodeRefPayload,
+    CodeAgentRebuildRequest,
+)
 from core.voice.operations import op_voice_providers_catalog
 from core.websocket import EmptyPayload
 from core.websocket.operation import Operation, RegisteredOperation

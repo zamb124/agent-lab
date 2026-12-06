@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Airgap-перенос релизного образа на master-ноду, минуя троттлинг ghcr→нода.
+# Airgap-перенос релизного образа на master-ноду, минуя троттлинг registry→нода.
 #
-# Замерено на проде (2026-11-29): нода качает слои с ghcr.io со скоростью ~500KB/s
+# Замерено на проде (2026-11-29): нода может качать большие слои из registry слишком медленно
 # (слой 3.8GB — 2+ часа, деплои падают по timeout), при этом runner GitHub качает
 # тот же образ на гигабите за минуты, а inbound-канал ноды шейпится per-connection:
 # одиночный поток проседает до ~58KB/s, агрегат параллельных потоков масштабируется
@@ -18,7 +18,7 @@
 #   ноды после любого успешного импорта. Хит требует и config в content-store,
 #   и тег в images — иначе перенос идёт честно заново.
 #
-# Запуск: AIRGAP_EXPORTER=docker|skopeo SERVER_SSH_KEY=... bash deploy/scripts/airgap-image.sh ghcr.io/zamb124/agent-lab:<tag>
+# Запуск: AIRGAP_EXPORTER=docker|skopeo SERVER_SSH_KEY=... bash deploy/scripts/airgap-image.sh linnex.cr.cloud.ru/agent-lab:<tag>
 # docker — pull и save через демон (GitHub Actions). skopeo — docker-archive без демона (облако GitVerse).
 # Идемпотентен: повторный прогон для уже импортированного содержимого — no-op,
 # helm rollout стартует сразу (prepull-pod не ждёт скачивание).
@@ -30,7 +30,7 @@ MASTER_HOST_IP="${MASTER_HOST_IP:-77.91.94.127}"
 SSH_USER="${MASTER_SSH_USER:-root}"
 
 if [ -z "${IMAGE_REF}" ]; then
-  echo "airgap-image: нужен IMAGE_REF (ghcr.io/zamb124/agent-lab:<tag>)" >&2
+  echo "airgap-image: нужен IMAGE_REF (linnex.cr.cloud.ru/agent-lab:<tag>)" >&2
   exit 1
 fi
 if [ -z "${SERVER_SSH_KEY:-}" ]; then
@@ -51,20 +51,17 @@ trap 'rm -rf "${WORK}"' EXIT
 printf '%s\n' "${SERVER_SSH_KEY}" > "${WORK}/ssh_key"
 chmod 600 "${WORK}/ssh_key"
 SSH_OPTS="-i ${WORK}/ssh_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+SSH_OPTS_ARRAY=(-i "${WORK}/ssh_key" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
 
 if [ "${AIRGAP_EXPORTER}" = "docker" ]; then
-  if [ -n "${GHCR_TOKEN:-}" ] && [ -n "${GHCR_USER:-}" ]; then
-    echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+  if [ -n "${CLOUD_RU_KEY_ID:-}" ] && [ -n "${CLOUD_RU_KEY_SECRET:-}" ]; then
+    echo "${CLOUD_RU_KEY_SECRET}" | docker login linnex.cr.cloud.ru -u "${CLOUD_RU_KEY_ID}" --password-stdin >/dev/null
   fi
 else
   command -v skopeo >/dev/null 2>&1 || { echo "airgap-image: нет skopeo в PATH" >&2; exit 1; }
   command -v python3 >/dev/null 2>&1 || { echo "airgap-image: нет python3 в PATH" >&2; exit 1; }
   REGISTRY_HOST="${IMAGE_REF%%/*}"
   case "${REGISTRY_HOST}" in
-    ghcr.io)
-      REGISTRY_USER="${GHCR_USER:-}"
-      REGISTRY_SECRET="${GHCR_TOKEN:-}"
-      ;;
     linnex.cr.cloud.ru)
       REGISTRY_USER="${CLOUD_RU_KEY_ID:-}"
       REGISTRY_SECRET="${CLOUD_RU_KEY_SECRET:-}"
@@ -99,7 +96,7 @@ fi
 PARALLEL_STREAMS=6
 
 node_ssh() {
-  ssh ${SSH_OPTS} "${SSH_USER}@${MASTER_HOST_IP}" "$@"
+  ssh "${SSH_OPTS_ARRAY[@]}" "${SSH_USER}@${MASTER_HOST_IP}" "$@"
 }
 
 skopeo_digests() {
@@ -238,7 +235,7 @@ microk8s ctr images import image.tar.gz
 rm -f chunk_* image.tar.gz assemble.sh
 touch .done
 EOS
-  scp ${SSH_OPTS} -q "${WORK}/assemble.sh" "${SSH_USER}@${MASTER_HOST_IP}:${REMOTE_WORK}/assemble.sh"
+  scp "${SSH_OPTS_ARRAY[@]}" -q "${WORK}/assemble.sh" "${SSH_USER}@${MASTER_HOST_IP}:${REMOTE_WORK}/assemble.sh"
   node_ssh "rm -f '${REMOTE_WORK}/.done' '${REMOTE_WORK}/.failed' '${REMOTE_WORK}/assemble.log'; \
     nohup bash -c 'bash ${REMOTE_WORK}/assemble.sh > ${REMOTE_WORK}/assemble.log 2>&1 || touch ${REMOTE_WORK}/.failed' \
     </dev/null >/dev/null 2>&1 &"

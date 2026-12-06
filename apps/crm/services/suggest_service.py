@@ -4,10 +4,12 @@ from datetime import UTC, date, datetime
 from apps.crm.models.api import EntityMergeRequest, MergeSide
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.entity_type import EntityType
+from apps.crm.models.relationship import Relationship
 from apps.crm.models.suggest import CRMSuggest
 from apps.crm.services.entity_service import EntityService
 from apps.crm.services.note_processing_service import NoteProcessingService
 from core.context import require_active_company
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.pagination import OffsetPage
 from core.rag import BaseRAGProvider
 from core.rag.post_retrieval_rerank import RerankScoreCache
@@ -55,9 +57,7 @@ class SuggestService:
         )
 
     async def get_suggest(self, suggest_id: str, *, namespace: str) -> CRMSuggest | None:
-        return await CRMSuggest.by_suggest_id(
-            self._company_id(), namespace, suggest_id
-        )
+        return await CRMSuggest.by_suggest_id(self._company_id(), namespace, suggest_id)
 
     async def resolve_suggest(self, suggest_id: str, *, namespace: str) -> CRMSuggest:
         suggest = await self.get_suggest(suggest_id, namespace=namespace)
@@ -89,6 +89,8 @@ class SuggestService:
             if draft.get("draft_version") != expected_draft_version:
                 raise ValueError("missed_entity suggest draft version is stale")
             _ = await self._note_processing_service.apply(note_id)
+        elif suggest.suggest_type == "memory_contradiction":
+            pass  # подтверждение ревизии: граф человек правит руками, resolve — факт ревизии
         else:
             raise ValueError(f"Unknown suggest type {suggest.suggest_type}")
 
@@ -185,7 +187,9 @@ class SuggestService:
             statuses=_SKIP_DUPLICATE_STATUSES,
         )
 
-        entity_type_ids = sorted({entity.entity_type.strip() for entity, _, _ in pair_plan if entity.entity_type.strip()})
+        entity_type_ids = sorted(
+            {entity.entity_type.strip() for entity, _, _ in pair_plan if entity.entity_type.strip()}
+        )
         if len(entity_type_ids) == 0:
             entity_types_by_id = {}
         else:
@@ -287,6 +291,73 @@ class SuggestService:
             )
             created_count += 1
         return created_count
+
+    async def create_memory_contradiction_suggests_for_note(
+        self,
+        note_id: str,
+        relationship_ids: list[str],
+    ) -> int:
+        """Скан применённых рёбер заметки: supersedes в банке памяти → строка CRMSuggest.
+
+        Вызывается границей (задача разбора) после process; вне банка памяти — no-op.
+        """
+        if not relationship_ids:
+            return 0
+        note = await self._entity_service.get_entity(note_id)
+        if note is None:
+            return 0
+        try:
+            namespace = await self._entity_service.require_agent_memory_bank(note.namespace)
+        except PlatformNotFoundError, PlatformConflictError:
+            return 0
+        created = 0
+        for relationship_id in relationship_ids:
+            relationship = await Relationship.get(relationship_id)
+            if relationship is None or relationship.relationship_type != "supersedes":
+                continue
+            suggest = await self.create_memory_contradiction_suggest(
+                namespace=namespace.name,
+                superseding_observation_id=relationship.source_entity_id,
+                superseded_observation_id=relationship.target_entity_id,
+                note_id=note_id,
+            )
+            if suggest is not None:
+                created += 1
+        return created
+
+    async def create_memory_contradiction_suggest(
+        self,
+        *,
+        namespace: str,
+        superseding_observation_id: str,
+        superseded_observation_id: str,
+        note_id: str,
+    ) -> CRMSuggest | None:
+        """Suggest человеку: наблюдение замещено новой формулировкой, граф правится руками.
+
+        Идемпотентно по паре наблюдений: pending suggest с теми же targets не дублируется.
+        """
+        targets = sorted([superseding_observation_id, superseded_observation_id])
+        existing = await self._latest_for_targets(
+            namespace=namespace,
+            suggest_type="memory_contradiction",
+            target_entity_ids=targets,
+            statuses={"pending"},
+        )
+        if existing is not None:
+            return None
+        return await self._create_suggest(
+            company_id=self._company_id(),
+            namespace=namespace,
+            suggest_type="memory_contradiction",
+            status="pending",
+            target_entity_ids=targets,
+            payload={
+                "superseding_observation_id": superseding_observation_id,
+                "superseded_observation_id": superseded_observation_id,
+                "note_id": note_id,
+            },
+        )
 
     async def _create_suggest(
         self,

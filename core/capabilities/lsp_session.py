@@ -48,7 +48,7 @@ class _LiveSession:
 
 @final
 class LspSessionManager:
-    """Один manager на code-runner: temp vfs + LS bridge-процесс + WS proxy."""
+    """Один manager на языковой workload sandbox: temp vfs + LS bridge-процесс + WS proxy."""
 
     def __init__(
         self,

@@ -100,7 +100,7 @@ CROSS_CUTTING = frozenset({
 OUTSIDE_TEMPLATE = frozenset({"main.mdc", "architecture.mdc", "rules.mdc"})
 DOMAIN_SECTIONS = ("Модель", "Инварианты", "Контракты", "Интеграции", "UI", "Запреты", "Исключения", "Гейты")
 CROSS_SECTIONS = ("Модель", "Канон", "Запреты", "Исключения", "Гейты")
-# Процессы без строки в таблице «Сервисы и стек»: `idle` — без HTTP, `test_a2a_sample` — образ A2A-агента теста.
+# Процессы без своей строки порта: idle без HTTP, test_a2a_sample — образ теста.
 APPS_WITHOUT_PORT = frozenset({"idle", "test_a2a_sample"})
 MAIN_BUDGET_BYTES = 35 * 1024
 ARCHITECTURE_BUDGET_BYTES = 20 * 1024

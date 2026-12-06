@@ -1,0 +1,188 @@
+/**
+ * Привязка памяти к агенту — это имя пространства NetWorkle, и ничего больше.
+ *
+ * Глазами обычного пользователя: чтобы агент помнил факты из разговоров,
+ * в ресурсе «Agent memory» пишешь имя пространства — того самого банка памяти,
+ * который видишь в NetWorkle рядом с клиентами и сделками. Никакой отдельной
+ * «подключённой памяти», серверов, ключей или адресов: память агента живёт
+ * в обычном графе, поэтому вся настройка — одно человеческое имя пространства.
+ * Подсказка поля говорит это прямо: explicit NetWorkle namespace name.
+ */
+
+import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
+import '@platform/lib/components/fields/platform-field.js';
+import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
+
+const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
+
+function seedCopy(): void {
+    const bus = getPlatformBus();
+    const previous = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...previous, flows: flowsEn, platform: platformEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'en', default_namespace: 'flows' },
+        { source: 'system' },
+    );
+}
+
+function editor(): HTMLElement {
+    const el = document.querySelector('flows-agent-memory-resource-editor');
+    if (!(el instanceof HTMLElement) || el.shadowRoot === null) throw new Error('memory resource editor required');
+    return el;
+}
+
+const MEMORY_RESOURCE = {
+    resource_id: 'res-memory-1',
+    resource_type: 'agent_memory',
+    name: 'Agent memory',
+    description: '',
+    tags: [],
+    config: { namespace: '' },
+};
+
+describe('flows agent-memory resource — привязка памяти именем пространства NetWorkle', () => {
+    before(async () => {
+        await setViewport({ width: 1360, height: 900 });
+    });
+    beforeEach(() => {
+        resetPlatformState();
+        bootstrapTestBus();
+        seedCopy();
+        document.body.style.margin = '0';
+        document.body.style.color = 'var(--text-primary)';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+    afterEach(() => {
+        fixtureCleanup();
+    });
+
+    it('пользователь пишет имя банка памяти — привязка уходит обычным config.namespace без единого memory-only поля', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        const changes: Array<Record<string, unknown>> = [];
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE }}
+                    @change=${(e: CustomEvent) => {
+                        // change пузырится и от самого поля ({value}), и от редактора ({resourceId, patch}) —
+                        // привязка ресурса только в событии с patch
+                        const detail = e.detail as Record<string, unknown> | null;
+                        if (detail !== null && typeof detail === 'object' && 'patch' in detail) {
+                            changes.push(detail);
+                        }
+                    }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+        void stage;
+
+        // Поле привязки отрендерилось с человеческой подписью
+        await waitUntil(() => {
+            const field = editor().shadowRoot!.querySelector('platform-field');
+            return field instanceof HTMLElement && field.shadowRoot !== null;
+        }, 'namespace field rendered', { timeout: 6000 });
+
+        const field = editor().shadowRoot!.querySelector('platform-field');
+        if (!(field instanceof HTMLElement) || !field.shadowRoot) throw new Error('namespace field required');
+        // Лейбл живёт во вложенных shadow-оболочках поля — глубокий обход
+        const deepText = (root: ParentNode): string => {
+            let t = root.textContent ?? '';
+            for (const el of root.querySelectorAll('*')) {
+                if (el instanceof HTMLElement && el.shadowRoot) t += ' ' + deepText(el.shadowRoot);
+            }
+            return t;
+        };
+        const deepQuery = (root: ParentNode, selector: string): HTMLElement | null => {
+            for (const el of root.querySelectorAll('*')) {
+                if (el instanceof HTMLElement) {
+                    if (el.matches(selector)) return el;
+                    if (el.shadowRoot) {
+                        const found = deepQuery(el.shadowRoot, selector);
+                        if (found !== null) return found;
+                    }
+                }
+            }
+            return null;
+        };
+        // Гонка async bootstrap i18n: пересеиваем до появления человеческих текстов
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(field.shadowRoot!).includes('Memory namespace');
+        }, 'field label human', { timeout: 6000 });
+        expect(deepText(field.shadowRoot!)).to.include('Memory namespace');
+
+        // Пользователь пишет имя своего банка памяти — того, что создал в NetWorkle
+        // platform-field — диспетчер: input живёт во вложенном виджете, глубокий поиск
+        const input = deepQuery(field.shadowRoot!, 'input');
+        if (!(input instanceof HTMLInputElement)) throw new Error('namespace input required');
+        input.value = 'agent-brain';
+        // Только input: виджет сам переводит его в компонентный change с {value}.
+        // Синтетический change без detail дошёл бы пузырём до редактора и затёр
+        // бы namespace пустым — урок двухуровневой событийной цепи полей
+        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+        // Привязка уходит патчем обычного конфига ресурса: config.namespace и ничего больше —
+        // никаких memory-only серверов, ключей, endpoint'ов или store id
+        await waitUntil(() => changes.length > 0, 'binding change emitted', { timeout: 6000 });
+        const last = changes[changes.length - 1];
+        if (last === undefined) throw new Error('change detail required');
+        const patch = last.patch as Record<string, unknown> | undefined;
+        if (patch === undefined) throw new Error('change patch required');
+        const config = patch.config as Record<string, unknown> | undefined;
+        if (config === undefined) throw new Error('config patch required');
+        expect(config.namespace).to.equal('agent-brain');
+        expect(Object.keys(config)).to.deep.equal(['namespace']);
+
+        // даём float-анимации лейбла завершиться: значение появилось —
+        // лейбл улетает наверх с transition, кадр только после settle
+        await new Promise((resolve) => setTimeout(resolve, 400));
+
+        // Чистый кадр заполненного редактора — до всяких подсказок
+        const box = editor().getBoundingClientRect();
+        expect(box.height).to.be.greaterThan(40);
+        await executeServerCommand('review-screenshot', {
+            path: SHOT,
+            x: Math.max(0, box.x - 16),
+            y: Math.max(0, box.y - 16),
+            width: Math.min(box.width + 32, 900),
+            height: Math.min(box.height + 32, 700),
+        });
+
+        // Пользователь неуверен, что писать, — кликает «?» и читает объяснение:
+        // имя пространства NetWorkle, созданного из шаблона agent memory
+        const hintHost = deepQuery(field.shadowRoot!, 'platform-help-hint');
+        if (!(hintHost instanceof HTMLElement) || !hintHost.shadowRoot) throw new Error('help hint required');
+        const hintTrigger = hintHost.shadowRoot.querySelector('.hint-root');
+        if (!(hintTrigger instanceof HTMLElement)) throw new Error('hint trigger required');
+        hintTrigger.click();
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(hintHost.shadowRoot!).includes('NetWorkle');
+        }, 'hint explains NetWorkle namespace', { timeout: 6000 });
+        const hintText = deepText(hintHost.shadowRoot!);
+        expect(hintText).to.include('NetWorkle');
+        expect(hintText).to.include('agent_memory');
+
+        // Кадр открытой подсказки полным viewport — popover шире редактора
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-agent-memory-resource-hint.png',
+            x: 0,
+            y: 0,
+            width: 1100,
+            height: 800,
+        });
+    });
+});

@@ -6,8 +6,8 @@
 админки system: platform_billing, platform_tracing, llm_model_scores, authz_explorer);
 его анонимные и pre-session маршруты (публичный сайт, инвайты, webhooks)
 остаются HTTP-протоколом без команд.
-Протокольные сервисы (`voice`, `browser`, `guest_runtime`, `capability_gateway`,
-`code_runner_*`, `realtime`) команд по шине не принимают: их API — собственный протокол
+Протокольные сервисы (`voice`, `browser`, `sandbox`,
+`realtime`) команд по шине не принимают: их API — собственный протокол
 (WS-сессии, CDP, sandbox) и REST.
 """
 

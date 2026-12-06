@@ -13,16 +13,14 @@ def test_llm_node_context_config_is_a_simple_strict_patch() -> None:
         node_type=NodeType.LLM_NODE,
         name="Agent",
         prompt="Answer briefly",
-        llm_context=LLMContextPatch(profile="agent", memory="node"),
+        llm_context=LLMContextPatch(profile="agent"),
         llm_context_resource_key="ctx",
     )
 
     assert node.llm_context is not None
     assert node.llm_context.profile == "agent"
-    assert node.llm_context.memory == "node"
     assert node.model_dump(exclude_none=True)["llm_context"] == {
         "profile": "agent",
-        "memory": "node",
     }
     assert node.llm_context_resource_key == "ctx"
 

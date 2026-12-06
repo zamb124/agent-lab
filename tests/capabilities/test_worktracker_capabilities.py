@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.capability_gateway.services.worktracker_capabilities import (
+from apps.sandbox.capability.services.worktracker_capabilities import (
     WORKTRACKER_CLIENT_METHOD_NAMES,
 )
 from core.capabilities import (
@@ -72,8 +72,8 @@ def _execution_context() -> CapabilityExecutionContext:
     )
 
 
-async def test_worktracker_capabilities_cover_client_methods(capability_gateway_di) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+async def test_worktracker_capabilities_cover_client_methods(sandbox_capability_di) -> None:
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     expected = {f"worktracker.{method}" for method in WORKTRACKER_CLIENT_METHOD_NAMES}
     assert expected <= names
@@ -90,13 +90,13 @@ async def test_worktracker_capabilities_cover_client_methods(capability_gateway_
 async def test_worktracker_capability_create_and_get(
     frontend_di,
     unique_id: str,
-capability_gateway_di) -> None:
+sandbox_capability_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
     assert user is not None
     title = f"Capability task {unique_id}"
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     context = _execution_context()
 
     with _company_context(user=user, company=company):

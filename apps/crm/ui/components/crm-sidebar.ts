@@ -344,6 +344,9 @@ export class CRMSidebar extends PlatformElement {
         }
         const values = [{ value: '', label: this.t('sidebar.all_namespaces') }];
         for (const ns of items) {
+            if (isPlainRecord(ns) && isPlainRecord(ns.crm_settings) && ns.crm_settings.agent_memory_bank === true) {
+                continue;
+            }
             if (!isPlainRecord(ns) || typeof ns.name !== 'string' || ns.name.length === 0) {
                 throw new Error('CRMSidebar._namespaceDropdownConfig: namespace name required');
             }
@@ -374,6 +377,46 @@ export class CRMSidebar extends PlatformElement {
             return;
         }
         this._entityTypes.load({ namespace: resolved });
+    }
+
+    _memoryNamespaces(items: unknown): Record<string, unknown>[] {
+        if (!Array.isArray(items)) {
+            throw new Error('CRMSidebar._memoryNamespaces: items must be an array');
+        }
+        return items.filter((ns) => isPlainRecord(ns) && isPlainRecord(ns.crm_settings) && ns.crm_settings.agent_memory_bank === true);
+    }
+
+    _renderMemoryNamespaces(items: unknown) {
+        const memories = this._memoryNamespaces(items);
+        if (memories.length === 0) return '';
+        const user = this._authSel.value;
+        const map = this._namespaceSelectionByCompany.value;
+        const selected = resolveCrmSidebarNamespaceSelection(user, map);
+        return html`
+            <div class="nav-section">
+                <div class="nav-title">${this.t('sidebar.agent_memory_spaces')}</div>
+                ${memories.map((ns) => {
+                    const name = typeof ns.name === 'string' ? ns.name : '';
+                    if (name.length === 0) {
+                        throw new Error('CRMSidebar memory namespace name required');
+                    }
+                    const title = typeof ns.title === 'string' && ns.title.length > 0 ? ns.title : name;
+                    return html`
+                        <button
+                            type="button"
+                            class="nav-item ${selected === name ? 'active' : ''}"
+                            @click=${() => {
+                                if (!user || typeof user.company_id !== 'string') return;
+                                setPlatformNamespaceSelection(user.company_id, name);
+                            }}
+                        >
+                            <span class="nav-icon-wrapper"><platform-icon name="ai" size="18"></platform-icon></span>
+                            <span class="nav-label">${title}</span>
+                        </button>
+                    `;
+                })}
+            </div>
+        `;
     }
 
     _openCreateNamespace() {
@@ -522,6 +565,8 @@ export class CRMSidebar extends PlatformElement {
                         ></platform-sidebar-nav-tree>
                     </div>
                 `}
+
+                ${this._renderMemoryNamespaces(items)}
 
                 <div class="nav-section">
                     <div class="nav-title">${this.t('sidebar.org_section')}</div>

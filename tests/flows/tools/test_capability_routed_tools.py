@@ -1,7 +1,7 @@
-"""E2E tool → capability_gateway для мигрированных tools.
+"""E2E tool → sandbox capability для мигрированных tools.
 
-Реальная цепочка без моков пайплайна: tool.run → CapabilityGatewayClient →
-gateway handler → FilesService/S3 / TextTransformService / code_runner_python.
+Реальная цепочка без моков пайплайна: tool.run → SandboxClient →
+gateway handler → FilesService/S3 / TextTransformService / sandbox python.
 Единственный мок — MockLLM через Redis-очередь test scope (канон testing.mdc).
 """
 
@@ -23,7 +23,7 @@ from apps.flows.tools.files.files import (
 from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from apps.flows.tools.text.format_text_markdown import format_text_markdown
 from apps.flows.tools.text.summarize_text import summarize_text
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.context import get_context, set_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
@@ -37,7 +37,7 @@ from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
@@ -202,11 +202,11 @@ async def test_files_materialize_image_regions_via_gateway(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_summarize_text_via_gateway(
-    capability_gateway_service,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
-    _ = capability_gateway_service
+    _ = sandbox_service
     _bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "Коротко о главном."}])
     state = _empty_state(system_user_id)
@@ -220,11 +220,11 @@ async def test_summarize_text_via_gateway(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_format_text_markdown_via_gateway(
-    capability_gateway_service,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
-    _ = capability_gateway_service
+    _ = sandbox_service
     _bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "# Заголовок\n\nТекст."}])
     state = _empty_state(system_user_id)
@@ -238,13 +238,12 @@ async def test_format_text_markdown_via_gateway(
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_sandbox_codegen_tool_via_gateway(
-    capability_gateway_service,
-    code_runner_python_service,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
-    """Tool → capability sandbox.codegen → LLM → реальный code_runner_python."""
-    _ = capability_gateway_service, code_runner_python_service
+    """Tool → capability sandbox.codegen → LLM → реальный sandbox python."""
+    _ = sandbox_service
     _bind_persisted_user(system_user_id)
     code = 'async def run(args, state):\n    return {"echo": args["x"]}'
     await mock_llm_redis(
@@ -273,13 +272,12 @@ async def test_sandbox_codegen_tool_via_gateway(
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_sandbox_codegen_tool_merges_returned_state(
-    capability_gateway_service,
-    code_runner_python_service,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
     """state-мутации сгенерированного кода возвращаются в result.state (scratch-контракт)."""
-    _ = capability_gateway_service, code_runner_python_service
+    _ = sandbox_service
     _bind_persisted_user(system_user_id)
     code = (
         'async def run(args, state):\n'
@@ -313,13 +311,12 @@ async def test_sandbox_codegen_tool_merges_returned_state(
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_sandbox_codegen_tool_raises_flow_interrupt(
-    capability_gateway_service,
-    code_runner_python_service,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
     """Код зовёт flow.ask_user в sandbox → interrupt конверт → FlowInterrupt в туле."""
-    _ = capability_gateway_service, code_runner_python_service
+    _ = sandbox_service
     _bind_persisted_user(system_user_id)
     code = interrupt_capability_code("python")
     await mock_llm_redis(

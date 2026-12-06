@@ -10,9 +10,9 @@ from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.evaluation.lab_service import EvaluationLabService
 from apps.flows.src.models import TriggerType
 from apps.flows.src.registry.nodes import NodeRegistry, create_default_node_registry
-from apps.flows.src.runtime.execution_context import CodeRunnerRegistry
-from apps.flows.src.runtime.llm_context_memory_store import RAGLLMContextMemoryStore
+from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
 from apps.flows.src.runtime.nodes import NodeConstructor
+from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.browser_preview import (
     BrowserPreviewSessions,
     install_browser_preview_sessions,
@@ -50,10 +50,10 @@ from core.ai.llm_models_service import LLMModelsService
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
-from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.clients.loki_client import LokiClient
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.clients.tempo_client import TempoClient
 from core.config.models import (
@@ -63,7 +63,6 @@ from core.config.models import (
     ServerConfig,
     TracingConfig,
 )
-from core.config.rag_provider_factory import get_rag_provider
 from core.data_tables.service import DataTableService
 from core.datasources.service import DatasourceExecutors, DatasourceService
 from core.di import http_di, recipe, task_di
@@ -71,9 +70,6 @@ from core.di.platform import PlatformDi
 from core.integrations.company_credentials import CompanyIntegrationCredentialService
 from core.integrations.oauth_service import OAuthService
 from core.mail.service import MailService
-from core.namespace.service import NamespaceService
-from core.rag.base_provider import BaseRAGProvider
-from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.short_links.service import ShortLinkService
 from core.variables.service import VariablesService
 from core.worktracker.access_service import WorkQueueAccessService
@@ -107,26 +103,8 @@ def client_tool_dispatch_redis(redis_client: RedisClient) -> ClientToolDispatchR
 
 
 @recipe
-def rag_provider(billing_service: BillingService) -> BaseRAGProvider:
-    return get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing_service)
-
-
-@recipe
 def channel_registry() -> ChannelRegistryProtocol:
     return create_default_channel_registry()
-
-
-@recipe
-def llm_context_memory_store(
-    rag_provider: BaseRAGProvider,
-    namespace_service: NamespaceService,
-    rag_client: RagClient,
-) -> RAGLLMContextMemoryStore:
-    return RAGLLMContextMemoryStore(
-        rag_provider=rag_provider,
-        namespace_service=namespace_service,
-        rag_client=rag_client,
-    )
 
 
 @recipe
@@ -144,7 +122,7 @@ def tool_registry(
     mail_service: MailService,
     service_client: ServiceClient,
     rag_client: RagClient,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> ToolRegistry:
     registry = ToolRegistry(
         clients=builtin_tool_clients(
@@ -159,7 +137,7 @@ def tool_registry(
             mail_service=mail_service,
             service_client=service_client,
             rag_client=rag_client,
-            capability_gateway_client=capability_gateway_client,
+            sandbox_client=sandbox_client,
         ),
         node_constructor=node_constructor,
         flow_factory=flow_factory,
@@ -232,10 +210,8 @@ class FlowsDi(
         lara_action_redis,
         tool_approval_redis,
         client_tool_dispatch_redis,
-        rag_provider,
         node_registry,
         channel_registry,
-        llm_context_memory_store,
         tool_registry,
         datasource_executors,
         tempo_client,
@@ -249,9 +225,9 @@ class FlowsDi(
     llm_runtime: LLMRuntime
     image_gen: ImageGenConfig
     node_constructor: NodeConstructor
-    code_runners: CodeRunnerRegistry
+    sandbox_runners: SandboxRunnerRegistry
     code_agent_source_service: CodeAgentSourceService
-    capability_gateway_client: CapabilityGatewayClient
+    sandbox_client: SandboxClient
     code_lsp_service: CodeLspService
     data_table_service: DataTableService
     database: DatabaseConfig
@@ -262,6 +238,7 @@ class FlowsDi(
     flow_factory: FlowFactory
     flow_access_service: FlowAccessService
     flow_write_service: FlowWriteService
+    agent_memory_provisioner: AgentMemoryNamespaceProvisioner
     flow_ui_assist_service: FlowUIAssistService
     flow_ui_share_service: FlowUIShareService
     variables_service: VariablesService

@@ -37,7 +37,7 @@ CapabilityCallStatus: TypeAlias = Literal["ok", "interrupt"]
 CodeExecutionStatus: TypeAlias = Literal["completed", "interrupted", "failed"]
 CodeExecutionKind: TypeAlias = Literal["node", "tool"]
 CodeSandboxProfile: TypeAlias = Literal["locked_down_v1"]
-CodeSandboxNetworkMode: TypeAlias = Literal["capability_gateway_only"]
+CodeSandboxNetworkMode: TypeAlias = Literal["capabilities_only"]
 CodeSandboxFilesystemMode: TypeAlias = Literal["ephemeral_workspace"]
 
 
@@ -73,7 +73,7 @@ class CodeSandboxFilesystemPolicy(BaseModel):
 
 
 class CodeSandboxPolicy(BaseModel):
-    """Single explicit sandbox contract attached to every code-runner request."""
+    """Single explicit sandbox contract attached to every exec request."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -88,10 +88,10 @@ class CodeSandboxPolicy(BaseModel):
     def validate_locked_down(self) -> Self:
         if self.profile != "locked_down_v1":
             raise ValueError("sandbox.profile must be locked_down_v1")
-        if self.network.mode != "capability_gateway_only":
-            raise ValueError("sandbox.network.mode must be capability_gateway_only")
-        if self.network.allowed_services != ["capability_gateway"]:
-            raise ValueError("sandbox.network.allowed_services must be ['capability_gateway']")
+        if self.network.mode != "capabilities_only":
+            raise ValueError("sandbox.network.mode must be capabilities_only")
+        if self.network.allowed_services != ["sandbox"]:
+            raise ValueError("sandbox.network.allowed_services must be ['sandbox']")
         if self.filesystem.mode != "ephemeral_workspace":
             raise ValueError("sandbox.filesystem.mode must be ephemeral_workspace")
         if not self.filesystem.read_only_root:
@@ -124,8 +124,8 @@ def locked_down_code_sandbox_policy(
             stdout_stderr_limit_bytes=stdout_stderr_limit_bytes,
         ),
         network=CodeSandboxNetworkPolicy(
-            mode="capability_gateway_only",
-            allowed_services=["capability_gateway"],
+            mode="capabilities_only",
+            allowed_services=["sandbox"],
         ),
         filesystem=CodeSandboxFilesystemPolicy(
             mode="ephemeral_workspace",
@@ -137,21 +137,28 @@ def locked_down_code_sandbox_policy(
     )
 
 
-# language -> (service_name, execute path): единый маршрут для flows и capability_gateway.
+SANDBOX_EXEC_PATH = "/sandbox/api/v1/exec"
+SANDBOX_VALIDATE_PATH = "/sandbox/api/v1/validate"
+SANDBOX_ANALYZE_PATH = "/sandbox/api/v1/analyze"
+SANDBOX_CAPABILITIES_PREFIX = "/sandbox/api/v1/capabilities"
+SANDBOX_GUEST_PREFIX = "/sandbox/api/v1/guest"
+SANDBOX_LSP_PREFIX = "/sandbox/api/v1/lsp"
+
+# language -> (service_name, path). Сервис один: язык лежит в теле запроса.
 RUNNER_EXECUTE_PATHS: dict[str, tuple[str, str]] = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/execute"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "typescript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/execute"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/execute"),
+    "python": ("sandbox", SANDBOX_EXEC_PATH),
+    "javascript": ("sandbox", SANDBOX_EXEC_PATH),
+    "typescript": ("sandbox", SANDBOX_EXEC_PATH),
+    "go": ("sandbox", SANDBOX_EXEC_PATH),
+    "csharp": ("sandbox", SANDBOX_EXEC_PATH),
 }
 
 RUNNER_VALIDATE_PATHS: dict[str, tuple[str, str]] = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/validate"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/validate"),
-    "typescript": ("code_runner_node", "/code-runner-node/api/v1/validate"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/validate"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/validate"),
+    "python": ("sandbox", SANDBOX_VALIDATE_PATH),
+    "javascript": ("sandbox", SANDBOX_VALIDATE_PATH),
+    "typescript": ("sandbox", SANDBOX_VALIDATE_PATH),
+    "go": ("sandbox", SANDBOX_VALIDATE_PATH),
+    "csharp": ("sandbox", SANDBOX_VALIDATE_PATH),
 }
 
 CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS = 15
@@ -159,7 +166,7 @@ CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS = 120
 CODE_SANDBOX_MEMORY_LIMIT_MB = 512
 CODE_SANDBOX_FILESYSTEM_LIMIT_MB = 64
 CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES = 1_048_576
-CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS = 60.0
+CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS = 60.0
 
 
 def runner_execute_endpoint(language: str) -> tuple[str, str]:
@@ -339,11 +346,11 @@ class PlatformEffectOrigin(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    issuer: Literal["linnex.capability-gateway"] = "linnex.capability-gateway"
+    issuer: Literal["linnex.sandbox"] = "linnex.sandbox"
     capability_call_id: str = Field(..., min_length=1)
     causation_id: str = Field(..., min_length=1)
     capability_name: str = Field(..., min_length=1)
-    execution_token_sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+    execution_identity_sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     company_id: str = Field(..., min_length=1)
     flow_id: str = Field(..., min_length=1)
     branch_id: str = Field(..., min_length=1)

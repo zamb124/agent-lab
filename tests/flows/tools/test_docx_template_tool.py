@@ -8,13 +8,13 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.docx_template import fill_docx_template
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.file_ref import FileRef
 from core.files.writer.exceptions import FileWriteError
 from core.types import require_json_object
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 

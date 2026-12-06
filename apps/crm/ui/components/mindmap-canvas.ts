@@ -993,7 +993,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                 continue;
             }
             const pa = positions.get(id);
-            for (const c of kids) {
+            for (const [kidIndex, c] of kids.entries()) {
                 const pb = positions.get(c);
                 if (!pa || !pb) {
                     continue;
@@ -1006,8 +1006,9 @@ export class CRMMindmapCanvas extends PlatformElement {
                 edgePaths.push({ d, stroke: strokeColor, strokeWidth });
                 const bp = _mindmapBezierControlPoints(pa, pb);
                 const { p0, p1, p2, p3 } = bp;
-                const mid = _cubicBezierPoint(0.5, p0, p1, p2, p3);
-                const tan = _cubicBezierTangent(0.5, p0, p1, p2, p3);
+                const labelT = kids.length === 1 ? 0.5 : 0.55 + (0.2 * kidIndex) / (kids.length - 1);
+                const mid = _cubicBezierPoint(labelT, p0, p1, p2, p3);
+                const tan = _cubicBezierTangent(labelT, p0, p1, p2, p3);
                 const angleDeg = _readableTangentAngleDeg(tan.x, tan.y);
                 const tx = tan.x;
                 const ty = tan.y;
@@ -1173,6 +1174,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                             ></path>
                         `,
                     )}
+                    ${nodeEls}
                     ${edgeLabels.map(
                         (lb) => svg`
                             <text
@@ -1182,10 +1184,12 @@ export class CRMMindmapCanvas extends PlatformElement {
                                 transform="rotate(${lb.angleDeg} ${lb.x} ${lb.y})"
                                 text-anchor="middle"
                                 dominant-baseline="middle"
+                                paint-order="stroke"
+                                stroke="var(--bg-secondary)"
+                                stroke-width="3"
                             >${lb.text}</text>
                         `,
                     )}
-                    ${nodeEls}
                 </g>
             </svg>
         `;

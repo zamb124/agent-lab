@@ -14,20 +14,20 @@ from apps.flows.src.durable_execution import (
     WorkflowStateEventSpec,
 )
 from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
-from apps.flows.src.runners.remote import RemoteCodeRunner
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.state import ExecutionState
 from core.capabilities import CAPABILITY_LANGUAGE_SET
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_value
 
 
-class CodeRunnerRegistry:
+class SandboxRunnerRegistry:
     """Runner isolated code-runner-* по языку."""
 
-    def runner(self, language: str) -> RemoteCodeRunner:
+    def runner(self, language: str) -> RemoteSandboxRunner:
         if language not in CAPABILITY_LANGUAGE_SET:
             raise ValueError(f"Unsupported language: {language}")
-        return RemoteCodeRunner(language)
+        return RemoteSandboxRunner(language)
 
 
 class DurableActivityExecutor:
@@ -84,7 +84,7 @@ class DurableActivityExecutor:
         language: str,
         entrypoint: str | None,
         state: ExecutionState,
-        code_runners: CodeRunnerRegistry,
+        sandbox_runners: SandboxRunnerRegistry,
     ) -> bool:
         completed = await self.schedule(
             session_id=session_id,
@@ -104,7 +104,7 @@ class DurableActivityExecutor:
             raise RuntimeError(f"Failed to mark code condition activity as started: {activity_id!r}")
 
         condition_state = state.model_copy(deep=True)
-        runner = code_runners.runner(language)
+        runner = sandbox_runners.runner(language)
         try:
             executed = await runner.execute_tool(code, {}, condition_state, entrypoint=entrypoint)
         except Exception as exc:
@@ -135,11 +135,11 @@ class FlowExecutionContext:
         self,
         workflow_runtime: DurableWorkflowRuntime,
         activities: DurableActivityExecutor,
-        code_runners: CodeRunnerRegistry,
+        sandbox_runners: SandboxRunnerRegistry,
     ) -> None:
         self._workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self.activities: DurableActivityExecutor = activities
-        self.code_runners: CodeRunnerRegistry = code_runners
+        self.sandbox_runners: SandboxRunnerRegistry = sandbox_runners
 
     async def get_state(
         self,
@@ -243,7 +243,7 @@ class FlowExecutionContext:
 
 
 def execution_context_for(workflow_runtime: DurableWorkflowRuntime) -> FlowExecutionContext:
-    runners = CodeRunnerRegistry()
+    runners = SandboxRunnerRegistry()
     return FlowExecutionContext(
         workflow_runtime,
         DurableActivityExecutor(workflow_runtime),

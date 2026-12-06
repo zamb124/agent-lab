@@ -25,11 +25,6 @@
       "menu_description": "AI flows: graphs, skills, integrations",
       "name": "Flows"
     },
-    "linnex_agent": {
-      "description": "Desktop agent companion: chat with platform agents on your computer, local tools and a CLI to connect your IDE",
-      "menu_description": "Agent companion for your computer and IDE",
-      "name": "{platformName} Agent"
-    },
     "frontend": {
       "description": "Your platform home: company settings, billing, and one-click access to every product",
       "menu_description": "Company, billing, app hub",
@@ -44,6 +39,11 @@
       "description": "Central platform dashboards: metrics, logs, alerts, and tracing for service diagnostics",
       "menu_description": "Platform dashboards and observability",
       "name": "Grafana"
+    },
+    "linnex_agent": {
+      "description": "Desktop agent companion: chat with platform agents on your computer, local tools and a CLI to connect your IDE",
+      "menu_description": "Agent companion for your computer and IDE",
+      "name": "{platformName} Agent"
     },
     "litserve": {
       "description": "{modelsProductName} registry: embeddings and rerank on platform infrastructure for RAG and flows without external inference APIs",
@@ -138,6 +138,12 @@
     "submit": "Create",
     "switched": "Workspace switched"
   },
+  "confirm_modal": {
+    "cancel": "Cancel",
+    "confirm": "Yes, continue",
+    "message": "Are you sure you want to continue?",
+    "title": "Confirm action"
+  },
   "cron_field": {
     "custom_help": "Five fields: minute, hour, day of month, month, day of week (crontab). Validated on save.",
     "preset_custom": "Custom cron (5 fields)…",
@@ -149,6 +155,28 @@
     "preset_hourly": "Every hour (at :00)",
     "preset_monthly_1_midnight": "1st of each month at midnight",
     "preset_weekly_mon_9": "Mondays at 09:00"
+  },
+  "date_picker": {
+    "apply": "Apply",
+    "calendar_label": "Calendar",
+    "clear": "Clear",
+    "dialog_label": "Date picker",
+    "end_label": "End",
+    "hours_suffix": "h",
+    "minutes_suffix": "m",
+    "next_month": "Next month",
+    "prev_month": "Previous month",
+    "range_selected": "Range selected",
+    "select_date": "Select date",
+    "select_date_range": "Select date range",
+    "select_datetime": "Select date and time",
+    "select_end_date": "Select end date",
+    "select_start_first": "Select start date first",
+    "select_time": "Select time",
+    "select_time_range": "Select time range",
+    "start_label": "Start",
+    "time_label": "Time",
+    "today": "Today"
   },
   "document_viewer": {
     "download": "Download",
@@ -263,6 +291,9 @@
     "address_required": "Delivery address is required",
     "address_unknown": "Saved address not found",
     "address_unverifiable": "Could not verify the address — please refine it",
+    "agent_memory_analysis_active": "Note analysis is already running for note {note_id}.",
+    "agent_memory_namespace_conflict": "Namespace {namespace} already exists and is not an agent memory bank.",
+    "agent_memory_namespace_not_found": "Memory namespace {namespace} not found.",
     "ai_empty_result": "AI returned an empty result",
     "ai_upstream": "AI operation is unavailable, try again later",
     "allergen_invalid": "Unknown allergen code",
@@ -780,6 +811,7 @@
     "view_modes": "View mode"
   },
   "menu": {
+    "agent_download": "Download {platformName} Agent",
     "apps": "Apps",
     "calendar": "Calendar",
     "create_company": "Create company",
@@ -792,8 +824,7 @@
     "theme_dark": "Dark theme",
     "theme_light": "Light theme",
     "user_button_title": "User menu",
-    "user_fallback": "Account",
-    "agent_download": "Download {platformName} Agent"
+    "user_fallback": "Account"
   },
   "mobile_nav": {
     "aria": "Primary navigation",

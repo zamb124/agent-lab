@@ -1420,6 +1420,12 @@ export interface NamespaceCRMSettings {
     "default_flow_by_entity_type"?: Record<string, string> | undefined;
     "automation_rules"?: NamespaceAutomationRule[] | undefined;
     "suggests"?: SuggestsSettings | undefined;
+    /**
+     * True только у пространства, созданного из шаблона agent_memory
+     */
+    "agent_memory_bank"?: boolean | undefined;
+    "agent_memory_recall_mission"?: string | null | undefined;
+    "agent_memory_observation_mission"?: string | null | undefined;
     [key: string]: unknown;
 }
 

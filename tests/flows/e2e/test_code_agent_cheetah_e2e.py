@@ -9,11 +9,11 @@ from collections.abc import Awaitable, Callable, Sequence
 import pytest
 from httpx2 import AsyncClient
 
-from apps.guest_runtime.services.slots import require_docker
+from apps.sandbox.guest.services.slots import require_docker
 from core.clients.flow_ui_client import FlowUIClient
 from core.config import get_settings
 from tests.fixtures.s3 import require_s3_configured
-from tests.guest_runtime.http_helpers import (
+from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     ensure_code_agent_catalog,
     import_code_agent_git,
@@ -136,8 +136,8 @@ async def _require_cheetah_git() -> None:
 
 
 async def _skip_unless_docker_farm() -> None:
-    if get_settings().guest_runtime.executor != "docker":
-        pytest.skip("guest_runtime executor is not docker")
+    if get_settings().sandbox_guest.executor != "docker":
+        pytest.skip("sandbox guest executor is not docker")
     try:
         await require_docker()
     except RuntimeError as exc:
@@ -194,11 +194,11 @@ async def _import_cheetah(
 async def test_code_agent_cheetah_import_git_product_path(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     await _require_cheetah_git()
     headers = code_agent_headers(auth_headers_system)
@@ -212,12 +212,12 @@ async def test_code_agent_cheetah_import_git_product_path(
 async def test_code_agent_cheetah_docker_flow_ui_chat(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     mock_llm_redis: MockLlmQueue,
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     await _skip_unless_docker_farm()
     await _require_cheetah_git()

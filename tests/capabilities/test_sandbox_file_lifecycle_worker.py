@@ -224,7 +224,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
     )
     async with AsyncClient(timeout=60.0) as client:
         denial = await client.post(
-            f"{sandbox_services['code_runner_python']}/code-runner-python/api/v1/execute",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=denial_payload,
         )
         _ = denial.raise_for_status()
@@ -257,7 +257,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
     )
     async with AsyncClient(timeout=120.0) as client:
         deleted = await client.post(
-            f"{sandbox_services['code_runner_csharp']}/code-runner-csharp/api/v1/execute",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=owner_delete,
         )
     _ = deleted.raise_for_status()
@@ -414,10 +414,10 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 _RUNNER_PATHS = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/execute"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/execute"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/execute"),
+    "python": ("sandbox", "/sandbox/api/v1/exec"),
+    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
+    "go": ("sandbox", "/sandbox/api/v1/exec"),
+    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
 }
 
 
@@ -644,7 +644,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
     async with AsyncClient(timeout=60.0) as runner:
         for code in (replace_code, delete_code):
             denial = await runner.post(
-                f"{sandbox_services['code_runner_python']}/code-runner-python/api/v1/execute",
+                f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
                 json=_runner_request(
                     language="python",
                     code=code,
@@ -709,7 +709,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
 
     async with AsyncClient(timeout=60.0) as runner:
         reread = await runner.post(
-            f"{sandbox_services['code_runner_python']}/code-runner-python/api/v1/execute",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=_runner_request(
                 language="python",
                 code=(

@@ -126,7 +126,7 @@ LOG_MCP_TOOL_NAME = "platform.mcp.tool_name"
 # Node execution
 LOG_NODE_TYPE = "platform.node_type"
 LOG_NODE_ID = "platform.node_id"
-LOG_GUEST_RUNTIME_ID = "guest_runtime.id"
+LOG_SANDBOX_GUEST_ID = "sandbox_guest.id"
 LOG_GUEST_LEASE_ID = "guest_lease.id"
 
 # Handoff / HITL

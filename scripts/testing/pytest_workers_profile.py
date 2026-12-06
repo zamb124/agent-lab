@@ -41,7 +41,6 @@ _PARALLELISM_FAILURE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("ReadTimeout", "read_timeout"),
     ("too many connections", "postgres_connections"),
     ("TooManyConnectionsError", "postgres_connections"),
-    ("code_runner", "code_runner"),
     ("NodeWallClockTimeout", "node_wall_clock_timeout"),
     ("ws_timeout", "ws_timeout"),
     ("ws_disconnected", "ws_disconnected"),
@@ -638,7 +637,7 @@ def _build_issues(payload: CollectPayload) -> list[IssueRow]:
                 code="worker_restart_risk",
                 message=(
                     f"{len(sandbox_failures)} падений в sandbox/taskiq-зоне — "
-                    "проверьте code_runner/flows_worker и phase 2 retry"
+                    "проверьте sandbox/flows_worker и phase 2 retry"
                 ),
                 nodeid=None,
                 pattern=None,

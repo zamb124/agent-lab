@@ -247,7 +247,7 @@ export interface BulkUpdateResponse {
 }
 
 /**
- * Строка ``crm_suggests``. Колонка ключа в базе — ``id``.
+ * Строка ``crm_suggests``. Ключ — ``suggest_id``.
  */
 export interface CRMSuggest {
     "suggest_id": string;
@@ -540,6 +540,8 @@ export interface CrmEntityUpdatePayload {
     "entity_type"?: string | null | undefined;
     "entity_subtype"?: string | null | undefined;
     "note_date"?: string | null | undefined;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
     "entity_id": string;
     [key: string]: unknown;
 }
@@ -983,6 +985,8 @@ export interface EntityCreate {
      */
     "context_entity_id"?: string | null | undefined;
     "note_date"?: string | null | undefined;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1028,6 +1032,8 @@ export interface EntityResponse {
     "tags": string[];
     "attachment_ids": string[];
     "note_date": string | null;
+    "occurred_start": string | null;
+    "occurred_end": string | null;
     "user_id": string | null;
     "source_entity_id": string | null;
     "source_company_id": string | null;
@@ -1554,6 +1560,76 @@ export interface ListResponse_IntegrationManifestItem_ {
 }
 
 /**
+ * Один результат recall: факт/наблюдение/модель с доказательствами и источником.
+ */
+export interface MemoryRecallItem {
+    "entity_id": string;
+    "namespace": string;
+    "entity_type": string;
+    "entity_subtype"?: string | null | undefined;
+    "name": string;
+    "content": string;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
+    "score": number;
+    "match_types"?: string[] | undefined;
+    "evidence_entity_ids"?: string[] | undefined;
+    "source_note_id"?: string | null | undefined;
+    "source_excerpt"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Recall агента: четыре руки по названному и читаемым пространствам компании.
+ */
+export interface MemoryRecallRequest {
+    "namespace": string;
+    "query": string;
+    "budget"?: "narrow" | "standard" | "wide" | undefined;
+    "max_tokens"?: number | undefined;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
+    "include_source"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Ответ recall: миссия пространства и элементы, уложенные в max_tokens.
+ */
+export interface MemoryRecallResponse {
+    "namespace": string;
+    "namespaces": string[];
+    "recall_mission"?: string | null | undefined;
+    "items"?: MemoryRecallItem[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Retain: запись закрытого фрагмента в пространство памяти. namespace обязателен.
+ */
+export interface MemoryRetainRequest {
+    "namespace": string;
+    "content": string;
+    "idempotency_key": string;
+    "title"?: string | null | undefined;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
+    "metadata"?: Record<string, JsonValue> | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Результат retain: заметка в пространстве памяти и задача разбора.
+ */
+export interface MemoryRetainResponse {
+    "namespace": string;
+    "note_id": string;
+    "task_id": string;
+    "created": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Правило автоматизации пространства (контракт хранения; исполнитель — flows/scheduler).
  */
 export interface NamespaceAutomationRule {
@@ -1589,6 +1665,12 @@ export interface NamespaceCRMSettings {
     "default_flow_by_entity_type"?: Record<string, string> | undefined;
     "automation_rules"?: NamespaceAutomationRule[] | undefined;
     "suggests"?: SuggestsSettings | undefined;
+    /**
+     * True только у пространства, созданного из шаблона agent_memory
+     */
+    "agent_memory_bank"?: boolean | undefined;
+    "agent_memory_recall_mission"?: string | null | undefined;
+    "agent_memory_observation_mission"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2496,6 +2578,8 @@ export interface CrmCommandMap {
     "crm/grants/item_requested": { payload: CrmGrantIdPayload; result: AccessGrantResponse },
     "crm/grants/list_requested": { payload: CrmGrantsListPayload; result: OffsetPage_AccessGrantResponse_ },
     "crm/grants/remove_requested": { payload: CrmGrantIdPayload; result: unknown },
+    "crm/memory/recall_requested": { payload: MemoryRecallRequest; result: MemoryRecallResponse },
+    "crm/memory/retain_requested": { payload: MemoryRetainRequest; result: MemoryRetainResponse },
     "crm/namespace_integrations/authorize_requested": { payload: CrmIntegrationAuthorizePayload; result: IntegrationAuthorizeResponse },
     "crm/namespace_integrations/auto_note_ai_requested": { payload: CrmIntegrationAutoNoteAiPayload; result: IntegrationManifestItem },
     "crm/namespace_integrations/auto_sync_requested": { payload: CrmIntegrationAutoSyncPayload; result: IntegrationManifestItem },
@@ -2504,6 +2588,7 @@ export interface CrmCommandMap {
     "crm/namespace_integrations/sync_requested": { payload: CrmIntegrationProviderPayload; result: CRMTask | IntegrationSyncStats },
     "crm/namespaces/create_requested": { payload: NamespaceCreateRequest; result: NamespaceResponse },
     "crm/namespaces/editability_requested": { payload: CrmNamespaceNamePayload; result: NamespaceEditabilityResponse },
+    "crm/namespaces/ensure_requested": { payload: NamespaceCreateRequest; result: NamespaceResponse },
     "crm/namespaces/lara_summary_requested": { payload: CrmLaraSummaryPayload; result: LaraNamespaceSummaryResponse },
     "crm/namespaces/list_requested": { payload: CrmOffsetPagePayload; result: OffsetPage_NamespaceResponse_ },
     "crm/namespaces/update_requested": { payload: CrmNamespaceUpdatePayload; result: NamespaceResponse },
@@ -2677,6 +2762,12 @@ export interface CrmEventMap {
     "crm/grants/remove_failed": PlatformCommandEventPayload,
     "crm/grants/remove_requested": PlatformCommandEventPayload,
     "crm/grants/remove_succeeded": PlatformCommandEventPayload,
+    "crm/memory/recall_failed": PlatformCommandEventPayload,
+    "crm/memory/recall_requested": PlatformCommandEventPayload,
+    "crm/memory/recall_succeeded": PlatformCommandEventPayload,
+    "crm/memory/retain_failed": PlatformCommandEventPayload,
+    "crm/memory/retain_requested": PlatformCommandEventPayload,
+    "crm/memory/retain_succeeded": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_failed": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_requested": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_succeeded": PlatformCommandEventPayload,
@@ -2701,6 +2792,9 @@ export interface CrmEventMap {
     "crm/namespaces/editability_failed": PlatformCommandEventPayload,
     "crm/namespaces/editability_requested": PlatformCommandEventPayload,
     "crm/namespaces/editability_succeeded": PlatformCommandEventPayload,
+    "crm/namespaces/ensure_failed": PlatformCommandEventPayload,
+    "crm/namespaces/ensure_requested": PlatformCommandEventPayload,
+    "crm/namespaces/ensure_succeeded": PlatformCommandEventPayload,
     "crm/namespaces/lara_summary_failed": PlatformCommandEventPayload,
     "crm/namespaces/lara_summary_requested": PlatformCommandEventPayload,
     "crm/namespaces/lara_summary_succeeded": PlatformCommandEventPayload,

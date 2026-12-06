@@ -1,11 +1,11 @@
 """
-CodeRunner - унифицированное выполнение кода.
+Исполнение кода в sandbox: базовый и удалённый runner фермы.
 """
 
-from apps.flows.src.runners.base import BaseCodeRunner
-from apps.flows.src.runners.remote import RemoteCodeRunner
+from apps.flows.src.runners.base import BaseSandboxRunner
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 
 __all__ = [
-    "BaseCodeRunner",
-    "RemoteCodeRunner",
+    "BaseSandboxRunner",
+    "RemoteSandboxRunner",
 ]

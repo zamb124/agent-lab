@@ -7,19 +7,19 @@ from collections.abc import Awaitable, Callable, Sequence
 import pytest
 from httpx2 import AsyncClient
 
-from apps.guest_runtime.services.slots import require_docker
+from apps.sandbox.guest.services.slots import require_docker
 from core.clients.a2a_client import A2AClient
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
-from core.clients.guest_runtime_client import GuestRuntimeClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config import get_settings
-from core.guest_runtime.models import GuestInvokeKind, GuestLanguage
+from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.s3 import require_s3_configured
-from tests.guest_runtime.http_helpers import (
+from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     code_agent_logs,
     code_agent_status_files,
@@ -169,11 +169,11 @@ async def _send_expect_invoke_failure(sdk: FlowUIClient, prompt: str) -> None:
 async def test_code_agent_example_flow_ui_client(
     flows_client_http: AsyncClient,
     office_service,
-    guest_runtime_service,
+    sandbox_service,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_ex_{unique_id}"
@@ -217,11 +217,11 @@ async def test_code_agent_example_flow_ui_client(
 async def test_code_agent_composition_with_remote_flow_and_code(
     flows_client_http: AsyncClient,
     office_service,
-    guest_runtime_service,
+    sandbox_service,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     echo_flow_id = f"ca_echo_{unique_id}"
@@ -307,11 +307,11 @@ async def test_code_agent_composition_with_remote_flow_and_code(
 async def test_code_agent_node_cli(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     _require_node_binary()
     headers = code_agent_headers(auth_headers_system)
@@ -359,11 +359,11 @@ async def test_code_agent_node_cli(
 async def test_code_agent_python_a2a_and_direct_farm(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_a2a_{unique_id}"
@@ -407,7 +407,7 @@ async def test_code_agent_python_a2a_and_direct_farm(
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
     assert prompt in turn.response
-    farm_url = f"http://127.0.0.1:9024/guest-runtime/api/v1/a2a/{flow_id}/{node_id}"
+    farm_url = f"http://127.0.0.1:9029/sandbox/api/v1/guest/a2a/{flow_id}/{node_id}"
     a2a = A2AClient(timeout=60.0)
     direct_prompt = f"direct-{unique_id}"
     sent = await a2a.send_message(
@@ -435,11 +435,11 @@ async def test_code_agent_python_a2a_and_direct_farm(
 async def test_code_then_code_agent(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_c2a_{unique_id}"
@@ -481,11 +481,11 @@ async def test_code_then_code_agent(
 async def test_code_agent_then_code(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_a2c_{unique_id}"
@@ -527,11 +527,11 @@ async def test_code_agent_then_code(
 async def test_code_agent_python_and_node_same_graph(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     _require_node_binary()
     headers = code_agent_headers(auth_headers_system)
@@ -596,11 +596,11 @@ async def test_code_agent_python_and_node_same_graph(
 async def test_code_agent_fail_cli_logs(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_fail_{unique_id}"
@@ -647,11 +647,11 @@ async def test_code_agent_fail_cli_logs(
 async def test_code_agent_ensure_lease_billing_blocked(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     frontend_di,
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     company_id = f"co_guest_zero_{unique_id}"
     user_id = f"u_guest_zero_{unique_id}"
@@ -740,7 +740,7 @@ async def test_code_agent_ensure_lease_billing_blocked(
         invoke_kind=GuestInvokeKind.CLI,
     )
     with pytest.raises(ServiceClientError) as blocked:
-        await GuestRuntimeClient(ServiceClient(), get_settings().server).ensure_lease(body)
+        await SandboxClient(ServiceClient(), get_settings().server).ensure_lease(body)
     assert blocked.value.status_code == 403
 
 
@@ -748,12 +748,12 @@ async def test_code_agent_ensure_lease_billing_blocked(
 async def test_llm_node_then_code_agent(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     mock_llm_redis: MockLlmQueue,
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_llm_{unique_id}"
@@ -806,12 +806,12 @@ async def test_llm_node_then_code_agent(
 async def test_code_agent_guest_llm_proxy(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     mock_llm_redis: MockLlmQueue,
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_gllm_{unique_id}"
@@ -858,11 +858,11 @@ async def test_code_agent_guest_llm_proxy(
 async def test_code_agent_interrupt(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_int_{unique_id}"
@@ -909,12 +909,11 @@ async def test_code_agent_interrupt(
 async def test_code_agent_platform_effects(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
-    capability_gateway_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service, capability_gateway_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_fx_{unique_id}"
@@ -957,8 +956,8 @@ async def test_code_agent_platform_effects(
 
 
 async def _skip_unless_docker_farm() -> None:
-    if get_settings().guest_runtime.executor != "docker":
-        pytest.skip("guest_runtime executor is not docker")
+    if get_settings().sandbox_guest.executor != "docker":
+        pytest.skip("sandbox guest executor is not docker")
     try:
         await require_docker()
     except RuntimeError as exc:
@@ -970,11 +969,11 @@ async def _skip_unless_docker_farm() -> None:
 async def test_code_agent_docker_python3_cli(
     flows_client_http: AsyncClient,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     await _skip_unless_docker_farm()
     headers = code_agent_headers(auth_headers_system)
@@ -1081,11 +1080,11 @@ MAPPING_INTERFACE = {
 async def test_code_agent_guest_env_and_metadata_to_output_mapping(
     flows_client_http: AsyncClient,
     office_service,
-    guest_runtime_service,
+    sandbox_service,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_map_{unique_id}"

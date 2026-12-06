@@ -9,7 +9,7 @@ import pytest
 
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.service import (
-    BALANCE_BLOCK_OPERATION_GUEST_RUNTIME,
+    BALANCE_BLOCK_OPERATION_SANDBOX_GUEST,
     BALANCE_BLOCK_OPERATION_LLM,
     BillingService,
 )
@@ -101,7 +101,7 @@ async def test_require_balance_disabled_noop(frontend_di, unique_id, system_user
 
 
 @pytest.mark.asyncio
-async def test_require_balance_zero_blocks_guest_runtime(
+async def test_require_balance_zero_blocks_sandbox_guest(
     frontend_di, unique_id, system_user_id, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cid = f"co_zero_guest_{unique_id}"
@@ -130,7 +130,7 @@ async def test_require_balance_zero_blocks_guest_runtime(
         await billing.require_balance_for_billable_operation(
             cid,
             system_user_id,
-            operation_code=BALANCE_BLOCK_OPERATION_GUEST_RUNTIME,
+            operation_code=BALANCE_BLOCK_OPERATION_SANDBOX_GUEST,
             notification_service="flows",
         )
     assert len(notify_calls) == 1

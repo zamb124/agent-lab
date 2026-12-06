@@ -23,11 +23,6 @@ from core.types import JsonObject, require_json_object
 _HTTP_SERVICE_BY_FILES_SEGMENT: dict[str, str] = {
     "documents": "office",
     "litserve": "provider" + "_litserve",
-    "capability-gateway": "capability_gateway",
-    "code-runner-python": "code_runner_python",
-    "code-runner-node": "code_runner_node",
-    "code-runner-go": "code_runner_go",
-    "code-runner-csharp": "code_runner_csharp",
 }
 
 

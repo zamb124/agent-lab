@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from apps.capability_gateway.services.sandbox_codegen import codegen_provider
+from apps.sandbox.capability.services.sandbox_codegen import codegen_provider
 from apps.flows.src.runtime.nodes import (
-    code_agent_capability_gateway_url,
+    code_agent_capability_url,
     code_agent_flows_llm_url,
 )
 from apps.realtime.services.bus_service import RealtimeBusService
@@ -70,10 +70,10 @@ def test_codegen_provider_blank_section_raises() -> None:
 def test_code_agent_urls_come_from_server_section() -> None:
     server = ServerConfig(
         flows_service_url="http://flows.test",
-        capability_gateway_service_url="http://gateway.test",
+        sandbox_service_url="http://sandbox.test",
     )
     assert code_agent_flows_llm_url(server) == "http://flows.test/flows/api/v1/llm/v1"
-    assert code_agent_capability_gateway_url(server) == "http://gateway.test"
+    assert code_agent_capability_url(server) == "http://sandbox.test"
 
 
 def test_bus_keeps_command_deadline_from_realtime_section() -> None:

@@ -72,11 +72,11 @@ def _positive_int(value: JsonValue, field_name: str) -> int:
 
 
 _RUNNER_EXECUTE = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/execute"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "typescript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/execute"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/execute"),
+    "python": ("sandbox", "/sandbox/api/v1/exec"),
+    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
+    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
+    "go": ("sandbox", "/sandbox/api/v1/exec"),
+    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
 }
 
 

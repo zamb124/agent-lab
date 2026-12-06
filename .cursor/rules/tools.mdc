@@ -10,7 +10,7 @@ alwaysApply: false
 
 # Tools
 
-Builtin tools — trusted Python в `apps/flows/tools/<tag>/` (подпакет = тег; в корне только `builtin_specs.py` и `tool_access.py`). Inline tools пользователя — untrusted код, исполняется только в code-runner через capability-gateway → `eval.mdc`. MCP → `mcp.mdc`; datasource-tools → `datasources.mdc`.
+Builtin tools — trusted Python в `apps/flows/tools/<tag>/` (подпакет = тег; в корне только `builtin_specs.py` и `tool_access.py`). Inline tools пользователя — untrusted код, исполняется только в sandbox → `eval.mdc`. MCP → `mcp.mdc`; datasource-tools → `datasources.mdc`.
 
 ## Модель
 
@@ -21,9 +21,9 @@ Builtin tools — trusted Python в `apps/flows/tools/<tag>/` (подпакет 
 
 ## Инварианты
 
-1. Материализация — только `ToolRegistry.materialize`: `code_mode=mcp_tool` → `MCPTool`; builtin без `code` → `FunctionTool`; inline `code` → `CodeTool` → `RemoteCodeRunner`; нода (`llm_node`, `flow`, `external_api`, `mcp`, `datasource`, `channel`, `hitl_node`) → `NodeAsToolWrapper`.
+1. Материализация — только `ToolRegistry.materialize`: `code_mode=mcp_tool` → `MCPTool`; builtin без `code` → `FunctionTool`; inline `code` → `CodeTool` → `RemoteSandboxRunner`; нода (`llm_node`, `flow`, `external_api`, `mcp`, `datasource`, `channel`, `hitl_node`) → `NodeAsToolWrapper`.
 2. Builtin `@tool` — thin wrapper: получает по типу аннотации параметра typed-клиент peer-сервиса из `core/clients/` или сервис flows (`ToolRegistry.register_builtin_tools`), вызывает его и возвращает результат как есть; ошибки клиента пробрасываются, `{success: false}` запрещён. Эталон лёгкого tool — `apps/flows/tools/wiki/wiki_tools.py`.
-3. Функция-библиотека без процесса-владельца исполняется только в `capability_gateway` → `eval.mdc` § Границы исполнения: builtin — адаптер, резолвит контекст flows (`names` → `file_ids`, `state`) и зовёт `CapabilityGatewayClient.call` (`core/clients/capability_gateway_client.py`); дублировать пайплайн в `apps/flows/tools/**` запрещено. Эталоны — `read_file` → `files.read`, `create_file` → `files.create` (`apps/flows/tools/files/files.py`, `apps/capability_gateway/services/registry.py`). `[без гейта]`
+3. Функция-библиотека без процесса-владельца исполняется только в capability `sandbox` → `eval.mdc` § Границы исполнения: builtin — адаптер, резолвит контекст flows (`names` → `file_ids`, `state`) и зовёт `SandboxClient` (`core/clients/sandbox_client.py`); дублировать пайплайн в `apps/flows/tools/**` запрещено. Эталоны — `read_file` → `files.read`, `create_file` → `files.create` (`apps/flows/tools/files/files.py`, `apps/sandbox/capability/services/registry.py`). `[без гейта]`
 4. Пара tool ↔ capability с одной платформенной операцией — один контракт: пересечение аргументов и форма ответа совпадают; builtin не отбрасывает и не игнорирует kwargs capability, capability не сужает ответ относительно tool. Новый или изменённый tool с парой в registry обновляет обе стороны в том же изменении. `[без гейта]`
 5. Один домен — один класс клиента с одним именем; подкласс `core.clients.*Client` под тем же именем в `apps/flows` запрещён.
 6. `CodeTool` и `CodeNode` — один entrypoint-контракт: `entrypoint` или первая функция source, вызов `(args, state)`; импорт `apps.*`/`core.*` в коде пользователя — `ValueError` (`reject_forbidden_platform_imports`).
@@ -35,13 +35,14 @@ Builtin tools — trusted Python в `apps/flows/tools/<tag>/` (подпакет 
 12. Патч flows из Lara: `mode=propose|apply` — переключатель сценария, не авторизация; apply требует `pending_action_id`, выданный на шаге propose (LaraActionEngine); propose пишет approval в `ToolApprovalStore` (`approval_id` в ответе).
 13. Flow UI tools (`ui_render`, `ui_navigate`, `state_set`, `apps/flows/tools/flows/flow_ui_tools.py`) только ставят события в очередь и пишут state → `flow_ui.mdc`.
 14. Описания групп генерирует `tool_tag_groups_describe_tick` (flows_worker, cron `0 3 * * *`), без LLM при неизменном `content_hash`.
-15. Новый API платформы для кода пользователя — capability в `apps/capability_gateway/services/registry.py`, не Python-helper; документация и stubs редактора — из `CapabilityManifest` → `eval.mdc`.
+15. Новый API платформы для кода пользователя — capability в `apps/sandbox/capability/services/registry.py`, не Python-helper; документация и stubs редактора — из `CapabilityManifest` → `eval.mdc`.
+16. Память агента — tools `crm_memory_retain`/`crm_memory_recall` (`apps/flows/tools/crm/crm_memory_tools.py`) и пара capability `crm.retain_memory`/`crm.recall_memory`; обе стороны — thin wrapper над `CrmClient` в тот же `op_*` CRM с обязательным `namespace` → `crm.mdc` § Память агентов.
 
-16. Tools тега `workspace` (`local_*`) исполняет клиент на машине пользователя → `desktop.mdc` § Инварианты.
+17. Tools тега `workspace` (`local_*`) исполняет клиент на машине пользователя → `desktop.mdc` § Инварианты.
 
 ## Запреты
 
-1. `ServiceClient()`, `WikiClient()`, `CrmClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SearchClient()`, `CapabilityGatewayClient()`, `DatasourceClient()`, `DataTableClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `GuestRuntimeClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
+1. `ServiceClient()`, `WikiClient()`, `CrmClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SearchClient()`, `SandboxClient()`, `DatasourceClient()`, `DataTableClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
 2. Глобальный `ToolAuthzGate`, bind/reset hook, вызов `_run_impl` в обход PDP.
 3. Класс-посредник, который только делегирует в сервис flows.
 4. Прямой вызов pipeline-библиотеки (`read_files_to_envelope`, `FileReader.read`, `FileWriter.write`, `DocxTemplater`, `materialize_image_regions`, `core.viz`, `TextTransformService`) в `apps/flows/tools/**`: исполнение — только через capability-пару → `eval.mdc` § Границы исполнения (эталон запрета — `read_files_to_envelope` в `read_file`). `[без гейта]`

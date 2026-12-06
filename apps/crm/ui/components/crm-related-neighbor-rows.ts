@@ -130,7 +130,7 @@ export class CRMRelatedNeighborRows extends PlatformElement {
                     const name = thumb.name && typeof thumb.name === 'string' && thumb.name.length > 0
                         ? thumb.name
                         : row.otherId;
-                    const sub = relatedSubtitle(thumb);
+                    const sub = relatedSubtitle(thumb, this.entityTypeRows);
                     const scorePct = typeof row.scorePercent === 'number' && Number.isFinite(row.scorePercent)
                         ? Math.min(100, Math.max(0, row.scorePercent))
                         : null;

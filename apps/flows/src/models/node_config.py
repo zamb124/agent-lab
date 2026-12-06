@@ -35,15 +35,15 @@ from core.ai.llm_config import LLMCallConfig, validate_fallback_model_configs
 from core.context.context import get_context
 from core.datasources.models import DatasourceOperation
 from core.files.file_ref import FileRef
-from core.guest_runtime.env import (
+from core.llm_context import LLMContextPatch
+from core.models import StrictBaseModel
+from core.models.platform_model import CompanyScopedModel
+from core.sandbox.guest.env import (
     GUEST_IDLE_TTL_MAX,
     GUEST_IDLE_TTL_MIN,
     validate_guest_env,
 )
-from core.guest_runtime.git_url import is_code_agent_commit_sha
-from core.llm_context import LLMContextPatch
-from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.sandbox.guest.git_url import is_code_agent_commit_sha
 from core.types import JsonObject, JsonValue
 
 from .enums import ChannelType, NodeToolCallType, NodeType

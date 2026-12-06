@@ -169,13 +169,13 @@
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "Run: guest_runtime",
-            "consoleTitle": "run.py: guest_runtime",
+            "name": "Run: sandbox",
+            "consoleTitle": "run.py: sandbox",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/scripts/dev/run.py",
             "args": [
-                "guest_runtime"
+                "sandbox"
             ],
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
@@ -261,91 +261,6 @@
             "program": "${workspaceFolder}/scripts/dev/run.py",
             "args": [
                 "voice"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "python": "${workspaceFolder}/.venv/bin/python"
-        },
-        {
-            "name": "Run: capability_gateway",
-            "consoleTitle": "run.py: capability_gateway 🔌",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/scripts/dev/run.py",
-            "args": [
-                "capability_gateway"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "python": "${workspaceFolder}/.venv/bin/python"
-        },
-        {
-            "name": "Run: code_runner_python",
-            "consoleTitle": "run.py: code_runner_python 🐍",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/scripts/dev/run.py",
-            "args": [
-                "code_runner_python"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "python": "${workspaceFolder}/.venv/bin/python"
-        },
-        {
-            "name": "Run: code_runner_node",
-            "consoleTitle": "run.py: code_runner_node 🟨",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/scripts/dev/run.py",
-            "args": [
-                "code_runner_node"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "python": "${workspaceFolder}/.venv/bin/python"
-        },
-        {
-            "name": "Run: code_runner_go",
-            "consoleTitle": "run.py: code_runner_go 🐹",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/scripts/dev/run.py",
-            "args": [
-                "code_runner_go"
-            ],
-            "cwd": "${workspaceFolder}",
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "python": "${workspaceFolder}/.venv/bin/python"
-        },
-        {
-            "name": "Run: code_runner_csharp",
-            "consoleTitle": "run.py: code_runner_csharp 📘",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/scripts/dev/run.py",
-            "args": [
-                "code_runner_csharp"
             ],
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
@@ -690,24 +605,24 @@
             "justMyCode": false
         },
         {
-            "name": "Debug: guest_runtime :8024",
+            "name": "Debug: sandbox :8029",
             "type": "debugpy",
             "request": "launch",
             "module": "granian",
             "args": [
                 "--interface",
                 "asgi",
-                "apps.guest_runtime.main:app",
+                "apps.sandbox.main:app",
                 "--host",
                 "0.0.0.0",
                 "--port",
-                "8024",
+                "8029",
                 "--http",
                 "auto",
                 "--ws",
                 "--reload",
                 "--reload-paths",
-                "apps/guest_runtime",
+                "apps/sandbox",
                 "--reload-paths",
                 "core",
                 "--no-access-log"
@@ -806,7 +721,7 @@
                 "Run: worktracker",
                 "Run: secrets",
                 "Run: wiki",
-                "Run: guest_runtime",
+                "Run: sandbox",
                 "Run: office",
                 "Run: scheduler-api",
                 "Run: browser",
@@ -814,11 +729,6 @@
                 "Run: search",
                 "Run: provider_litserve",
                 "Run: voice",
-                "Run: capability_gateway",
-                "Run: code_runner_python",
-                "Run: code_runner_node",
-                "Run: code_runner_go",
-                "Run: code_runner_csharp",
                 "Run: shop",
                 "Run: stock",
                 "Run: realtime",

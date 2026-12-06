@@ -34,20 +34,18 @@ Job деплоя пушит образы в `linnex.cr.cloud.ru` и создаё
 
 ## 1c. Локальный pull test-образов (make test-up)
 
-`make test` перед `docker-compose-test` вызывает `scripts/testing/ensure_compose_images.py`: образы тянутся из GHCR, при отсутствии — локальная сборка.
-
-**Обязательно для каждого разработчика:** установлен **GitHub CLI (`gh`)**. При первом `make test-up` без GHCR-сессии скрипт **интерактивно запускает** `gh auth login -s read:packages` и затем `docker login ghcr.io` через токен `gh`.
+`make test-up` перед `docker-compose-test` вызывает `scripts/testing/ensure_compose_images.py`: exact images сначала ищутся в локальном Docker cache, затем тянутся из `linnex.cr.cloud.ru`, при отсутствии — собираются локально. GitHub CLI, GHCR и scope `read:packages` больше не используются.
 
 | Действие | Когда |
 |---|---|
-| Авто-login | Первый `make test-up` без docker/gh auth — скрипт сам вызовет `gh auth login` |
-| Ручная проверка | `gh auth status` и `docker manifest inspect ghcr.io/zamb124/agent-lab-base:latest` |
-| Push после локальной сборки | `TEST_IMAGES_PUSH=1 make test-up` (нужен scope **`write:packages`**) |
-| CI / без интерактива | `TEST_IMAGES_SKIP_GHCR_AUTH=1` (только automation, не для локальной разработки) |
+| Авто-login | Если docker ещё не авторизован в `linnex.cr.cloud.ru`, скрипт использует `CLOUD_RU_KEY_ID`/`CLOUD_RU_KEY_SECRET` из окружения или связку ключей `cloudru-linnex` на macOS |
+| Ручная проверка | `docker manifest inspect linnex.cr.cloud.ru/agent-lab-base:latest` |
+| Push после локальной сборки | `TEST_IMAGES_PUSH=1 make test-up` |
+| Принудительная локальная сборка code images | `TEST_IMAGES_FORCE_BUILD=1 make test-up` |
 
-Образы: `ghcr.io/<owner>/agent-lab:<git-sha>`, `agent-lab-test-base:deps-<hash>`, `agent-lab-test:<git-sha>`, `agent-lab-test-a2a:<hash>`. CI пушит их через workflows **Build Test Base Image** и **Build Test Images** при push в `main`.
+Образ: `linnex.cr.cloud.ru/agent-lab-test-a2a:<content-hash>`. Его предсборка идёт в workflow **Build Test Images** на GitVerse runner `linnex-mac`. Контейнерные `agent-lab-test` и `agent-lab-test-base` удалены: pytest, workers и provider_litserve запускаются host-local.
 
-Без успешного GHCR login **`make test-up` падает** — локальная сборка без auth не используется как обход.
+Если exact image уже есть локально, `make test-up` вообще не обращается к registry auth. Offline runner или registry не блокирует разработчика: missing exact image собирается локально.
 
 ## 1d. Обязательно для brand DNS и wildcard TLS (Reg.ru API)
 

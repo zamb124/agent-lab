@@ -614,7 +614,7 @@ export type WorkItemsMineSummaryPayload = {
 };
 
 /**
- * Очередь. Колонка slug в таблице называется ``slug``.
+ * Очередь. Уникальный адрес внутри компании — ``work_queue_slug``.
  */
 export interface WorkQueue {
     "work_queue_id": string;

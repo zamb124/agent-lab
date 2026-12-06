@@ -1,0 +1,3553 @@
+"""Capability registry — единственный trusted каталог platform capabilities."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import fnmatch
+import json
+import re
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import Literal
+
+from a2a.types import Message, Part, Role
+from pydantic import ValidationError
+
+from apps.sandbox.capability.services.context_service import CapabilityContextService
+from apps.sandbox.capability.services.crm_capabilities import (
+    CRM_CAPABILITY_SPECS,
+    crm_capability_definitions,
+    invoke_crm_client,
+)
+from apps.sandbox.capability.services.db_capabilities import (
+    DB_CAPABILITY_SPECS,
+    db_capability_definitions,
+    invoke_db_client,
+)
+from apps.sandbox.capability.services.documents_capabilities import (
+    DOCUMENTS_CAPABILITY_SPECS,
+    documents_capability_definitions,
+    invoke_documents_client,
+)
+from apps.sandbox.capability.services.invoke_helpers import (
+    invoke_llm_complete,
+    invoke_text_format_markdown,
+    invoke_text_summarize,
+)
+from apps.sandbox.capability.services.rag_capabilities import (
+    RAG_CAPABILITY_SPECS,
+    invoke_rag_client,
+    rag_capability_definitions,
+)
+from apps.sandbox.capability.services.sandbox_codegen import invoke_sandbox_codegen
+from apps.sandbox.capability.services.sync_capabilities import (
+    SYNC_CAPABILITY_SPECS,
+    invoke_sync_client,
+    sync_capability_definitions,
+)
+from apps.sandbox.capability.services.tables_capabilities import (
+    TABLES_CAPABILITY_SPECS,
+    invoke_tables_client,
+    tables_capability_definitions,
+)
+from apps.sandbox.capability.services.wiki_capabilities import (
+    WIKI_CAPABILITY_SPECS,
+    invoke_wiki_client,
+    wiki_capability_definitions,
+)
+from apps.sandbox.capability.services.worktracker_capabilities import (
+    WORKTRACKER_CAPABILITY_SPECS,
+    invoke_worktracker_client,
+    worktracker_capability_definitions,
+)
+from core.a2a import message_to_json_dict, struct_from_mapping
+from core.ai.runtime import LLMRuntime, synthesize_speech_audio, transcribe_audio_bytes
+from core.authz.models import AuthzObject
+from core.authz.service import AuthzService
+from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
+from core.billing.speech_usage import record_stt_usage_span, record_tts_usage_span
+from core.capabilities import (
+    CAPABILITY_LANGUAGES,
+    CapabilityCallRequest,
+    CapabilityCallResponse,
+    CapabilityDefinition,
+    CapabilityDocumentation,
+    CapabilityInterruptEnvelope,
+    CapabilityLanguage,
+    CapabilityManifest,
+    CapabilityNamespaceDocumentation,
+    CapabilitySchemaFieldDocumentation,
+    CapabilitySdkMethodDocumentation,
+    PlatformEffect,
+    PlatformEffectEnvelope,
+    PlatformEffectOrigin,
+    sandbox_modules_for_language,
+    verify_execution_context,
+    verify_execution_token,
+)
+from core.capabilities.tokens import assert_capability_allowed, execution_identity_digest
+from core.clients.crm_client import CrmClient
+from core.clients.datasource_client import DatasourceClient
+from core.clients.documents_client import DocumentsClient
+from core.clients.image_gen import (
+    ImageGenClient,
+    ImageGenReference,
+    ImageGenSpec,
+    require_image_gen_enabled,
+)
+from core.clients.rag_client import RagClient
+from core.clients.redis_client import RedisClient
+from core.clients.service_client import ServiceClient, ServiceClientError
+from core.clients.speech_override import SpeechOverride, SpeechProviderName, SpeechResponseFormat
+from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VOICE_RESPONSE_FORMAT_IDS
+from core.clients.sync_client import SyncClient
+from core.clients.wiki_client import WikiClient
+from core.config.models import ImageGenConfig, LLMConfig
+from core.context import require_active_company
+from core.data_tables.service import DataTableService
+from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
+from core.files.audio_probe import probe_audio_duration_seconds_from_upload
+from core.files.create_spec import (
+    RUNTIME_FLOW_ID,
+    FileCreateSpec,
+    FilePostCreate,
+    FileSourceKind,
+    FileSourceRef,
+)
+from core.files.docx_template import DocxTemplater
+from core.files.file_ref import FileRef, stored_file_ref
+from core.files.image_region import (
+    locate_image_regions,
+    materialize_image_regions,
+    persist_page_reference,
+)
+from core.files.models import FileRecord
+from core.files.object_store.gate import FileGate
+from core.files.object_store.policy import authorize_file, principal_can_view_file
+from core.files.object_store.principals import ExecutionPrincipal
+from core.files.reader import FileReadError
+from core.files.reader.engine import read_files_to_envelope
+from core.files.reader.models import ReadFileArgs, ReadFileEnvelope
+from core.files.reader.service import read_stored_file_by_id
+from core.files.registry import default_retention_for_source
+from core.files.service import FilesService
+from core.files.writer import ContentMode, FileWriteError, FileWriter
+from core.http.client import HttpRequestKwargs
+from core.http.ssrf import OutboundSsrfError, request_outbound_http
+from core.logging import get_logger
+from core.models.context_models import Context
+from core.models.identity_models import Company
+from core.text_transforms import TextTransformService
+from core.tracing import attributes as tracing_attr
+from core.tracing.context import (
+    reset_current_trace_context,
+    set_current_trace_context,
+)
+from core.tracing.operation_span import traced_operation
+from core.tracing.tracer import get_tracer
+from core.types import (
+    JsonArray,
+    JsonObject,
+    JsonValue,
+    OtelAttributeValue,
+    parse_json_value,
+    require_json_object,
+    require_json_value,
+)
+from core.ui_document.document import FlowUISuggestedPrompts
+from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUINavigate, FlowUIRender
+
+
+@dataclass(frozen=True)
+class _CapabilityResult:
+    result: JsonValue
+    platform_effects: list[PlatformEffectEnvelope]
+
+
+CapabilityHandler = Callable[[CapabilityCallRequest], Awaitable[JsonValue | _CapabilityResult]]
+TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
+MESSAGE_SOURCE_CAPABILITY = "__capability__"
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
+LogLevel = Literal["debug", "info", "warning", "error"]
+LOG_LEVELS: tuple[LogLevel, ...] = ("debug", "info", "warning", "error")
+logger = get_logger(__name__)
+
+
+def _write_sandbox_log(level: LogLevel, message: str, fields: JsonObject) -> None:
+    if level == "debug":
+        logger.debug("sandbox.capability.sandbox_log", message=message, **fields)
+        return
+    if level == "info":
+        logger.info("sandbox.capability.sandbox_log", message=message, **fields)
+        return
+    if level == "warning":
+        logger.warning("sandbox.capability.sandbox_log", message=message, **fields)
+        return
+    logger.error("sandbox.capability.sandbox_log", message=message, **fields)
+
+
+class _CapabilityInterruptFromTool(Exception):
+    def __init__(
+        self,
+        interrupt: JsonObject,
+        platform_effects: list[PlatformEffectEnvelope] | None = None,
+    ):
+        self.interrupt: JsonObject = interrupt
+        self.platform_effects: list[PlatformEffectEnvelope] = (
+            [] if platform_effects is None else list(platform_effects)
+        )
+        super().__init__("Tool capability interrupted")
+
+
+def _schema_object(properties: JsonObject, required: list[str]) -> JsonObject:
+    required_json: list[JsonValue] = list(required)
+    schema: JsonObject = {
+        "type": "object",
+        "properties": properties,
+        "required": required_json,
+        "additionalProperties": False,
+    }
+    return schema
+
+
+def _string_schema(description: str) -> JsonObject:
+    return {"type": "string", "description": description}
+
+
+def _integer_schema(description: str) -> JsonObject:
+    return {"type": "integer", "description": description}
+
+
+def _boolean_schema(description: str) -> JsonObject:
+    return {"type": "boolean", "description": description}
+
+
+def _trace_event_attribute_value(key: str, value: JsonValue) -> OtelAttributeValue:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (str, float)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, list):
+        if not value:
+            empty_values: list[str] = []
+            return empty_values
+        if all(isinstance(item, bool) for item in value):
+            return [item for item in value if isinstance(item, bool)]
+        if all(isinstance(item, str) for item in value):
+            return [item for item in value if isinstance(item, str)]
+        if all(isinstance(item, int) and not isinstance(item, bool) for item in value):
+            return [item for item in value if isinstance(item, int) and not isinstance(item, bool)]
+        if all(isinstance(item, float) for item in value):
+            return [item for item in value if isinstance(item, float)]
+    raise ValueError(f"trace.event attributes.{key} must be an OTel AttributeValue")
+
+
+def _object_schema(description: str) -> JsonObject:
+    return {"type": "object", "description": description, "additionalProperties": True}
+
+
+def _files_read_input_schema() -> JsonObject:
+    """ReadFileArgs без names + обязательный file_ids (capability-контракт)."""
+    raw = require_json_object(ReadFileArgs.model_json_schema(), "ReadFileArgs.json_schema")
+    properties = require_json_object(
+        raw.get("properties") if isinstance(raw.get("properties"), dict) else {},
+        "ReadFileArgs.properties",
+    )
+    properties = {key: value for key, value in properties.items() if key != "names"}
+    properties["file_ids"] = {
+        "type": "array",
+        "description": "Список persisted file_id для чтения",
+        "items": {"type": "string", "minLength": 1},
+        "minItems": 1,
+    }
+    required: list[str] = ["file_ids"]
+    required_raw = raw.get("required")
+    if isinstance(required_raw, list):
+        for item in required_raw:
+            if isinstance(item, str) and item != "names" and item not in required:
+                required.append(item)
+    schema: JsonObject = {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+    defs = raw.get("$defs")
+    if isinstance(defs, dict):
+        schema["$defs"] = defs
+    return schema
+
+
+def _files_read_output_schema() -> JsonObject:
+    return require_json_object(
+        ReadFileEnvelope.model_json_schema(),
+        "ReadFileEnvelope.json_schema",
+    )
+
+
+def _array_schema(description: str, items: JsonObject | None = None) -> JsonObject:
+    schema: JsonObject = {"type": "array", "description": description, "items": {}}
+    if items is not None:
+        schema["items"] = items
+    return schema
+
+
+def _json_schema(description: str) -> JsonObject:
+    return {"description": description}
+
+
+_SPEECH_PROVIDERS = STT_TTS_PROVIDER_IDS
+_SPEECH_RESPONSE_FORMATS = VOICE_RESPONSE_FORMAT_IDS
+
+
+def _speech_provider(value: str | None) -> SpeechProviderName | None:
+    if value is None:
+        return None
+    for provider in _SPEECH_PROVIDERS:
+        if value == provider:
+            return provider
+    raise ValueError(f"Unknown speech provider: {value}")
+
+
+def _speech_response_format(value: str | None) -> SpeechResponseFormat | None:
+    if value is None:
+        return None
+    for response_format in _SPEECH_RESPONSE_FORMATS:
+        if value == response_format:
+            return response_format
+    raise ValueError(f"Unknown speech response format: {value}")
+
+
+def _supported_languages() -> list[CapabilityLanguage]:
+    return list(CAPABILITY_LANGUAGES)
+
+
+def _json_schema_block(schema: JsonObject) -> str:
+    return json.dumps(schema, ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def _schema_required(schema: JsonObject) -> set[str]:
+    raw_required = schema.get("required")
+    if not isinstance(raw_required, list):
+        return set()
+    return {item for item in raw_required if isinstance(item, str)}
+
+
+def _schema_properties(schema: JsonObject) -> dict[str, dict[str, JsonValue]]:
+    raw_properties = schema.get("properties")
+    if not isinstance(raw_properties, dict):
+        return {}
+    properties: dict[str, dict[str, JsonValue]] = {}
+    for name, raw_schema in raw_properties.items():
+        if isinstance(raw_schema, dict):
+            properties[name] = raw_schema
+    return properties
+
+
+def _schema_enum_values(schema: dict[str, JsonValue]) -> list[JsonValue] | None:
+    raw_enum = schema.get("enum")
+    if isinstance(raw_enum, list):
+        return raw_enum
+    return None
+
+
+def _schema_type(schema: dict[str, JsonValue]) -> str:
+    if "$ref" in schema:
+        ref = schema.get("$ref")
+        if isinstance(ref, str) and "/" in ref:
+            return ref.rsplit("/", 1)[-1]
+        return "object"
+    if "const" in schema:
+        return "literal"
+    enum_values = _schema_enum_values(schema)
+    if enum_values:
+        return "enum"
+    raw_any_of = schema.get("anyOf") or schema.get("oneOf")
+    if isinstance(raw_any_of, list):
+        types: list[str] = []
+        for item in raw_any_of:
+            if isinstance(item, dict):
+                item_type = _schema_type(item)
+                if item_type not in types:
+                    types.append(item_type)
+        return " | ".join(types) if types else "any"
+    raw_type = schema.get("type")
+    if isinstance(raw_type, list):
+        return " | ".join(str(item) for item in raw_type)
+    if raw_type == "array":
+        raw_items = schema.get("items")
+        if isinstance(raw_items, dict):
+            return f"array<{_schema_type(raw_items)}>"
+        return "array"
+    if isinstance(raw_type, str):
+        return raw_type
+    if schema.get("properties"):
+        return "object"
+    return "any"
+
+
+def _schema_description(schema: dict[str, JsonValue]) -> str:
+    raw_description = schema.get("description")
+    return raw_description.strip() if isinstance(raw_description, str) else ""
+
+
+def _schema_default(schema: dict[str, JsonValue]) -> tuple[bool, JsonValue]:
+    if "default" not in schema:
+        return False, None
+    return True, schema.get("default")
+
+
+def _schema_field_docs(schema: JsonObject) -> list[CapabilitySchemaFieldDocumentation]:
+    fields: list[CapabilitySchemaFieldDocumentation] = []
+
+    def visit(current_schema: JsonObject, *, prefix: str, required_names: set[str]) -> None:
+        for name, prop_schema in _schema_properties(current_schema).items():
+            path = f"{prefix}.{name}" if prefix else name
+            has_default, default_value = _schema_default(prop_schema)
+            fields.append(
+                CapabilitySchemaFieldDocumentation(
+                    path=path,
+                    name=name,
+                    type=_schema_type(prop_schema),
+                    required=name in required_names,
+                    description=_schema_description(prop_schema),
+                    has_default=has_default,
+                    default_value=default_value,
+                    enum_values=_schema_enum_values(prop_schema),
+                )
+            )
+            child_required = _schema_required(prop_schema)
+            if _schema_properties(prop_schema):
+                visit(prop_schema, prefix=path, required_names=child_required)
+                continue
+            raw_items = prop_schema.get("items")
+            if isinstance(raw_items, dict) and _schema_properties(raw_items):
+                visit(raw_items, prefix=f"{path}[]", required_names=_schema_required(raw_items))
+
+    visit(schema, prefix="", required_names=_schema_required(schema))
+    return fields
+
+
+def _format_json_value(value: JsonValue) -> str:
+    if value is None:
+        return "`null`"
+    return f"`{json.dumps(value, ensure_ascii=False, sort_keys=True)}`"
+
+
+def _fields_table(
+    fields: list[CapabilitySchemaFieldDocumentation], *, empty_text: str
+) -> list[str]:
+    if not fields:
+        return [empty_text]
+    lines = [
+        "| Field | Required | Type | Default | Description |",
+        "|---|---:|---|---|---|",
+    ]
+    for field in fields:
+        default_text = _format_json_value(field.default_value) if field.has_default else "—"
+        description = field.description.replace("\n", " ").strip()
+        if field.enum_values:
+            enum_text = ", ".join(_format_json_value(item) for item in field.enum_values)
+            description = f"{description} Enum: {enum_text}.".strip()
+        lines.append(
+            f"| `{field.path}` | {'yes' if field.required else 'no'} | `{field.type}` | {default_text} | {description or '—'} |"
+        )
+    return lines
+
+
+_FILES_LIST_DEFAULT_LIMIT = 50
+_FILES_LIST_MAX_LIMIT = 100
+_FILES_LIST_SCAN_LIMIT = 1000
+_FILES_GREP_MAX_BYTES = 1_000_000
+
+
+def _files_query_limit(value: JsonValue) -> int:
+    if value is None:
+        return _FILES_LIST_DEFAULT_LIMIT
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("limit must be an integer")
+    if value < 1 or value > _FILES_LIST_MAX_LIMIT:
+        raise ValueError("limit must be between 1 and 100")
+    return value
+
+
+def _glob_literal(pattern: str) -> str:
+    best = ""
+    current: list[str] = []
+    for char in pattern:
+        if char in "*?":
+            if len(current) > len(best):
+                best = "".join(current)
+            current = []
+            continue
+        current.append(char)
+    if len(current) > len(best):
+        best = "".join(current)
+    return best
+
+
+def _go_exported_name(raw: str) -> str:
+    parts: list[str] = []
+    current: list[str] = []
+    for ch in raw:
+        if ch.isalnum():
+            current.append(ch)
+        elif current:
+            parts.append("".join(current))
+            current = []
+    if current:
+        parts.append("".join(current))
+    if not parts:
+        return "Call"
+    name = "".join(part[:1].upper() + part[1:] for part in parts)
+    if name[:1].isdigit():
+        name = f"Call{name}"
+    return name
+
+
+def _capability_sdk(capability: CapabilityDefinition) -> tuple[str, str]:
+    if capability.sdk_namespace and capability.sdk_method:
+        return capability.sdk_namespace, capability.sdk_method
+    if "." not in capability.name:
+        return "capabilities", capability.name
+    namespace, method = capability.name.split(".", 1)
+    return namespace, method
+
+
+def _optional_string(value: JsonValue, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be string")
+    stripped = value.strip()
+    return stripped if stripped else None
+
+
+def _required_string(value: JsonValue, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(f"{name} must be non-empty string")
+    return value.strip()
+
+
+def _optional_int(value: JsonValue, name: str) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int):
+        raise TypeError(f"{name} must be integer")
+    return value
+
+
+def _optional_object(value: JsonValue, name: str) -> JsonObject | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise TypeError(f"{name} must be object")
+    return dict(value)
+
+
+def _optional_array(value: JsonValue, name: str) -> list[JsonValue] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise TypeError(f"{name} must be array")
+    return list(value)
+
+
+def _http_headers(headers: JsonObject) -> dict[str, str]:
+    encoded: dict[str, str] = {}
+    for key, value in headers.items():
+        if not isinstance(value, str | int | float | bool):
+            raise TypeError("headers values must be strings, numbers or booleans")
+        encoded[key] = str(value)
+    return encoded
+
+
+def _http_query_params(params: JsonObject) -> dict[str, str]:
+    encoded: dict[str, str] = {}
+    for key, value in params.items():
+        if not isinstance(value, str | int | float | bool):
+            raise TypeError("params values must be strings, numbers or booleans")
+        encoded[key] = str(value)
+    return encoded
+
+
+def _content_mode(value: str) -> ContentMode:
+    if value == "auto":
+        return "auto"
+    if value == "markdown":
+        return "markdown"
+    if value == "base64":
+        return "base64"
+    if value == "raw":
+        return "raw"
+    raise ValueError("content_mode must be one of: auto, markdown, base64, raw")
+
+
+def _active_company(context: Context) -> Company:
+    if context.active_company is None:
+        raise ValueError("Capability requires Context with active_company")
+    return context.active_company
+
+
+def _get_nested(data: JsonObject, path: str, default: JsonValue = None) -> JsonValue:
+    current: JsonValue = data
+    for key in path.split("."):
+        if isinstance(current, dict):
+            current = current.get(key)
+        else:
+            return default
+        if current is None:
+            return default
+    return current
+
+
+def _set_nested(data: JsonObject, path: str, value: JsonValue) -> None:
+    keys = [key for key in path.split(".") if key]
+    if not keys:
+        raise ValueError("path must be non-empty")
+    current: JsonObject = data
+    for key in keys[:-1]:
+        next_value = current.get(key)
+        if not isinstance(next_value, dict):
+            next_object: JsonObject = {}
+            current[key] = next_object
+            current = next_object
+            continue
+        current = next_value
+    current[keys[-1]] = value
+
+
+def _deep_merge(base: JsonObject, updates: JsonObject) -> JsonObject:
+    merged: JsonObject = dict(base)
+    for key, value in updates.items():
+        existing = merged.get(key)
+        if isinstance(existing, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(existing, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _find_file(files: list[JsonValue], original_name: str | None) -> JsonValue:
+    candidates = [item for item in files if isinstance(item, dict)]
+    if not candidates:
+        return None
+    if original_name is None:
+        return candidates[-1]
+    for item in candidates:
+        if item.get("original_name") == original_name:
+            return item
+    name_lower = original_name.lower()
+    for item in candidates:
+        candidate_name = str(item.get("original_name") or "").lower()
+        if name_lower in candidate_name:
+            return item
+    return None
+
+
+def _message_dict(*, role: Role, content: str, task_id: str | None) -> JsonObject:
+    message = Message(
+        message_id=str(uuid.uuid4()),
+        role=role,
+        parts=[Part(text=content)],
+        task_id=task_id,
+    )
+    message.metadata.CopyFrom(struct_from_mapping({"node_id": MESSAGE_SOURCE_CAPABILITY}))
+    return require_json_object(message_to_json_dict(message), "capability.message")
+
+
+_TOKEN_CALLS_INCR_SCRIPT = """
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+    redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
+end
+return current
+"""
+
+
+def _assert_external_platform_path(path: str) -> None:
+    if not path.startswith("/"):
+        raise ValueError("path must start with /")
+    clean_path = path.split("?", 1)[0].split("#", 1)[0]
+    segments = [segment for segment in clean_path.split("/") if segment]
+    if ".." in segments or "." in segments:
+        raise PermissionError("Path traversal segments are forbidden in platform.request")
+    if "internal" in segments:
+        raise PermissionError("Internal platform endpoints are forbidden in platform.request")
+
+
+class CapabilityRegistry:
+    """Регистрирует и исполняет platform capabilities."""
+
+    def __init__(
+        self,
+        *,
+        service_client: ServiceClient,
+        wiki_client: WikiClient,
+        crm_client: CrmClient,
+        sync_client: SyncClient,
+        rag_client: RagClient,
+        documents_client: DocumentsClient,
+        datasource_client: DatasourceClient,
+        data_table_service: DataTableService,
+        files_service: FilesService,
+        context_service: CapabilityContextService,
+        text_transform_service: TextTransformService,
+        billing_service: BillingService,
+        authz_service: AuthzService,
+        redis_client: RedisClient,
+        llm_runtime: LLMRuntime,
+        llm: LLMConfig,
+        image_gen: ImageGenConfig,
+    ) -> None:
+        self._service_client: ServiceClient = service_client
+        self._wiki_client: WikiClient = wiki_client
+        self._crm_client: CrmClient = crm_client
+        self._sync_client: SyncClient = sync_client
+        self._rag_client: RagClient = rag_client
+        self._documents_client: DocumentsClient = documents_client
+        self._datasource_client: DatasourceClient = datasource_client
+        self._data_table_service: DataTableService = data_table_service
+        self._files_service: FilesService = files_service
+        self._context_service: CapabilityContextService = context_service
+        self._text_transform_service: TextTransformService = text_transform_service
+        self._billing_service: BillingService = billing_service
+        self._authz_service: AuthzService = authz_service
+        self._redis_client: RedisClient = redis_client
+        self._llm_runtime: LLMRuntime = llm_runtime
+        self._llm: LLMConfig = llm
+        self._image_gen: ImageGenConfig = image_gen
+        self._static_definitions: dict[str, CapabilityDefinition] = self._build_static_definitions()
+        self._handlers: dict[str, CapabilityHandler] = {
+            "files.create": self._files_create,
+            "files.replace": self._files_replace,
+            "files.edit": self._files_edit,
+            "files.delete": self._files_delete,
+            "files.list": self._files_list,
+            "files.glob": self._files_glob,
+            "files.grep": self._files_grep,
+            "files.get_bytes": self._files_get_bytes,
+            "files.get_metadata": self._files_get_metadata,
+            "files.read": self._files_read,
+            "files.locate_image_regions": self._files_locate_image_regions,
+            "files.materialize_image_regions": self._files_materialize_image_regions,
+            "images.generate": self._images_generate,
+            "images.edit": self._images_edit,
+            "files.fill_docx_template": self._files_fill_docx_template,
+            "http.request": self._http_request,
+            "llm.complete": self._llm_complete,
+            "text.summarize": self._text_summarize,
+            "text.format_markdown": self._text_format_markdown,
+            "voice.transcribe_audio": self._voice_transcribe_audio,
+            "voice.synthesize_speech": self._voice_synthesize_speech,
+            "platform.request": self._platform_request,
+            "trace.event": self._trace_event,
+            "state.get_nested": self._state_get_nested,
+            "state.set_nested": self._state_set_nested,
+            "state.merge": self._state_merge,
+            "state.get_files": self._state_get_files,
+            "state.find_file": self._state_find_file,
+            "state.get_user": self._state_get_user,
+            "state.get_tool_result": self._state_get_tool_result,
+            "state.get_messages": self._state_get_messages,
+            "state.add_user_message": self._state_add_user_message,
+            "state.add_agent_message": self._state_add_agent_message,
+            "ui.render": self._ui_render,
+            "ui.navigate": self._ui_navigate,
+            "state.extract_json": self._state_extract_json,
+            "channel.send": self._channel_send,
+            "channel.send_with_buttons": self._channel_send_with_buttons,
+            "flow.ask_user": self._flow_ask_user,
+            "sandbox.codegen": self._sandbox_codegen,
+            "tools.call": self._tools_call,
+        }
+        for method in HTTP_METHODS:
+            self._handlers[f"http.{method.lower()}"] = self._make_http_method_handler(method)
+        for level in LOG_LEVELS:
+            self._handlers[f"log.{level}"] = self._make_log_handler(level)
+        for method, _title, _description, _args_model in WIKI_CAPABILITY_SPECS:
+            self._handlers[f"wiki.{method}"] = self._make_wiki_handler(method)
+        for method, _title, _description, _args_model in DOCUMENTS_CAPABILITY_SPECS:
+            self._handlers[f"documents.{method}"] = self._make_documents_handler(method)
+        for method, _title, _description, _args_model in CRM_CAPABILITY_SPECS:
+            self._handlers[f"crm.{method}"] = self._make_crm_handler(method)
+        for method, _title, _description, _args_model in SYNC_CAPABILITY_SPECS:
+            self._handlers[f"sync.{method}"] = self._make_sync_handler(method)
+        for method, _title, _description, _args_model in RAG_CAPABILITY_SPECS:
+            self._handlers[f"rag.{method}"] = self._make_rag_handler(method)
+        for method, _title, _description, _args_model in WORKTRACKER_CAPABILITY_SPECS:
+            self._handlers[f"worktracker.{method}"] = self._make_worktracker_handler(method)
+        for method, _title, _description, _args_model in TABLES_CAPABILITY_SPECS:
+            self._handlers[f"tables.{method}"] = self._make_tables_handler(method)
+        for method, _title, _description, _args_model in DB_CAPABILITY_SPECS:
+            self._handlers[f"db.{method}"] = self._make_db_handler(method)
+        definition_names = set(self._static_definitions)
+        handler_names = set(self._handlers)
+        if not definition_names.issubset(handler_names):
+            missing_handlers = sorted(definition_names - handler_names)
+            message = f"Capability registry mismatch: missing_handlers={missing_handlers}"
+            raise ValueError(message)
+
+    async def manifest(self) -> CapabilityManifest:
+        return await self._build_manifest()
+
+    async def _build_manifest(self) -> CapabilityManifest:
+        definitions = dict(self._static_definitions)
+        definitions.update(await self._load_tool_definitions())
+        return CapabilityManifest(
+            version="capabilities.v1",
+            capabilities=[definitions[name] for name in sorted(definitions)],
+        )
+
+    async def documentation(
+        self, *, language: CapabilityLanguage | None = None
+    ) -> CapabilityDocumentation:
+        manifest = await self.manifest()
+        language_note = "all languages" if language is None else language
+        method_docs = self._sdk_method_docs(manifest, language=language)
+        namespace_docs = self._namespace_docs(method_docs, language=language)
+        lines = [
+            "# Capability API",
+            "",
+            f"Version: `{manifest.version}`",
+            f"Language: `{language_note}`",
+            "",
+            "User code calls platform SDK namespaces generated from the same manifest: "
+            + "`tools`, `files`, `http`, `text`, `voice`, `flow_state`, `log`, `trace`, "
+            + "`platform`, `channel`, `flow`, `wiki`, `documents`, `crm`, `sync`, "
+            + "`worktracker`, `rag`, `tables`, `db`, `ui`.",
+            "The structured `capabilities` and `namespaces` fields in this response are the backend source for editor autocomplete.",
+            "If `entrypoint` is omitted, the runner executes the first function declared in the source. "
+            + "Node/tool configs may set any valid language function name via `entrypoint`.",
+            "State access: Python and JS use attribute style (`state.session_id`, `state.my_field = value`; "
+            + '`state["key"]` and `state.get(...)` also work on the same object); Go and C# use map access '
+            + '`state["key"]`. Reading a missing field in Python raises `AttributeError`.',
+        ]
+        if language is not None:
+            lines.extend(self._imports_markdown(language))
+            lines.extend(["", "Entry point:", "", *self._entrypoint_block(language)])
+        if namespace_docs:
+            lines.extend(["", "## SDK namespaces", ""])
+            for namespace in namespace_docs:
+                methods = ", ".join(f"`{method}`" for method in namespace.methods)
+                lines.append(f"- `{namespace.name}` ({namespace.type}): {methods}")
+        for method_doc in method_docs:
+            capability = next(
+                item for item in manifest.capabilities if item.name == method_doc.capability_name
+            )
+            lines.extend(
+                self._capability_markdown_section(capability, method_doc, language=language)
+            )
+        return CapabilityDocumentation(
+            version=manifest.version,
+            markdown="\n".join(lines),
+            language=language,
+            namespaces=namespace_docs,
+            capabilities=method_docs,
+        )
+
+    def _sdk_method_docs(
+        self,
+        manifest: CapabilityManifest,
+        *,
+        language: CapabilityLanguage | None,
+    ) -> list[CapabilitySdkMethodDocumentation]:
+        docs: list[CapabilitySdkMethodDocumentation] = []
+        for capability in manifest.capabilities:
+            if language is not None and language not in capability.languages:
+                continue
+            effective_language = language or "python"
+            docs.append(self._sdk_method_doc(capability, language=effective_language))
+        return docs
+
+    def _namespace_docs(
+        self,
+        method_docs: list[CapabilitySdkMethodDocumentation],
+        *,
+        language: CapabilityLanguage | None,
+    ) -> list[CapabilityNamespaceDocumentation]:
+        grouped: dict[str, list[CapabilitySdkMethodDocumentation]] = {}
+        for doc in method_docs:
+            grouped.setdefault(doc.namespace, []).append(doc)
+        namespace_type = self._namespace_type(language or "python")
+        namespaces: list[CapabilityNamespaceDocumentation] = []
+        for namespace, docs in sorted(grouped.items()):
+            docs_sorted = sorted(docs, key=lambda item: item.method)
+            namespaces.append(
+                CapabilityNamespaceDocumentation(
+                    name=namespace,
+                    type=namespace_type,
+                    methods=[item.method for item in docs_sorted],
+                    capability_names=[item.capability_name for item in docs_sorted],
+                )
+            )
+        return namespaces
+
+    def _imports_markdown(self, language: CapabilityLanguage) -> list[str]:
+        modules = sandbox_modules_for_language(language)
+        listed = ", ".join(f"`{name}`" for name in modules)
+        lines = ["", "## Imports", "", listed, ""]
+        if language == "python":
+            lines.extend(
+                [
+                    "`import wiki` / `import crm` / `import rag` / `import worktracker` / `from files import read` resolve to the same SDK objects as the injected globals.",
+                    "HTTP goes through the `http` namespace (`await http.get/post/put/patch/delete/head(url=...)` or `http.request`) with SSRF filtering — `requests`, `httpx`, `httpx2`, and `urllib.request` are rejected.",
+                    "`pathlib.Path` supports path math (`.suffix`, `/`); `Path.read_text()` / `open()` are forbidden — platform files go through `files.*`.",
+                    '`raise FlowInterrupt(question="...")` is a sandbox builtin; `from apps.flows...` is rejected.',
+                    "Playground POST `/flows/api/v1/code/execute` accepts `args`; without it the entrypoint receives `{}`. Graph runs fill `args` from node inputs.",
+                ]
+            )
+            return lines
+        if language in {"javascript", "typescript"}:
+            lines.extend(
+                [
+                    "`JSON`, `Date`, `Map`, `Object`, `Array`, `ArrayBuffer`/`Uint8Array`, `Intl` and the other listed builtins are injected into the vm.",
+                    "Allowlisted packages: `import lodash from 'lodash'` and `import { parse } from 'csv-parse/sync'`.",
+                    "Dynamic `import()`, `require()`, `fetch`, and `process` are forbidden. HTTP goes through the `http` namespace: `await http.get({ url })` and the other methods.",
+                ]
+            )
+            return lines
+        if language == "go":
+            lines.extend(
+                [
+                    "Only modules listed above are allowed (the same allowlist as completions).",
+                    "`net/http` is forbidden — use `http.Get`.",
+                ]
+            )
+            return lines
+        if language == "csharp":
+            lines.extend(
+                [
+                    "`System.Text.Json.JsonSerializer` and `System.Text.RegularExpressions` are allowed.",
+                    "`System.IO`, `HttpClient`, `Process`, and `DllImport` are forbidden.",
+                ]
+            )
+            return lines
+        raise ValueError(f"Unsupported language: {language}")
+
+    def _namespace_type(self, language: CapabilityLanguage) -> str:
+        if language == "go":
+            return "generated Go package-level namespace value"
+        if language == "csharp":
+            return "generated C# static namespace property"
+        if language == "python":
+            return "generated async namespace object"
+        return "generated async namespace proxy"
+
+    def _sdk_method_doc(
+        self,
+        capability: CapabilityDefinition,
+        *,
+        language: CapabilityLanguage,
+    ) -> CapabilitySdkMethodDocumentation:
+        namespace, method = _capability_sdk(capability)
+        input_fields = _schema_field_docs(capability.input_schema)
+        output_fields = _schema_field_docs(capability.output_schema)
+        label = f"{namespace}.{self._language_method_name(language, method)}"
+        signature = self._signature(language, namespace, method, input_fields)
+        insert_text = self._insert_text(language, namespace, method, capability)
+        documentation = "\n".join(
+            [
+                f"### `{label}`",
+                "",
+                capability.description,
+                "",
+                f"Capability: `{capability.name}`",
+                "",
+                "Parameters:",
+                "",
+                *_fields_table(input_fields, empty_text="No named parameters."),
+                "",
+                "Returns:",
+                "",
+                *_fields_table(
+                    output_fields, empty_text="Free-form JSON result. See output_schema."
+                ),
+            ]
+        )
+        return CapabilitySdkMethodDocumentation(
+            capability_name=capability.name,
+            namespace=namespace,
+            method=self._language_method_name(language, method),
+            label=label,
+            title=capability.title,
+            description=capability.description,
+            signature=signature,
+            insert_text=insert_text,
+            documentation=documentation,
+            tags=capability.tags,
+            input_schema=capability.input_schema,
+            output_schema=capability.output_schema,
+            input_fields=input_fields,
+            output_fields=output_fields,
+        )
+
+    def _language_method_name(self, language: CapabilityLanguage, method: str) -> str:
+        if language in {"go", "csharp"}:
+            return _go_exported_name(method)
+        return method
+
+    def _top_level_fields(
+        self,
+        fields: list[CapabilitySchemaFieldDocumentation],
+    ) -> list[CapabilitySchemaFieldDocumentation]:
+        return [field for field in fields if "." not in field.path and "[]" not in field.path]
+
+    def _signature(
+        self,
+        language: CapabilityLanguage,
+        namespace: str,
+        method: str,
+        fields: list[CapabilitySchemaFieldDocumentation],
+    ) -> str:
+        method_name = self._language_method_name(language, method)
+        top_fields = self._top_level_fields(fields)
+        args = ", ".join(
+            f"{field.name}{'' if field.required else '?'}: {field.type}" for field in top_fields
+        )
+        if language == "python":
+            return f"await {namespace}.{method_name}({args})"
+        if language in {"javascript", "typescript"}:
+            return f"await {namespace}.{method_name}({{{args}}})"
+        if language == "go":
+            return f"{namespace}.{method_name}(map[string]any{{...}}) (any, error)"
+        return f"await {namespace}.{method_name}(new Dictionary<string, object?> {{ ... }})"
+
+    def _insert_text(
+        self,
+        language: CapabilityLanguage,
+        namespace: str,
+        method: str,
+        capability: CapabilityDefinition,
+    ) -> str:
+        kwargs = self._sample_kwargs(capability, language)
+        method_name = self._language_method_name(language, method)
+        if language == "python":
+            python_kwargs = ", ".join(f"{key}={value}" for key, value in kwargs.items())
+            return f"await {namespace}.{method_name}({python_kwargs})"
+        if language in {"javascript", "typescript"}:
+            js_kwargs = ", ".join(f"{key}: {value}" for key, value in kwargs.items())
+            return f"await {namespace}.{method_name}({{{js_kwargs}}})"
+        if language == "go":
+            go_kwargs = ", ".join(f'"{key}": {value}' for key, value in kwargs.items())
+            return f"{namespace}.{method_name}(map[string]any{{{go_kwargs}}})"
+        csharp_kwargs = ", ".join(f'["{key}"] = {value}' for key, value in kwargs.items())
+        return f"await {namespace}.{method_name}(new Dictionary<string, object?> {{ {csharp_kwargs} }})"
+
+    def _capability_markdown_section(
+        self,
+        capability: CapabilityDefinition,
+        method_doc: CapabilitySdkMethodDocumentation,
+        *,
+        language: CapabilityLanguage | None,
+    ) -> list[str]:
+        lines = [
+            "",
+            f"## `{capability.name}`",
+            "",
+            capability.description,
+            "",
+            f"SDK: `{method_doc.label}`",
+            "",
+            f"Signature: `{method_doc.signature}`",
+            "",
+            f"Languages: {', '.join(capability.languages)}",
+        ]
+        if language is not None:
+            lines.extend(["", "Usage:", "", *self._usage_block(language, capability)])
+        lines.extend(
+            [
+                "",
+                "### Parameters",
+                "",
+                *_fields_table(method_doc.input_fields, empty_text="No named parameters."),
+                "",
+                "### Returns",
+                "",
+                *_fields_table(
+                    method_doc.output_fields, empty_text="Free-form JSON result. See output schema."
+                ),
+                "",
+                "<details>",
+                "<summary>Input JSON Schema</summary>",
+                "",
+                "```json",
+                _json_schema_block(capability.input_schema),
+                "```",
+                "",
+                "</details>",
+                "",
+                "<details>",
+                "<summary>Output JSON Schema</summary>",
+                "",
+                "```json",
+                _json_schema_block(capability.output_schema),
+                "```",
+                "",
+                "</details>",
+            ]
+        )
+        return lines
+
+    async def _load_tool_definitions(self) -> dict[str, CapabilityDefinition]:
+        retry_delays = (0.2, 0.5, 1.0)
+        raw_manifest: JsonValue | None = None
+        last_error: ServiceClientError | None = None
+        for attempt, retry_delay in enumerate((*retry_delays, None), start=1):
+            try:
+                raw_manifest = await self._service_client.get(
+                    "flows",
+                    TOOL_RUNTIME_MANIFEST_PATH,
+                    timeout=30.0,
+                )
+                break
+            except ServiceClientError as exc:
+                last_error = exc
+                if retry_delay is None:
+                    raise
+                logger.warning(
+                    "sandbox.capability.tool_manifest.retry",
+                    attempt=attempt,
+                    retry_delay=retry_delay,
+                    error=str(exc),
+                )
+                await asyncio.sleep(retry_delay)
+        if raw_manifest is None:
+            if last_error is not None:
+                raise last_error
+            raise ServiceClientError("flows tool-runtime manifest returned empty response")
+        manifest = CapabilityManifest.model_validate(raw_manifest)
+        return {capability.name: capability for capability in manifest.capabilities}
+
+    def _entrypoint_block(self, language: CapabilityLanguage) -> list[str]:
+        if language == "python":
+            return [
+                "```python",
+                "async def run(args, state):",
+                '    result = await tools.calculator(expression="2+2")',
+                "    state.calculation = result",
+                '    return {"result": result}',
+                "```",
+            ]
+        if language == "go":
+            return [
+                "```go",
+                "package main",
+                "",
+                "func run(args map[string]any, state map[string]any) (any, error) {",
+                '    result, err := tools.Calculator(map[string]any{"expression": "2+2"})',
+                "    if err != nil {",
+                "        return nil, err",
+                "    }",
+                '    return map[string]any{"result": result}, nil',
+                "}",
+                "```",
+            ]
+        if language == "csharp":
+            return [
+                "```csharp",
+                "using System.Collections.Generic;",
+                "using System.Threading.Tasks;",
+                "",
+                "async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)",
+                "{",
+                '    var result = await tools.Calculator(new Dictionary<string, object?> { ["expression"] = "2+2" });',
+                '    return new Dictionary<string, object?> { ["result"] = result };',
+                "}",
+                "```",
+            ]
+        fence = "typescript" if language == "typescript" else "javascript"
+        return [
+            f"```{fence}",
+            "async function run(args, state) {",
+            '  const result = await tools.calculator({expression: "2+2"});',
+            "  return {result};",
+            "}",
+            "```",
+        ]
+
+    def _usage_block(
+        self, language: CapabilityLanguage, capability: CapabilityDefinition
+    ) -> list[str]:
+        kwargs = self._sample_kwargs(capability, language)
+        namespace, method = _capability_sdk(capability)
+        if language == "python":
+            python_kwargs = ", ".join(f"{key}={value}" for key, value in kwargs.items())
+            return [
+                "```python",
+                f"result = await {namespace}.{method}({python_kwargs})",
+                "```",
+            ]
+        if language == "go":
+            go_kwargs = ", ".join(f'"{key}": {value}' for key, value in kwargs.items())
+            return [
+                "```go",
+                f"result, err := {namespace}.{_go_exported_name(method)}(map[string]any{{{go_kwargs}}})",
+                "```",
+            ]
+        if language == "csharp":
+            csharp_kwargs = ", ".join(f'["{key}"] = {value}' for key, value in kwargs.items())
+            return [
+                "```csharp",
+                f"var result = await {namespace}.{_go_exported_name(method)}(new Dictionary<string, object?> {{ {csharp_kwargs} }});",
+                "```",
+            ]
+        js_kwargs = ", ".join(f"{key}: {value}" for key, value in kwargs.items())
+        fence = "typescript" if language == "typescript" else "javascript"
+        return [
+            f"```{fence}",
+            f"const result = await {namespace}.{method}({{{js_kwargs}}});",
+            "```",
+        ]
+
+    def _sample_kwargs(
+        self,
+        capability: CapabilityDefinition,
+        language: CapabilityLanguage,
+    ) -> dict[str, str]:
+        properties = capability.input_schema.get("properties")
+        required = capability.input_schema.get("required")
+        if not isinstance(properties, dict) or not isinstance(required, list):
+            return {}
+        kwargs: dict[str, str] = {}
+        for raw_name in required:
+            if not isinstance(raw_name, str):
+                continue
+            raw_schema = properties.get(raw_name)
+            schema = raw_schema if isinstance(raw_schema, dict) else {}
+            kwargs[raw_name] = self._sample_literal(schema, language)
+        return kwargs
+
+    def _sample_literal(self, schema: dict[str, JsonValue], language: CapabilityLanguage) -> str:
+        schema_type = schema.get("type")
+        if schema_type == "integer":
+            return "1"
+        if schema_type == "number":
+            return "1.0"
+        if schema_type == "boolean":
+            return "True" if language == "python" else "true"
+        if schema_type == "object":
+            if language == "go":
+                return "map[string]any{}"
+            if language == "csharp":
+                return "new Dictionary<string, object?>()"
+            return "{}"
+        if schema_type == "array":
+            if language == "go":
+                return "[]any{}"
+            if language == "csharp":
+                return "new List<object?>()"
+            return "[]"
+        return '"value"'
+
+    async def _enforce_token_max_calls(self, token: str, *, max_calls: int, exp: int) -> None:
+        if max_calls <= 0:
+            return
+        token_hash = sha256(token.encode("utf-8")).hexdigest()
+        key = f"sandbox_capability:token_calls:{token_hash}"
+        ttl_seconds = max(1, exp - int(time.time()) + 5)
+        raw_count = await self._redis_client.eval(
+            _TOKEN_CALLS_INCR_SCRIPT,
+            1,
+            key,
+            str(ttl_seconds),
+        )
+        if not isinstance(raw_count, int) or isinstance(raw_count, bool):
+            raise RuntimeError(f"Unexpected Redis counter response: {raw_count!r}")
+        if raw_count > max_calls:
+            raise PermissionError(f"Capability execution token max_calls ({max_calls}) exceeded")
+
+    def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
+        return ExecutionPrincipal(
+            company_id=request.context.company_id,
+            flow_id=request.context.flow_id,
+            user_id=request.context.user_id,
+        )
+
+    async def _require_authorized_file(
+        self,
+        request: CapabilityCallRequest,
+        file_id: str,
+    ) -> FileRecord:
+        record = await FileRecord.get(file_id)
+        if record is None:
+            user_id = request.context.user_id
+            if (
+                user_id is not None
+                and user_id.strip() != ""
+                and not user_id.strip().startswith("flow-ui-share-")
+            ):
+                await self._authz_service.require_can_view(
+                    AuthzObject.company(request.context.company_id),
+                    user_id=user_id.strip(),
+                )
+            raise PlatformNotFoundError(f"File not found: {file_id}")
+        await authorize_file(
+            record,
+            self._execution_file_principal(request),
+            self._authz_service,
+        )
+        return record
+
+    async def call(self, request: CapabilityCallRequest) -> CapabilityCallResponse:
+        verify_execution_context(request.context)
+        claims = verify_execution_token(request.context.execution_token)
+        assert_capability_allowed(claims, request.name)
+        await self._enforce_token_max_calls(
+            request.context.execution_token,
+            max_calls=claims.max_calls,
+            exp=claims.exp,
+        )
+        self._reject_positional_args(request)
+        handler = self._handlers.get(request.name)
+        if handler is None and request.name.startswith("tools."):
+            handler = self._tool_capability_call
+        if handler is None:
+            raise ValueError(f"Unknown capability: {request.name}")
+        # Platform-атрибуты вызова (session/task/flow) — для span и для вложенных
+        # операций (files.read, llm.*) через ContextVar; OTEL-родитель — из
+        # входящего traceparent (extract в api слое).
+        exec_ctx = request.context
+        trace_ctx = get_tracer().create_trace_context(
+            user_id=exec_ctx.user_id,
+            session_agent=exec_ctx.session_id,
+            task_id=exec_ctx.task_id,
+            context_id=exec_ctx.context_id,
+            flow_id=exec_ctx.flow_id,
+            branch_id=exec_ctx.branch_id,
+            channel=exec_ctx.channel,
+        )
+        ambient_token = set_current_trace_context(trace_ctx.to_dict())
+        try:
+            async with traced_operation(
+                "sandbox.capability.call",
+                event_type="capability.call",
+                operation_category="capability",
+                resource_type="flow",
+                resource_id=exec_ctx.flow_id,
+                trace_ctx=trace_ctx,
+                extra_attributes={
+                    tracing_attr.ATTR_CAPABILITY_NAME: request.name,
+                    "platform.flow.branch_id": exec_ctx.branch_id,
+                    "platform.flow.session_id": exec_ctx.session_id,
+                    "platform.flow.task_id": exec_ctx.task_id,
+                    "platform.flow.context_id": exec_ctx.context_id,
+                },
+            ):
+                try:
+                    capability_result = await handler(request)
+                except _CapabilityInterruptFromTool as exc:
+                    return CapabilityCallResponse(
+                        status="interrupt",
+                        state=request.state,
+                        interrupt=CapabilityInterruptEnvelope.model_validate(exc.interrupt),
+                        platform_effects=exc.platform_effects,
+                    )
+        finally:
+            reset_current_trace_context(ambient_token)
+        if isinstance(capability_result, _CapabilityResult):
+            return CapabilityCallResponse(
+                status="ok",
+                result=capability_result.result,
+                state=request.state,
+                platform_effects=capability_result.platform_effects,
+            )
+        return CapabilityCallResponse(status="ok", result=capability_result, state=request.state)
+
+    async def _tool_capability_call(self, request: CapabilityCallRequest) -> JsonValue:
+        tool_id = request.name.removeprefix("tools.")
+        if not tool_id:
+            raise ValueError("Tool capability name must be tools.<tool_id>")
+        forwarded = request.model_copy(
+            update={
+                "name": "tools.call",
+                "kwargs": {
+                    "tool_id": tool_id,
+                    "arguments": dict(request.kwargs),
+                },
+            }
+        )
+        return await self._tools_call(forwarded)
+
+    def _build_static_definitions(self) -> dict[str, CapabilityDefinition]:
+        definitions = {
+            "files.create": CapabilityDefinition(
+                name="files.create",
+                title="Create persisted platform file",
+                description=(
+                    "Создаёт файл в платформенном S3/FileRepository и возвращает file_id/url. "
+                    "Поддерживает raw, markdown, base64 и auto content modes как platform tool create_file."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "content": _string_schema("Текст, Markdown или base64 содержимое файла"),
+                        "original_name": _string_schema("Имя файла с расширением"),
+                        "content_mode": _string_schema("auto, markdown, base64 или raw"),
+                    },
+                    required=["content", "original_name"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                        "url": _string_schema("Относительный URL скачивания"),
+                        "original_name": _string_schema("Оригинальное имя"),
+                        "content_type": _string_schema("MIME type"),
+                        "file_size": _integer_schema("Размер в байтах"),
+                    },
+                    required=["file_id", "url", "original_name", "content_type", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="create",
+            ),
+            "files.replace": CapabilityDefinition(
+                name="files.replace",
+                title="Overwrite persisted platform file",
+                description=(
+                    "Заменяет байты существующего файла в S3, сохраняя file_id. "
+                    "Доступ есть только у компании и пользователя запуска."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                        "content": _string_schema("Новое содержимое: текст, Markdown или base64"),
+                        "content_mode": _string_schema("auto, markdown, base64 или raw"),
+                    },
+                    required=["file_id", "content"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("Тот же ID файла"),
+                        "url": _string_schema("Относительный URL скачивания"),
+                        "original_name": _string_schema("Оригинальное имя"),
+                        "content_type": _string_schema("MIME type"),
+                        "file_size": _integer_schema("Новый размер в байтах"),
+                    },
+                    required=["file_id", "url", "original_name", "content_type", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="replace",
+            ),
+            "files.edit": CapabilityDefinition(
+                name="files.edit",
+                title="Edit text inside a persisted file",
+                description=(
+                    "Заменяет точную подстроку в UTF-8 файле и записывает байты обратно в тот же file_id. "
+                    "Несколько вхождений без replace_all — ошибка. Доступ только у компании и пользователя запуска."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                        "search_text": _string_schema("Точный фрагмент, который нужно заменить"),
+                        "replacement_text": _string_schema("Новый фрагмент"),
+                        "replace_all": _boolean_schema(
+                            "Заменить все вхождения. Иначе требуется ровно одно"
+                        ),
+                    },
+                    required=["file_id", "search_text", "replacement_text"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("Тот же ID файла"),
+                        "replacements": _integer_schema("Сколько вхождений заменено"),
+                        "file_size": _integer_schema("Новый размер в байтах"),
+                    },
+                    required=["file_id", "replacements", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="edit",
+            ),
+            "files.delete": CapabilityDefinition(
+                name="files.delete",
+                title="Delete persisted platform file",
+                description=(
+                    "Удаляет файл из S3 и реестра. "
+                    "Чужая компания и пользователь без доступа к компании файла получают отказ."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                    },
+                    required=["file_id"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID удалённого файла"),
+                        "deleted": _boolean_schema("Файл удалён"),
+                    },
+                    required=["file_id", "deleted"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="delete",
+            ),
+            "files.list": CapabilityDefinition(
+                name="files.list",
+                title="List visible company files",
+                description=(
+                    "Возвращает живые файлы компании запуска, которые пользователь может читать. "
+                    "name — подстрока original_name без учёта регистра. limit от 1 до 100, по умолчанию 50. "
+                    "Чужие компании в список не входят."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "name": _string_schema("Подстрока имени. Пустая строка не фильтрует"),
+                        "limit": _integer_schema("Сколько файлов вернуть, от 1 до 100"),
+                    },
+                    required=[],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "items": _array_schema(
+                            "Файлы, которые пользователь может читать",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "content_type": _string_schema("MIME type"),
+                                    "file_size": _integer_schema("Размер в байтах"),
+                                },
+                                required=["file_id", "original_name", "content_type", "file_size"],
+                            ),
+                        ),
+                    },
+                    required=["items"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="list",
+            ),
+            "files.glob": CapabilityDefinition(
+                name="files.glob",
+                title="Glob visible company files by name",
+                description=(
+                    "Как files.list, но pattern — fnmatch по original_name (* и ?). "
+                    "Сравнение имени чувствительно к регистру."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "pattern": _string_schema("Шаблон fnmatch, например notes/*.md"),
+                        "limit": _integer_schema("Сколько файлов вернуть, от 1 до 100"),
+                    },
+                    required=["pattern"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "items": _array_schema(
+                            "Файлы, которые пользователь может читать",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "content_type": _string_schema("MIME type"),
+                                    "file_size": _integer_schema("Размер в байтах"),
+                                },
+                                required=["file_id", "original_name", "content_type", "file_size"],
+                            ),
+                        ),
+                    },
+                    required=["items"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="glob",
+            ),
+            "files.grep": CapabilityDefinition(
+                name="files.grep",
+                title="Search text in visible company files",
+                description=(
+                    "Ищет точную подстроку в UTF-8 файлах не больше 1 МБ из того же контура, что files.list. "
+                    "Бинарные и более крупные файлы не входят в результат. "
+                    "name — подстрока имени, glob — fnmatch по original_name, регистр шаблона важен."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "pattern": _string_schema("Подстрока, которую нужно найти в тексте"),
+                        "name": _string_schema("Подстрока имени. Пустая строка не фильтрует"),
+                        "glob": _string_schema("fnmatch по original_name. Регистр важен"),
+                        "limit": _integer_schema("Сколько совпадений вернуть, от 1 до 100"),
+                    },
+                    required=["pattern"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "matches": _array_schema(
+                            "Строки, где найдена подстрока",
+                            _schema_object(
+                                properties={
+                                    "file_id": _string_schema("ID файла"),
+                                    "original_name": _string_schema("Имя файла"),
+                                    "line": _integer_schema("Номер строки с 1"),
+                                    "text": _string_schema("Строка, в которой найдена подстрока"),
+                                },
+                                required=["file_id", "original_name", "line", "text"],
+                            ),
+                        ),
+                    },
+                    required=["matches"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "s3", "storage"],
+                sdk_namespace="files",
+                sdk_method="grep",
+            ),
+            "files.get_bytes": CapabilityDefinition(
+                name="files.get_bytes",
+                title="Read persisted file bytes",
+                description="Возвращает содержимое persisted-файла как base64 и метаданные FileRepository.",
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                    },
+                    required=["file_id"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "content_base64": _string_schema("Base64 содержимого файла"),
+                        "content_type": _string_schema("MIME type файла"),
+                        "file_name": _string_schema("Оригинальное имя файла"),
+                    },
+                    required=["content_base64", "content_type", "file_name"],
+                ),
+                languages=_supported_languages(),
+                tags=["files"],
+                sdk_namespace="files",
+                sdk_method="get_bytes",
+            ),
+            "files.get_metadata": CapabilityDefinition(
+                name="files.get_metadata",
+                title="Get persisted file metadata",
+                description="Возвращает metadata persisted-файла из FileRepository без скачивания содержимого.",
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла в FileRepository"),
+                    },
+                    required=["file_id"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID файла"),
+                        "url": _string_schema("Относительный URL скачивания"),
+                        "original_name": _string_schema("Оригинальное имя"),
+                        "content_type": _string_schema("MIME type"),
+                        "file_size": _integer_schema("Размер в байтах"),
+                    },
+                    required=["file_id", "url", "original_name", "content_type", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "metadata"],
+                sdk_namespace="files",
+                sdk_method="get_metadata",
+            ),
+            "files.read": CapabilityDefinition(
+                name="files.read",
+                title="Read persisted files as ReadFileEnvelope",
+                description=(
+                    "Читает persisted-файлы по file_ids через read_files_to_envelope "
+                    "(тот же контракт, что tool read_file): forced_lane=vision — страница "
+                    "как фото (page_raster + OCR); page_summarizations, "
+                    "summarization_schema (forced submit_page_summary), nested_mode, "
+                    "budget, recursive, compression, vision_*. Ответ — ReadFileEnvelope "
+                    "(files[].results, continuation, nested)."
+                ),
+                input_schema=_files_read_input_schema(),
+                output_schema=_files_read_output_schema(),
+                languages=_supported_languages(),
+                tags=["files", "reader", "documents"],
+                sdk_namespace="files",
+                sdk_method="read",
+            ),
+            "files.locate_image_regions": CapabilityDefinition(
+                name="files.locate_image_regions",
+                title="Locate image regions",
+                description=(
+                    "Crop dish photos via image edit (ImageGenClient, resolved image_edit model). "
+                    "Each item.photo must be {file_id, page} of the source page; photo=null skips. "
+                    "Prompt — crop_prompt_template (placeholders {name}, {page}, {ingredients}); "
+                    "optional studio_prompt_template is a second edit pass. "
+                    "Returns photo={file_id, content_type, already_cropped} and optional bytes_b64. "
+                    "Тот же контракт, что tool files_locate_image_regions."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "sections": _array_schema("Секции: item.photo={file_id,page} или null"),
+                        "crop_prompt_template": _string_schema(
+                            "Шаблон промпта image edit; плейсхолдеры {name}, {page}, {ingredients}"
+                        ),
+                        "studio_prompt_template": _string_schema(
+                            "Опциональный второй проход (product-studio); пустая строка — без studio"
+                        ),
+                        "include_bytes_b64": _boolean_schema(
+                            "True — в photo добавить bytes_b64 + content_type для превью"
+                        ),
+                    },
+                    required=["sections", "crop_prompt_template"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "sections": _array_schema(
+                            "Секции с photo={file_id, content_type, already_cropped}"
+                        ),
+                    },
+                    required=["sections"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "images"],
+                sdk_namespace="files",
+                sdk_method="locate_image_regions",
+            ),
+            "files.materialize_image_regions": CapabilityDefinition(
+                name="files.materialize_image_regions",
+                title="Materialize image regions",
+                description=(
+                    "Crop photo regions from attachments by normalized bbox "
+                    "(file_id, page, x0,y0,x1,y1 fractions) into separate ephemeral JPEG files. "
+                    "already_cropped photos are kept (optional bytes_b64). "
+                    "Returns sections with photo={file_id}; failed crops become photo=null. "
+                    "Тот же контракт, что tool files_materialize_image_regions."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "sections": _array_schema(
+                            "Список секций с photo-регионами: {file_id, page, x0,y0,x1,y1} в нормализованных долях кадра или null"
+                        ),
+                        "attachment_file_ids": _array_schema(
+                            "Разрешённые file_id вложений-источников; пустой список — ни один регион не материализуется"
+                        ),
+                        "include_bytes_b64": _boolean_schema(
+                            "True — в photo добавить bytes_b64 + content_type для превью"
+                        ),
+                    },
+                    required=["sections"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "sections": _array_schema("Секции с photo={file_id}"),
+                    },
+                    required=["sections"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "images"],
+                sdk_namespace="files",
+                sdk_method="materialize_image_regions",
+            ),
+            "images.generate": CapabilityDefinition(
+                name="images.generate",
+                title="Generate images",
+                description=(
+                    "Generate images from a text prompt via universal image API "
+                    "(AICapability.IMAGE_GEN): prompt → file_ids of generated images. "
+                    "Geometry/format hints (aspect_ratio, image_size, output_format) are "
+                    "validated against the resolved model transport — unsupported parameters "
+                    "fail with unsupported_parameter. "
+                    "Тот же контракт, что tool images_generate."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "prompt": _string_schema("Текстовый промпт генерации"),
+                        "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
+                        "aspect_ratio": _string_schema(
+                            "Соотношение сторон 'W:H' (например '1:1', '16:9')"
+                        ),
+                        "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
+                        "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
+                        "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
+                        "negative_prompt": _string_schema(
+                            "Негативный промпт (если поддерживается)"
+                        ),
+                        "include_bytes_b64": _boolean_schema(
+                            "True — в files[] добавить bytes_b64 для превью"
+                        ),
+                    },
+                    required=["prompt"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "files": _array_schema(
+                            "Сгенерированные файлы: {file_id, content_type, original_name, bytes_b64?}"
+                        ),
+                        "text": _string_schema("Сопроводительный текст модели, если был"),
+                    },
+                    required=["files"],
+                ),
+                languages=_supported_languages(),
+                tags=["images"],
+                sdk_namespace="images",
+                sdk_method="generate",
+            ),
+            "images.edit": CapabilityDefinition(
+                name="images.edit",
+                title="Edit images",
+                description=(
+                    "Edit images from a prompt plus reference images via "
+                    "universal image API (AICapability.IMAGE_EDIT). references[] items are "
+                    "{file_id} or {file_id, page} — PDF page is rasterized to an image "
+                    "first. crop/mask/instruction edits are prompt-driven (no bbox). "
+                    "Returns files[{file_id, content_type, original_name, bytes_b64?}]. "
+                    "Тот же контракт, что tool images_edit."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "prompt": _string_schema("Инструкция редактирования/промпт"),
+                        "references": _array_schema(
+                            "Референсы: [{file_id, page?}]; page растризует страницу PDF"
+                        ),
+                        "mask_file_id": _string_schema(
+                            "file_id маски (если поддерживается моделью)"
+                        ),
+                        "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
+                        "aspect_ratio": _string_schema("Соотношение сторон 'W:H'"),
+                        "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
+                        "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
+                        "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
+                        "negative_prompt": _string_schema(
+                            "Негативный промпт (если поддерживается)"
+                        ),
+                        "include_bytes_b64": _boolean_schema(
+                            "True — в files[] добавить bytes_b64 для превью"
+                        ),
+                    },
+                    required=["prompt", "references"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "files": _array_schema(
+                            "Результат: {file_id, content_type, original_name, bytes_b64?}"
+                        ),
+                        "text": _string_schema("Сопроводительный текст модели, если был"),
+                    },
+                    required=["files"],
+                ),
+                languages=_supported_languages(),
+                tags=["images"],
+                sdk_namespace="images",
+                sdk_method="edit",
+            ),
+            "files.fill_docx_template": CapabilityDefinition(
+                name="files.fill_docx_template",
+                title="Fill .docx template",
+                description=(
+                    "Заполняет persisted .docx-шаблон (docxtpl, Jinja2-плейсхолдеры) "
+                    "данными variables и создаёт заполненный файл. "
+                    "Тот же контракт, что tool fill_docx_template."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("file_id .docx-шаблона в FileRepository"),
+                        "variables": _object_schema("Данные для подстановки в шаблон"),
+                        "output_original_name": _string_schema(
+                            "Имя результата с расширением .docx"
+                        ),
+                        "strict": _boolean_schema(
+                            "Ровно все переменные верхнего уровня из шаблона, без лишних ключей"
+                        ),
+                    },
+                    required=["file_id", "variables", "output_original_name"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID созданного файла"),
+                        "url": _string_schema("Относительный URL скачивания"),
+                        "original_name": _string_schema("Оригинальное имя"),
+                        "content_type": _string_schema("MIME type"),
+                        "file_size": _integer_schema("Размер в байтах"),
+                    },
+                    required=["file_id", "url", "original_name", "content_type", "file_size"],
+                ),
+                languages=_supported_languages(),
+                tags=["files", "docx", "template"],
+                sdk_namespace="files",
+                sdk_method="fill_docx_template",
+            ),
+            "sandbox.codegen": CapabilityDefinition(
+                name="sandbox.codegen",
+                title="Generate and execute code in isolated runner",
+                description=(
+                    "LLM codegen loop: генерирует код по задаче, исполняет в "
+                    "code-runner-<language> и итерирует по feedback до успеха. "
+                    "Тот же контракт, что tool sandbox_codegen; сгенерированный код "
+                    "вызывает platform API только через capabilities."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "task": _string_schema("Что должен делать сгенерированный код"),
+                        "language": _string_schema(
+                            "Target runtime: python, javascript, typescript, go, csharp"
+                        ),
+                        "entrypoint": _string_schema(
+                            "Имя функции-входа; None — первая функция в исходнике"
+                        ),
+                        "run_args": _object_schema("JSON args для entrypoint(args, state)"),
+                        "output_json_schema": _string_schema(
+                            "Опциональная JSON Schema ожидаемого результата"
+                        ),
+                        "max_iterations": _integer_schema(
+                            "Лимит попыток generate-execute-feedback (1..20)"
+                        ),
+                        "max_doc_chars": _integer_schema(
+                            "Лимит символов capability docs в codegen prompt"
+                        ),
+                        "model": _string_schema(
+                            "Explicit LLM model, если нет company llm_codegen override"
+                        ),
+                        "state": _object_schema(
+                            "Serialized tool-context state view для исполнения"
+                        ),
+                        "wall_time_limit_seconds": _integer_schema(
+                            "Wall-time cap одного execute в runner"
+                        ),
+                    },
+                    required=["task", "language", "state", "wall_time_limit_seconds"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "success": _boolean_schema("Код исполнен успешно"),
+                        "interrupted": _boolean_schema("Исполнение прервано FlowInterrupt"),
+                        "language": _string_schema("Target runtime language"),
+                        "result": _object_schema("Результат entrypoint"),
+                        "state": _object_schema("Финальный serialized state view"),
+                        "platform_effects": _object_schema(
+                            "Накопленные PlatformEffectEnvelope для применения в flows"
+                        ),
+                        "final_code": _string_schema("Исходник успешной попытки"),
+                        "attempts": _integer_schema("Число попыток"),
+                        "trace": _object_schema("Поэтапный trace попыток"),
+                    },
+                    required=["success", "language", "state", "attempts", "trace"],
+                ),
+                languages=_supported_languages(),
+                tags=["sandbox", "codegen", "llm", "billing"],
+                sdk_namespace="sandbox",
+                sdk_method="codegen",
+            ),
+            "http.request": CapabilityDefinition(
+                name="http.request",
+                title="HTTP request",
+                description=(
+                    "Выполняет внешний HTTP/HTTPS запрос из capability-gateway. "
+                    "Для platform services используй tools.<tool_id>/ServiceClient-backed tools, не raw HTTP."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "method": _string_schema(
+                            "HTTP method: GET, POST, PUT, PATCH, DELETE, HEAD"
+                        ),
+                        "url": _string_schema("Абсолютный http/https URL"),
+                        "headers": _object_schema("Опциональные HTTP headers"),
+                        "params": _object_schema("Опциональные query parameters"),
+                        "json": _object_schema("Опциональное JSON body"),
+                        "body": _string_schema("Опциональное string body"),
+                        "timeout_seconds": _integer_schema("Timeout in seconds"),
+                    },
+                    required=["method", "url"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "status_code": _integer_schema("HTTP status code"),
+                        "headers": _object_schema("Response headers"),
+                        "body_text": _string_schema("Response body decoded as text"),
+                    },
+                    required=["status_code", "headers", "body_text"],
+                ),
+                languages=_supported_languages(),
+                tags=["http", "web"],
+                sdk_namespace="http",
+                sdk_method="request",
+            ),
+            "llm.complete": CapabilityDefinition(
+                name="llm.complete",
+                title="LLM completion",
+                description="Свободное LLM-дополнение prompt (+опциональный system) через платформенный routing с billing.",
+                input_schema=_schema_object(
+                    properties={
+                        "prompt": _string_schema("Промпт пользователя"),
+                        "system": _string_schema("Опциональная системная инструкция"),
+                        "provider": _string_schema("Опциональный LLM provider"),
+                        "model": _string_schema("Опциональная модель"),
+                        "max_output_tokens": _integer_schema("Лимит выходных токенов"),
+                    },
+                    required=["prompt"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Ответ модели"),
+                    },
+                    required=["text"],
+                ),
+                languages=_supported_languages(),
+                tags=["llm", "text", "billing", "popular"],
+                sdk_namespace="llm",
+                sdk_method="complete",
+            ),
+            "text.summarize": CapabilityDefinition(
+                name="text.summarize",
+                title="Summarize text",
+                description="Суммаризирует текст через платформенный LLM routing с billing.",
+                input_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Текст для суммаризации"),
+                        "instruction": _string_schema("Опциональная инструкция"),
+                        "provider": _string_schema("Опциональный LLM provider"),
+                        "model": _string_schema("Опциональная модель"),
+                        "max_output_tokens": _integer_schema("Лимит выходных токенов"),
+                    },
+                    required=["text"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "summary": _string_schema("Суммаризация"),
+                    },
+                    required=["summary"],
+                ),
+                languages=_supported_languages(),
+                tags=["text", "llm", "billing"],
+                sdk_namespace="text",
+                sdk_method="summarize",
+            ),
+            "text.format_markdown": CapabilityDefinition(
+                name="text.format_markdown",
+                title="Format text as Markdown",
+                description="Форматирует plain text в Markdown через company capability llm_format_markdown с billing.",
+                input_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Исходный текст"),
+                    },
+                    required=["text"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "markdown": _string_schema("Markdown результат"),
+                    },
+                    required=["markdown"],
+                ),
+                languages=_supported_languages(),
+                tags=["text", "markdown", "llm", "billing"],
+                sdk_namespace="text",
+                sdk_method="format_markdown",
+            ),
+            "voice.transcribe_audio": CapabilityDefinition(
+                name="voice.transcribe_audio",
+                title="Transcribe persisted audio",
+                description=(
+                    "Распознаёт persisted-аудио из FileRepository/S3 через core.ai.runtime "
+                    "и записывает STT usage/billing."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID аудио-файла в FileRepository"),
+                        "language": _string_schema("Опциональный BCP-47 язык распознавания"),
+                        "provider": _string_schema("Опциональный STT provider"),
+                        "model": _string_schema("Опциональная STT модель"),
+                    },
+                    required=["file_id"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Распознанный текст"),
+                    },
+                    required=["text"],
+                ),
+                languages=_supported_languages(),
+                tags=["voice", "stt", "billing"],
+                sdk_namespace="voice",
+                sdk_method="transcribe_audio",
+            ),
+            "voice.synthesize_speech": CapabilityDefinition(
+                name="voice.synthesize_speech",
+                title="Synthesize speech",
+                description=(
+                    "Синтезирует речь через core.ai.runtime, сохраняет аудио в FileRepository/S3 "
+                    "и записывает TTS usage/billing."
+                ),
+                input_schema=_schema_object(
+                    properties={
+                        "text": _string_schema("Текст для озвучивания"),
+                        "voice": _string_schema("Опциональный голос"),
+                        "language": _string_schema("Опциональный BCP-47 язык"),
+                        "provider": _string_schema("Опциональный TTS provider"),
+                        "model": _string_schema("Опциональная TTS модель"),
+                        "response_format": _string_schema("wav, mp3, ogg, pcm или lpcm"),
+                        "file_name": _string_schema("Опциональное имя сохраняемого файла"),
+                    },
+                    required=["text"],
+                ),
+                output_schema=_schema_object(
+                    properties={
+                        "file_id": _string_schema("ID созданного аудио-файла"),
+                    },
+                    required=["file_id"],
+                ),
+                languages=_supported_languages(),
+                tags=["voice", "tts", "billing", "files"],
+                sdk_namespace="voice",
+                sdk_method="synthesize_speech",
+            ),
+        }
+        for method in HTTP_METHODS:
+            name = f"http.{method.lower()}"
+            definitions[name] = CapabilityDefinition(
+                name=name,
+                title=f"HTTP {method}",
+                description=f"Удобная обёртка над http.request с method={method}.",
+                input_schema=_schema_object(
+                    properties={
+                        "url": _string_schema("Абсолютный http/https URL"),
+                        "headers": _object_schema("Опциональные HTTP headers"),
+                        "params": _object_schema("Опциональные query parameters"),
+                        "json": _object_schema("Опциональное JSON body"),
+                        "body": _string_schema("Опциональное string body"),
+                        "timeout_seconds": _integer_schema("Timeout in seconds"),
+                    },
+                    required=["url"],
+                ),
+                output_schema=definitions["http.request"].output_schema,
+                languages=_supported_languages(),
+                tags=["http", "web"],
+                sdk_namespace="http",
+                sdk_method=method.lower(),
+            )
+        definitions.update(
+            {
+                "platform.request": CapabilityDefinition(
+                    name="platform.request",
+                    title="ServiceClient platform request",
+                    description=(
+                        "Выполняет HTTP-запрос к внутреннему platform service через ServiceClient "
+                        "с context headers (trace/request/company/user/auth)."
+                    ),
+                    input_schema=_schema_object(
+                        properties={
+                            "service": _string_schema(
+                                "Имя сервиса из конфигурации, например flows или sandbox"
+                            ),
+                            "method": _string_schema("HTTP method"),
+                            "path": _string_schema("Путь с ведущим /"),
+                            "headers": _object_schema("Опциональные headers"),
+                            "params": _object_schema("Опциональные query parameters"),
+                            "json": _object_schema("Опциональное JSON body"),
+                            "body": _string_schema("Опциональное string body"),
+                            "timeout_seconds": _integer_schema("Timeout in seconds"),
+                        },
+                        required=["service", "method", "path"],
+                    ),
+                    output_schema=_json_schema("JSON-ответ platform service или null"),
+                    languages=_supported_languages(),
+                    tags=["platform", "http", "service-client"],
+                    sdk_namespace="platform",
+                    sdk_method="request",
+                ),
+                "trace.event": CapabilityDefinition(
+                    name="trace.event",
+                    title="Record custom trace event span",
+                    description="Создаёт короткий traced span с developer-defined event_type и attributes.",
+                    input_schema=_schema_object(
+                        properties={
+                            "event_type": _string_schema("Тип события trace"),
+                            "attributes": _object_schema("Дополнительные JSON attributes"),
+                        },
+                        required=["event_type"],
+                    ),
+                    output_schema=_schema_object(
+                        properties={"recorded": _boolean_schema("True если span создан")},
+                        required=["recorded"],
+                    ),
+                    languages=_supported_languages(),
+                    tags=["trace", "observability"],
+                    sdk_namespace="trace",
+                    sdk_method="event",
+                ),
+                "flow.ask_user": CapabilityDefinition(
+                    name="flow.ask_user",
+                    title="Interrupt flow and ask user",
+                    description="Останавливает выполнение и возвращает FlowInterrupt envelope с вопросом пользователю.",
+                    input_schema=_schema_object(
+                        properties={"question": _string_schema("Вопрос пользователю")},
+                        required=["question"],
+                    ),
+                    output_schema=_schema_object(
+                        properties={"interrupt": _object_schema("Capability interrupt envelope")},
+                        required=[],
+                    ),
+                    languages=_supported_languages(),
+                    tags=["flow", "interrupt", "user"],
+                    sdk_namespace="flow",
+                    sdk_method="ask_user",
+                ),
+            }
+        )
+        for level in LOG_LEVELS:
+            name = f"log.{level}"
+            definitions[name] = CapabilityDefinition(
+                name=name,
+                title=f"Log {level}",
+                description=f"Пишет structured log уровня {level} из sandbox-кода с request_id/trace_id.",
+                input_schema=_schema_object(
+                    properties={
+                        "message": _string_schema("Сообщение"),
+                        "fields": _object_schema("Дополнительные JSON-поля"),
+                    },
+                    required=["message"],
+                ),
+                output_schema=_schema_object(
+                    properties={"logged": _boolean_schema("True если log записан")},
+                    required=["logged"],
+                ),
+                languages=_supported_languages(),
+                tags=["logging", "observability"],
+                sdk_namespace="log",
+                sdk_method=level,
+            )
+        definitions.update(self._state_definitions())
+        definitions.update(self._ui_definitions())
+        definitions.update(wiki_capability_definitions())
+        definitions.update(documents_capability_definitions())
+        definitions.update(crm_capability_definitions())
+        definitions.update(sync_capability_definitions())
+        definitions.update(rag_capability_definitions())
+        definitions.update(worktracker_capability_definitions())
+        definitions.update(tables_capability_definitions())
+        definitions.update(db_capability_definitions())
+        definitions.update(
+            {
+                "channel.send": CapabilityDefinition(
+                    name="channel.send",
+                    title="Queue user-visible channel message",
+                    description=(
+                        "Добавляет стандартное A2A agent Message в state.messages. "
+                        "Универсальный Flow UI проецирует его без отдельного chat-протокола."
+                    ),
+                    input_schema=_schema_object(
+                        properties={"content": _string_schema("Текст сообщения")},
+                        required=["content"],
+                    ),
+                    output_schema=_schema_object(
+                        properties={
+                            "queued": _boolean_schema("True если сообщение поставлено в state")
+                        },
+                        required=["queued"],
+                    ),
+                    languages=_supported_languages(),
+                    tags=["channel", "messages", "streaming"],
+                    sdk_namespace="channel",
+                    sdk_method="send",
+                ),
+                "channel.send_with_buttons": CapabilityDefinition(
+                    name="channel.send_with_buttons",
+                    title="Queue user-visible channel message with buttons",
+                    description=(
+                        "Добавляет A2A agent Message и trusted Flow UI effect, который обновляет "
+                        "suggested prompts текущего документа."
+                    ),
+                    input_schema=_schema_object(
+                        properties={
+                            "content": _string_schema("Текст сообщения"),
+                            "buttons": _array_schema("Список строк-кнопок"),
+                        },
+                        required=["content", "buttons"],
+                    ),
+                    output_schema=_schema_object(
+                        properties={
+                            "queued": _boolean_schema("True если сообщение поставлено в state")
+                        },
+                        required=["queued"],
+                    ),
+                    languages=_supported_languages(),
+                    tags=["channel", "messages", "streaming"],
+                    sdk_namespace="channel",
+                    sdk_method="send_with_buttons",
+                ),
+            }
+        )
+        return definitions
+
+    def _state_definitions(self) -> dict[str, CapabilityDefinition]:
+        specs: list[tuple[str, str, str, JsonObject, JsonObject]] = [
+            (
+                "get_nested",
+                "Get nested state value",
+                "Возвращает значение из state по dot-path.",
+                _schema_object(
+                    properties={
+                        "path": _string_schema("Dot-path, например user.profile.name"),
+                        "default": _json_schema("Значение по умолчанию"),
+                    },
+                    required=["path"],
+                ),
+                _json_schema("Найденное значение или default"),
+            ),
+            (
+                "set_nested",
+                "Set nested state value",
+                "Мутирует state по dot-path и возвращает установленное значение.",
+                _schema_object(
+                    properties={
+                        "path": _string_schema("Dot-path"),
+                        "value": _json_schema("JSON-значение"),
+                    },
+                    required=["path", "value"],
+                ),
+                _schema_object(
+                    properties={"value": _json_schema("Установленное значение")},
+                    required=["value"],
+                ),
+            ),
+            (
+                "merge",
+                "Deep merge state",
+                "Глубоко мержит JSON object в state.",
+                _schema_object(
+                    properties={"updates": _object_schema("Обновления state")},
+                    required=["updates"],
+                ),
+                _schema_object(
+                    properties={"state": _object_schema("Обновленный state")},
+                    required=["state"],
+                ),
+            ),
+            (
+                "get_files",
+                "Get state files",
+                "Возвращает state.files как список JSON объектов.",
+                _schema_object(properties={}, required=[]),
+                _array_schema("Список файлов"),
+            ),
+            (
+                "find_file",
+                "Find state file",
+                "Ищет файл в state.files по original_name; без имени возвращает последний файл.",
+                _schema_object(
+                    properties={
+                        "original_name": _string_schema("Опциональное original_name файла")
+                    },
+                    required=[],
+                ),
+                _json_schema("Найденный file object или null"),
+            ),
+            (
+                "get_user",
+                "Get state user summary",
+                "Возвращает user_id и user_groups из state.",
+                _schema_object(properties={}, required=[]),
+                _object_schema("User summary"),
+            ),
+            (
+                "get_tool_result",
+                "Get tool result from state",
+                "Возвращает state.tool_results[tool_name].",
+                _schema_object(
+                    properties={"tool_name": _string_schema("Имя tool")},
+                    required=["tool_name"],
+                ),
+                _json_schema("Результат tool или null"),
+            ),
+            (
+                "get_messages",
+                "Get state messages",
+                "Возвращает state.messages.",
+                _schema_object(properties={}, required=[]),
+                _array_schema("A2A messages"),
+            ),
+            (
+                "add_user_message",
+                "Append user message",
+                "Добавляет A2A user message в state.messages.",
+                _schema_object(
+                    properties={"content": _string_schema("Текст сообщения")},
+                    required=["content"],
+                ),
+                _object_schema("Созданное сообщение"),
+            ),
+            (
+                "add_agent_message",
+                "Append agent message",
+                "Добавляет A2A agent message в state.messages.",
+                _schema_object(
+                    properties={"content": _string_schema("Текст сообщения")},
+                    required=["content"],
+                ),
+                _object_schema("Созданное сообщение"),
+            ),
+            (
+                "extract_json",
+                "Extract JSON from text",
+                "Извлекает JSON object/array из текста или fenced markdown блока.",
+                _schema_object(
+                    properties={"text": _string_schema("Текст с JSON")},
+                    required=["text"],
+                ),
+                _json_schema("JSON object/array или null"),
+            ),
+        ]
+        return {
+            f"state.{method}": CapabilityDefinition(
+                name=f"state.{method}",
+                title=title,
+                description=description,
+                input_schema=input_schema,
+                output_schema=output_schema,
+                languages=_supported_languages(),
+                tags=["state", "utility"],
+                sdk_namespace="flow_state",
+                sdk_method=method,
+            )
+            for method, title, description, input_schema, output_schema in specs
+        }
+
+    def _ui_definitions(self) -> dict[str, CapabilityDefinition]:
+        specs: list[tuple[str, str, str, JsonObject, JsonObject]] = [
+            (
+                "render",
+                "Render Flow UI blocks",
+                "Показывает блоки грамматики Flow UI в slot интерфейса (замена) или в ленте conversation (дополнение).",
+                _schema_object(
+                    properties={
+                        "slot_id": _string_schema("block_id блока slot или 'conversation'"),
+                        "blocks": _array_schema("FlowUIBlock objects"),
+                    },
+                    required=["slot_id", "blocks"],
+                ),
+                _object_schema("Issued platform effect"),
+            ),
+            (
+                "navigate",
+                "Navigate Flow UI page",
+                "Переключает активную страницу интерфейса flow.",
+                _schema_object(
+                    properties={"page_id": _string_schema("Page ID")},
+                    required=["page_id"],
+                ),
+                _object_schema("Issued platform effect"),
+            ),
+        ]
+        return {
+            f"ui.{method}": CapabilityDefinition(
+                name=f"ui.{method}",
+                title=title,
+                description=description,
+                input_schema=input_schema,
+                output_schema=output_schema,
+                languages=_supported_languages(),
+                tags=["flow-ui", "trusted-effect"],
+                sdk_namespace="ui",
+                sdk_method=method,
+            )
+            for method, title, description, input_schema, output_schema in specs
+        }
+
+    def _make_wiki_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_wiki_client(self._wiki_client, method, request.kwargs)
+
+        return _handler
+
+    def _make_documents_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_documents_client(self._documents_client, method, request.kwargs)
+
+        return _handler
+
+    def _make_crm_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_crm_client(self._crm_client, method, request.kwargs)
+
+        return _handler
+
+    def _make_sync_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_sync_client(self._sync_client, method, request.kwargs)
+
+        return _handler
+
+    def _make_rag_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_rag_client(self._rag_client, method, request.kwargs)
+
+        return _handler
+
+    def _make_worktracker_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_worktracker_client(method, request.kwargs)
+
+        return _handler
+
+    def _make_tables_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_tables_client(method, request.kwargs, self._data_table_service)
+
+        return _handler
+
+    def _make_db_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            context = await self._context_service.build_context(request.context)
+            with self._context_service.activate(context):
+                return await invoke_db_client(self._datasource_client, method, request.kwargs)
+
+        return _handler
+
+    async def _files_create(self, request: CapabilityCallRequest) -> JsonObject:
+        content_value = request.kwargs.get("content")
+        if not isinstance(content_value, str) or not content_value.strip():
+            raise TypeError("content must be non-empty string")
+        content = content_value
+        original_name = _required_string(request.kwargs.get("original_name"), "original_name")
+        content_mode = _content_mode(
+            _optional_string(request.kwargs.get("content_mode"), "content_mode") or "auto"
+        )
+
+        context = await self._context_service.build_context(request.context)
+        writer = FileWriter.bind_for_upload(
+            files_service=self._files_service,
+            default_spec=FileCreateSpec(
+                source_kind=FileSourceKind.FLOW_ASSET,
+                source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),
+                retention=default_retention_for_source(FileSourceKind.FLOW_ASSET),
+            ),
+        )
+        with self._context_service.activate(context):
+            try:
+                record = await writer.write(
+                    content=content,
+                    original_name=original_name,
+                    content_mode=content_mode,
+                    public=False,
+                )
+            except FileWriteError as exc:
+                raise ValueError(str(exc)) from exc
+
+        file_item = stored_file_ref(record)
+        return require_json_object(file_item.model_dump(mode="json"), "files.create.response")
+
+    async def _require_mutable_file(
+        self,
+        request: CapabilityCallRequest,
+        file_id: str,
+    ) -> FileRecord:
+        record = await self._require_authorized_file(request, file_id)
+        if record.company_id != request.context.company_id:
+            raise PlatformAccessDeniedError("file belongs to another company")
+        return record
+
+    async def _files_replace(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        content_value = request.kwargs.get("content")
+        if not isinstance(content_value, str) or not content_value.strip():
+            raise TypeError("content must be non-empty string")
+        content = content_value
+        content_mode = _content_mode(
+            _optional_string(request.kwargs.get("content_mode"), "content_mode") or "raw"
+        )
+        record = await self._require_mutable_file(request, file_id)
+        try:
+            built = FileWriter().build_bytes(
+                content,
+                record.original_name,
+                content_mode=content_mode,
+            )
+        except FileWriteError as exc:
+            raise ValueError(str(exc)) from exc
+        updated = await self._files_service.replace_content(
+            record,
+            built.data,
+            content_type=built.content_type,
+            expected_checksum=record.checksum,
+        )
+        return require_json_object(
+            stored_file_ref(updated).model_dump(mode="json"),
+            "files.replace.response",
+        )
+
+    async def _files_edit(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        search_text = _required_string(request.kwargs.get("search_text"), "search_text")
+        replacement_text = request.kwargs.get("replacement_text")
+        if not isinstance(replacement_text, str):
+            raise ValueError("replacement_text is required")
+        replace_all_raw = request.kwargs.get("replace_all", False)
+        if not isinstance(replace_all_raw, bool):
+            raise ValueError("replace_all must be a boolean")
+        record = await self._require_mutable_file(request, file_id)
+        handle = await FileGate(self._authz_service).open_record(
+            record,
+            self._execution_file_principal(request),
+        )
+        raw = await handle.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("files.edit supports UTF-8 text files") from exc
+        found = text.count(search_text)
+        if found == 0:
+            raise ValueError("search_text was not found in the file")
+        if found > 1 and not replace_all_raw:
+            raise ValueError(
+                f"search_text matched {found} times; pass replace_all=true to replace every match"
+            )
+        replacements = found if replace_all_raw else 1
+        edited = text.replace(search_text, replacement_text, replacements)
+        updated = await self._files_service.replace_content(
+            record,
+            edited.encode("utf-8"),
+            content_type=record.content_type,
+            expected_checksum=record.checksum,
+        )
+        return {
+            "file_id": updated.file_id,
+            "replacements": replacements,
+            "file_size": updated.file_size,
+        }
+
+    async def _files_delete(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        _ = await self._require_mutable_file(request, file_id)
+        deleted = await self._files_service.delete(file_id)
+        if not deleted:
+            raise PlatformNotFoundError(f"File not found: {file_id}")
+        return {"file_id": file_id, "deleted": True}
+
+    def _file_list_item(self, record: FileRecord) -> JsonObject:
+        return {
+            "file_id": record.file_id,
+            "original_name": record.original_name,
+            "content_type": record.content_type,
+            "file_size": record.file_size,
+        }
+
+    def _optional_file_name(self, request: CapabilityCallRequest) -> str:
+        raw_name = request.kwargs.get("name")
+        if raw_name is None:
+            return ""
+        if not isinstance(raw_name, str):
+            raise ValueError("name must be a string")
+        return raw_name
+
+    async def _visible_company_files(
+        self,
+        request: CapabilityCallRequest,
+        *,
+        name_query: str,
+        limit: int,
+    ) -> list[FileRecord]:
+        company_id = request.context.company_id
+        if company_id == "":
+            raise ValueError("company_id is required")
+        scan_limit = min(_FILES_LIST_SCAN_LIMIT, max(limit * 20, limit))
+        rows = await FileRecord.list_alive_by_updated_at_desc(
+            company_id,
+            name_query=name_query,
+            limit=scan_limit,
+        )
+        principal = self._execution_file_principal(request)
+        visible: list[FileRecord] = []
+        for record in rows:
+            if not await principal_can_view_file(record, principal, self._authz_service):
+                continue
+            visible.append(record)
+            if len(visible) == limit:
+                break
+        return visible
+
+    async def _files_list(self, request: CapabilityCallRequest) -> JsonObject:
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        visible = await self._visible_company_files(
+            request,
+            name_query=self._optional_file_name(request),
+            limit=limit,
+        )
+        return {"items": [self._file_list_item(record) for record in visible]}
+
+    async def _files_glob(self, request: CapabilityCallRequest) -> JsonObject:
+        pattern = request.kwargs.get("pattern")
+        if not isinstance(pattern, str) or pattern == "":
+            raise ValueError("pattern must be a non-empty string")
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        visible = await self._visible_company_files(
+            request,
+            name_query=_glob_literal(pattern),
+            limit=_FILES_LIST_SCAN_LIMIT,
+        )
+        matched = [
+            record for record in visible if fnmatch.fnmatchcase(record.original_name, pattern)
+        ]
+        return {"items": [self._file_list_item(record) for record in matched[:limit]]}
+
+    async def _files_grep(self, request: CapabilityCallRequest) -> JsonObject:
+        pattern = request.kwargs.get("pattern")
+        if not isinstance(pattern, str) or pattern == "":
+            raise ValueError("pattern must be a non-empty string")
+        glob_raw = request.kwargs.get("glob")
+        glob_pattern: str | None = None
+        if glob_raw is not None:
+            if not isinstance(glob_raw, str) or glob_raw == "":
+                raise ValueError("glob must be a non-empty string")
+            glob_pattern = glob_raw
+        limit = _files_query_limit(request.kwargs.get("limit"))
+        name_query = self._optional_file_name(request)
+        if glob_pattern is not None and name_query == "":
+            name_query = _glob_literal(glob_pattern)
+        visible = await self._visible_company_files(
+            request,
+            name_query=name_query,
+            limit=_FILES_LIST_SCAN_LIMIT,
+        )
+        principal = self._execution_file_principal(request)
+        matches: list[JsonObject] = []
+        for record in visible:
+            if glob_pattern is not None and not fnmatch.fnmatchcase(
+                record.original_name, glob_pattern
+            ):
+                continue
+            if record.file_size > _FILES_GREP_MAX_BYTES:
+                continue
+            handle = await FileGate(self._authz_service).open_record(record, principal)
+            raw = await handle.read_bytes()
+            if len(raw) > _FILES_GREP_MAX_BYTES:
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            for line_number, line in enumerate(text.splitlines(), start=1):
+                if pattern not in line:
+                    continue
+                matches.append(
+                    {
+                        "file_id": record.file_id,
+                        "original_name": record.original_name,
+                        "line": line_number,
+                        "text": line,
+                    }
+                )
+                if len(matches) == limit:
+                    return {"matches": matches}
+        return {"matches": matches}
+
+    async def _files_get_bytes(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        record = await self._require_authorized_file(request, file_id)
+        handle = await FileGate(self._authz_service).open_record(
+            record,
+            self._execution_file_principal(request),
+        )
+        content = await handle.read_bytes()
+
+        return {
+            "content_base64": base64.b64encode(content).decode("ascii"),
+            "content_type": record.content_type,
+            "file_name": record.original_name,
+        }
+
+    async def _files_get_metadata(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        record = await self._require_authorized_file(request, file_id)
+        return require_json_object(
+            stored_file_ref(record).model_dump(mode="json"),
+            "files.get_metadata.response",
+        )
+
+    async def _files_read(self, request: CapabilityCallRequest) -> JsonObject:
+        payload = dict(request.kwargs)
+        if "names" in payload:
+            raise ValueError("files.read does not accept names; pass file_ids")
+        if "file_id" in payload:
+            raise ValueError("files.read does not accept file_id; pass file_ids")
+        file_ids_raw = payload.pop("file_ids", None)
+        if not isinstance(file_ids_raw, list) or len(file_ids_raw) == 0:
+            raise ValueError("file_ids must be a non-empty list of strings")
+        file_ids: list[str] = []
+        for item in file_ids_raw:
+            if not isinstance(item, str) or item.strip() == "":
+                raise ValueError("file_ids items must be non-empty strings")
+            file_ids.append(item.strip())
+        try:
+            read_args = ReadFileArgs.model_validate(payload)
+        except ValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            file_refs: list[FileRef] = []
+            for file_id in file_ids:
+                try:
+                    record = await self._require_authorized_file(request, file_id)
+                    file_refs.append(stored_file_ref(record))
+                except PlatformNotFoundError as exc:
+                    raise ValueError(str(exc)) from exc
+            read_args = read_args.model_copy(
+                update={"names": [file_ref.original_name for file_ref in file_refs]}
+            )
+            try:
+                envelope = await read_files_to_envelope(
+                    file_refs,
+                    read_args,
+                    tool_name="read_file",
+                )
+            except FileReadError as exc:
+                raise ValueError(str(exc)) from exc
+        return require_json_object(
+            envelope.model_dump(mode="json"),
+            "files.read.response",
+        )
+
+    async def _files_locate_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
+        sections = request.kwargs.get("sections")
+        if not isinstance(sections, list):
+            raise TypeError("sections must be array")
+        crop_prompt_template = _required_string(
+            request.kwargs.get("crop_prompt_template"), "crop_prompt_template"
+        )
+        studio_raw = request.kwargs.get("studio_prompt_template")
+        if studio_raw is None:
+            studio_prompt_template = ""
+        elif not isinstance(studio_raw, str):
+            raise TypeError("studio_prompt_template must be string")
+        else:
+            studio_prompt_template = studio_raw.strip()
+        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        require_image_gen_enabled(self._image_gen, usage="files.locate_image_regions")
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            located = await locate_image_regions(
+                ImageGenClient(self._llm_runtime, self._image_gen),
+                sections=sections,
+                crop_prompt_template=crop_prompt_template,
+                files_service=self._files_service,
+                studio_prompt_template=studio_prompt_template,
+                include_bytes_b64=include_bytes_b64,
+            )
+        return {"sections": located}
+
+    async def _files_materialize_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
+        sections = request.kwargs.get("sections")
+        if not isinstance(sections, list):
+            raise TypeError("sections must be array")
+        attachment_file_ids: list[str] = []
+        raw_ids = request.kwargs.get("attachment_file_ids")
+        if raw_ids is not None:
+            if not isinstance(raw_ids, list):
+                raise TypeError("attachment_file_ids must be array")
+            for item in raw_ids:
+                if not isinstance(item, str) or not item.strip():
+                    raise TypeError("attachment_file_ids items must be non-empty strings")
+                attachment_file_ids.append(item.strip())
+        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            for attachment_file_id in attachment_file_ids:
+                _ = await self._require_authorized_file(request, attachment_file_id)
+            materialized = await materialize_image_regions(
+                self._files_service,
+                sections=sections,
+                attachment_file_ids=attachment_file_ids,
+                include_bytes_b64=include_bytes_b64,
+            )
+        return {"sections": materialized}
+
+    def _image_gen_spec_kwargs(self, request: CapabilityCallRequest) -> JsonObject:
+        """kwargs → поля ImageGenSpec (без references; их собирает caller).
+
+        Типы и границы не проверяются здесь: ``ImageGenSpec.model_validate``
+        на вызове — единственная типизированная валидация контракта.
+        """
+        kwargs = request.kwargs
+        spec_kwargs: JsonObject = {"prompt": _required_string(kwargs.get("prompt"), "prompt")}
+        for key in (
+            "aspect_ratio",
+            "image_size",
+            "output_format",
+            "negative_prompt",
+            "mask_file_id",
+            "count",
+            "seed",
+        ):
+            value = kwargs.get(key)
+            if value is not None:
+                spec_kwargs[key] = value
+        return spec_kwargs
+
+    def _parse_image_gen_references(
+        self,
+        request: CapabilityCallRequest,
+    ) -> list[ImageGenReference]:
+        raw_refs = request.kwargs.get("references")
+        if not isinstance(raw_refs, list) or not raw_refs:
+            raise TypeError("references must be a non-empty array")
+        return [ImageGenReference.model_validate(item) for item in raw_refs]
+
+    async def _resolve_image_gen_reference_ids(
+        self,
+        refs: list[ImageGenReference],
+    ) -> list[str]:
+        """references[{file_id,page?}] → file_ids картинок; page растризует PDF-страницу."""
+        company_id = require_active_company().company_id
+        record_cache: dict[str, FileRecord] = {}
+        page_ref_cache: dict[tuple[str, int], str] = {}
+        file_ids: list[str] = []
+        for ref in refs:
+            if ref.page is None:
+                file_ids.append(ref.file_id)
+                continue
+            file_ids.append(
+                await persist_page_reference(
+                    self._files_service,
+                    source_file_id=ref.file_id,
+                    page=ref.page,
+                    company_id=company_id,
+                    record_cache=record_cache,
+                    page_ref_cache=page_ref_cache,
+                )
+            )
+        return file_ids
+
+    async def _image_gen_result_files(
+        self,
+        file_ids: list[str],
+        *,
+        include_bytes_b64: bool,
+    ) -> JsonArray:
+        out: JsonArray = []
+        for file_id in file_ids:
+            record = await FileRecord.get(file_id)
+            if record is None:
+                raise ValueError(f"images.*: produced file not found: {file_id}")
+            entry: JsonObject = require_json_object(
+                stored_file_ref(record).model_dump(mode="json"),
+                "images.result.file",
+            )
+            if include_bytes_b64:
+                raw, _name = await read_stored_file_by_id(file_id)
+                entry["bytes_b64"] = base64.b64encode(raw).decode("ascii")
+            out.append(entry)
+        return out
+
+    def _require_image_gen_enabled(self) -> None:
+        require_image_gen_enabled(self._image_gen, usage="images.*")
+
+    async def _images_generate(self, request: CapabilityCallRequest) -> JsonObject:
+        spec_kwargs = self._image_gen_spec_kwargs(request)
+        self._require_image_gen_enabled()
+        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            result = await ImageGenClient(self._llm_runtime, self._image_gen).generate(
+                ImageGenSpec.model_validate(spec_kwargs)
+            )
+            files = await self._image_gen_result_files(
+                result.file_ids, include_bytes_b64=include_bytes_b64
+            )
+        response: JsonObject = {"files": files}
+        if result.text is not None:
+            response["text"] = result.text
+        return response
+
+    async def _images_edit(self, request: CapabilityCallRequest) -> JsonObject:
+        spec_kwargs = self._image_gen_spec_kwargs(request)
+        refs = self._parse_image_gen_references(request)
+        self._require_image_gen_enabled()
+        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            mask_file_id = spec_kwargs.get("mask_file_id")
+            if isinstance(mask_file_id, str) and mask_file_id.strip():
+                _ = await self._require_authorized_file(request, mask_file_id.strip())
+            for ref in refs:
+                _ = await self._require_authorized_file(request, ref.file_id)
+            spec_kwargs["references"] = tuple(await self._resolve_image_gen_reference_ids(refs))
+            result = await ImageGenClient(self._llm_runtime, self._image_gen).edit(
+                ImageGenSpec.model_validate(spec_kwargs)
+            )
+            files = await self._image_gen_result_files(
+                result.file_ids, include_bytes_b64=include_bytes_b64
+            )
+        response: JsonObject = {"files": files}
+        if result.text is not None:
+            response["text"] = result.text
+        return response
+
+    async def _files_fill_docx_template(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        variables = request.kwargs.get("variables")
+        if not isinstance(variables, dict):
+            raise TypeError("variables must be object")
+        output_original_name = _required_string(
+            request.kwargs.get("output_original_name"), "output_original_name"
+        )
+        strict = bool(request.kwargs.get("strict"))
+
+        context = await self._context_service.build_context(request.context)
+        writer = FileWriter.bind_for_upload(
+            files_service=self._files_service,
+            default_spec=FileCreateSpec(
+                source_kind=FileSourceKind.FLOW_ASSET,
+                source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),
+                retention=default_retention_for_source(FileSourceKind.FLOW_ASSET),
+            ),
+        )
+        with self._context_service.activate(context):
+            template_record = await self._require_authorized_file(request, file_id)
+            file_ref = stored_file_ref(template_record)
+            try:
+                record = await DocxTemplater().fill_and_create(
+                    file_ref=file_ref,
+                    context=variables,
+                    output_original_name=output_original_name,
+                    strict=strict,
+                    writer=writer,
+                )
+            except FileWriteError as exc:
+                raise ValueError(str(exc)) from exc
+        file_item = stored_file_ref(record)
+        return require_json_object(
+            file_item.model_dump(mode="json"), "files.fill_docx_template.response"
+        )
+
+    def _make_http_method_handler(self, method: str) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            forwarded = request.model_copy(
+                update={"kwargs": {"method": method, **dict(request.kwargs)}}
+            )
+            return await self._http_request(forwarded)
+
+        return _handler
+
+    async def _http_request(self, request: CapabilityCallRequest) -> JsonObject:
+        method = _required_string(request.kwargs.get("method"), "method").upper()
+        url = _required_string(request.kwargs.get("url"), "url")
+        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}:
+            raise ValueError(f"Unsupported HTTP method: {method}")
+        headers = _optional_object(request.kwargs.get("headers"), "headers") or {}
+        params = _optional_object(request.kwargs.get("params"), "params") or {}
+        json_body = _optional_object(request.kwargs.get("json"), "json")
+        body = _optional_string(request.kwargs.get("body"), "body")
+        timeout_seconds = (
+            _optional_int(request.kwargs.get("timeout_seconds"), "timeout_seconds") or 30
+        )
+        if timeout_seconds <= 0 or timeout_seconds > 120:
+            raise ValueError("timeout_seconds must be between 1 and 120")
+        if json_body is not None and body is not None:
+            raise ValueError("Pass either json or body, not both")
+        try:
+            response = await request_outbound_http(
+                method,
+                url,
+                headers=_http_headers(headers),
+                params=_http_query_params(params),
+                json_body=json_body,
+                body=body,
+                timeout_seconds=float(timeout_seconds),
+                allow_testing_gateway_loopback=True,
+            )
+        except OutboundSsrfError as exc:
+            raise PlatformAccessDeniedError(str(exc)) from exc
+        return {
+            "status_code": response.status_code,
+            "headers": dict(response.headers),
+            "body_text": response.text,
+        }
+
+    async def _platform_request(self, request: CapabilityCallRequest) -> JsonValue:
+        service = _required_string(request.kwargs.get("service"), "service")
+        method = _required_string(request.kwargs.get("method"), "method").upper()
+        path = _required_string(request.kwargs.get("path"), "path")
+        _assert_external_platform_path(path)
+        if method not in HTTP_METHODS:
+            raise ValueError(f"Unsupported HTTP method: {method}")
+        headers = _optional_object(request.kwargs.get("headers"), "headers")
+        params = _optional_object(request.kwargs.get("params"), "params")
+        json_body = _optional_object(request.kwargs.get("json"), "json")
+        body = _optional_string(request.kwargs.get("body"), "body")
+        timeout_seconds = (
+            _optional_int(request.kwargs.get("timeout_seconds"), "timeout_seconds") or 30
+        )
+        if timeout_seconds <= 0 or timeout_seconds > 120:
+            raise ValueError("timeout_seconds must be between 1 and 120")
+        kwargs: HttpRequestKwargs = {}
+        if headers is not None:
+            kwargs["headers"] = _http_headers(headers)
+        if params is not None:
+            kwargs["params"] = _http_query_params(params)
+        if json_body is not None:
+            kwargs["json"] = json_body
+        if body is not None:
+            kwargs["content"] = body
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            result = await self._service_client.request(
+                service,
+                method,
+                path,
+                timeout=float(timeout_seconds),
+                **kwargs,
+            )
+        return require_json_value(result, "platform.request.response")
+
+    def _make_log_handler(self, level: LogLevel) -> CapabilityHandler:
+        async def _handler(request: CapabilityCallRequest) -> JsonValue:
+            message = _required_string(request.kwargs.get("message"), "message")
+            fields = _optional_object(request.kwargs.get("fields"), "fields") or {}
+            log_fields = {
+                **fields,
+                "capability_request_id": request.context.request_id,
+                "capability_trace_id": request.context.trace_id,
+                "capability_flow_id": request.context.flow_id,
+                "capability_task_id": request.context.task_id,
+            }
+            _write_sandbox_log(level, message, log_fields)
+            return {"logged": True}
+
+        return _handler
+
+    async def _trace_event(self, request: CapabilityCallRequest) -> JsonObject:
+        event_type = _required_string(request.kwargs.get("event_type"), "event_type")
+        attributes = _optional_object(request.kwargs.get("attributes"), "attributes") or {}
+        trace_attributes: dict[str, OtelAttributeValue] = {
+            "platform.capability.trace.event_type": event_type,
+        }
+        for key, value in attributes.items():
+            trace_attributes[f"platform.capability.attr.{key}"] = _trace_event_attribute_value(
+                key, value
+            )
+        async with traced_operation(
+            "sandbox.capability.trace.event",
+            event_type=event_type,
+            operation_category="developer",
+            resource_type="flow",
+            resource_id=request.context.flow_id,
+            extra_attributes=trace_attributes,
+        ):
+            return {"recorded": True}
+
+    async def _state_get_nested(self, request: CapabilityCallRequest) -> JsonValue:
+        path = _required_string(request.kwargs.get("path"), "path")
+        default = request.kwargs.get("default")
+        return _get_nested(request.state, path, default)
+
+    async def _state_set_nested(self, request: CapabilityCallRequest) -> JsonObject:
+        path = _required_string(request.kwargs.get("path"), "path")
+        value = request.kwargs.get("value")
+        _set_nested(request.state, path, value)
+        return {"value": value}
+
+    async def _state_merge(self, request: CapabilityCallRequest) -> JsonObject:
+        updates = _optional_object(request.kwargs.get("updates"), "updates")
+        if updates is None:
+            raise TypeError("updates must be object")
+        merged = _deep_merge(dict(request.state), updates)
+        request.state.clear()
+        request.state.update(merged)
+        return {"state": request.state}
+
+    async def _state_get_files(self, request: CapabilityCallRequest) -> JsonValue:
+        files = request.state.get("files")
+        return files if isinstance(files, list) else []
+
+    async def _state_find_file(self, request: CapabilityCallRequest) -> JsonValue:
+        original_name = _optional_string(request.kwargs.get("original_name"), "original_name")
+        files = request.state.get("files")
+        return _find_file(files if isinstance(files, list) else [], original_name)
+
+    async def _state_get_user(self, request: CapabilityCallRequest) -> JsonObject:
+        groups = request.state.get("user_groups")
+        return {
+            "id": request.state.get("user_id") or request.context.user_id or "",
+            "groups": groups if isinstance(groups, list) else [],
+        }
+
+    async def _state_get_tool_result(self, request: CapabilityCallRequest) -> JsonValue:
+        tool_name = _required_string(request.kwargs.get("tool_name"), "tool_name")
+        results = request.state.get("tool_results")
+        if not isinstance(results, dict):
+            return None
+        return results.get(tool_name)
+
+    async def _state_get_messages(self, request: CapabilityCallRequest) -> JsonValue:
+        messages = request.state.get("messages")
+        return messages if isinstance(messages, list) else []
+
+    async def _state_add_user_message(self, request: CapabilityCallRequest) -> JsonObject:
+        content = _required_string(request.kwargs.get("content"), "content")
+        message = _message_dict(
+            role=Role.ROLE_USER,
+            content=content,
+            task_id=request.context.task_id,
+        )
+        messages = request.state.get("messages")
+        if not isinstance(messages, list):
+            messages = []
+            request.state["messages"] = messages
+        messages.append(message)
+        return message
+
+    async def _state_add_agent_message(self, request: CapabilityCallRequest) -> JsonObject:
+        content = _required_string(request.kwargs.get("content"), "content")
+        message = _message_dict(
+            role=Role.ROLE_AGENT,
+            content=content,
+            task_id=request.context.task_id,
+        )
+        messages = request.state.get("messages")
+        if not isinstance(messages, list):
+            messages = []
+            request.state["messages"] = messages
+        messages.append(message)
+        return message
+
+    @staticmethod
+    def _issue_platform_effect(
+        request: CapabilityCallRequest,
+        effect: PlatformEffect,
+    ) -> _CapabilityResult:
+        effect_id = str(uuid.uuid4())
+        call_id = str(uuid.uuid4())
+        context = request.context
+        causation_id = context.source_tool_call_id or call_id
+        envelope = PlatformEffectEnvelope(
+            effect_id=effect_id,
+            issued_at=datetime.now(UTC),
+            origin=PlatformEffectOrigin(
+                capability_call_id=call_id,
+                causation_id=causation_id,
+                capability_name=request.name,
+                execution_identity_sha256=execution_identity_digest(context),
+                company_id=context.company_id,
+                flow_id=context.flow_id,
+                branch_id=context.branch_id,
+                session_id=context.session_id,
+                task_id=context.task_id,
+                context_id=context.context_id,
+                source_node_id=context.source_node_id,
+                source_tool_call_id=context.source_tool_call_id,
+            ),
+            effect=effect,
+        )
+        result: JsonObject = {
+            "issued": True,
+            "effect_id": effect_id,
+            "kind": effect.kind,
+            "capability_call_id": call_id,
+        }
+        return _CapabilityResult(result=result, platform_effects=[envelope])
+
+    async def _ui_render(self, request: CapabilityCallRequest) -> _CapabilityResult:
+        return self._issue_platform_effect(
+            request,
+            FlowUIRender.model_validate(
+                {
+                    "slot_id": _required_string(request.kwargs.get("slot_id"), "slot_id"),
+                    "blocks": _optional_array(request.kwargs.get("blocks"), "blocks"),
+                }
+            ),
+        )
+
+    async def _ui_navigate(self, request: CapabilityCallRequest) -> _CapabilityResult:
+        return self._issue_platform_effect(
+            request,
+            FlowUINavigate(page_id=_required_string(request.kwargs.get("page_id"), "page_id")),
+        )
+
+    async def _state_extract_json(self, request: CapabilityCallRequest) -> JsonValue:
+        text = _required_string(request.kwargs.get("text"), "text")
+        fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
+        candidates = [fenced.group(1)] if fenced else []
+        candidates.append(text)
+        for candidate in candidates:
+            stripped = candidate.strip()
+            if not stripped:
+                continue
+            try:
+                return parse_json_value(stripped, "state.extract_json.result")
+            except ValueError:
+                continue
+        return None
+
+    async def _channel_send(self, request: CapabilityCallRequest) -> JsonObject:
+        content = _required_string(request.kwargs.get("content"), "content")
+        message = await self._state_add_agent_message(
+            request.model_copy(update={"kwargs": {"content": content}})
+        )
+        return {"queued": True, "message": message}
+
+    async def _channel_send_with_buttons(self, request: CapabilityCallRequest) -> _CapabilityResult:
+        content = _required_string(request.kwargs.get("content"), "content")
+        buttons = _optional_array(request.kwargs.get("buttons"), "buttons")
+        button_labels: list[str] = []
+        if buttons is not None:
+            for button in buttons:
+                if not isinstance(button, str):
+                    raise TypeError("buttons must be array of strings")
+                button_labels.append(button)
+        if buttons is None:
+            raise TypeError("buttons must be array of strings")
+        message = await self._state_add_agent_message(
+            request.model_copy(update={"kwargs": {"content": content}})
+        )
+        issued = self._issue_platform_effect(
+            request,
+            FlowUIRender(
+                slot_id=CONVERSATION_SLOT_ID,
+                blocks=[
+                    FlowUISuggestedPrompts(
+                        block_id="suggested-prompts",
+                        items=button_labels,
+                    )
+                ],
+            ),
+        )
+        return _CapabilityResult(
+            result={"queued": True, "message": message},
+            platform_effects=issued.platform_effects,
+        )
+
+    async def _flow_ask_user(self, request: CapabilityCallRequest) -> JsonValue:
+        question = _required_string(request.kwargs.get("question"), "question")
+        raise _CapabilityInterruptFromTool(
+            {
+                "kind": "user_message",
+                "body": {
+                    "kind": "user_message",
+                    "question": question,
+                },
+            }
+        )
+
+    async def _llm_complete(self, request: CapabilityCallRequest) -> JsonObject:
+        prompt = _required_string(request.kwargs.get("prompt"), "prompt")
+        system = _optional_string(request.kwargs.get("system"), "system")
+        provider = _optional_string(request.kwargs.get("provider"), "provider")
+        model = _optional_string(request.kwargs.get("model"), "model")
+        max_output_tokens = _optional_int(
+            request.kwargs.get("max_output_tokens"),
+            "max_output_tokens",
+        )
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            return await invoke_llm_complete(
+                self._text_transform_service,
+                prompt=prompt,
+                system=system,
+                provider=provider,
+                model=model,
+                max_output_tokens=max_output_tokens,
+            )
+
+    async def _text_summarize(self, request: CapabilityCallRequest) -> JsonObject:
+        text = _required_string(request.kwargs.get("text"), "text")
+        instruction = _optional_string(request.kwargs.get("instruction"), "instruction")
+        provider = _optional_string(request.kwargs.get("provider"), "provider")
+        model = _optional_string(request.kwargs.get("model"), "model")
+        max_output_tokens = _optional_int(
+            request.kwargs.get("max_output_tokens"),
+            "max_output_tokens",
+        )
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            return await invoke_text_summarize(
+                self._text_transform_service,
+                text=text,
+                instruction=instruction,
+                provider=provider,
+                model=model,
+                max_output_tokens=max_output_tokens,
+            )
+
+    async def _text_format_markdown(self, request: CapabilityCallRequest) -> JsonObject:
+        text = _required_string(request.kwargs.get("text"), "text")
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            return await invoke_text_format_markdown(
+                self._text_transform_service,
+                text=text,
+            )
+
+    async def _voice_transcribe_audio(self, request: CapabilityCallRequest) -> JsonObject:
+        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
+        language = _optional_string(request.kwargs.get("language"), "language")
+        provider = _optional_string(request.kwargs.get("provider"), "provider")
+        model = _optional_string(request.kwargs.get("model"), "model")
+
+        context = await self._context_service.build_context(request.context)
+        company = _active_company(context)
+        with self._context_service.activate(context):
+            record = await self._require_authorized_file(request, file_id)
+            handle = await FileGate(self._authz_service).open_record(
+                record,
+                self._execution_file_principal(request),
+            )
+            audio_bytes = await handle.read_bytes()
+
+            result = await transcribe_audio_bytes(
+                company_id=company.company_id,
+                audio_bytes=audio_bytes,
+                file_name=record.original_name,
+                content_type=record.content_type,
+                override=SpeechOverride(
+                    provider=_speech_provider(provider),
+                    model=model,
+                    language=language,
+                ),
+                language=language,
+            )
+
+            try:
+                audio_seconds = await probe_audio_duration_seconds_from_upload(
+                    data=audio_bytes,
+                    file_name=record.original_name,
+                )
+            except ValueError:
+                audio_seconds = 0.0
+            if audio_seconds > 0:
+                await record_stt_usage_span(
+                    user=context.user,
+                    company=company,
+                    provider=result.provider,
+                    audio_seconds=audio_seconds,
+                    cost_origin=COST_ORIGIN_PLATFORM,
+                    extra_attributes={
+                        "endpoint": "sandbox.capability.voice.transcribe_audio",
+                        "file_id": file_id,
+                    },
+                )
+
+        return {"text": result.text or ""}
+
+    async def _voice_synthesize_speech(self, request: CapabilityCallRequest) -> JsonObject:
+        text = _required_string(request.kwargs.get("text"), "text")
+        voice = _optional_string(request.kwargs.get("voice"), "voice")
+        language = _optional_string(request.kwargs.get("language"), "language")
+        provider = _optional_string(request.kwargs.get("provider"), "provider")
+        model = _optional_string(request.kwargs.get("model"), "model")
+        response_format = _optional_string(request.kwargs.get("response_format"), "response_format")
+        file_name = _optional_string(request.kwargs.get("file_name"), "file_name")
+
+        context = await self._context_service.build_context(request.context)
+        company = _active_company(context)
+        with self._context_service.activate(context):
+            result = await synthesize_speech_audio(
+                company_id=company.company_id,
+                text=text,
+                override=SpeechOverride(
+                    provider=_speech_provider(provider),
+                    model=model,
+                    voice=voice,
+                    language=language,
+                    response_format=_speech_response_format(response_format),
+                ),
+            )
+
+            ext = result.response_format or "wav"
+            original_name = file_name if file_name else f"tts_{uuid.uuid4().hex[:12]}.{ext}"
+            spec = FileCreateSpec(
+                source_kind=FileSourceKind.GENERATED_EPHEMERAL,
+                source_ref=FileSourceRef(),
+                retention=default_retention_for_source(FileSourceKind.GENERATED_EPHEMERAL),
+                post_create=FilePostCreate(is_public=False),
+            )
+            record = await self._files_service.create(
+                spec=spec,
+                data=result.audio_bytes,
+                original_name=original_name,
+                content_type=result.mime_type,
+            )
+            await record_tts_usage_span(
+                user=context.user,
+                company=company,
+                provider=result.provider,
+                char_count=len(text),
+                cost_origin=COST_ORIGIN_PLATFORM,
+                extra_attributes={
+                    "endpoint": "sandbox.capability.voice.synthesize_speech",
+                    "file_id": record.file_id,
+                },
+            )
+
+        return {"file_id": record.file_id}
+
+    async def _sandbox_codegen(self, request: CapabilityCallRequest) -> JsonObject:
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            return await invoke_sandbox_codegen(
+                request,
+                llm_runtime=self._llm_runtime,
+                llm=self._llm,
+                service_client=self._service_client,
+                manifest=await self._build_manifest(),
+                documentation_provider=lambda language: self.documentation(language=language),
+            )
+
+    async def _tools_call(self, request: CapabilityCallRequest) -> JsonValue:
+        tool_id = _required_string(request.kwargs.get("tool_id"), "tool_id")
+        arguments_raw = request.kwargs.get("arguments")
+        if not isinstance(arguments_raw, dict):
+            raise TypeError("arguments must be object")
+
+        context = await self._context_service.build_context(request.context)
+        payload: JsonObject = {
+            "context": require_json_object(
+                request.context.model_dump(mode="json"),
+                "tools.call.context",
+            ),
+            "tool_id": tool_id,
+            "arguments": arguments_raw,
+            "state": request.state,
+        }
+        # Как у code-runner: один tool (image edit / read_file + summarization) может
+        # идти дольше 120s; лимит = оставшийся TTL execution token, не хардкод.
+        claims = verify_execution_token(request.context.execution_token)
+        tool_runtime_timeout = max(1.0, float(claims.exp) - datetime.now(UTC).timestamp())
+        with self._context_service.activate(context):
+            raw_response = await self._service_client.post(
+                "flows",
+                "/flows/api/v1/tool-runtime/call",
+                json=payload,
+                timeout=tool_runtime_timeout,
+            )
+
+        response = require_json_object(raw_response, "flows tool-runtime response")
+
+        returned_state = response.get("state")
+        if isinstance(returned_state, dict):
+            request.state.clear()
+            request.state.update(returned_state)
+
+        status = response.get("status")
+        if status == "interrupt":
+            interrupt = require_json_object(
+                response.get("interrupt"),
+                "flows tool-runtime interrupt",
+            )
+            raise _CapabilityInterruptFromTool(interrupt)
+        if status != "ok":
+            raise RuntimeError(f"flows tool-runtime returned invalid status: {status!r}")
+        return response.get("result")
+
+    def _reject_positional_args(self, request: CapabilityCallRequest) -> None:
+        if request.args:
+            raise ValueError(f"Capability {request.name} accepts keyword arguments only")

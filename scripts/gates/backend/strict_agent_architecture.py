@@ -79,7 +79,7 @@ UI_CODE_AGENT_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     (
         "apps/flows/ui/modals/flows-logs-modal.ts",
-        ("guest_runtime", "flows/code_agent_logs"),
+        ("guest", "flows/code_agent_logs"),
     ),
 )
 
@@ -193,9 +193,15 @@ RAW_AGENT_TRACE_ATTRIBUTE = re.compile(
 
 IN_PROCESS_EXEC_ROOTS: tuple[str, ...] = ("apps", "core")
 IN_PROCESS_EXEC_BUILTINS: frozenset[str] = frozenset({"eval", "exec"})
-# Пользовательский код исполняет только песочница code-runner-*; исходники bundles
-# уходят в неё же через RemoteCodeRunner и в процессе платформы не выполняются.
-SANDBOX_SOURCE_PREFIXES: tuple[str, ...] = ("apps/code_runner_", "apps/flows/bundles/")
+# Пользовательский код исполняет только sandbox. Исходники bundles уходят туда же
+# через RemoteSandboxRunner и в процессе платформы не выполняются.
+SANDBOX_SOURCE_PREFIXES: tuple[str, ...] = (
+    "apps/sandbox/python/",
+    "apps/sandbox/node/",
+    "apps/sandbox/go/",
+    "apps/sandbox/csharp/",
+    "apps/flows/bundles/",
+)
 
 
 @dataclass(frozen=True)
@@ -304,7 +310,7 @@ def in_process_exec_violations(path: Path, source: str) -> list[Violation]:
         Violation(
             path=path,
             lineno=node.lineno,
-            message=f"in-process {node.func.id}() is forbidden; user code runs only in code-runner-* via RemoteCodeRunner",
+            message=f"in-process {node.func.id}() is forbidden; user code runs only in code-runner-* via RemoteSandboxRunner",
         )
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in IN_PROCESS_EXEC_BUILTINS

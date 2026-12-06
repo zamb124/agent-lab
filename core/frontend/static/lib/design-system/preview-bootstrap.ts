@@ -13,6 +13,7 @@ import { EventLog } from '../events/log.js';
 import { buildPlatformReducer } from '../events/reducers/index.js';
 import { CoreEvents } from '../events/contract.js';
 import { setPlatformBus, hasPlatformBus } from '../events/bus-singleton.js';
+import type { PlatformBusLike } from '../events/bus-singleton.js';
 import { getPlatformBrandBootstrap, setPlatformBrandBootstrap } from '../utils/platform-brand.js';
 import { resolveInitialUiLocale } from '../utils/i18n-initial-locale.js';
 import { setDefaultI18nNamespace } from '../utils/i18n-namespace.js';
@@ -49,6 +50,8 @@ function ensureBrandBootstrap(): void {
         supportedDomains: [hostname],
         modelsProductName: 'Models',
         voiceProductName: 'Voice',
+        llmsDisplayLabel: 'LLMs',
+        flowsProductLabel: 'Flows',
     });
 }
 
@@ -70,7 +73,7 @@ async function loadLocaleBundle(locale: string): Promise<Record<string, unknown>
  * Демо-состояние приложения после входа: компоненты читают state.router/auth/pwa
  * как в реальном приложении — preview сееет те же события с реалистичными данными.
  */
-function seedDemoState(bus: EventBus): void {
+function seedDemoState(bus: PlatformBusLike): void {
     bus.dispatch(CoreEvents.AUTH_USER_LOADED, {
         user: {
             id: 'demo-user-1',

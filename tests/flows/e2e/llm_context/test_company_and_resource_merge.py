@@ -6,7 +6,6 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import BranchConfig, Edge, FlowConfig
 from apps.flows.src.models.enums import MergeMode
-from core.llm_context.memory import LLMContextMemoryEpisode
 from tests.flows.e2e.llm_context.harness import (
     call_text,
     cleanup_flow_context,
@@ -42,7 +41,6 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
     shared_ctx_id = f"ctx_layer_shared_ctx_{unique_id}"
     shared_namespace = f"ctx-layer-shared-{unique_id}"
     shared_collection = f"collection-shared-{unique_id}"
-    memory_marker = f"MEMORY_MARKER_{unique_id}"
     base_context_id = f"context-memory-{unique_id}"
 
     flow_config = FlowConfig(
@@ -135,18 +133,6 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
             collection_id=shared_collection,
             marker=markers["shared_resource"],
         )
-        await di.node_constructor.llm_context_memory_store.write_episode(
-            LLMContextMemoryEpisode(
-                memory_id=f"memory-{unique_id}",
-                scope="session",
-                session_id=f"{flow_id}:{base_context_id}",
-                flow_id=flow_id,
-                branch_id="default",
-                node_id="agent",
-                user_id=system_user_id,
-                content=memory_marker,
-            )
-        )
 
         prompts: dict[str, str] = {}
         for branch in branches:
@@ -175,7 +161,6 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
             assert f"OLD_CONTEXT_{branch}_{unique_id}" not in prompts[branch]
 
         assert markers["default"] in prompts["default"]
-        assert memory_marker in prompts["default"]
         assert markers["node_override"] in prompts["node_override"]
         assert markers["shared_resource"] in prompts["shared_resource"]
         assert markers["retrieval_off"] not in prompts["retrieval_off"]

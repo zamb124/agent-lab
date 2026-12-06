@@ -180,6 +180,29 @@ class NamespaceCRMSettings(BaseModel):
         default_factory=SuggestsSettings,
         title="Настройки саджестов",
     )
+    agent_memory_bank: bool = Field(
+        default=False,
+        title="Банк памяти агента",
+        description="True только у пространства, созданного из шаблона agent_memory",
+    )
+    agent_memory_recall_mission: str | None = Field(
+        default=None,
+        title="Миссия recall памяти",
+    )
+    agent_memory_observation_mission: str | None = Field(
+        default=None,
+        title="Миссия наблюдений памяти",
+    )
+
+    @model_validator(mode="after")
+    def _validate_agent_memory_missions(self) -> "NamespaceCRMSettings":
+        if not self.agent_memory_bank:
+            return self
+        if self.agent_memory_recall_mission is None or not self.agent_memory_recall_mission.strip():
+            raise ValueError("agent_memory_recall_mission is required for agent memory bank")
+        if self.agent_memory_observation_mission is None or not self.agent_memory_observation_mission.strip():
+            raise ValueError("agent_memory_observation_mission is required for agent memory bank")
+        return self
 
 
 class NamespaceSyncSettings(BaseModel):

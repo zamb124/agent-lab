@@ -6,12 +6,12 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import create_file
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.writer import FileWriteError
 from core.types import require_json_object
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 

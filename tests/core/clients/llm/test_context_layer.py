@@ -47,7 +47,6 @@ def _profile(*, active_window_tokens: int = 10) -> LLMContextProfile:
             rag_tokens=10,
             tool_result_tokens=4,
         ),
-        memory="session",
         retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
         compaction="auto",
         cache="auto",

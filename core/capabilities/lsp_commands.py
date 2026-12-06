@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from core.capabilities.runner_cache import code_runner_lsp_cache_root
+from core.capabilities.runner_cache import sandbox_lsp_cache_root
 
 
 def run_exclusive_lsp_install(
@@ -58,7 +58,7 @@ def _clear_stale_lsp_install_lock(lock_dir: Path, timeout_seconds: float) -> Non
 
 def python_lsp_interpreter() -> Path:
     """Пустой venv + basedpyright: `import apps` / `import core` не резолвятся."""
-    cache = _cache_dir("code-runner-python-lsp-venv")
+    cache = _cache_dir("sandbox-python-lsp-venv")
     python_bin = cache / "bin" / "python"
     langserver = cache / "bin" / "basedpyright-langserver"
     marker = cache / ".venv.ok"
@@ -111,4 +111,4 @@ def python_lsp_command() -> list[str]:
 
 
 def _cache_dir(name: str) -> Path:
-    return code_runner_lsp_cache_root() / name
+    return sandbox_lsp_cache_root() / name

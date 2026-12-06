@@ -6,7 +6,7 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.reader import ContentMode, ReadLane
 from core.types import require_json_object
@@ -15,7 +15,7 @@ from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _AUTO_DETECT = (

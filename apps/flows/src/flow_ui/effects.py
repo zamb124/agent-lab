@@ -1,13 +1,11 @@
-"""Применение ui-событий, выпущенных capability gateway для sandbox-кода.
+"""Применение ui-событий, выпущенных sandbox для исполняемого кода.
 
 Sandbox не трогает state напрямую: ``ui.render``/``ui.navigate`` возвращаются
-из code runner подписанными envelope, а host проверяет привязку к execution
+из исполнения подписанными envelope, а host проверяет привязку к execution
 context и manifest, после чего применяет событие как обычный ``FlowUIEvent``.
 """
 
 from __future__ import annotations
-
-from hashlib import sha256
 
 from apps.flows.src.flow_ui.runtime import (
     apply_ui_navigate,
@@ -21,6 +19,7 @@ from core.capabilities.models import (
     CapabilityManifest,
     PlatformEffectEnvelope,
 )
+from core.capabilities.tokens import execution_identity_digest
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUIRender
 
@@ -62,9 +61,9 @@ def _verify_effect_origin(
     context: CapabilityExecutionContext,
 ) -> None:
     origin = envelope.origin
-    expected_digest = sha256(context.execution_token.encode("utf-8")).hexdigest()
+    expected_digest = execution_identity_digest(context)
     checks = {
-        "execution token": (origin.execution_token_sha256, expected_digest),
+        "execution identity": (origin.execution_identity_sha256, expected_digest),
         "company": (origin.company_id, context.company_id),
         "flow": (origin.flow_id, context.flow_id),
         "branch": (origin.branch_id, context.branch_id),

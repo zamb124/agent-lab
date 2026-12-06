@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.capability_gateway.services.invoke_helpers import (
+from apps.sandbox.capability.services.invoke_helpers import (
     invoke_text_format_markdown,
     invoke_text_summarize,
 )

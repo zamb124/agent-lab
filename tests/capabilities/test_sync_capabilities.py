@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.capability_gateway.services.sync_capabilities import SYNC_CLIENT_METHOD_NAMES
+from apps.sandbox.capability.services.sync_capabilities import SYNC_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -73,8 +73,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_sync_capabilities_cover_every_client_method(capability_gateway_di) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+async def test_sync_capabilities_cover_every_client_method(sandbox_capability_di) -> None:
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     expected = {f"sync.{method}" for method in SYNC_CLIENT_METHOD_NAMES}
     assert expected <= names
@@ -89,7 +89,7 @@ async def test_sync_capabilities_cover_every_client_method(capability_gateway_di
 async def test_sync_capability_create_channel_send_and_list_messages(
     frontend_di,
     unique_id: str,
-capability_gateway_di) -> None:
+sandbox_capability_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -97,7 +97,7 @@ capability_gateway_di) -> None:
     namespace = f"sync-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     context = _execution_context(namespace=namespace)
     text = f"hello from capability {unique_id}"
 

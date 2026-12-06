@@ -71,8 +71,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_documents_capabilities_in_manifest(capability_gateway_di) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+async def test_documents_capabilities_in_manifest(sandbox_capability_di) -> None:
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     assert "documents.create_catalog" in names
     assert "documents.create_empty" in names
@@ -84,7 +84,7 @@ async def test_documents_capabilities_in_manifest(capability_gateway_di) -> None
 async def test_documents_capability_create_catalog_and_empty(
     frontend_di,
     unique_id: str,
-capability_gateway_di) -> None:
+sandbox_capability_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -92,7 +92,7 @@ capability_gateway_di) -> None:
     namespace = f"docs-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):

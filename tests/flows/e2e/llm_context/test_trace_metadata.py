@@ -35,7 +35,6 @@ async def test_mock_capture_includes_content_free_llm_context_trace(
             llm_context=context_config(
                 mode="window",
                 retrieval_mode="off",
-                memory="off",
                 active_window_tokens=20,
             ),
         )

@@ -81,9 +81,9 @@ def _request(
 
 @pytest.mark.asyncio
 async def test_manifest_exposes_new_capabilities(
-    capability_gateway_di,
+    sandbox_capability_di,
 ) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     by_name = {capability.name: capability for capability in manifest.capabilities}
     for name, namespace, method in (
         ("files.materialize_image_regions", "files", "materialize_image_regions"),
@@ -99,11 +99,11 @@ async def test_manifest_exposes_new_capabilities(
 
 @pytest.mark.asyncio
 async def test_files_materialize_image_regions_rejects_non_array_sections(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(TypeError, match="sections"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "files.materialize_image_regions",
                 {"sections": "oops"},
@@ -115,7 +115,7 @@ async def test_files_materialize_image_regions_rejects_non_array_sections(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_files_materialize_image_regions_crops_pdf_page(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -125,7 +125,7 @@ async def test_files_materialize_image_regions_crops_pdf_page(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
 
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         _request(
             "files.materialize_image_regions",
             {
@@ -167,22 +167,22 @@ async def test_files_materialize_image_regions_crops_pdf_page(
 
 @pytest.mark.asyncio
 async def test_images_generate_rejects_missing_prompt(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="prompt"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request("images.generate", {}, user_id=system_user_id)
         )
 
 
 @pytest.mark.asyncio
 async def test_images_edit_rejects_empty_references(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(TypeError, match="references"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "images.edit",
                 {"prompt": "crop it", "references": []},
@@ -193,11 +193,11 @@ async def test_images_edit_rejects_empty_references(
 
 @pytest.mark.asyncio
 async def test_images_edit_rejects_reference_without_file_id(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError, match="file_id"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "images.edit",
                 {"prompt": "crop it", "references": [{"page": 0}]},
@@ -208,11 +208,11 @@ async def test_images_edit_rejects_reference_without_file_id(
 
 @pytest.mark.asyncio
 async def test_files_fill_docx_template_rejects_missing_file_id(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="file_id"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "files.fill_docx_template",
                 {"variables": {}, "output_original_name": "out.docx"},
@@ -224,7 +224,7 @@ async def test_files_fill_docx_template_rejects_missing_file_id(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_files_fill_docx_template_e2e(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -248,7 +248,7 @@ async def test_files_fill_docx_template_e2e(
         content_type=_DOCX_MIME,
     )
 
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         _request(
             "files.fill_docx_template",
             {
@@ -269,11 +269,11 @@ async def test_files_fill_docx_template_e2e(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_rejects_positional_args(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValueError, match="keyword arguments only"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "sandbox.codegen",
                 {},
@@ -285,11 +285,11 @@ async def test_sandbox_codegen_rejects_positional_args(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_validates_kwargs(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "sandbox.codegen",
                 {
@@ -306,11 +306,11 @@ async def test_sandbox_codegen_validates_kwargs(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_denied_by_allowed_capabilities(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="sandbox.codegen|not allowed|capabilit"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "sandbox.codegen",
                 {
@@ -328,18 +328,18 @@ async def test_sandbox_codegen_denied_by_allowed_capabilities(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_executes_generated_python_in_runner(
-    capability_gateway_di,
-    code_runner_python_service,
+    sandbox_capability_di,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
-    """Полный цикл: LLM генерирует код → реальный code_runner_python исполняет."""
-    _ = code_runner_python_service
+    """Полный цикл: LLM генерирует код → реальный sandbox python исполняет."""
+    _ = sandbox_service
     code = 'async def run(args, state):\n    return {"echo": args["x"]}'
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         _request(
             "sandbox.codegen",
             {
@@ -365,13 +365,13 @@ async def test_sandbox_codegen_executes_generated_python_in_runner(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_retries_on_runner_failure(
-    capability_gateway_di,
-    code_runner_python_service,
+    sandbox_capability_di,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
     """Первая генерация падает в runner'е → feedback → вторая генерация успешна."""
-    _ = code_runner_python_service
+    _ = sandbox_service
     bad_code = 'async def run(args, state):\n    raise RuntimeError("boom")'
     good_code = 'async def run(args, state):\n    return {"ok": True}'
     await mock_llm_redis(
@@ -380,7 +380,7 @@ async def test_sandbox_codegen_retries_on_runner_failure(
             {"type": "text", "content": json.dumps({"code": good_code})},
         ]
     )
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         _request(
             "sandbox.codegen",
             {
@@ -435,7 +435,7 @@ async def test_sandbox_codegen_retries_on_runner_failure(
     ],
 )
 async def test_sandbox_codegen_executes_generated_code_per_language(
-    capability_gateway_di,
+    sandbox_capability_di,
     sandbox_services,
     mock_llm_redis,
     system_user_id: str,
@@ -448,7 +448,7 @@ async def test_sandbox_codegen_executes_generated_code_per_language(
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         _request(
             "sandbox.codegen",
             {
@@ -474,19 +474,19 @@ async def test_sandbox_codegen_executes_generated_code_per_language(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_fails_after_max_iterations(
-    capability_gateway_di,
-    code_runner_python_service,
+    sandbox_capability_di,
+    sandbox_service,
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
     """Все итерации неуспешны → capability завершается ошибкой."""
-    _ = code_runner_python_service
+    _ = sandbox_service
     bad_code = 'async def run(args, state):\n    raise RuntimeError("always fails")'
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": bad_code})}]
     )
     with pytest.raises(Exception, match="max_iterations|sandbox.codegen|failed"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             _request(
                 "sandbox.codegen",
                 {

@@ -542,7 +542,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const reservedKeys = new Set([
             'PATH', 'HOME', 'LANG', 'PYTHONUNBUFFERED', 'PYTHONDONTWRITEBYTECODE',
             'PYTHONPATH', 'PYTHONHOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
-            'CAPABILITY_GATEWAY_URL', 'GUEST_LISTEN_PORT',
+            'CAPABILITY_URL', 'GUEST_LISTEN_PORT',
         ]);
         return reservedKeys.has(key) || reservedPrefixes.some((prefix) => key.startsWith(prefix));
     }
@@ -1060,7 +1060,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .platformSuggestions=${[
                                     'OPENAI_API_KEY',
                                     'OPENAI_BASE_URL',
-                                    'CAPABILITY_GATEWAY_URL',
+                                    'CAPABILITY_URL',
                                     'PLATFORM_EXECUTION_TOKEN',
                                     'PLATFORM_SESSION_ID',
                                     'PLATFORM_TASK_ID',

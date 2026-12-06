@@ -1,6 +1,6 @@
 """
 Tool: заполнение DOCX-шаблона (поиск file_info как у read_file).
-Исполнение — capability files.fill_docx_template в capability_gateway.
+Исполнение — capability files.fill_docx_template в sandbox.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.state_utils import find_file, normalize_file_lookup_name
 from apps.flows.src.tools.decorator import tool
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
 from core.files.writer.exceptions import FileWriteError
 from core.types import JsonObject, require_json_object
@@ -104,7 +104,7 @@ async def fill_docx_template(
     strict: bool = False,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonDict:
     def _normalize_file_name(value: str | None) -> str | None:
         normalized = normalize_file_lookup_name(value)
@@ -157,7 +157,7 @@ async def fill_docx_template(
         state,
         allowed_capabilities=["files.fill_docx_template"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="files.fill_docx_template",

@@ -1,6 +1,6 @@
 /**
  * Дефолтный конфиг новой code-ноды: тот же контракт, что у inline tool —
- * isolated code-runner вызывает экспорт/функцию run(args, state).
+ * sandbox runner вызывает экспорт/функцию run(args, state).
  */
 
 import { normalizeFlowCodeLanguage, starterCodeForLanguage } from './flows-code-languages.js';

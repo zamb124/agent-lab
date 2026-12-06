@@ -4,7 +4,7 @@ Seed-контент с email обходит search/llm ноды (bootstrap seed_
 bootstrap → dedupe_upsert_crm → render_preview → [send_batch] → final_report.
 
 tools.* из code-нод исполняются в процессе тестового flows-сервиса (sandbox →
-capability_gateway → POST /flows/api/v1/tool-runtime/call), поэтому MailService
+sandbox → POST /flows/api/v1/tool-runtime/call), поэтому MailService
 там реальный и строит настоящий ImapSmtpTransport через production-фабрику.
 Connection указывает на GreenMail MTA (docker-compose-test): реальный SMTP,
 реальная доставка в ящик получателя, реальный TLS-IMAP APPEND в Sent

@@ -3,7 +3,7 @@
 Маркдаун — то, что читает разработчик агента и что можно отдать LLM: каждая capability
 манифеста обязана быть задокументирована со сигнатурой и именем, неймспейсы — со всеми
 методами языка, а раздел Imports — покрывать реальный allowlist библиотек песочницы
-и точно описывать http-неймспейс. Без моков: живые flows + capability_gateway.
+и точно описывать http-неймспейс. Без моков: живые flows + sandbox.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from core.capabilities.sandbox_libraries import sandbox_modules_for_language
 
 pytestmark = pytest.mark.timeout(120)
 
-_GATEWAY_DOCUMENTATION = "/capability-gateway/api/v1/capabilities/documentation"
+_GATEWAY_DOCUMENTATION = "/sandbox/api/v1/capabilities/documentation"
 
 
 async def _gateway_documentation(
@@ -25,7 +25,7 @@ async def _gateway_documentation(
 ) -> CapabilityDocumentation:
     async with AsyncClient(timeout=60.0) as client:
         response = await client.get(
-            f"{sandbox_services['capability_gateway']}{_GATEWAY_DOCUMENTATION}",
+            f"{sandbox_services['sandbox']}{_GATEWAY_DOCUMENTATION}",
             params={"language": language},
         )
     _ = response.raise_for_status()

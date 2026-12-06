@@ -5,9 +5,9 @@ from uuid import uuid4
 
 import pytest
 
-from apps.code_runner_csharp.services.lsp import csharp_lsp_command
-from apps.code_runner_go.services.lsp import go_lsp_command
-from apps.code_runner_node.services.lsp import node_lsp_command
+from apps.sandbox.csharp.services.lsp import csharp_lsp_command
+from apps.sandbox.go.services.lsp import go_lsp_command
+from apps.sandbox.node.services.lsp import node_lsp_command
 from core.capabilities import CAPABILITY_LANGUAGES
 from core.capabilities.lsp_commands import python_lsp_command
 from tests.capabilities.capability_language_helpers import tool_payloads

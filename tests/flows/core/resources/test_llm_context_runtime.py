@@ -53,7 +53,6 @@ def _config() -> LLMContextConfig:
             "compact": LLMContextProfile(
                 mode="window",
                 budget=small,
-                memory="off",
                 retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
                 compaction="auto",
                 cache="auto",
@@ -61,7 +60,6 @@ def _config() -> LLMContextConfig:
             "agent": LLMContextProfile(
                 mode="agent",
                 budget=large,
-                memory="session",
                 retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=32, rerank=True),
                 compaction="auto",
                 cache="provider_hints",
@@ -125,7 +123,7 @@ async def test_resolves_shared_context_resource_with_reference_patch(unique_id: 
         flow_resources={
             "ctx": {
                 "resource_id": resource_id,
-                "config": {"retrieval": {"rerank": False}, "memory": "flow"},
+                "config": {"retrieval": {"rerank": False}},
             }
         },
         skill_resources=None,
@@ -134,7 +132,6 @@ async def test_resolves_shared_context_resource_with_reference_patch(unique_id: 
 
     assert patch is not None
     assert patch.profile == "agent"
-    assert patch.memory == "flow"
     assert patch.retrieval is not None
     assert patch.retrieval.top_k == 24
     assert patch.retrieval.rerank is False
@@ -170,18 +167,17 @@ async def test_runtime_policy_applies_company_resource_node_call_order() -> None
     policy = await resolve_llm_context_policy_for_runtime(
         llm_context_resource_key="ctx",
         flow_resources={
-            "ctx": {"resource_type": "llm_context", "config": {"profile": "agent", "memory": "flow"}},
+            "ctx": {"resource_type": "llm_context", "config": {"profile": "agent"}},
         },
         skill_resources=None,
         node_resources_raw={},
-        company=LLMContextPatch(profile="compact", memory="company"),
-        node=LLMContextPatch(memory="node", retrieval={"top_k": 7}),
+        company=LLMContextPatch(profile="compact"),
+        node=LLMContextPatch(retrieval={"top_k": 7}),
         call=LLMContextPatch(cache="off"),
         config=_config(),
     )
 
     assert policy.mode == "agent"
-    assert policy.memory == "node"
     assert policy.retrieval.mode == "hybrid"
     assert policy.retrieval.top_k == 7
     assert policy.cache == "off"

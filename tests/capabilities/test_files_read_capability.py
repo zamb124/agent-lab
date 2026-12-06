@@ -21,7 +21,7 @@ _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 @pytest.mark.timeout(180)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_page_summarizations_and_parts(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -40,7 +40,7 @@ async def test_files_read_page_summarizations_and_parts(
         ]
     )
 
-    response = await capability_gateway_di.capability_registry.call(
+    response = await sandbox_capability_di.capability_registry.call(
         capability_files_read_request(
             user_id=system_user_id,
             file_ids=[file_ref.file_id],
@@ -78,7 +78,7 @@ async def test_files_read_page_summarizations_and_parts(
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_rejects_unknown_kwarg(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -89,7 +89,7 @@ async def test_files_read_rejects_unknown_kwarg(
     assert file_ref.file_id is not None
 
     with pytest.raises(ValueError, match="Extra inputs|unknown_kwarg"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             capability_files_read_request(
                 user_id=system_user_id,
                 file_ids=[file_ref.file_id],
@@ -102,11 +102,11 @@ async def test_files_read_rejects_unknown_kwarg(
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_rejects_legacy_file_id(
-    capability_gateway_di,
+    sandbox_capability_di,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValueError, match="file_ids"):
-        _ = await capability_gateway_di.capability_registry.call(
+        _ = await sandbox_capability_di.capability_registry.call(
             capability_files_read_request(
                 user_id=system_user_id,
                 file_ids=["ignored"],

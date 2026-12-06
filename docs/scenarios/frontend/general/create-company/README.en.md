@@ -1,10 +1,10 @@
 # Create another company
 
-**What for:** one account can run several companies — a separate legal entity or a sandbox.
+**Purpose:** complete “Create another company” confidently in the interface.
 
-**Problems solved:** no second account needed: a new company is created from the account menu and appears in the switcher right away.
+**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
 
-**Result:** a new company exists and the platform switched to it — invite people and start configuring.
+**Result:** “Create another company” is complete and confirmed on the final screen.
 
 ## Step 1. Open the account menu and the company list
 
@@ -12,16 +12,22 @@ Click your name at the bottom left, then the row with the current company — th
 
 ![Open the account menu and the company list](create-company--01-company-menu.png)
 
-## Step 2. Type the new company name
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](create-company--02-starting-screen.png)
+
+## Step 3. Type the new company name
 
 Type the name — the address (subdomain) is suggested automatically and can be edited. The Create button provisions the company.
 
-![Type the new company name](create-company--02-create-company-modal.png)
+![Type the new company name](create-company--03-create-company-modal.png)
 
-## Step 3. The company appears in the switcher
+## Step 4. The company appears in the switcher
 
 **Result demonstration.** The new company is created and already in the list — you can switch between companies at any time.
 
 **Summary.** One account covers several companies; each has its own people, data and settings.
 
-![The company appears in the switcher](create-company--03-company-created.png)
+![The company appears in the switcher](create-company--04-company-created.png)

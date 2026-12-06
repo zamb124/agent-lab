@@ -129,7 +129,6 @@ def patch_service_clients_asgi(
         # ServiceClient часто зовёт /api/v1/... — дописываем префикс; полный /documents/... не трогаем.
         _asgi_path_prefix: dict[str, str] = {
             "office": "documents",
-            "capability_gateway": "capability-gateway",
             "provider_litserve": "litserve",
         }
         service_prefix = _asgi_path_prefix.get(service, service)

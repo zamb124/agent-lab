@@ -2,7 +2,7 @@
 Схема ресурса ``type: rag`` в ``ResourceDefinition.config`` (поиск, индексация).
 
 Используется ``apps.flows.src.resources.rag_resource.RAGResource``,
-``apps.flows.src.runtime.llm_context_source`` и ``llm_context_memory_store``.
+``apps.flows.src.runtime.llm_context_rag``.
 """
 
 from __future__ import annotations

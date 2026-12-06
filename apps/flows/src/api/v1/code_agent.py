@@ -16,7 +16,7 @@ from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_status,
 )
 from core.context import require_context
-from core.guest_runtime.models import (
+from core.sandbox.guest.models import (
     CodeAgentCopyTreeRequest,
     CodeAgentDeletePayload,
     CodeAgentEnsureSourceResponse,
@@ -27,7 +27,7 @@ from core.guest_runtime.models import (
     CodeAgentNodeStatusResponse,
     CodeAgentRebuildRequest,
     GuestRebuildResponse,
-    GuestRuntimeLogsResponse,
+    SandboxGuestLogsResponse,
 )
 
 router = APIRouter(tags=["code-agent"])
@@ -141,7 +141,7 @@ async def code_agent_status(
 
 @router.get(
     "/{flow_id}/nodes/{node_id}/code-agent/logs",
-    response_model=GuestRuntimeLogsResponse,
+    response_model=SandboxGuestLogsResponse,
 )
 async def code_agent_logs(
     flow_id: str,
@@ -151,7 +151,7 @@ async def code_agent_logs(
     task_id: Annotated[str | None, Query()] = None,
     session_id: Annotated[str | None, Query()] = None,
     context_id: Annotated[str | None, Query()] = None,
-) -> GuestRuntimeLogsResponse:
+) -> SandboxGuestLogsResponse:
     return await op_flows_code_agent_logs(
         CodeAgentLogsPayload(
             flow_id=flow_id,

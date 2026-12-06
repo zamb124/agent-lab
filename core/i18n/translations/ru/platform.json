@@ -25,11 +25,6 @@
       "menu_description": "Графы, навыки и интеграции для ИИ-сценариев",
       "name": "Flows"
     },
-    "linnex_agent": {
-      "description": "Десктопный агент-компаньон: чат с агентами платформы на вашем компьютере, локальные инструменты и CLI для подключения IDE",
-      "menu_description": "Агент-компаньон на компьютер и в IDE",
-      "name": "{platformName} Agent"
-    },
     "frontend": {
       "description": "Единая точка входа: компания, биллинг и быстрый доступ ко всем продуктам платформы",
       "menu_description": "Компания, биллинг, доступ к сервисам",
@@ -44,6 +39,11 @@
       "description": "Центральные дашборды платформы: метрики, логи, алерты и трассировка для диагностики сервисов",
       "menu_description": "Дашборды и наблюдаемость платформы",
       "name": "Grafana"
+    },
+    "linnex_agent": {
+      "description": "Десктопный агент-компаньон: чат с агентами платформы на вашем компьютере, локальные инструменты и CLI для подключения IDE",
+      "menu_description": "Агент-компаньон на компьютер и в IDE",
+      "name": "{platformName} Agent"
     },
     "litserve": {
       "description": "Реестр {modelsProductName}: эмбеддинги и реранк на инфраструктуре платформы для RAG и сценариев без внешних API",
@@ -138,6 +138,12 @@
     "submit": "Создать",
     "switched": "Компания переключена"
   },
+  "confirm_modal": {
+    "cancel": "Нет, отменить",
+    "confirm": "Да, продолжить",
+    "message": "Вы уверены что хотите продолжить?",
+    "title": "Подтверждение действия"
+  },
   "cron_field": {
     "custom_help": "Пять полей: минута, час, день месяца, месяц, день недели — как в crontab. Точная проверка при сохранении.",
     "preset_custom": "Свой cron (5 полей)…",
@@ -149,6 +155,28 @@
     "preset_hourly": "Каждый час (в :00)",
     "preset_monthly_1_midnight": "1-го числа в полночь",
     "preset_weekly_mon_9": "По понедельникам в 09:00"
+  },
+  "date_picker": {
+    "apply": "Применить",
+    "calendar_label": "Календарь",
+    "clear": "Очистить",
+    "dialog_label": "Выбор даты",
+    "end_label": "Конец",
+    "hours_suffix": "ч",
+    "minutes_suffix": "м",
+    "next_month": "Следующий месяц",
+    "prev_month": "Предыдущий месяц",
+    "range_selected": "Диапазон выбран",
+    "select_date": "Выберите дату",
+    "select_date_range": "Выберите диапазон дат",
+    "select_datetime": "Выберите дату и время",
+    "select_end_date": "Выберите конечную дату",
+    "select_start_first": "Сначала выберите начальную дату",
+    "select_time": "Выберите время",
+    "select_time_range": "Выберите диапазон времени",
+    "start_label": "Начало",
+    "time_label": "Время",
+    "today": "Сегодня"
   },
   "document_viewer": {
     "download": "Скачать",
@@ -263,6 +291,9 @@
     "address_required": "Укажите адрес доставки",
     "address_unknown": "Сохранённый адрес не найден",
     "address_unverifiable": "Не удалось проверить адрес — уточните его",
+    "agent_memory_analysis_active": "Разбор заметки {note_id} уже выполняется.",
+    "agent_memory_namespace_conflict": "Пространство {namespace} уже существует и не является банком памяти агента.",
+    "agent_memory_namespace_not_found": "Пространство памяти {namespace} не найдено.",
     "ai_empty_result": "AI вернул пустой результат",
     "ai_upstream": "AI-операция недоступна, попробуйте позже",
     "allergen_invalid": "Неизвестный код аллергена",
@@ -780,6 +811,7 @@
     "view_modes": "Режим отображения"
   },
   "menu": {
+    "agent_download": "Скачать {platformName} Agent",
     "apps": "Apps",
     "calendar": "Календарь",
     "create_company": "Создать компанию",
@@ -792,8 +824,7 @@
     "theme_dark": "Тёмная тема",
     "theme_light": "Светлая тема",
     "user_button_title": "Меню пользователя",
-    "user_fallback": "Аккаунт",
-    "agent_download": "Скачать {platformName} Agent"
+    "user_fallback": "Аккаунт"
   },
   "mobile_nav": {
     "aria": "Основная навигация",

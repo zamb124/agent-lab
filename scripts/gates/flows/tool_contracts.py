@@ -27,7 +27,6 @@ FORBIDDEN_CALLS: frozenset[str] = frozenset(
         "get_file_bytes",
         "get_agent_skill_service",
         "get_hitl_work_item_service",
-        "get_code_runner",
         "get_lara_facade",
         "resolve_google_workspace_auth",
         "WorktrackerToolPort",
@@ -62,7 +61,6 @@ FORBIDDEN_IMPORT_NAMES: frozenset[str] = frozenset(
         "get_file_bytes",
         "get_agent_skill_service",
         "get_hitl_work_item_service",
-        "get_code_runner",
         "get_lara_facade",
         "resolve_google_workspace_auth",
     }

@@ -12,6 +12,7 @@ import '../resources/flows-code-resource-editor.js';
 import '../resources/flows-files-resource-editor.js';
 import '../resources/flows-rag-resource-editor.js';
 import '../resources/flows-data-table-resource-editor.js';
+import '../resources/flows-agent-memory-resource-editor.js';
 
 /**
  * @param {object} resource — view-model с resource_id, resource_type, …
@@ -47,6 +48,10 @@ export function renderResourceDefinitionEditor(
                 .nodeId=${nodeId}
                 .compactHeader=${compactHeader}
                 @change=${onChange}></flows-rag-resource-editor>`;
+        case 'agent_memory':
+            return html`<flows-agent-memory-resource-editor .resourceId=${id} .resource=${resource}
+                .compactHeader=${compactHeader}
+                @change=${onChange}></flows-agent-memory-resource-editor>`;
         case 'data_table':
             return html`<flows-data-table-resource-editor .resourceId=${id} .resource=${resource}
                 .flowId=${flowId}

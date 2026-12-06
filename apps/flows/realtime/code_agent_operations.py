@@ -11,7 +11,8 @@ from apps.flows.realtime.operations import (
     require_view_flow,
 )
 from core.errors.boundary import PlatformNotFoundError
-from core.guest_runtime.models import (
+from core.models.identity_models import User
+from core.sandbox.guest.models import (
     CodeAgentCopyTreeRequest,
     CodeAgentDeletePayload,
     CodeAgentEnsureSourceResponse,
@@ -24,10 +25,9 @@ from core.guest_runtime.models import (
     GuestBuildBusyError,
     GuestLeaseCapError,
     GuestRebuildResponse,
-    GuestRuntimeLogsResponse,
-    GuestRuntimeUnavailableError,
+    SandboxGuestLogsResponse,
+    SandboxGuestUnavailableError,
 )
-from core.models.identity_models import User
 from core.websocket import (
     WsCommandError,
     raise_conflict,
@@ -40,7 +40,7 @@ T = TypeVar("T")
 
 
 def raise_code_agent(exc: Exception) -> Never:
-    if isinstance(exc, GuestRuntimeUnavailableError):
+    if isinstance(exc, SandboxGuestUnavailableError):
         raise_unavailable(exc)
     if isinstance(exc, GuestLeaseCapError | GuestBuildBusyError):
         raise_conflict(exc)
@@ -58,7 +58,7 @@ async def _run_code_agent(awaitable: Awaitable[T]) -> T:
         LookupError,
         ValueError,
         RuntimeError,
-        GuestRuntimeUnavailableError,
+        SandboxGuestUnavailableError,
         GuestLeaseCapError,
         GuestBuildBusyError,
     ) as exc:
@@ -193,7 +193,7 @@ async def op_flows_code_agent_logs(
     *,
     user: User,
     di: Di,
-) -> GuestRuntimeLogsResponse:
+) -> SandboxGuestLogsResponse:
     _ = user
     flow_id, node_id, _branch_id = _require_node_ref(payload)
     _ = await require_view_flow(di, flow_id)

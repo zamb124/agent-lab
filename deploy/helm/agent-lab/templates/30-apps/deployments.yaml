@@ -35,16 +35,10 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
     spec:
-{{- $isCodeRunner := eq (include "agentlab.isCodeRunner" $name) "true" }}
-{{- if $isCodeRunner }}
-      automountServiceAccountToken: false
-{{- end }}
 {{- include "agentlab.podImagePullSecrets" $ | nindent 6 }}
 {{- include "agentlab.nodeSchedule" (list $ $app.nodeName) | nindent 6 }}
-      {{- if not $isCodeRunner }}
       initContainers:
         {{- include "agentlab.dbReadyAndMigrateInitContainers" $ | nindent 8 }}
-      {{- end }}
       containers:
         {{- if eq $name "browser" }}
         - name: chromium-cdp
@@ -93,16 +87,6 @@ spec:
           image: {{ include "agentlab.image" $ }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: {{ $app.command | toJson }}
-          {{- if $isCodeRunner }}
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-            runAsGroup: 10001
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          {{- end }}
           env:
             - name: SERVER__HOST
               value: 0.0.0.0
@@ -122,11 +106,11 @@ spec:
             - name: LD_PRELOAD
               value: /usr/lib/x86_64-linux-gnu/libjemalloc.so.2
             {{- end }}
-            {{- if eq $name "guest-runtime" }}
-            - name: GUEST_RUNTIME__EXECUTOR
-              value: {{ $.Values.guestRuntime.executor | quote }}
-            - name: GUEST_RUNTIME__DATA_DIR
-              value: /var/lib/guest-runtime
+            {{- if eq $name "sandbox" }}
+            - name: SANDBOX_GUEST__EXECUTOR
+              value: {{ $.Values.sandboxGuest.executor | quote }}
+            - name: SANDBOX_GUEST__DATA_DIR
+              value: /var/lib/sandbox-guest
             {{- end }}
             {{- if eq $name "realtime" }}
             - name: REALTIME__CENTRIFUGO_API_URL
@@ -137,29 +121,24 @@ spec:
                   name: {{ $.Values.platformSecretName }}
                   key: centrifugo-api-key
             {{- end }}
-            {{- if $isCodeRunner }}
-            {{- include "agentlab.codeRunnerEnv" $ | nindent 12 }}
-            {{- else }}
             {{- include "agentlab.appEnv" $ | nindent 12 }}
+            {{- if eq $name "sandbox" }}
+            {{- include "agentlab.sandboxExecEnv" $ | nindent 12 }}
             {{- end }}
           ports:
             - name: http
               containerPort: {{ $app.port }}
           volumeMounts:
             {{- include "agentlab.confVolumeMount" $ | nindent 12 }}
-            {{- if $isCodeRunner }}
-            - name: sandbox-tmp
-              mountPath: /tmp
-            {{- end }}
             {{- if eq $name "geo" }}
             # Общий том с geo-worker: geo_tiles_sync пишет basemap.pmtiles,
             # geo отдаёт /geo/api/v1/tiles/* с этого же PVC.
             - name: geo-tiles
               mountPath: /app/data/tiles
             {{- end }}
-            {{- if eq $name "guest-runtime" }}
-            - name: guest-runtime-registry
-              mountPath: /var/lib/guest-runtime
+            {{- if eq $name "sandbox" }}
+            - name: guest-build
+              mountPath: /var/lib/sandbox-guest
             - name: docker-sock
               mountPath: /var/run/docker.sock
             {{- end }}
@@ -206,18 +185,13 @@ spec:
             httpGet:
               path: /health
               port: {{ $app.port }}
-            failureThreshold: 30
+            failureThreshold: {{ if eq $name "sandbox" }}90{{ else }}30{{ end }}
             periodSeconds: 10
           {{- end }}
           resources:
             {{- toYaml $app.resources | nindent 12 }}
       volumes:
         {{- include "agentlab.confVolume" $ | nindent 8 }}
-        {{- if $isCodeRunner }}
-        - name: sandbox-tmp
-          emptyDir:
-            sizeLimit: 512Mi
-        {{- end }}
         {{- if eq $name "browser" }}
         - name: chromium-dshm
           emptyDir:
@@ -229,10 +203,10 @@ spec:
           persistentVolumeClaim:
             claimName: geo-tiles
         {{- end }}
-        {{- if eq $name "guest-runtime" }}
-        - name: guest-runtime-registry
-          persistentVolumeClaim:
-            claimName: guest-runtime-registry
+        {{- if eq $name "sandbox" }}
+        - name: guest-build
+          emptyDir:
+            sizeLimit: {{ $.Values.sandboxGuest.registry.size }}
         - name: docker-sock
           hostPath:
             path: /var/run/docker.sock

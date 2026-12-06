@@ -15,7 +15,7 @@ from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_status,
 )
 from core.context import reset_context, set_context
-from core.guest_runtime.models import (
+from core.sandbox.guest.models import (
     CodeAgentEnsureSourceResponse,
     CodeAgentNodeRefPayload,
     CodeAgentNodeStatusResponse,
@@ -28,7 +28,7 @@ from core.models.identity_models import User
 from core.websocket import WsCommandError
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.s3 import require_s3_configured
-from tests.guest_runtime.http_helpers import (
+from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     create_code_agent_flow,
 )
@@ -57,12 +57,12 @@ async def test_code_agent_ensure_and_status_rest_match_op(
     client: AsyncClient,
     di: FlowsDi,
     office_service: object,
-    guest_runtime_service: object,
+    sandbox_service: object,
     unique_id: str,
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    _ = office_service, guest_runtime_service
+    _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_cmd_{unique_id}"

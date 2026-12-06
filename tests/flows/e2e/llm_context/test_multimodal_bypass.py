@@ -66,7 +66,6 @@ async def test_multimodal_history_is_not_trimmed_by_context_layer(
             llm_context=context_config(
                 mode="window",
                 retrieval_mode="off",
-                memory="off",
                 active_window_tokens=8,
             ),
         )

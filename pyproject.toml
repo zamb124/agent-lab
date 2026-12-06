@@ -74,8 +74,8 @@ ignore = ["E501"]
 
 [tool.basedpyright]
 exclude = [
-    "apps/guest_runtime/shim",
-    "apps/guest_runtime/examples",
+    "apps/sandbox/guest/shim",
+    "apps/sandbox/guest/examples",
 ]
 
 [dependency-groups]

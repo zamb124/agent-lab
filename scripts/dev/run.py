@@ -15,11 +15,7 @@
     python -m scripts.dev.run scheduler-api  # Запуск scheduler API
     python -m scripts.dev.run browser       # Browser Runtime (Playwright + CDP)
     python -m scripts.dev.run search        # Search MCP service
-    python -m scripts.dev.run capability_gateway # Trusted sandbox capabilities
-    python -m scripts.dev.run code_runner_python # Python sandbox runner
-    python -m scripts.dev.run code_runner_node   # JavaScript/TypeScript sandbox runner
-    python -m scripts.dev.run code_runner_go     # Go sandbox runner
-    python -m scripts.dev.run code_runner_csharp # C# sandbox runner
+    python -m scripts.dev.run sandbox     # Исполнение кода: язык в теле запроса
     python -m scripts.dev.run rag_worker  # Запуск RAG worker
     python -m scripts.dev.run sync_worker # Запуск Sync worker
     python -m scripts.dev.run crm_worker  # Запуск CRM worker
@@ -186,11 +182,6 @@ SERVICES = {
             CORE_FRONTEND_STATIC,
         ],
     },
-    "guest_runtime": {
-        "type": "granian",
-        "app": "apps.guest_runtime.main:app",
-        "port": "8024",
-    },
     "realtime": {
         "type": "granian",
         "app": "apps.realtime.main:app",
@@ -233,30 +224,10 @@ SERVICES = {
         "app": "apps.voice.main:app",
         "port": "8015",
     },
-    "capability_gateway": {
+    "sandbox": {
         "type": "granian",
-        "app": "apps.capability_gateway.main:app",
-        "port": "8016",
-    },
-    "code_runner_python": {
-        "type": "granian",
-        "app": "apps.code_runner_python.main:app",
-        "port": "8017",
-    },
-    "code_runner_node": {
-        "type": "granian",
-        "app": "apps.code_runner_node.main:app",
-        "port": "8018",
-    },
-    "code_runner_go": {
-        "type": "granian",
-        "app": "apps.code_runner_go.main:app",
-        "port": "8019",
-    },
-    "code_runner_csharp": {
-        "type": "granian",
-        "app": "apps.code_runner_csharp.main:app",
-        "port": "8020",
+        "app": "apps.sandbox.main:app",
+        "port": "8029",
     },
 
     # TaskIQ workers

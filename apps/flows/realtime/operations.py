@@ -317,6 +317,14 @@ async def _sync_flow_authz(di: Di, flow_config: FlowConfig) -> None:
 
 
 async def persist_flow_with_authz(di: Di, flow_config: FlowConfig) -> None:
+    try:
+        await di.agent_memory_provisioner.ensure_flow_shape(
+            resources=flow_config.resources,
+            branches=flow_config.branches,
+            nodes=flow_config.nodes,
+        )
+    except ValueError as exc:
+        raise_invalid(exc)
     previous = await FlowConfig.current_for_flow(flow_config.flow_id)
     _ = await FlowConfig.create_version(flow_config)
     try:
@@ -806,6 +814,7 @@ async def op_flows_create(
         variables=variables,
         tags=payload.tags,
         branches=branches_payload,
+        resources=payload.resources,
         source="api",
         store_card_image_url=payload.store_card_image_url,
         speech=payload.speech,

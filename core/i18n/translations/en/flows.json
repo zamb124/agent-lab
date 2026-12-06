@@ -3340,5 +3340,9 @@
     "trigger_test_error": "Failed to test trigger",
     "trigger_reregistered": "Trigger hooks updated",
     "trigger_reregister_error": "Failed to update trigger hooks"
+  },
+  "agent_memory_resource_editor": {
+    "field_namespace": "Memory namespace",
+    "hint_namespace": "Explicit NetWorkle namespace name created from the agent_memory template."
   }
 }

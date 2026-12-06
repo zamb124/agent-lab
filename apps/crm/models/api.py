@@ -37,6 +37,8 @@ class EntityCreate(BaseModel):
     )
 
     note_date: date | None = None
+    occurred_start: datetime | None = None
+    occurred_end: datetime | None = None
 
 
 class EntityUpdate(BaseModel):
@@ -56,6 +58,8 @@ class EntityUpdate(BaseModel):
     entity_subtype: str | None = None
 
     note_date: date | None = None
+    occurred_start: datetime | None = None
+    occurred_end: datetime | None = None
 
 
 class EntityResponse(BaseModel):
@@ -76,6 +80,8 @@ class EntityResponse(BaseModel):
     attachment_ids: list[str]
 
     note_date: date | None
+    occurred_start: datetime | None
+    occurred_end: datetime | None
 
     user_id: str | None
     source_entity_id: str | None
@@ -924,6 +930,93 @@ class PeriodSummaryRequest(BaseModel):
     date_to: str = Field(..., min_length=1, description="Конец периода YYYY-MM-DD")
     namespace: str | None = Field(default=None, description="Пространство назначения")
     force_rebuild: bool = Field(default=False)
+
+
+class MemoryRetainRequest(BaseModel):
+    """Retain: запись закрытого фрагмента в пространство памяти. namespace обязателен."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    namespace: str = Field(..., min_length=1)
+    content: str = Field(..., min_length=1)
+    idempotency_key: str = Field(..., min_length=1)
+    title: str | None = None
+    occurred_start: datetime | None = None
+    occurred_end: datetime | None = None
+    metadata: JsonObject = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_occurred_window(self) -> "MemoryRetainRequest":
+        if (
+            self.occurred_start is not None
+            and self.occurred_end is not None
+            and self.occurred_end < self.occurred_start
+        ):
+            raise ValueError("occurred_end must be greater than or equal to occurred_start")
+        return self
+
+
+class MemoryRetainResponse(BaseModel):
+    """Результат retain: заметка в пространстве памяти и задача разбора."""
+
+    namespace: str
+    note_id: str
+    task_id: str
+    created: bool
+
+
+MemoryRecallBudget = Literal["narrow", "standard", "wide"]
+
+
+class MemoryRecallRequest(BaseModel):
+    """Recall агента: четыре руки по названному и читаемым пространствам компании."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    namespace: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1)
+    budget: MemoryRecallBudget = Field(default="standard")
+    max_tokens: int = Field(default=2048, ge=128)
+    occurred_start: datetime | None = None
+    occurred_end: datetime | None = None
+    include_source: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def validate_occurred_window(self) -> "MemoryRecallRequest":
+        if (
+            self.occurred_start is not None
+            and self.occurred_end is not None
+            and self.occurred_end < self.occurred_start
+        ):
+            raise ValueError("occurred_end must be greater than or equal to occurred_start")
+        return self
+
+
+class MemoryRecallItem(BaseModel):
+    """Один результат recall: факт/наблюдение/модель с доказательствами и источником."""
+
+    entity_id: str
+    namespace: str
+    entity_type: str
+    entity_subtype: str | None = None
+    name: str
+    content: str
+    occurred_start: datetime | None = None
+    occurred_end: datetime | None = None
+    score: float
+    match_types: list[str] = Field(default_factory=list)
+    evidence_entity_ids: list[str] = Field(default_factory=list)
+    source_note_id: str | None = None
+    source_excerpt: str | None = None
+
+
+class MemoryRecallResponse(BaseModel):
+    """Ответ recall: миссия пространства и элементы, уложенные в max_tokens."""
+
+    namespace: str
+    namespaces: list[str]
+    recall_mission: str | None = None
+    items: list[MemoryRecallItem] = Field(default_factory=list)
 
 
 class ActivityTaskCreateRequest(BaseModel):

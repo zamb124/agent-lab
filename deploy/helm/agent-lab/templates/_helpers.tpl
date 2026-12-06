@@ -139,11 +139,9 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 - name: SERVER__WIKI_SERVICE_URL
   value: http://{{ $wiki.serviceName }}:{{ $wiki.port }}
 {{- end }}
-{{- $guestRuntime := index .Values.applications "guest-runtime" }}
-{{- if and $guestRuntime $guestRuntime.enabled }}
-- name: SERVER__GUEST_RUNTIME_SERVICE_URL
-  value: http://{{ $guestRuntime.serviceName }}:{{ $guestRuntime.port }}
-{{- end }}
+{{- $sandbox := index .Values.applications "sandbox" }}
+- name: SERVER__SANDBOX_SERVICE_URL
+  value: http://{{ $sandbox.serviceName }}:{{ $sandbox.port }}
 {{- $realtime := index .Values.applications "realtime" }}
 {{- if and $realtime $realtime.enabled }}
 - name: SERVER__REALTIME_SERVICE_URL
@@ -183,31 +181,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 - name: SERVER__VOICE_SERVICE_URL
   value: http://{{ $voice.serviceName }}:{{ $voice.port }}
 {{- end }}
-{{- $capabilityGateway := index .Values.applications "capability-gateway" }}
-{{- if and $capabilityGateway $capabilityGateway.enabled }}
-- name: SERVER__CAPABILITY_GATEWAY_SERVICE_URL
-  value: http://{{ $capabilityGateway.serviceName }}:{{ $capabilityGateway.port }}
-{{- end }}
-{{- $codeRunnerPython := index .Values.applications "code-runner-python" }}
-{{- if and $codeRunnerPython $codeRunnerPython.enabled }}
-- name: SERVER__CODE_RUNNER_PYTHON_SERVICE_URL
-  value: http://{{ $codeRunnerPython.serviceName }}:{{ $codeRunnerPython.port }}
-{{- end }}
-{{- $codeRunnerNode := index .Values.applications "code-runner-node" }}
-{{- if and $codeRunnerNode $codeRunnerNode.enabled }}
-- name: SERVER__CODE_RUNNER_NODE_SERVICE_URL
-  value: http://{{ $codeRunnerNode.serviceName }}:{{ $codeRunnerNode.port }}
-{{- end }}
-{{- $codeRunnerGo := index .Values.applications "code-runner-go" }}
-{{- if and $codeRunnerGo $codeRunnerGo.enabled }}
-- name: SERVER__CODE_RUNNER_GO_SERVICE_URL
-  value: http://{{ $codeRunnerGo.serviceName }}:{{ $codeRunnerGo.port }}
-{{- end }}
-{{- $codeRunnerCsharp := index .Values.applications "code-runner-csharp" }}
-{{- if and $codeRunnerCsharp $codeRunnerCsharp.enabled }}
-- name: SERVER__CODE_RUNNER_CSHARP_SERVICE_URL
-  value: http://{{ $codeRunnerCsharp.serviceName }}:{{ $codeRunnerCsharp.port }}
-{{- end }}
 {{- if .Values.litserve.enabled }}
 - name: SERVER__PROVIDER_LITSERVE_SERVICE_URL
   value: http://{{ .Values.litserve.serviceName }}:{{ .Values.litserve.port }}
@@ -219,13 +192,13 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: auth-jwt-secret
-- name: CODE_RUNNER__EXECUTION_TOKEN_PRIVATE_KEY
+- name: SANDBOX_EXEC__EXECUTION_TOKEN_PRIVATE_KEY
   valueFrom:
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: execution-token-private-key
       optional: true
-- name: CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY
+- name: SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY
   valueFrom:
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
@@ -774,59 +747,17 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 {{ include "agentlab.appEnvShared" . -}}
 {{- end -}}
 
-{{- define "agentlab.isCodeRunner" -}}
-{{- if or (eq . "code-runner-python") (eq . "code-runner-node") (eq . "code-runner-go") (eq . "code-runner-csharp") -}}
-true
-{{- end -}}
-{{- end -}}
-
 {{/*
-Минимальный zero-secret контур для isolated code-runner-* подов:
-никаких паролей Postgres, Redis, S3, OpenFGA, JWT или Secrets encryption key.
-Проверка входящего контекста — только по публичному ключу Ed25519.
+Ключи окружения пода sandbox, которые supervisor копирует в runner-детей:
+предсобранные каталоги sandbox-зависимостей и кэши toolchain. Секретов здесь
+нет и быть не должно — runner-ребёнок получает только allowlisted ключи.
 */}}
-{{- define "agentlab.codeRunnerEnv" -}}
-- name: PYTHON_GIL
-  value: "0"
-- name: GRANIAN_WORKERS
-  value: "1"
-- name: GRANIAN_RUNTIME_THREADS
-  value: "2"
-- name: GRANIAN_STATIC_PATH_EXPIRES
-  value: "0"
-- name: GRANIAN_METRICS_ENABLED
-  value: "true"
-- name: GRANIAN_METRICS_ADDRESS
-  value: "0.0.0.0"
-- name: SERVER__ENV
-  value: "production"
-- name: SERVER__DEBUG
-  value: "false"
-- name: SERVER__DEPLOYMENT_VERSION
-  value: {{ include "agentlab.imageTag" . | quote }}
-{{- $capabilityGateway := index .Values.applications "capability-gateway" }}
-{{- if and $capabilityGateway $capabilityGateway.enabled }}
-- name: SERVER__CAPABILITY_GATEWAY_SERVICE_URL
-  value: http://{{ $capabilityGateway.serviceName }}:{{ $capabilityGateway.port }}
-{{- end }}
-- name: CODE_RUNNER__EXECUTION_TOKEN_PUBLIC_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: execution-token-public-key
-- name: TRACING__POSTGRES_ENABLED
-  value: "false"
-- name: TRACING__OTLP_ENDPOINT
-  value: http://alloy:4317
-- name: HOME
-  value: "/tmp"
-- name: TMPDIR
-  value: "/tmp"
-- name: CODE_RUNNER__PYTHON_SANDBOX_SITE
+{{- define "agentlab.sandboxExecEnv" -}}
+- name: SANDBOX_EXEC__PYTHON_SANDBOX_SITE
   value: "/opt/sandbox/python-site"
-- name: CODE_RUNNER__NODE_SANDBOX_MODULES
+- name: SANDBOX_EXEC__NODE_SANDBOX_MODULES
   value: "/opt/sandbox/node-modules"
-- name: CODE_RUNNER__LSP_CACHE
+- name: SANDBOX_EXEC__LSP_CACHE
   value: "/tmp/lsp-cache"
 - name: GOCACHE
   value: "/tmp/go-build-cache"
@@ -850,7 +781,7 @@ provider-litserve: GPU image на Python 3.14 GIL build (Dockerfile.gpu). PYTHON
 {{- end -}}
 
 {{/*
-imagePullSecrets для подов с образом платформы (приватный GHCR и т.п.).
+imagePullSecrets для подов с образом платформы (linnex.cr.cloud.ru).
 Пустой список — секция не рендерится.
 */}}
 {{- define "agentlab.podImagePullSecrets" }}

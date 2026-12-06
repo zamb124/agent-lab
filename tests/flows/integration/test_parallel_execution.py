@@ -76,7 +76,7 @@ class TestParallelNodeExecution:
     @pytest.mark.asyncio
     async def test_fanout_nodes_execute_in_parallel(
         self, app, di, setup_parallel_flow, unique_id, mock_context,
-        code_runner_python_service: None,
+        sandbox_service: None,
     ):
         """
         Тест: 3 ноды с коротким sleep выполняются параллельно.
@@ -119,7 +119,7 @@ class TestParallelNodeExecution:
     @pytest.mark.asyncio
     async def test_parallel_nodes_timestamps_overlap(
         self, app, di, setup_parallel_flow, unique_id, mock_context,
-        code_runner_python_service: None,
+        sandbox_service: None,
     ):
         """
         Тест: timestamps параллельных нод перекрываются.
@@ -210,7 +210,7 @@ class TestParallelNodesMerge:
     @pytest.mark.asyncio
     async def test_different_fields_preserved_after_merge(
         self, app, di, setup_merge_flow, unique_id, mock_context,
-        code_runner_python_service: None,
+        sandbox_service: None,
     ):
         """
         Тест: разные ноды пишут в разные поля - все сохраняются.

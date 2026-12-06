@@ -1,5 +1,5 @@
 /**
- * Тот же контракт, что core.guest_runtime.git_url.commit_sha_from_git_url:
+ * Тот же контракт, что core.sandbox.guest.git_url.commit_sha_from_git_url:
  * SHA из сегмента commit/commits + 40 hex на любом хосте. Живую ветку не резолвим.
  */
 

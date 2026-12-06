@@ -30,8 +30,8 @@ ssh root@77.91.94.127 'journalctl -u snap.microk8s.daemon-containerd --since "2 
 ```
 
 **Причины:**
-- Тэг не существует в GHCR → проверить `https://github.com/<owner>/agent-lab/pkgs/container/agent-lab`.
-- Нет access от MicroK8s к ghcr.io → `kubectl get nodes -o wide` (есть ли интернет на ноде), `ssh root@<node> 'docker pull ghcr.io/<owner>/agent-lab:<tag>'`.
+- Тэг не существует в Cloud.ru → проверить `docker manifest inspect linnex.cr.cloud.ru/agent-lab:<tag>` и вывод `make prod`.
+- Нет access от MicroK8s к `linnex.cr.cloud.ru` → `kubectl get nodes -o wide` (есть ли интернет на ноде), проверить Secret `linnex-cr-pull` и `docker manifest inspect linnex.cr.cloud.ru/agent-lab:<tag>` с ключами Cloud.ru.
 - Приватный образ без imagePullSecret → нужен imagePullSecret (для public образа не требуется).
 - kubelet image GC при диске ≥85% сносит слои во время pull (`image_gc_manager.go`).
 

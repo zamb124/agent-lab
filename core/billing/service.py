@@ -53,7 +53,7 @@ BALANCE_BLOCK_OPERATION_SPEECH = "speech"
 BALANCE_BLOCK_OPERATION_LIVEKIT_ROOM = "livekit_room"
 BALANCE_BLOCK_OPERATION_LIVEKIT_EGRESS = "livekit_egress"
 BALANCE_BLOCK_OPERATION_SEARCH = "search"
-BALANCE_BLOCK_OPERATION_GUEST_RUNTIME = "guest_runtime"
+BALANCE_BLOCK_OPERATION_SANDBOX_GUEST = "sandbox_guest"
 
 COST_ORIGIN_PLATFORM: BillingCostOrigin = "platform"
 COST_ORIGIN_COMPANY: BillingCostOrigin = "company"
@@ -67,7 +67,7 @@ _BALANCE_BLOCK_OPERATION_I18N_KEYS: dict[str, str] = {
     BALANCE_BLOCK_OPERATION_LIVEKIT_ROOM: "billing.notifications.blocked_operation.livekit_room",
     BALANCE_BLOCK_OPERATION_LIVEKIT_EGRESS: "billing.notifications.blocked_operation.livekit_egress",
     BALANCE_BLOCK_OPERATION_SEARCH: "billing.notifications.blocked_operation.search",
-    BALANCE_BLOCK_OPERATION_GUEST_RUNTIME: "billing.notifications.blocked_operation.guest_runtime",
+    BALANCE_BLOCK_OPERATION_SANDBOX_GUEST: "billing.notifications.blocked_operation.sandbox_guest",
 }
 
 class UsageStatsBucket(TypedDict):

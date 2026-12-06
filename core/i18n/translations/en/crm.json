@@ -21,7 +21,8 @@
         "nav_all_notes": "All notes",
         "nav_all_tasks": "All tasks",
         "nav_all_entities": "All entities",
-        "nav_group_graph": "Graph"
+        "nav_group_graph": "Graph",
+        "agent_memory_spaces": "Agent memory"
     },
     "routes": {
         "platform_services": "Services",
@@ -399,7 +400,16 @@
         "confirm_missed_message": "The analysis draft will be applied: entities and relationships will appear in the note graph.",
         "action_resolve": "Apply",
         "action_cancel": "Cancel",
-        "action_dismiss": "Hide"
+        "action_dismiss": "Hide",
+        "confirm_duplicate_action": "Merge entities",
+        "confirm_missed_action": "Apply",
+        "confirm_contradiction_action": "Mark as reviewed",
+        "type_memory_contradiction": "Memory contradiction",
+        "contradiction_summary": "A new observation superseded the previous belief wording.",
+        "contradiction_new": "New observation",
+        "contradiction_previous": "Previous observation",
+        "confirm_contradiction_title": "Confirm contradiction review",
+        "confirm_contradiction_message": "The contradiction will be marked as reviewed. The memory graph is not changed — edit relationships manually if needed."
     },
     "templates_page": {
         "title": "Namespace templates",

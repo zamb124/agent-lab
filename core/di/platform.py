@@ -27,11 +27,11 @@ from core.config.models import (
     DatabaseConfig,
     FilesConfig,
     GeocodingConfig,
-    GuestRuntimeFarmConfig,
     MailConfig,
     MailSyncConfig,
     OpenFGAConfig,
     S3Config,
+    SandboxGuestConfig,
     ServerConfig,
 )
 from core.customers.address_service import CustomerAddressService
@@ -157,7 +157,7 @@ def chunked_upload_service(
     s3: S3Config,
     rag_client: RagClient,
     documents_client: DocumentsClient,
-    guest_runtime: GuestRuntimeFarmConfig,
+    sandbox_guest: SandboxGuestConfig,
 ) -> ChunkedUploadService:
     return ChunkedUploadService(
         tree=document_tree_service,
@@ -170,7 +170,7 @@ def chunked_upload_service(
         rag_index_hook=rag_index_hook(rag_client),
         files_route_segment=identity.files_route_segment,
         documents_client=documents_client,
-        max_source_bytes=guest_runtime.max_source_bytes,
+        max_source_bytes=sandbox_guest.max_source_bytes,
     )
 
 

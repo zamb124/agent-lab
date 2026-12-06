@@ -21,9 +21,9 @@ from core.files.object_store.s3_client import S3Client
 from core.files.service import FilesService, RagIndexHook
 from core.files.storage import original_name_with_extension, to_ascii_s3_metadata
 from core.files.urls import normalize_files_route_segment
-from core.guest_runtime.source_budget import assert_code_agent_source_upload_fits
 from core.logging import get_logger
 from core.models import StrictBaseModel
+from core.sandbox.guest.source_budget import assert_code_agent_source_upload_fits
 from core.types import JsonObject
 
 logger = get_logger(__name__)

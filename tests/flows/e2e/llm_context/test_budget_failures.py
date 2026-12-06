@@ -37,7 +37,6 @@ async def test_context_budget_rejects_oversized_system_prompt(
                 max_input_tokens=160,
                 active_window_tokens=20,
                 retrieval_mode="off",
-                memory="off",
             ),
         )
     )

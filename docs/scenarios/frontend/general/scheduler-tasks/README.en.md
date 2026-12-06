@@ -12,10 +12,22 @@ The page lists scheduled operations: name, next run and status. The filters on t
 
 ![Open «Schedules»](scheduler-tasks--01-scheduler-page.png)
 
-## Step 2. Status and actions on each row
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](scheduler-tasks--02-starting-screen.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](scheduler-tasks--03-main-controls.png)
+
+## Step 4. Status and actions on each row
 
 **Result demonstration.** Pressing «Pause» flips the job status to «paused»: it will not fire until «Resume» brings it back. Next to it are «Run now» and «Cancel».
 
 **Summary.** Automatic operations are under control: you see them, and you can stop or start them yourself.
 
-![Status and actions on each row](scheduler-tasks--02-scheduler-actions.png)
+![Status and actions on each row](scheduler-tasks--04-scheduler-actions.png)

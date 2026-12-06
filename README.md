@@ -174,7 +174,7 @@ make k8s-logs SVC=frontend          # логи Deployment
 make k8s-rollback                   # helm rollback
 ```
 
-Из CI: [.github/workflows/deploy.yml](.github/workflows/deploy.yml) — сборка образа → push в GHCR → `helm upgrade --install` через `KUBECONFIG_B64`.
+Релиз: `make prod` (`deploy/scripts/prod.sh`) — сборка отсутствующих immutable images в `linnex.cr.cloud.ru`, pre-pull и `helm upgrade --install`. Hosted CI прод не собирает.
 
 Стек в кластере: 11 application Deployments, 6 worker Deployments, provider-litserve на GPU-ноде, postgres/redis, LiveKit, OnlyOffice, observability (Loki/Tempo/Grafana/Alloy). Подробности — [deploy/README.md](deploy/README.md), одноразовая настройка — [deploy/cluster-setup.md](deploy/cluster-setup.md).
 

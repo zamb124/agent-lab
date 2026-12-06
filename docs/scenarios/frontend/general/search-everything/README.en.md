@@ -23,3 +23,11 @@ Review the current screen before the next action. Section names and available co
 Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
 
 ![Find the main controls](search-everything--03-main-controls.png)
+
+## Step 4. Type the question and press Enter
+
+**Result demonstration.** Once the question is typed and Enter pressed, results arrive below the box with title, source address and an excerpt. One click opens the original page.
+
+**Summary.** Search lives inside the console: query the engine and read the sources without leaving.
+
+![Type the question and press Enter](search-everything--04-search-results.png)

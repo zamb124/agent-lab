@@ -17,8 +17,8 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.clients.image_gen import ImageGenReference
+from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, require_json_object
@@ -139,7 +139,7 @@ async def images_generate(
     seed: int | None = None,
     negative_prompt: str | None = None,
     include_bytes_b64: bool = False,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     args = ImagesGenerateArgs(
         prompt=prompt,
@@ -156,7 +156,7 @@ async def images_generate(
         state,
         allowed_capabilities=["images.generate"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="images.generate",
@@ -196,7 +196,7 @@ async def images_edit(
     seed: int | None = None,
     negative_prompt: str | None = None,
     include_bytes_b64: bool = False,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     args = ImagesEditArgs(
         prompt=prompt,
@@ -215,7 +215,7 @@ async def images_edit(
         state,
         allowed_capabilities=["images.edit"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="images.edit",

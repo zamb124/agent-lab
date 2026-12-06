@@ -72,7 +72,7 @@ def is_blocked_outbound_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) ->
 def _testing_gateway_origin_matches(scheme: str, host: str, port: int) -> bool:
     if not is_testing():
         return False
-    gateway_url = get_settings().server.get_service_url("capability_gateway")
+    gateway_url = get_settings().server.get_service_url("sandbox")
     parsed_gateway = urlparse(gateway_url)
     gateway_host = (parsed_gateway.hostname or "").strip().lower().rstrip(".")
     gateway_scheme = parsed_gateway.scheme.lower()

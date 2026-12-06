@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Docker Engine рядом с MicroK8s: свой dockerd и сокет /var/run/docker.sock.
 # Snap docker и docker.io из Ubuntu не ставим: snap containerd — это MicroK8s,
-# а ферма guest_runtime монтирует host sock (Helm type: Socket).
+# а ферма sandbox монтирует host sock (Helm type: Socket).
 # Пакет containerd.io из Docker CE — /usr/bin/containerd, не snap microk8s.
 
 set -uo pipefail

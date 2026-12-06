@@ -12,7 +12,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.types import JsonObject, require_json_object
 
 
@@ -58,7 +58,7 @@ async def summarize_text(
     model: str | None = None,
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     kwargs: JsonObject = {"text": text}
     if max_output_tokens is not None:
@@ -74,7 +74,7 @@ async def summarize_text(
         state,
         allowed_capabilities=["text.summarize"],
     )
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="text.summarize",

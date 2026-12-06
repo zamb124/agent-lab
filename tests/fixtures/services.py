@@ -8,9 +8,8 @@
 
 Порты сервисов:
 - flows 9001, rag 9002, crm 9003, frontend 9004, sync 9005, office 9008,
-  search 9010, provider_litserve 9014, voice 9015, capability_gateway 9016,
-  code_runner_{python,node,go,csharp} 9017-9020, worktracker 9021, secrets 9022,
-  wiki 9023, guest_runtime 9024, realtime 9025, stock 9026, shop 9027,
+  search 9010, provider_litserve 9014, voice 9015, worktracker 9021, secrets 9022,
+  wiki 9023, realtime 9025, stock 9026, shop 9027, sandbox 9029,
   centrifugo 19000.
 """
 
@@ -51,61 +50,19 @@ def flows_service(secrets_service):
 
 
 @pytest.fixture(scope="session")
-def capability_gateway_service(setup_database_before_tests, flows_service):
-    """Trusted capability gateway на 9016."""
+def sandbox_service(setup_database_before_tests, flows_service):
+    """Sandbox на 9029: exec всех языков, capabilities, guest-ферма."""
     _ = setup_database_before_tests, flows_service
-    require_http_service("capability_gateway", 9016)
+    require_http_service("sandbox", 9029)
 
 
 @pytest.fixture(scope="session")
-def code_runner_python_service(capability_gateway_service):
-    """Python code runner на 9017."""
-    _ = capability_gateway_service
-    require_http_service("code_runner_python", 9017)
-
-
-@pytest.fixture(scope="session")
-def code_runner_node_service(capability_gateway_service):
-    """Node.js code runner на 9018."""
-    _ = capability_gateway_service
-    require_http_service("code_runner_node", 9018)
-
-
-@pytest.fixture(scope="session")
-def code_runner_go_service(capability_gateway_service):
-    """Go code runner на 9019."""
-    _ = capability_gateway_service
-    require_http_service("code_runner_go", 9019)
-
-
-@pytest.fixture(scope="session")
-def code_runner_csharp_service(capability_gateway_service):
-    """C# code runner на 9020."""
-    _ = capability_gateway_service
-    require_http_service("code_runner_csharp", 9020)
-
-
-@pytest.fixture(scope="session")
-def sandbox_services(
-    code_runner_python_service,
-    code_runner_node_service,
-    code_runner_go_service,
-    code_runner_csharp_service,
-):
-    """Sandbox-контур (capability_gateway + code-runner-*) для тестов capabilities и TaskIQ."""
-    _ = (
-        code_runner_python_service,
-        code_runner_node_service,
-        code_runner_go_service,
-        code_runner_csharp_service,
-    )
+def sandbox_services(sandbox_service):
+    """Sandbox-контур для тестов capabilities, exec и TaskIQ."""
+    _ = sandbox_service
     return {
         "flows": "http://127.0.0.1:9001",
-        "capability_gateway": "http://127.0.0.1:9016",
-        "code_runner_python": "http://127.0.0.1:9017",
-        "code_runner_node": "http://127.0.0.1:9018",
-        "code_runner_go": "http://127.0.0.1:9019",
-        "code_runner_csharp": "http://127.0.0.1:9020",
+        "sandbox": "http://127.0.0.1:9029",
     }
 
 
@@ -131,13 +88,6 @@ def wiki_service_http(rag_service):
     """
     _ = rag_service
     require_http_service("wiki", 9023)
-
-
-@pytest.fixture(scope="session")
-def guest_runtime_service(flows_service):
-    """Ферма code_agent на 9024."""
-    _ = flows_service
-    require_http_service("guest_runtime", 9024)
 
 
 @pytest.fixture(scope="session")
@@ -278,10 +228,6 @@ def all_services(
         "office": "http://127.0.0.1:9008",
         "search": "http://127.0.0.1:9010",
         "provider_litserve": "http://127.0.0.1:9014",
-        "capability_gateway": "http://127.0.0.1:9016",
-        "code_runner_python": "http://127.0.0.1:9017",
-        "code_runner_node": "http://127.0.0.1:9018",
-        "code_runner_go": "http://127.0.0.1:9019",
-        "code_runner_csharp": "http://127.0.0.1:9020",
+        "sandbox": "http://127.0.0.1:9029",
         "s3_endpoint": "http://127.0.0.1:19002",
     }

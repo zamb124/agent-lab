@@ -102,7 +102,7 @@ async def test_office_edit_in_onlyoffice(
         screenshot_name="same-document-reopened",
         details="Тот же документ открыт повторно. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
         details_en="Same document reopened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
-        focus=ui_page_system,
+        focus=None,
     )
     response = await office_client_http.get(
         "/documents/api/v1/integration/status",

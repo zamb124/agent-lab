@@ -10,11 +10,13 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.crm.models.api import (
     KnowledgeImportCreatedEntityItem,
+    MemoryRetainRequest,
+    MemoryRetainResponse,
     NoteProcessingConfig,
     TaskCreatedEntitiesResponse,
 )
@@ -38,6 +40,7 @@ from apps.crm.tasks.task_names import (
     CRM_RUN_NAMESPACE_INTEGRATION_JOB,
 )
 from core.context import get_context, reset_context, resolve_namespace_or_raise, set_context
+from core.errors.boundary import PlatformConflictError
 from core.files.models import FileRecord
 from core.logging import get_logger
 from core.models.context_models import Context
@@ -388,6 +391,88 @@ class TaskService:
         return row
 
     # ── Note Analyze ──────────────────────────────────────────────────────────
+
+
+    _RETAIN_IDEMPOTENCY_ATTRIBUTE: ClassVar[str] = "memory_retain_idempotency_key"
+    _RETAIN_TASK_ATTRIBUTE: ClassVar[str] = "memory_retain_task_id"
+
+    async def retain_memory(self, request: MemoryRetainRequest) -> MemoryRetainResponse:
+        """Retain: заметка в названное пространство памяти и разбор в очереди crm.
+
+        Идемпотентен по idempotency_key: повтор не создаёт вторую заметку.
+        Пространство обязано быть банком памяти (agent_memory template).
+        """
+        namespace = await self._entity_service.require_agent_memory_bank(request.namespace)
+        namespace_name = namespace.name
+        key = request.idempotency_key.strip()
+        if key == "":
+            raise ValueError("idempotency_key is required")
+
+        created = False
+        note: CRMEntity | None = None
+        for candidate in await CRMEntity.list_by_entity_type_and_attribute(
+            "note", self._RETAIN_IDEMPOTENCY_ATTRIBUTE, key
+        ):
+            if candidate.namespace == namespace_name:
+                note = candidate
+                break
+        if note is None:
+            title = request.title
+            if title is None or title.strip() == "":
+                first_line = request.content.strip().splitlines()[0]
+                title = first_line[:120]
+            attributes: JsonObject = dict(request.metadata)
+            attributes[self._RETAIN_IDEMPOTENCY_ATTRIBUTE] = key
+            note = await self._entity_service.create_entity(
+                entity_type="note",
+                name=title,
+                description=request.content,
+                namespace=namespace_name,
+                attributes=attributes,
+                occurred_start=request.occurred_start,
+                occurred_end=request.occurred_end,
+            )
+            created = True
+
+        task_id_raw = (note.attributes or {}).get(self._RETAIN_TASK_ATTRIBUTE)
+        task_id = task_id_raw if isinstance(task_id_raw, str) and task_id_raw != "" else None
+        if task_id is None:
+            task_id = await self._retain_enqueue_analysis(note, namespace_name)
+        return MemoryRetainResponse(
+            namespace=namespace_name,
+            note_id=note.entity_id,
+            task_id=task_id,
+            created=created,
+        )
+
+    async def _retain_enqueue_analysis(self, note: CRMEntity, namespace_name: str) -> str:
+        try:
+            task = await self.start_note_analyze(
+                note_id=note.entity_id,
+                note_name=note.name,
+                namespace=namespace_name,
+                mode="process",
+                config=NoteProcessingConfig(),
+            )
+        except ActiveTaskExistsError:
+            return await self._retain_active_analysis_task_id(note.entity_id, namespace_name)
+        merged = dict(note.attributes or {})
+        merged[self._RETAIN_TASK_ATTRIBUTE] = task.task_id
+        _ = await self._entity_service.update_entity(note.entity_id, {"attributes": merged})
+        return task.task_id
+
+    async def _retain_active_analysis_task_id(self, note_id: str, namespace_name: str) -> str:
+        company_id = self._get_company_id()
+        for row in await CRMTask.list_namespace_unordered(company_id, namespace_name, "note_analyze"):
+            if row.status in ("completed", "failed", "cancelled", "rolled_back"):
+                continue
+            if (row.payload or {}).get("note_id") == note_id:
+                return row.task_id
+        raise PlatformConflictError(
+            f"Note analysis is already running for note {note_id}",
+            error_code="agent_memory_analysis_active",
+            error_params={"note_id": note_id},
+        )
 
     async def start_note_analyze(
         self,

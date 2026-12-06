@@ -1,9 +1,4 @@
-"""Платформенный слой LLM-контекста.
-
-Memory / compaction не реэкспортируются здесь: иначе
-``config.base → llm_context → memory → config`` при импорте ``LLMContextConfig``.
-Импортируй из ``core.llm_context.memory`` / ``core.llm_context.memory_compaction``.
-"""
+"""Платформенный слой LLM-контекста."""
 
 from core.llm_context.compiler import LLMContextBudgetError, LLMContextCompiler
 from core.llm_context.models import (
@@ -18,7 +13,6 @@ from core.llm_context.models import (
     LLMContextCompactionMode,
     LLMContextCompileRequest,
     LLMContextConfig,
-    LLMContextMemoryScope,
     LLMContextMessageRole,
     LLMContextMode,
     LLMContextPatch,
@@ -57,7 +51,6 @@ __all__ = [
     "LLMContextConfig",
     "LLM_CONTEXT_PROFILE_METADATA_KEY",
     "IdentityLLMContextProfileSource",
-    "LLMContextMemoryScope",
     "LLMContextMessageRole",
     "LLMContextMode",
     "LLMContextPatch",

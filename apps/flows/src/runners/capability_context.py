@@ -23,7 +23,7 @@ def capability_execution_context(
     """Контекст и signed execution_token для POST /capabilities/call.
 
     ``allowed_capabilities`` — grant списка capability; пустой/None — без ограничения
-    (как у RemoteCodeRunner для sandbox).
+    (как у RemoteSandboxRunner для sandbox).
     """
     context = get_context()
     if context is None or context.active_company is None:

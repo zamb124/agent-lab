@@ -77,7 +77,7 @@ export class CRMRelatedEntityCards extends PlatformElement {
             <div class="related-list">
                 ${list.map((entity) => {
                     const tone = relatedTone(entity);
-                    const subtitle = relatedSubtitle(entity);
+                    const subtitle = relatedSubtitle(entity, this.entityTypeRows);
                     const name = typeof entity.name === 'string' && entity.name.length > 0 ? entity.name : entity.entity_id;
                     const iconName = entityDisplayIconName(entity, this.entityTypeRows);
                     return html`

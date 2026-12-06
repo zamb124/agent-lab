@@ -251,7 +251,6 @@ def _context_profile() -> LLMContextProfile:
             rag_tokens=10,
             tool_result_tokens=8,
         ),
-        memory="off",
         retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
         compaction="auto",
         cache="auto",

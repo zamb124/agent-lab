@@ -11,7 +11,7 @@ from httpx2 import AsyncClient
 
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityManifest
 
-GATEWAY_MANIFEST_PATH = "/capability-gateway/api/v1/capabilities/manifest"
+GATEWAY_MANIFEST_PATH = "/sandbox/api/v1/capabilities/manifest"
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 
 CONTROL_FLOW_CAPABILITY_NAMES = frozenset(
@@ -87,9 +87,9 @@ async def _fetch_manifest(base_url: str, path: str) -> CapabilityManifest:
 
 
 async def fetch_live_inventory(sandbox_services: Mapping[str, str]) -> LiveCapabilityInventory:
-    """Fetch and merge gateway/tool-runtime manifests like `RemoteCodeRunner` does."""
+    """Fetch and merge gateway/tool-runtime manifests like `RemoteSandboxRunner` does."""
     gateway_manifest = await _fetch_manifest(
-        sandbox_services["capability_gateway"], GATEWAY_MANIFEST_PATH
+        sandbox_services["sandbox"], GATEWAY_MANIFEST_PATH
     )
     tool_manifest = await _fetch_manifest(
         sandbox_services["flows"], TOOL_RUNTIME_MANIFEST_PATH

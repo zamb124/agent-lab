@@ -71,6 +71,7 @@ class CRMEntity(PlatformModel):
             Index(["company_id", "namespace"]),
             Index(["tags"], method="gin"),
             Index(["note_date"]),
+            Index(["company_id", "namespace", "entity_type", "occurred_start"], name="crm_entities_memory_occurred_idx"),
         ]
 
     entity_id: str = DbField(db_pk=True, max_length=100)
@@ -87,6 +88,8 @@ class CRMEntity(PlatformModel):
     tags: list[str] = DbField(default_factory=list)
     attributes: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     note_date: date | None = DbField(default=None)
+    occurred_start: datetime | None = DbField(default=None)
+    occurred_end: datetime | None = DbField(default=None)
     attachment_ids: list[str] = DbField(default_factory=list)
     source_entity_id: str | None = DbField(default=None, max_length=100)
     source_company_id: str | None = DbField(default=None, max_length=100)
@@ -587,6 +590,58 @@ class CRMEntity(PlatformModel):
             parsed = require_json_object(row, "fts row")
             ranked.append((crm_entity_from_row(row), _rank_to_float(parsed.get("fts_rank"))))
         return ranked
+
+    @classmethod
+    async def list_by_entity_ids_unordered(
+        cls, entity_ids: list[str], company_id: str | None = None
+    ) -> list[Self]:
+        """Строки компании по набору entity_id без порядка. Пустой список — []."""
+        if len(entity_ids) == 0:
+            return []
+        return await cls.objects.filter(
+            entity_id__in=entity_ids,
+            company_id=resolve_crm_company_id(company_id),
+        ).all()
+
+    @classmethod
+    async def list_window_overlap_by_occurred_start_desc(
+        cls,
+        *,
+        namespace: str,
+        entity_types: list[str],
+        occurred_start: datetime | None,
+        occurred_end: datetime | None,
+        limit: int,
+        company_id: str | None = None,
+    ) -> list[CRMEntity]:
+        """Строки пространства с occurred-пересечением окна запроса. Точка occurred_start без end считается мгновением."""
+        table = cls.get_table_name()
+        params: list[str | datetime | int] = [resolve_crm_company_id(company_id), namespace]
+        placeholders: list[str] = []
+        for entity_type in entity_types:
+            params.append(entity_type)
+            placeholders.append(f"${len(params)}")
+        clauses = [
+            "company_id = $1",
+            "namespace = $2",
+            "entity_type IN (" + ",".join(placeholders) + ")",
+            "occurred_start IS NOT NULL",
+        ]
+        if occurred_end is not None:
+            params.append(occurred_end)
+            clauses.append(f"occurred_start <= ${len(params)}")
+        if occurred_start is not None:
+            params.append(occurred_start)
+            clauses.append(f"COALESCE(occurred_end, occurred_start) >= ${len(params)}")
+        params.append(limit)
+        fetched = await execute_raw(
+            f"SELECT row_to_json({table}) AS item FROM {table} WHERE "
+            + " AND ".join(clauses)
+            + f" ORDER BY occurred_start DESC LIMIT ${len(params)}",
+            params,
+            using="crm",
+        )
+        return [crm_entity_from_row(row) for row in fetched]
 
     @classmethod
     async def counts_by_type_status_and_month_asc(

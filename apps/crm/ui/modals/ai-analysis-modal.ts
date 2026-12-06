@@ -1630,10 +1630,26 @@ export class CRMAiAnalysisModal extends PlatformModal {
         const parts = [];
         const et = this._effectiveEntityTypeFromItem(item, draftEntityId);
         const es = this._effectiveEntitySubtypeFromItem(item, draftEntityId);
-        if (et.length > 0) parts.push(et);
+        if (et.length > 0) parts.push(this._entityTypeDisplayName(et));
         if (es.length > 0) parts.push(es);
         if (parts.length === 0) return this.t('ai_analysis_modal.object_fallback');
         return parts.join(' · ');
+    }
+
+    _entityTypeDisplayName(typeId: string) {
+        if (typeId.length === 0) return typeId;
+        const items = Array.isArray(this._entityTypes.items) ? this._entityTypes.items : [];
+        const row = items.find((it) => _isObject(it) && it.type_id === typeId);
+        if (row && typeof row.name === 'string' && row.name.length > 0) return row.name;
+        return typeId;
+    }
+
+    _relationshipTypeDisplayName(typeId: string) {
+        if (typeId.length === 0) return typeId;
+        const items = Array.isArray(this._relationshipTypes.items) ? this._relationshipTypes.items : [];
+        const row = items.find((it) => _isObject(it) && it.type_id === typeId);
+        if (row && typeof row.name === 'string' && row.name.length > 0) return row.name;
+        return typeId;
     }
 
     _allTypeEnumOptions() {
@@ -1643,7 +1659,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
             if (!_isObject(it) || typeof it.type_id !== 'string' || it.type_id.length === 0) {
                 continue;
             }
-            const label = typeof it.label === 'string' && it.label.length > 0 ? it.label : it.type_id;
+            const label = typeof it.name === 'string' && it.name.length > 0 ? it.name : it.type_id;
             out.push({ value: it.type_id, label });
         }
         out.sort((a, b) => a.label.localeCompare(b.label));
@@ -1673,7 +1689,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
             if (pid !== parentTypeId) {
                 continue;
             }
-            const label = typeof it.label === 'string' && it.label.length > 0 ? it.label : it.type_id;
+            const label = typeof it.name === 'string' && it.name.length > 0 ? it.name : it.type_id;
             opts.push({ value: it.type_id, label });
         }
         opts.sort((a, b) => {
@@ -2789,7 +2805,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 </div>
                 <div class="meta">
                     <div class="name">${this.t('ai_analysis_modal.relationship_line', { source: sourceName, target: targetName })}</div>
-                    <div class="sub">${relType}</div>
+                    <div class="sub">${this._relationshipTypeDisplayName(relType)}</div>
                 </div>
                 <div class="actions">
                     <button

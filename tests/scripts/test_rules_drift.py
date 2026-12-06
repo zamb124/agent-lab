@@ -125,15 +125,18 @@ def test_commands(tmp_path: Path) -> None:
 
 
 def test_expand_service_names() -> None:
-    assert expand_service_names("code_runner_python, _node, _go") == [
-        "code_runner_python", "code_runner_node", "code_runner_go",
+    assert expand_service_names("worker_alpha, _beta, _gamma") == [
+        "worker_alpha", "worker_beta", "worker_gamma",
     ]
 
 
 def test_apps_dirs_match_service_table() -> None:
     """Каталог apps/ вне таблицы и процесс таблицы без каталога — дрейф; idle и test_a2a_sample — нет."""
     main_text = "## Сервисы и стек\n\n| Сервис | Порт | Роль |\n|---|---|---|\n| shop | 8027 | витрина |\n| geo | 8028 | гео |\n"
-    errors = apps_dir_errors(main_text, ["shop", "idle", "test_a2a_sample", "drafts"])
+    errors = apps_dir_errors(
+        main_text,
+        ["shop", "idle", "test_a2a_sample", "drafts"],
+    )
     assert errors == [
         "main.mdc: каталог `apps/drafts` не процесс из «Сервисы и стек»",
         "main.mdc: процесс `geo` без каталога `apps/geo`",

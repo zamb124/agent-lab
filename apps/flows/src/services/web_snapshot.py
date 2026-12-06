@@ -15,7 +15,7 @@ from apps.flows.src.runners.capability_context import capability_execution_conte
 from apps.flows.src.services.mcp_client import MCPClient
 from apps.flows.src.state import ExecutionState
 from core.capabilities import CapabilityCallRequest
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.files.reader.models import ReadFileEnvelope
 from core.types import JsonObject, parse_json_object, require_json_object
 
@@ -298,7 +298,7 @@ class BrowserSnapshotDescribe(Describe):
 
     def __init__(
         self,
-        capability_gateway_client: CapabilityGatewayClient,
+        sandbox_client: SandboxClient,
         *,
         server_id: str = "browser",
         navigation_timeout_ms: int = 30000,
@@ -310,7 +310,7 @@ class BrowserSnapshotDescribe(Describe):
             raise ValueError("navigation_timeout_ms must be >= 1")
         if ingest_source.strip() == "":
             raise ValueError("ingest_source is required")
-        self._capability_gateway: CapabilityGatewayClient = capability_gateway_client
+        self._sandbox_client: SandboxClient = sandbox_client
         self._server_id: str = server_id.strip()
         self._navigation_timeout_ms: int = navigation_timeout_ms
         self._ingest_source: str = ingest_source.strip()
@@ -369,7 +369,7 @@ class BrowserSnapshotDescribe(Describe):
             state,
             allowed_capabilities=["files.read"],
         )
-        response = await self._capability_gateway.call(
+        response = await self._sandbox_client.call(
             CapabilityCallRequest(
                 context=execution_context,
                 name="files.read",

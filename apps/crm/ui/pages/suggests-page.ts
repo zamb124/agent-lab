@@ -476,11 +476,15 @@ export class CRMSuggestsPage extends CRMNamespacePage {
             }
             this._prefetchTargetsFromPage(event.payload.result);
         });
+        // Разбор suggest меняет очередь — перечитываем её с сервера, как после
+        // любой мутации CRM (канон entities-page: merge/bulk succeeded → refresh).
+        // Голый requestUpdate перерисовывал бы протухший lastResult: карточка
+        // оставалась в Pending, будто действие не сработало
         this.useEvent(this._resolveOp.op.events.SUCCEEDED, () => {
-            this.requestUpdate();
+            this._loadSuggests();
         });
         this.useEvent(this._dismissOp.op.events.SUCCEEDED, () => {
-            this.requestUpdate();
+            this._loadSuggests();
         });
         this._loadSuggests();
     }
@@ -593,6 +597,8 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 return this.t('suggests_page.type_duplicate');
             case 'missed_entity':
                 return this.t('suggests_page.type_missed_entity');
+            case 'memory_contradiction':
+                return this.t('suggests_page.type_memory_contradiction');
             default:
                 throw new Error(`CRMSuggestsPage._suggestTypeLabel: unsupported type "${suggest.suggest_type}"`);
         }
@@ -604,8 +610,23 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 return 'swap-horiz';
             case 'missed_entity':
                 return 'sparkle';
+            case 'memory_contradiction':
+                return 'alert-triangle';
             default:
                 throw new Error(`CRMSuggestsPage._suggestIcon: unsupported type "${suggest.suggest_type}"`);
+        }
+    }
+
+    _resolveActionLabel(suggest: Record<string, unknown>): string {
+        switch (suggest.suggest_type) {
+            case 'duplicate':
+                return this.t('suggests_page.confirm_duplicate_action');
+            case 'missed_entity':
+                return this.t('suggests_page.confirm_missed_action');
+            case 'memory_contradiction':
+                return this.t('suggests_page.confirm_contradiction_action');
+            default:
+                throw new Error(`CRMSuggestsPage._resolveActionLabel: unsupported type "${suggest.suggest_type}"`);
         }
     }
 
@@ -623,6 +644,12 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                     message: this.t('suggests_page.confirm_missed_message'),
                     variant: 'warning',
                 };
+            case 'memory_contradiction':
+                return {
+                    title: this.t('suggests_page.confirm_contradiction_title'),
+                    message: this.t('suggests_page.confirm_contradiction_message'),
+                    variant: 'warning',
+                };
             default:
                 throw new Error(`CRMSuggestsPage._resolveConfirm: unsupported type "${suggest.suggest_type}"`);
         }
@@ -637,7 +664,11 @@ export class CRMSuggestsPage extends CRMNamespacePage {
         const confirmed = await platformConfirm(confirmConfig.message, {
             title: confirmConfig.title,
             variant: confirmConfig.variant,
-            confirmText: this.t('suggests_page.action_resolve'),
+            // Канон destructive-confirm платформы (wiki delete, datasource execute):
+            // необратимое действие обязано выглядеть опасным — кнопка btn-danger,
+            // иначе слияние дублей визуально неотличимо от безобидного Apply
+            confirmVariant: confirmConfig.variant === 'danger' ? 'danger' : 'primary',
+            confirmText: this._resolveActionLabel(suggest),
             cancelText: this.t('suggests_page.action_cancel'),
         });
         if (!confirmed) {
@@ -721,12 +752,37 @@ export class CRMSuggestsPage extends CRMNamespacePage {
         `;
     }
 
+    _renderMemoryContradictionDetails(suggest: Record<string, unknown>) {
+        const payload = requireSuggestPayload(suggest, 'CRMSuggestsPage._renderMemoryContradictionDetails');
+        if (typeof payload.superseding_observation_id !== 'string' || payload.superseding_observation_id.length === 0) {
+            throw new Error('CRMSuggestsPage._renderMemoryContradictionDetails: payload.superseding_observation_id required');
+        }
+        if (typeof payload.superseded_observation_id !== 'string' || payload.superseded_observation_id.length === 0) {
+            throw new Error('CRMSuggestsPage._renderMemoryContradictionDetails: payload.superseded_observation_id required');
+        }
+        return html`
+            <p class="suggest-summary">${this.t('suggests_page.contradiction_summary')}</p>
+            <div class="details">
+                <div class="detail-row">
+                    <div class="detail-label">${this.t('suggests_page.contradiction_new')}</div>
+                    <div class="targets">${this._renderTargetChip(payload.superseding_observation_id)}</div>
+                </div>
+                <div class="detail-row">
+                    <div class="detail-label">${this.t('suggests_page.contradiction_previous')}</div>
+                    <div class="targets">${this._renderTargetChip(payload.superseded_observation_id)}</div>
+                </div>
+            </div>
+        `;
+    }
+
     _renderSuggestDetails(suggest: Record<string, unknown>) {
         switch (suggest.suggest_type) {
             case 'duplicate':
                 return this._renderDuplicateDetails(suggest);
             case 'missed_entity':
                 return this._renderMissedEntityDetails(suggest);
+            case 'memory_contradiction':
+                return this._renderMemoryContradictionDetails(suggest);
             default:
                 throw new Error(`CRMSuggestsPage._renderSuggestDetails: unsupported type "${suggest.suggest_type}"`);
         }
@@ -755,7 +811,7 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                     @click=${() => this._onResolve(suggest)}
                 >
                     <platform-icon name="check" size="13"></platform-icon>
-                    ${this.t('suggests_page.action_resolve')}
+                    ${this._resolveActionLabel(suggest)}
                 </button>
             </div>
         `;

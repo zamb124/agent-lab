@@ -8,7 +8,7 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.viz.viz import create_viz, export_viz, update_viz, viz_open_file
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
@@ -16,7 +16,7 @@ from core.viz.models import VIZ_CONTENT_TYPE, VizDocument, parse_viz_document_by
 from tests.fixtures.s3 import require_s3_configured
 
 _PEER_CLIENTS = (
-    CapabilityGatewayClient(ServiceClient()),
+    SandboxClient(ServiceClient()),
     FilesClient(ServiceClient()),
 )
 

@@ -41,7 +41,7 @@ def _llm_runner(
         llm=llm,
         prompt=prompt,
         workflow_runtime=di.node_constructor.workflow_runtime,
-        memory_store=di.node_constructor.llm_context_memory_store,
+        crm_client=di.node_constructor.crm_client,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         redis_client=di.node_constructor.redis_client,

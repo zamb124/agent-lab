@@ -4,7 +4,7 @@
 
 ## Нода и сеть
 
-- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `guest-runtime` (Docker-слоты `code_agent` через hostPath `/var/run/docker.sock`).
+- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `sandbox` (Docker-слоты `code_agent` через hostPath `/var/run/docker.sock`).
 - Taint `dedicated=gpu` и отдельная guest-нода не используются; executor фермы — `docker` (прод) или `inprocess` (тесты).
 - Postgres — `postgres.platform.svc.cluster.local:5432` (StatefulSet, PVC 50Gi `microk8s-hostpath`, `postgres.maxConnections`/`sharedBuffers`); Redis — `redis.platform.svc.cluster.local:6379` (PVC 10Gi, AOF).
 - DNS: `@` и `*` каждого apex (`linnex.io`, `humanitec.ru`) → `77.91.94.127`, плюс `livekit`, `onlyoffice`, `grafana`, `cdn`, `api`; скрипт — `deploy/scripts/setup-brand-dns.sh`; smoke — `deploy/docs/multi-brand-prod-smoke.md`.
@@ -37,7 +37,7 @@
 
 ## Деплой
 
-- CI: job `build` (`docker build --target full` → GHCR `<sha>`), job `deploy` (`helm upgrade --install agent-lab ./deploy/helm/agent-lab --namespace platform --create-namespace --set image.tag=<sha>` + `--set-json platformSecrets=...`), затем `kubectl get pods -n platform`.
+- Релиз: `make prod` (`deploy/scripts/prod.sh`) — сборка отсутствующих `linnex.cr.cloud.ru/agent-lab*:<7sha>`, pre-pull и `helm upgrade --install`, затем `cluster-health.sh`.
 - Локально: `make k8s-lint`, `make k8s-template`, `make k8s-deploy IMAGE_TAG=<sha>`, `make k8s-status`, `make k8s-logs SVC=<svc>`, `make k8s-rollback`, `make k8s-uninstall` (PVC сохраняются).
 - `KUBECONFIG_B64` — `deploy/scripts/kubeconfig-for-github-actions.sh` (сервер `https://77.91.94.127:16443`).
 

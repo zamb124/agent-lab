@@ -34,7 +34,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ### Ноды
 
 1. `llm_node` — LLM + tools (ReAct); элемент `tools[]` — `tool_id` или dict с `type` из `NodeType`, исполнение через `ToolRegistry.materialize`; tools одного шага выполняются параллельно; `react_role` — `standard`/`reason`/`exit`.
-2. `remote_flow` — A2A 1.0 к внешнему endpoint: только URL + Skill ID (`branch_id` → `metadata.branch`) + `metadata_template`; без `flow_id` реестра и `guest_runtime_id`. `code_agent` — дерево исходников в Документах + контейнер фермы → `guest_runtime.mdc`. `flow` — вложенный flow (`flow_id` + `branch_id`).
+2. `remote_flow` — A2A 1.0 к внешнему endpoint: только URL + Skill ID (`branch_id` → `metadata.branch`) + `metadata_template`; без `flow_id` реестра и `sandbox_guest_id`. `code_agent` — дерево исходников в Документах + контейнер фермы → `sandbox.mdc`. `flow` — вложенный flow (`flow_id` + `branch_id`).
 3. `datasource` — живая БД, `connector_id` обязателен → `datasources.mdc`. `hitl_node` — задача оператору → `worktracker.mdc`. `reflection` — typed critic gate без side effects. `resource` — pass-through ресурса на графе.
 4. `reflection`: алгоритм блока один — `evaluate_reflection_gate`, затем first-match `select_reflection_exit` → `state.validation.exit_id` (`apps/flows/src/reflection.py`); у ноды N out-портов из `critic_policy.exits` (`Edge.from_port = exit_id`); `FlowValidator` требует ребро на каждый exit и `guaranteed` target во `incoming_state`.
 5. `files` на ноде — элементы формы `state.files` (`original_name`, `url` обязательны); `collect_flow_node_files` (`apps/flows/src/state/node_files.py`) собирает их в `state.files` только при создании `ExecutionState`, на resume — нет.
@@ -52,6 +52,11 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 2. Ссылка на shared-ресурс — `{"resource_id": ..., "config": <patch>}`; patch LLM — `LLMResourcePatch` (`extra=forbid`), остальные — shallow merge и строгий `parse_typed_resource_config`. Inline — полный `config` типа; два inline одного ключа с разными типами — ошибка валидации.
 3. `llm_resource_key` и `llm_context_resource_key`: пустой ключ при ровно одном ресурсе нужного типа в merge — он выбирается (`infer_unique_llm_resource_key_from_merged_maps`); ноль или больше одного — без выбора; явный ключ на отсутствующий или чужого типа ресурс — ошибка.
 4. `rag` — bind к platform `Namespace` (`Namespace.name` = RAG `namespace_id`); runtime (`resolve_rag_resource_binds_for_runtime`) создаёт namespace через `NamespaceService.get_or_create` и проверяет `permission` через `AuthzService`. `data_table` — `file_id` SQLite DataTable; строки не копируются в `ExecutionState`, доступ — tools `tables_*`.
+
+### Ресурс памяти агента
+`ResourceType.AGENT_MEMORY` (`agent_memory`) хранит явное имя NetWorkle-пространства в `config.namespace`. Ресурс допустим на слоях flow, branch и node и склеивается обычными правилами ресурсов. Сохранение ресурса материализует namespace через CRM-шаблон `agent_memory`; пустое или производное от `flow_id` имя запрещено.
+
+Компилятор окна читает это имя после склейки слоёв (`resolve_agent_memory_namespace_for_runtime`): ноль ресурсов — памяти у ноды нет, два и более разных имени — ошибка. Блок `kind=memory` наполняет `CRMContextMemorySource` через `CrmClient.recall_memory`; `retrieval.mode=off` память не отключает — она не RAG-документы. После успешного хода закрытый префикс окна пишется durable-активностью `memory_write` через `CrmClient.retain_memory` заметкой в то же пространство; `llm_context_memory_cursor` — только отметка уже отданного префикса. Сбой retain не подменяется пустым результатом и не откатывает ответивший ход. В той же durable-активности пишется experience-факт хода: `build_state_experience_decision` извлекает из журнала исполнения (metadata tool calls и tool-result сообщений среза окна) имена инструментов и entity id затронутых сущностей, `write_runtime_experience_fact` создаёт `fact` kind=experience в пространстве вызова через `CrmClient.create_entity` и рёбра `related_to` к затронутым сущностям. Ход без memory-пространства experience не пишет.
 
 ### LLM нод
 
@@ -77,7 +82,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ### Evaluation Lab
 
 1. `apps/flows/src/evaluation/`; ledger `evaluation_run_events.sequence` — `MAX+1` под `SELECT … FOR UPDATE` на `evaluation_runs` в той же транзакции.
-2. Вход turn — `EvaluationInput` (`text`, `inline_code` через `RemoteCodeRunner`, `node` — только `node_id`); tester вызывается один раз на turn; конец теста — список `turns` (+ `max_turns`).
+2. Вход turn — `EvaluationInput` (`text`, `inline_code` через `RemoteSandboxRunner`, `node` — только `node_id`); tester вызывается один раз на turn; конец теста — список `turns` (+ `max_turns`).
 3. Судья и tester — `llm_node` в `FlowConfig` с `store.evaluation_role` (`judge`/`tester`); рубрика — `evaluation_rubrics` с immutable версиями; своя таблица судей и новый check type вместо `llm_judge` запрещены; evaluation-ноды не соединяются рёбрами (`FlowValidator`); вызов судьи — structured tool с `tool_choice`, fail-closed. Таблицы — `EvaluationRubric`, `EvaluationSuite`, `EvaluationRun`, `EvaluationCase`, `EvaluationMonitor` (`apps/flows/src/models/`).
 
 ### Гостевой preview

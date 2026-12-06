@@ -34,6 +34,7 @@ class ResourceType(str, Enum):
     RAG = "rag"
     FILES = "files"
     DATA_TABLE = "data_table"
+    AGENT_MEMORY = "agent_memory"
 
 
 class LLMResourceConfig(LLMCallConfig):
@@ -133,8 +134,14 @@ class DataTableResourceConfig(StrictBaseModel):
     file_id: str = Field(default="", description="Platform FileRecord.file_id")
 
 
+class AgentMemoryResourceConfig(StrictBaseModel):
+    """Явно названное NetWorkle-пространство памяти агента."""
+
+    namespace: str = Field(min_length=1, max_length=100, description="Namespace.name банка памяти")
+
+
 ResourceConfigUnion: TypeAlias = (
-    LLMResourceConfig | LLMContextPatch | RagResourceBindParams | DataTableResourceConfig | JsonObject
+    LLMResourceConfig | LLMContextPatch | RagResourceBindParams | DataTableResourceConfig | AgentMemoryResourceConfig | JsonObject
 )
 
 
@@ -258,6 +265,8 @@ def parse_typed_resource_config(
         return RagResourceBindParams.model_validate(config)
     if resource_type == ResourceType.DATA_TABLE:
         return DataTableResourceConfig.model_validate(config)
+    if resource_type == ResourceType.AGENT_MEMORY:
+        return AgentMemoryResourceConfig.model_validate(config)
     if resource_type == ResourceType.FILES:
         return dict(config)
     if resource_type == ResourceType.HANDOFF_CONTEXT:
@@ -331,6 +340,7 @@ __all__ = [
     "LLMResourceConfig",
     "LLMResourcePatch",
     "DataTableResourceConfig",
+    "AgentMemoryResourceConfig",
     "RagResourceBindParams",
     "ResourceConfigUnion",
     "parse_typed_resource_config",

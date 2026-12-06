@@ -53,7 +53,7 @@ alwaysApply: false
 
 ## Исключения
 
-- Исключение: `os.environ` читают `core/config/loader.py` (сборка Settings), `core/config/testing.py` (`TESTING` и `PYTEST_CURRENT_TEST`), `child_process_env` (`core/utils/process_env.py`), entrypoint без Settings (`apps/guest_runtime/examples/`, `apps/guest_runtime/shim/pid1.py`, `apps/test_a2a_sample/`) и тесты. Ratchet `os_environ` эти пути не считает.
+- Исключение: `os.environ` читают `core/config/loader.py` (сборка Settings), `core/config/testing.py` (`TESTING` и `PYTEST_CURRENT_TEST`), `child_process_env` (`core/utils/process_env.py`), entrypoint без Settings (`apps/sandbox/guest/examples/`, `apps/sandbox/guest/shim/pid1.py`, `apps/test_a2a_sample/`) и тесты. Ratchet `os_environ` эти пути не считает.
 - Исключение: `calls.turn_secret` — единственный путь секрета в allowlist `scripts/gates/repo/conf_secrets.py`.
 - Исключение: сборка `state.variables` из секции `variables` flow (`FlowFactory._resolve_variables`) кладёт `None` для отсутствующей переменной компании. `[без гейта]`
 

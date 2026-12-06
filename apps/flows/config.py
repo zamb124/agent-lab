@@ -109,7 +109,7 @@ class FlowSettings(BaseSettings):
         default=3600,
         ge=1,
         le=_FLOWS_WALL_TIME_HARD_MAX_SECONDS,
-        description="TTL подписанного execution token для вызовов sandbox -> capability_gateway",
+        description="TTL подписанного execution token для вызовов sandbox -> capabilities",
     )
     default_flow_timeout_seconds: int = Field(
         default=600,

@@ -354,6 +354,13 @@ FLOW_RESOURCE_TYPE_CARDS: tuple[FlowResourceTypeCard, ...] = (
         description="SQLite-таблица в Documents (file_id), тулы tables_*",
         color="#f59e0b",
     ),
+    FlowResourceTypeCard(
+        resource_type="agent_memory",
+        name="Память агента",
+        icon="brain",
+        description="Явно названное NetWorkle-пространство памяти",
+        color="#7c3aed",
+    ),
 )
 
 

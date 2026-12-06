@@ -148,7 +148,7 @@ class ServiceClient:
             headers[TEST_SCOPE_HEADER] = test_scope
 
         # W3C traceparent/tracestate активного OTEL span: peer-сервис продолжает
-        # то же trace-дерево (capability-gateway, tool-runtime, …).
+        # то же trace-дерево (sandbox, tool-runtime, …).
         otel_inject(headers)
 
         return headers

@@ -1,5 +1,5 @@
 """
-BaseCodeRunner - абстрактный базовый класс для выполнения кода.
+BaseSandboxRunner - абстрактный базовый класс для выполнения кода.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 from core.types import JsonObject, JsonValue
 
 
-class BaseCodeRunner(ABC):
+class BaseSandboxRunner(ABC):
     """
     Базовый класс для выполнения кода.
     Единый интерфейс для Python, JavaScript и других языков.

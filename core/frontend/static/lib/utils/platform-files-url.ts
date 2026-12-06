@@ -25,7 +25,7 @@ export const PLATFORM_FILES_ROUTE_SEGMENTS = Object.freeze(
         'voice',
         'browser',
         'scheduler',
-        'capability-gateway',
+        'sandbox',
     ]),
 );
 

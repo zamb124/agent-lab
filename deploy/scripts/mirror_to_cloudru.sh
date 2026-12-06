@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Копирует в linnex.cr.cloud.ru базовые образы платформы, Node, Python и pgvector.
-# Node, Python и pgvector берутся с dh-mirror.gitverse.ru.
+# Копирует в linnex.cr.cloud.ru внешние базовые образы Node, Python, pgvector и uv.
+# Источник — dh-mirror.gitverse.ru; платформенные base images собираются прямо в Cloud.ru.
 # Повторный запуск для уже лежащего тега — no-op. Нет тега в источнике — падение.
 
 set -euo pipefail
@@ -30,20 +30,11 @@ if [ -z "${CLOUD_RU_KEY_ID:-}" ] || [ -z "${CLOUD_RU_KEY_SECRET:-}" ]; then
     exit 1
   fi
 fi
-if [ -z "${GHCR_TOKEN:-}" ]; then
-  require_command gh || exit 1
-  GHCR_TOKEN="$(gh auth token)"
-fi
-
 umask 077
 WORK="$(mktemp -d)"
-trap 'rm -rf "${WORK}"; unset CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET GHCR_TOKEN' EXIT
+trap 'rm -rf "${WORK}"; unset CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET' EXIT
 
-export GHCR_TOKEN DEST_REGISTRY CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET
-if [ -z "${GHCR_TOKEN}" ]; then
-  log_error "пустой gh auth token"
-  exit 1
-fi
+export DEST_REGISTRY CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET
 
 printf '%s\n' '{"default":[{"type":"insecureAcceptAnything"}]}' > "${WORK}/policy.json"
 
@@ -59,7 +50,6 @@ def auth(user: str, secret: str) -> str:
 
 payload = {
     "auths": {
-        "ghcr.io": {"auth": auth("zamb124", os.environ["GHCR_TOKEN"])},
         os.environ["DEST_REGISTRY"]: {
             "auth": auth(os.environ["CLOUD_RU_KEY_ID"], os.environ["CLOUD_RU_KEY_SECRET"])
         },
@@ -102,11 +92,10 @@ copy_image() {
 
 log_section "Зеркало образов в ${DEST_REGISTRY}"
 FAILED=0
-copy_image "ghcr.io/zamb124/agent-lab-base:latest" "${DEST_REGISTRY}/agent-lab-base:latest" || FAILED=1
-copy_image "ghcr.io/zamb124/agent-lab-base-gpu:latest" "${DEST_REGISTRY}/agent-lab-base-gpu:latest" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/library/node:26-bookworm-slim" "${DEST_REGISTRY}/library/node:26-bookworm-slim" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/library/python:3.14-slim" "${DEST_REGISTRY}/library/python:3.14-slim" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/pgvector/pgvector:0.8.7-pg18" "${DEST_REGISTRY}/pgvector/pgvector:0.8.7-pg18" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/astral/uv:bookworm-slim" "${DEST_REGISTRY}/astral/uv:bookworm-slim" || FAILED=1
 if [ "${FAILED}" != "0" ]; then
   log_error "зеркало не собрано"
   exit 1

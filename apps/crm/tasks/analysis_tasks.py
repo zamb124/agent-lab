@@ -182,6 +182,9 @@ async def process_note_task(
                 if await _check_cancel():
                     return {"status": "cancelled", "task_id": task_id}
                 result = await pipeline.process(note_id, config, progress_cb=_progress)
+                _ = await di.suggest_service.create_memory_contradiction_suggests_for_note(
+                    note_id, result.created_relationship_ids
+                )
                 result_data = require_json_object(
                     result.model_dump(mode="json"), "note_processing.process_result"
                 )

@@ -129,6 +129,40 @@ async def test_storefront_checkout(
         ),
     )
 
+    await page.locator(".amapbtn").click()
+    sheet = page.locator("#asheet")
+    await expect(sheet).to_have_class("sheet show", timeout=10_000)
+    await expect(sheet.locator("platform-map canvas")).to_be_visible(timeout=45_000)
+    await expect(sheet.locator("#amapName")).not_to_contain_text(
+        "Определяем", timeout=20_000
+    )
+    await expect(sheet.locator("#amapBtn")).to_be_enabled(timeout=15_000)
+    await page.wait_for_timeout(2500)
+    await scenario.step(
+        "Или точку можно ткнуть на карте",
+        page,
+        focus=None,
+        screenshot_name="address-map-pick",
+        label_en="Or pick the point on the map",
+        details=(
+            "Адрес необязательно печатать: кнопка с картой открывает "
+            "интерактивную карту города. Покупатель двигает карту, а метка "
+            "сама определяет адрес под ней — удобно, когда точное название "
+            "улицы неизвестно. Кнопка «Доставить сюда» подтверждает точку."
+        ),
+        details_en=(
+            "Typing is optional: the map button opens an interactive city "
+            "map. The customer pans the map and the pin resolves the "
+            "address beneath it — handy when the exact street name is "
+            "unknown. The «Deliver here» button confirms the point."
+        ),
+    )
+    await sheet.locator("#amapBtn").click()
+    await expect(sheet).not_to_have_class("sheet show")
+    await expect(page.locator("#zoneStat")).to_have_class(
+        "zstat ok", timeout=15_000
+    )
+
     await page.locator("#payBtn").click()
     await _emulator_auth(page, f"+7999{int(unique_id[:8], 16) % 10**7:07d}")
     await expect(page.locator(".done .code")).to_be_visible(timeout=20_000)

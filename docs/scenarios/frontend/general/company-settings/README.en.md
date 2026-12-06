@@ -1,10 +1,10 @@
 # Company settings: name, budget and connections
 
-**What for:** the Settings page gathers everything about the company: its name, how much it may spend and which services are connected.
+**Purpose:** complete “Company settings: name, budget and connections” confidently in the interface.
 
-**Problems solved:** the owner and admins don't need to hunt options across sections — company profile, AI providers and integrations live on one page.
+**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
 
-**Result:** you see the company data, know where to change the name and monthly budget, and where to connect services.
+**Result:** “Company settings: name, budget and connections” is complete and confirmed on the final screen.
 
 ## Step 1. Open Settings
 
@@ -12,16 +12,22 @@ The Settings section of the company console. The first screen is the profile: na
 
 ![Open Settings](company-settings--01-settings-company-tab.png)
 
-## Step 2. Review AI providers
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](company-settings--02-starting-screen.png)
+
+## Step 3. Review AI providers
 
 The AI providers tab shows which smart features are on: chat, search, speech recognition. Platform defaults work out of the box — change them only for your own keys and models.
 
-![Review AI providers](company-settings--02-settings-ai-providers.png)
+![Review AI providers](company-settings--03-settings-ai-providers.png)
 
-## Step 3. Open the Integrations tab
+## Step 4. Open the Integrations tab
 
 **Result demonstration.** Integrations is the company's connections catalogue: mail, calendar, external services. The Connect button leads to the right section.
 
 **Summary.** Now you know where company settings live: profile and budget on the first tab, smart features in AI providers, connections in integrations.
 
-![Open the Integrations tab](company-settings--03-settings-integrations.png)
+![Open the Integrations tab](company-settings--04-settings-integrations.png)

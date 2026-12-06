@@ -29,6 +29,8 @@ from core.clients.crm_models import (
     CrmListRelationshipsArgs,
     CrmListRelationshipTypesArgs,
     CrmListSuggestsArgs,
+    CrmMemoryRecallArgs,
+    CrmMemoryRetainArgs,
     CrmMergeEntitiesArgs,
     CrmPeriodSummaryArgs,
     CrmSearchEntitiesArgs,
@@ -179,6 +181,63 @@ class CrmClient:
                 }
             )
         return {"hits": hits, "blocks": blocks}
+
+    async def ensure_namespace(
+        self,
+        *,
+        name: str,
+        template_id: str,
+        description: str | None = None,
+    ) -> JsonObject:
+        clean_name = name.strip()
+        clean_template_id = template_id.strip()
+        if not clean_name:
+            raise ValueError("namespace name is required")
+        if not clean_template_id:
+            raise ValueError("template_id is required")
+        body: JsonObject = {
+            "name": clean_name,
+            "template_id": clean_template_id,
+            "description": description,
+        }
+        raw = await self._http.post("crm", f"{_API}/namespaces/ensure", json=body)
+        return require_json_object(raw, "crm.ensure_namespace")
+
+    async def retain_memory(self, args: CrmMemoryRetainArgs | JsonObject) -> JsonObject:
+        """POST /memory/retain. namespace обязателен; клиент ничего не подставляет."""
+        body = (
+            require_json_object(args.model_dump(mode="json", exclude_none=True), "crm.retain.args")
+            if isinstance(args, CrmMemoryRetainArgs)
+            else args
+        )
+        namespace = body.get("namespace")
+        if not isinstance(namespace, str) or namespace.strip() == "":
+            raise ValueError("retain_memory requires non-empty namespace")
+        raw = await self._http.post(
+            "crm",
+            f"{_API}/memory/retain",
+            json=body,
+            headers=self._ns_headers(namespace),
+        )
+        return require_json_object(raw, "crm.retain_memory")
+
+    async def recall_memory(self, args: CrmMemoryRecallArgs | JsonObject) -> JsonObject:
+        """POST /memory/recall. namespace обязателен; клиент ничего не подставляет."""
+        body = (
+            require_json_object(args.model_dump(mode="json", exclude_none=True), "crm.recall.args")
+            if isinstance(args, CrmMemoryRecallArgs)
+            else args
+        )
+        namespace = body.get("namespace")
+        if not isinstance(namespace, str) or namespace.strip() == "":
+            raise ValueError("recall_memory requires non-empty namespace")
+        raw = await self._http.post(
+            "crm",
+            f"{_API}/memory/recall",
+            json=body,
+            headers=self._ns_headers(namespace),
+        )
+        return require_json_object(raw, "crm.recall_memory")
 
     async def create_note(
         self,

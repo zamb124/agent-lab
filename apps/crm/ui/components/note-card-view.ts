@@ -3851,7 +3851,7 @@ export class CRMNoteCardView extends PlatformElement {
                     <platform-field-shell
                         class="note-description-pill"
                         .label=${this.t('note_edit.field_description')}
-                        ?floated=${this._editDescription.length > 0}
+                        floated
                         editable
                         multiline
                         fill

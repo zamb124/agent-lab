@@ -10,11 +10,15 @@
 
 Word document in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
 
+This is a full-screen overview, so no single control is highlighted.
+
 ![Word document in catalog](edit-in-onlyoffice--01-word-document-in-catalog.png)
 
 ## Step 2. OnlyOffice editor opened
 
 OnlyOffice editor opened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+
+This is a full-screen overview, so no single control is highlighted.
 
 ![OnlyOffice editor opened](edit-in-onlyoffice--02-onlyoffice-editor-opened.png)
 

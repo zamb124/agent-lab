@@ -6,6 +6,7 @@ from apps.flows.config import get_settings
 from apps.flows.src.flow_ui.problems import assert_flow_ui_publishable
 from apps.flows.src.models.flow_api import FlowCreateRequest
 from apps.flows.src.models.flow_config import BranchConfig, FlowConfig, FlowVariableConfig
+from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_employee_provisioning import sync_flow_employee
 from core.authz.service import AuthzService
@@ -39,10 +40,12 @@ class FlowWriteService:
         flow_access_service: FlowAccessService,
         authz_service: AuthzService,
         mail_service: MailService,
+        agent_memory_provisioner: AgentMemoryNamespaceProvisioner,
     ) -> None:
         self._flow_access_service: FlowAccessService = flow_access_service
         self._authz_service: AuthzService = authz_service
         self._mail_service: MailService = mail_service
+        self._agent_memory_provisioner: AgentMemoryNamespaceProvisioner = agent_memory_provisioner
 
     async def replace_current(
         self,
@@ -78,6 +81,11 @@ class FlowWriteService:
             speech=speech_merged,
             interface=interface_merged,
             employee=payload.employee,
+        )
+        await self._agent_memory_provisioner.ensure_flow_shape(
+            resources=flow_config.resources,
+            branches=flow_config.branches,
+            nodes=flow_config.nodes,
         )
         await self._persist(flow_config)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)

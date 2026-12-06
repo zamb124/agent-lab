@@ -26,6 +26,9 @@ export function defaultResourceConfigForType(resourceType: any, resourceKey: any
     if (resourceType === 'data_table') {
         return { file_id: '' };
     }
+    if (resourceType === 'agent_memory') {
+        return { namespace: '' };
+    }
     return {};
 }
 
@@ -85,6 +88,9 @@ export function defaultResourceDisplayName(resourceType: any) {
     }
     if (resourceType === 'data_table') {
         return 'Data table';
+    }
+    if (resourceType === 'agent_memory') {
+        return 'Agent memory';
     }
     return resourceType;
 }

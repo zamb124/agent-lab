@@ -3339,5 +3339,9 @@
     "trigger_test_error": "Не удалось выполнить тест триггера",
     "trigger_reregistered": "Хуки триггера обновлены",
     "trigger_reregister_error": "Не удалось обновить хуки триггера"
+  },
+  "agent_memory_resource_editor": {
+    "field_namespace": "Namespace памяти",
+    "hint_namespace": "Явное имя пространства NetWorkle, созданного из шаблона agent_memory."
   }
 }

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from apps.flows.config import get_settings
 from core.capabilities.models import (
-    CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS,
+    CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
 )
 
@@ -23,9 +23,9 @@ def get_node_execution_wall_time_cap_seconds() -> int:
     return get_settings().node_execution_wall_time_cap_seconds
 
 
-def get_remote_code_runner_http_timeout_seconds() -> float:
+def get_remote_exec_http_timeout_seconds() -> float:
     wall_time_limit_seconds = min(
         CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
         get_node_execution_wall_time_cap_seconds(),
     )
-    return float(wall_time_limit_seconds) + CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS
+    return float(wall_time_limit_seconds) + CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS

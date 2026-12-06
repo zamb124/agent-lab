@@ -1004,11 +1004,7 @@ function _errorMessage(error: unknown) {
 }
 
 function _publicSearchRuntimeUnavailable(detail: string) {
-    return detail.includes('code_runner_python')
-        || detail.includes('code_runner_node')
-        || detail.includes('code_runner_go')
-        || detail.includes('code_runner_csharp')
-        || detail.includes('capability_gateway');
+    return detail.includes('sandbox');
 }
 
 function _publicSearchErrorKind(detail: string, transportStatus: number, errorBody: unknown = null) {

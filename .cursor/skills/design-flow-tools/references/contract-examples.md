@@ -259,7 +259,7 @@ requested_capabilities:
       path_prefixes: [/v1/shipments/]
       max_response_bytes: 262144
 sandbox:
-  image: code-runner-python@sha256:...
+  image: sandbox-python@sha256:...
   runtime_class: gvisor
   network: gateway_only
   state_fields: []
@@ -296,7 +296,7 @@ Gateway:
 ```json
 {
   "iss": "flows",
-  "aud": "capability-gateway",
+  "aud": "sandbox.capability",
   "jti": "grant_01J...",
   "iat": 1785330000,
   "nbf": 1785330000,

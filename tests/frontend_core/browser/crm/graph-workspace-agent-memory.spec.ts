@@ -1,0 +1,186 @@
+/**
+ * Полноэкранный graph workspace банка памяти — центральный дом графа NetWorkle.
+ *
+ * Глазами обычного пользователя: пользователь открывает пространство памяти
+ * и переходит в полный экран графа — тот самый, где работают с клиентами
+ * и сделками. Память лежит здесь так же: факты, наблюдения и ментальные
+ * модели — узлами с типовыми цветами и иконками, связи — с человеческими
+ * подписями, вокруг — полный хром платформы: тулбар, поиск, таймлайн,
+ * переключатель mind map/3D. Никакого отдельного «экрана графа памяти»
+ * не существует — один workspace для всех пространств.
+ */
+
+import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
+import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
+import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
+import { entitiesLookupOp, entitySearchOp } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import {
+    personEntitySelfOp,
+    overviewGraphOp,
+    influenceGraphOp,
+    relatedEntitiesOp,
+    entityRelationshipsOp,
+    shortestPathOp,
+    timelineBoundsOp,
+} from '../../../../apps/crm/ui/events/resources/graph.resource.js';
+import { graphUiSlice } from '../../../../apps/crm/ui/events/resources/graph-ui.resource.js';
+import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
+import '../../../../apps/crm/ui/components/crm-graph-workspace.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+
+const SHOT = '/tmp/crm-graph-workspace-agent-memory.png';
+const realRequest = platformWs.request;
+
+const FACTORIES = [
+    graphUiSlice,
+    graphViewSlice,
+    entityTypesResource,
+    relationshipTypesResource,
+    timelineBoundsOp,
+    entitiesLookupOp,
+    personEntitySelfOp,
+    overviewGraphOp,
+    influenceGraphOp,
+    relatedEntitiesOp,
+    entityRelationshipsOp,
+    shortestPathOp,
+    entitySearchOp,
+];
+
+const MEMORY_ENTITIES = [
+    { entity_id: 'person-1', name: 'Ivan Petrov', entity_type: 'person', namespace: 'agent-brain', status: 'active' },
+    { entity_id: 'fact-1', name: 'Ivan prefers concise Friday reports', entity_type: 'fact', namespace: 'agent-brain', status: 'active' },
+    { entity_id: 'obs-1', name: 'Ivan asked to keep the report to one page', entity_type: 'observation', namespace: 'agent-brain', status: 'active' },
+    { entity_id: 'obs-2', name: 'Quarterly target moved to 420 units', entity_type: 'observation', namespace: 'agent-brain', status: 'active' },
+    { entity_id: 'mm-1', name: 'How Ivan verifies numbers', entity_type: 'mental_model', namespace: 'agent-brain', status: 'active' },
+];
+
+const OVERVIEW_GRAPH = {
+    nodes: [
+        { entity_id: 'person-1', name: 'Ivan Petrov', entity_type: 'person', level: 0 },
+        { entity_id: 'fact-1', name: 'Ivan prefers concise Friday reports', entity_type: 'fact', level: 1 },
+        { entity_id: 'obs-1', name: 'Ivan asked to keep the report to one page', entity_type: 'observation', level: 1 },
+        { entity_id: 'obs-2', name: 'Quarterly target moved to 420 units', entity_type: 'observation', level: 1 },
+        { entity_id: 'mm-1', name: 'How Ivan verifies numbers', entity_type: 'mental_model', level: 2 },
+    ],
+    edges: [
+        { source_entity_id: 'fact-1', target_entity_id: 'person-1', relationship_type: 'derived_from', weight: 1 },
+        { source_entity_id: 'obs-1', target_entity_id: 'fact-1', relationship_type: 'supports', weight: 1 },
+        { source_entity_id: 'obs-2', target_entity_id: 'fact-1', relationship_type: 'supports', weight: 1 },
+        { source_entity_id: 'mm-1', target_entity_id: 'obs-2', relationship_type: 'supports', weight: 1 },
+    ],
+};
+
+const ENTITY_TYPES = [
+    { namespace: 'agent-brain', type_id: 'fact', name: 'Fact', list_entity_type: 'fact', icon: 'pin', color: '#4ade80', required_fields: {}, optional_fields: {} },
+    { namespace: 'agent-brain', type_id: 'observation', name: 'Observation', list_entity_type: 'observation', icon: 'sparkle', color: '#fbbf24', required_fields: {}, optional_fields: {} },
+    { namespace: 'agent-brain', type_id: 'mental_model', name: 'Mental model', list_entity_type: 'mental_model', icon: 'book-open', color: '#2563eb', required_fields: {}, optional_fields: {} },
+    { namespace: 'agent-brain', type_id: 'person', name: 'Person', list_entity_type: 'person', icon: 'user', color: '#f472b6', required_fields: {}, optional_fields: {} },
+    { namespace: 'agent-brain', type_id: 'note', name: 'Note', list_entity_type: 'note', icon: 'file-text', color: '#9ca3af', required_fields: {}, optional_fields: {} },
+];
+
+const REL_TYPES = [
+    { namespace: 'agent-brain', type_id: 'supports', name: 'Supports' },
+    { namespace: 'agent-brain', type_id: 'supersedes', name: 'Supersedes' },
+    { namespace: 'agent-brain', type_id: 'derived_from', name: 'Derived from' },
+];
+
+function seedCrm(): void {
+    const bus = getPlatformBus();
+    const prevEn = bus.getState().i18n.translations.en;
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_LOADED,
+        { locale: 'en', bundle: { ...prevEn, crm: crmEn } },
+        { source: 'system' },
+    );
+    bus.dispatch(
+        CoreEvents.I18N_LOCALE_CHANGED,
+        { locale: 'en', default_namespace: 'crm' },
+        { source: 'system' },
+    );
+}
+
+describe('crm graph workspace — agent memory space', function () {
+    this.timeout(25_000);
+
+    beforeEach(async () => {
+        resetPlatformState();
+        setDefaultI18nNamespace('crm');
+        platformWs.request = (opts) => {
+            if (opts.type === 'crm/entities/person_self_requested') {
+                return Promise.resolve({ entity_id: 'person-1', name: 'Ivan Petrov' });
+            }
+            if (opts.type === 'crm/entities/timeline_bounds_requested') {
+                return Promise.resolve({ min: null, max: null });
+            }
+            if (opts.type === 'crm/entities/query_requested') {
+                return Promise.resolve({ items: MEMORY_ENTITIES, total: MEMORY_ENTITIES.length, limit: 120, offset: 0 });
+            }
+            if (opts.type === 'crm/entities/overview_graph_requested') {
+                return Promise.resolve(OVERVIEW_GRAPH);
+            }
+            if (opts.type === 'crm/entities/influence_graph_requested') {
+                return Promise.resolve({ root_entity_id: 'person-1', ...OVERVIEW_GRAPH });
+            }
+            if (opts.type === 'crm/entity_types/list_requested') {
+                return Promise.resolve({ items: ENTITY_TYPES, total: ENTITY_TYPES.length, limit: 200, offset: 0 });
+            }
+            if (opts.type === 'crm/relationship_types/list_requested') {
+                return Promise.resolve({ items: REL_TYPES, total: REL_TYPES.length, limit: 200, offset: 0 });
+            }
+            if (opts.type.endsWith('/list_requested')) {
+                return Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 });
+            }
+            return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
+        };
+        bootstrapTestBus({ factories: FACTORIES });
+        seedCrm();
+        seedCompanyNamespaceSelection('company-test', 'agent-brain');
+        await ensureTokensLoaded();
+        await setViewport({ width: 1500, height: 950 });
+        document.body.style.margin = '0';
+        document.body.style.color = 'var(--text-primary)';
+        document.body.style.background = 'var(--bg-primary)';
+    });
+
+    afterEach(() => {
+        platformWs.request = realRequest;
+        fixtureCleanup();
+    });
+
+    it('полный экран графа памяти рендерит узлы типов памяти с хромом workspace', async () => {
+        const stage = await fixture<TestEl>(html`
+            <crm-graph-workspace style="height:920px;"></crm-graph-workspace>
+        `);
+        void stage;
+        seedCrm();
+
+        await waitUntil(() => {
+            const ws = document.querySelector('crm-graph-workspace');
+            if (!(ws instanceof HTMLElement) || !ws.shadowRoot) return false;
+            const canvas = ws.shadowRoot.querySelector('crm-mindmap-canvas');
+            if (!(canvas instanceof HTMLElement) || !canvas.shadowRoot) return false;
+            return canvas.shadowRoot.innerHTML.includes('Ivan prefers concise Friday reports');
+        }, 'memory mindmap rendered inside workspace', { timeout: 10000 });
+        seedCrm();
+
+        const ws = document.querySelector('crm-graph-workspace');
+        if (!(ws instanceof HTMLElement) || !ws.shadowRoot) throw new Error('workspace required');
+        const box = ws.getBoundingClientRect();
+        expect(box.height).to.be.greaterThan(400);
+        await executeServerCommand('review-screenshot', {
+            path: SHOT,
+            x: Math.max(0, box.x),
+            y: Math.max(0, box.y),
+            width: box.width,
+            height: box.height,
+        });
+    });
+});

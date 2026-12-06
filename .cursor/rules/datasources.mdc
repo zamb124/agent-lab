@@ -7,7 +7,7 @@ globs:
   - "apps/flows/realtime/datasource_operations.py"
   - "apps/flows/src/api/v1/datasources.py"
   - "apps/flows/tools/datasources/**"
-  - "apps/capability_gateway/services/db_capabilities.py"
+  - "apps/sandbox/capability/services/db_capabilities.py"
 alwaysApply: false
 ---
 
@@ -31,7 +31,7 @@ alwaysApply: false
 5. Company stamp (`upsert_connector`) не может занять id `postgres`/`mysql`/`clickhouse` и `executor=platform`.
 6. Доступ — OpenFGA `datasource` (`datasource:{company}/{datasource_id}`): introspect и query — `can_view`, execute — `can_edit`, список — SQL ∩ `batch_check`, несуществующий id — `AuthzDenied`; dual-write с компенсацией → `authorization.mdc`.
 7. Нода: `connector_id` обязателен при сохранении, пустой `datasource_id` — `ValueError` в runtime; execute — `SideEffectPolicy.non_idempotent`, query и introspect — idempotent; результат — `state["datasource_result"]` и `state["result"]`; нода может иметь рёбра и быть tool через `NodeAsToolWrapper`.
-8. Sandbox: `import db` / `await db.schema|query|execute` — capability `db.*` через gateway → `DatasourceClient` → flows; TCP и драйверы в code-runner запрещены; `db.*` не входит в `STATIC_PLATFORM_CAPABILITIES`.
+8. Sandbox: `import db` / `await db.schema|query|execute` — capability `db.*` через gateway → `DatasourceClient` → flows; TCP и драйверы в sandbox запрещены; `db.*` не входит в `STATIC_PLATFORM_CAPABILITIES`.
 
 ## Контракты
 

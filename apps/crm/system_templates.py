@@ -1153,8 +1153,64 @@ SYSTEM_RELATIONSHIP_TYPE_TEMPLATES: list[RelationshipTypeTemplate] = [
         "is_system": True,
         "is_directed": True,
         "prompt": None,
-        "icon": "anchor",
+        "icon": "pin",
         "color": "#5C6BC0",
+        "weight_default": 1.0,
+    },
+    {
+        "type_id": "supports",
+        "name": "Подтверждает",
+        "description": "Наблюдение или вывод опирается на факт-доказательство.",
+        "is_system": True,
+        "is_directed": True,
+        "prompt": (
+            "Когда использовать: наблюдение (observation) или вывод подтверждается "
+            "конкретным фактом — ребро идёт ОТ наблюдения К факту-доказательству.\n"
+            "Примеры:\n"
+            "- observation «Иван предпочитает лаконичность» supports→ fact «Иван попросил короткий отчёт».\n"
+            "- observation «Проект в риске срыва» supports→ fact «дедлайн перенесён второй раз».\n"
+            "Связывай наблюдение со ВСЕМИ релевантными фактами — и с новыми из текста, "
+            "и с уже существующими в списке известных сущностей.\n"
+            "Когда НЕ использовать: для связи факта с фактом без обобщения; "
+            "для замены старого убеждения (тип `supersedes`)."
+        ),
+        "icon": "check-circle",
+        "color": "#2E7D32",
+        "weight_default": 1.0,
+    },
+    {
+        "type_id": "supersedes",
+        "name": "Заменяет",
+        "description": "Новая формулировка наблюдения заменяет прежнюю; старая остаётся в истории.",
+        "is_system": True,
+        "is_directed": True,
+        "inverse_type_id": "superseded_by",
+        "prompt": (
+            "Когда использовать: новое наблюдение (observation) уточняет, развивает или "
+            "опровергает уже существующее наблюдение из списка известных сущностей — "
+            "ребро идёт ОТ нового наблюдения К заменяемому старому.\n"
+            "Примеры:\n"
+            "- новое observation «Иван предпочитает короткие отчёты по пятницам» supersedes→ "
+            "старое observation «Иван предпочитает короткие отчёты».\n"
+            "- факты противоречат старому убеждению → создай НОВОЕ observation с актуальной "
+            "формулировкой и ребро supersedes к прежнему; старое не переписывай.\n"
+            "Когда НЕ использовать: когда новое наблюдение просто дополняется новым "
+            "доказательством без смены формулировки — тогда только `supports`."
+        ),
+        "icon": "swap-horiz",
+        "color": "#C62828",
+        "weight_default": 1.0,
+    },
+    {
+        "type_id": "superseded_by",
+        "name": "Замещено",
+        "description": "Обратная сторона supersedes: это наблюдение замещено более новым.",
+        "is_system": True,
+        "is_directed": True,
+        "inverse_type_id": "supersedes",
+        "prompt": None,
+        "icon": "swap-horiz",
+        "color": "#C62828",
         "weight_default": 1.0,
     },
 ]
@@ -5059,6 +5115,124 @@ _SEED_EDUCATION: NamespaceTemplateSeed = {
 }
 
 
+_SEED_AGENT_MEMORY: NamespaceTemplateSeed = {
+    "template_id": "agent_memory",
+    "name": "Память агента",
+    "description": (
+        "Пространство долговременной памяти агента: факты, текущие наблюдения "
+        "и mental models в обычном графе NetWorkle."
+    ),
+    "icon": "ai",
+    "types": [
+        {
+            "type_id": "fact",
+            "name": "Факт",
+            "description": (
+                "Одно проверяемое утверждение о мире или о собственном действии агента."
+            ),
+            "prompt": (
+                "Извлекай один конкретный факт, который можно проверить или использовать позже.\n"
+                "Примеры: «Иван предпочитает короткие отчёты» → fact kind='world'; "
+                "«Агент отправил Ивану черновик» → fact kind='experience'.\n"
+                "НЕ создавай fact из вежливой болтовни, вопроса без ответа или общего вывода без конкретного содержания."
+            ),
+            "required_fields": {
+                "kind": _enum_field(
+                    label="Вид утверждения",
+                    description="Происхождение утверждения",
+                    values_with_desc=[
+                        ("world", "утверждение о мире, человеке или проекте"),
+                        ("experience", "утверждение о собственном действии или опыте агента"),
+                    ],
+                ),
+            },
+            "optional_fields": {
+                "citation": _text_field(
+                    label="Цитата",
+                    description="Дословный фрагмент исходной заметки, из которого следует факт.",
+                ),
+                "mentioned_at": _string_field(
+                    label="Упомянуто",
+                    description="ISO datetime момента, когда утверждение было упомянуто в источнике.",
+                ),
+                "source_entity_id": _string_field(
+                    label="Заметка-источник",
+                    description="entity_id исходной заметки в том же пространстве памяти.",
+                ),
+            },
+            "icon": "pin",
+            "color": "#0f766e",
+            "is_event": True,
+            "check_duplicates": True,
+            "extractable": True,
+        },
+        {
+            "type_id": "observation",
+            "name": "Наблюдение",
+            "description": (
+                "Текущее убеждение агента, собранное из нескольких фактов и пересматриваемое явно."
+            ),
+            "prompt": (
+                "Извлекай обобщение только когда несколько фактов устойчиво поддерживают один вывод.\n"
+                "Пример: несколько фактов о коротких ответах → observation «Иван предпочитает лаконичность».\n"
+                "НЕ создавай observation из одного случайного эпизода и не перезаписывай старое убеждение молча."
+            ),
+            "optional_fields": {
+                "confidence_note": _text_field(
+                    label="Основание уверенности",
+                    description="Короткое объяснение, почему наблюдение считается текущим.",
+                ),
+            },
+            "icon": "sparkle",
+            "color": "#7c3aed",
+            "check_duplicates": True,
+            "extractable": True,
+        },
+        {
+            "type_id": "mental_model",
+            "name": "Mental model",
+            "description": (
+                "Текст человека о том, как он понимает конкретный вопрос, процесс или предпочтение."
+            ),
+            "prompt": (
+                "Извлекай mental model, когда человек объясняет свой способ принимать решения или видит процесс.\n"
+                "Пример: «Я сначала смотрю на риски, потом на скорость» → mental_model.\n"
+                "НЕ создавай mental model из разового факта без объяснения принципа или вопроса, на который он отвечает."
+            ),
+            "required_fields": {
+                "question": _text_field(
+                    label="Вопрос",
+                    description="Конкретный вопрос, на который отвечает эта mental model.",
+                ),
+            },
+            "optional_fields": {
+                "answer": _text_field(
+                    label="Ответ",
+                    description="Формулировка модели мышления человека своими словами.",
+                ),
+            },
+            "icon": "book-open",
+            "color": "#2563eb",
+            "check_duplicates": True,
+            "extractable": True,
+        },
+    ],
+    "crm_settings": {
+        "default_note_voice": "self",
+        "show_note_voice_ui": True,
+        "agent_memory_bank": True,
+        "agent_memory_recall_mission": (
+            "Возвращать только те факты, наблюдения и mental models, которые помогают "
+            "точно ответить текущему запросу, сохраняя время события и источник."
+        ),
+        "agent_memory_observation_mission": (
+            "Собирать устойчивые наблюдения из подтверждённых фактов, не превращать "
+            "болтовню в память и не перезаписывать убеждения без следа в графе."
+        ),
+    },
+}
+
+
 # ----------------------------------------------------------------------
 # Финальный список seed-пакетов
 # ----------------------------------------------------------------------
@@ -5077,6 +5251,7 @@ NAMESPACE_TEMPLATE_SEEDS: list[NamespaceTemplateSeed] = [
     _SEED_LEGAL,
     _SEED_FINANCE,
     _SEED_EDUCATION,
+    _SEED_AGENT_MEMORY,
 ]
 
 

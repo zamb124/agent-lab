@@ -11,20 +11,20 @@ from pathlib import Path
 from apps.flows.src.models.flow_config import FlowConfig
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
-from core.clients.guest_runtime_client import GuestRuntimeClient
-from core.config.models import GuestRuntimeFarmConfig
+from core.clients.sandbox_client import SandboxClient
+from core.config.models import SandboxGuestConfig
 from core.context import require_active_company, require_context
 from core.documents.paths import source_catalog_path
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.files.types import ext_to_mime
-from core.guest_runtime.git_url import (
+from core.sandbox.guest.git_url import (
     normalize_code_agent_git_remote,
     parse_ls_remote_head,
     resolve_code_agent_source_sha,
 )
-from core.guest_runtime.models import (
+from core.sandbox.guest.models import (
     CodeAgentEnsureSourceResponse,
     CodeAgentNodeStatusResponse,
     CodeAgentRebuildRequest,
@@ -32,13 +32,13 @@ from core.guest_runtime.models import (
     GuestBuildStatus,
     GuestRebuildRequest,
     GuestRebuildResponse,
-    GuestRuntimeLogsResponse,
+    SandboxGuestLogsResponse,
 )
-from core.guest_runtime.source_budget import (
+from core.sandbox.guest.source_budget import (
     assert_code_agent_source_upload_fits,
     assert_source_bytes_within_cap,
 )
-from core.guest_runtime.source_tree import walk_code_agent_catalog
+from core.sandbox.guest.source_tree import walk_code_agent_catalog
 from core.types import JsonObject, require_json_object
 from core.utils.process_env import child_process_env
 
@@ -50,14 +50,14 @@ class CodeAgentSourceService:
         files_service: FilesService,
         files_client: FilesClient,
         documents_client: DocumentsClient,
-        guest_runtime_client: GuestRuntimeClient,
-        guest_runtime: GuestRuntimeFarmConfig,
+        sandbox_client: SandboxClient,
+        sandbox_guest: SandboxGuestConfig,
     ) -> None:
         self._files: FilesService = files_service
         self._file_bytes: FilesClient = files_client
         self._documents: DocumentsClient = documents_client
-        self._farm: GuestRuntimeClient = guest_runtime_client
-        self._max_source_bytes: int = guest_runtime.max_source_bytes
+        self._farm: SandboxClient = sandbox_client
+        self._max_source_bytes: int = sandbox_guest.max_source_bytes
 
     async def ensure_source(
         self, *, flow_id: str, node_id: str, branch_id: str
@@ -271,7 +271,7 @@ class CodeAgentSourceService:
         task_id: str | None = None,
         session_id: str | None = None,
         context_id: str | None = None,
-    ) -> GuestRuntimeLogsResponse:
+    ) -> SandboxGuestLogsResponse:
         return await self._farm.logs(
             flow_id,
             node_id,

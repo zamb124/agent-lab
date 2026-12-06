@@ -7,12 +7,12 @@ from typing import Literal
 
 from core.config import get_settings
 
-CodeRunnerKind = Literal["python", "node", "go", "csharp"]
+SandboxExecKind = Literal["python", "node", "go", "csharp"]
 
 
-def code_runner_pool_size(kind: CodeRunnerKind) -> int:
+def sandbox_exec_pool_size(kind: SandboxExecKind) -> int:
     """Число worker или слотов сборки. Незаданное поле — от 2 до 8 по CPU."""
-    pool = get_settings().code_runner
+    pool = get_settings().sandbox_exec
     match kind:
         case "python":
             configured = pool.python_workers
@@ -27,20 +27,20 @@ def code_runner_pool_size(kind: CodeRunnerKind) -> int:
             configured = pool.csharp_workers
             floor = 2
     if configured is None:
-        return _default_code_runner_pool_size()
+        return _default_sandbox_exec_pool_size()
     return max(floor, configured)
 
 
-def _default_code_runner_pool_size() -> int:
+def _default_sandbox_exec_pool_size() -> int:
     cpu = os.cpu_count()
     if cpu is None:
         cpu = 2
     return max(2, min(8, cpu))
 
 
-def code_runner_max_concurrent(kind: CodeRunnerKind) -> int:
-    """Лимит одновременных исполнений одного процесса code-runner."""
-    cfg = get_settings().code_runner
+def sandbox_exec_max_concurrent(kind: SandboxExecKind) -> int:
+    """Лимит одновременных исполнений одного процесса sandbox exec."""
+    cfg = get_settings().sandbox_exec
     match kind:
         case "python":
             return max(1, cfg.python_max_concurrent)
@@ -52,18 +52,18 @@ def code_runner_max_concurrent(kind: CodeRunnerKind) -> int:
             return max(1, cfg.csharp_max_concurrent)
 
 
-def code_runner_queue_wait_timeout_seconds() -> float:
-    return float(get_settings().code_runner.queue_wait_timeout_seconds)
+def sandbox_exec_queue_wait_timeout_seconds() -> float:
+    return float(get_settings().sandbox_exec.queue_wait_timeout_seconds)
 
 
-def code_runner_build_timeout_seconds() -> float:
-    return float(get_settings().code_runner.build_timeout_seconds)
+def sandbox_exec_build_timeout_seconds() -> float:
+    return float(get_settings().sandbox_exec.build_timeout_seconds)
 
 
 __all__ = [
-    "CodeRunnerKind",
-    "code_runner_build_timeout_seconds",
-    "code_runner_max_concurrent",
-    "code_runner_pool_size",
-    "code_runner_queue_wait_timeout_seconds",
+    "SandboxExecKind",
+    "sandbox_exec_build_timeout_seconds",
+    "sandbox_exec_max_concurrent",
+    "sandbox_exec_pool_size",
+    "sandbox_exec_queue_wait_timeout_seconds",
 ]

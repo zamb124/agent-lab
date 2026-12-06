@@ -40,11 +40,46 @@ export function relatedIcon(entity: unknown): string {
     return FALLBACK_ENTITY_GLYPH;
 }
 
-export function relatedSubtitle(entity: Record<string, unknown> | null | undefined): string {
+export function entityTypeDisplayName(typeId: unknown, rows: unknown, namespace: string): string | null {
+    if (typeof typeId !== 'string' || typeId.length === 0 || !Array.isArray(rows)) {
+        return null;
+    }
+    let firstMatch: Record<string, unknown> | null = null;
+    for (const row of rows) {
+        if (!isPlainRecord(row)) continue;
+        if (row.type_id !== typeId) continue;
+        if (firstMatch === null) firstMatch = row;
+        if (typeof namespace === 'string' && namespace.length > 0 && row.namespace !== namespace) continue;
+        const nm = row.name;
+        if (typeof nm === 'string' && nm.trim().length > 0) {
+            return nm.trim();
+        }
+        return null;
+    }
+    if (firstMatch !== null) {
+        const nm = firstMatch.name;
+        if (typeof nm === 'string' && nm.trim().length > 0) {
+            return nm.trim();
+        }
+    }
+    return null;
+}
+
+export function relatedSubtitle(
+    entity: Record<string, unknown> | null | undefined,
+    entityTypeRows?: unknown,
+): string {
     if (entity && typeof entity.entity_subtype === 'string' && entity.entity_subtype.length > 0) {
         return entity.entity_subtype;
     }
     if (entity && typeof entity.entity_type === 'string') {
+        // Человеческое имя типа из каталога — пользователь не должен видеть
+        // машинный type_id; fallback на сырой тип, если каталога нет.
+        const namespace = typeof entity.namespace === 'string' ? entity.namespace.trim() : '';
+        const catalogName = entityTypeDisplayName(entity.entity_type, entityTypeRows, namespace);
+        if (catalogName !== null) {
+            return catalogName;
+        }
         return entity.entity_type;
     }
     return '';

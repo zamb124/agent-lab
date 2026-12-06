@@ -15,6 +15,8 @@ from apps.crm.models.api import (
     EntityMergeRequest,
     EntitySearchQueryRequest,
     EntityTypeCreate,
+    MemoryRecallRequest,
+    MemoryRetainRequest,
     NamespaceCreateRequest,
     NamespaceTemplateCreateRequest,
     PeriodSummaryRequest,
@@ -112,6 +114,8 @@ from apps.crm.realtime.operations import (
     op_grants_item,
     op_grants_list,
     op_grants_remove,
+    op_memory_recall,
+    op_memory_retain,
     op_namespace_integrations_authorize,
     op_namespace_integrations_auto_note_ai,
     op_namespace_integrations_auto_sync,
@@ -120,6 +124,7 @@ from apps.crm.realtime.operations import (
     op_namespace_integrations_sync,
     op_namespaces_create,
     op_namespaces_editability,
+    op_namespaces_ensure,
     op_namespaces_lara_summary,
     op_namespaces_list,
     op_namespaces_update,
@@ -170,6 +175,9 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
     ),
     "crm/namespaces/create_requested": Operation(
         payload_model=NamespaceCreateRequest, fn=op_namespaces_create
+    ),
+    "crm/namespaces/ensure_requested": Operation(
+        payload_model=NamespaceCreateRequest, fn=op_namespaces_ensure
     ),
     "crm/namespaces/update_requested": Operation(
         payload_model=CrmNamespaceUpdatePayload, fn=op_namespaces_update
@@ -284,6 +292,12 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
     ),
     "crm/notes/markdown_format_requested": Operation(
         payload_model=CrmNoteIdPayload, fn=op_notes_markdown_format
+    ),
+    "crm/memory/retain_requested": Operation(
+        payload_model=MemoryRetainRequest, fn=op_memory_retain
+    ),
+    "crm/memory/recall_requested": Operation(
+        payload_model=MemoryRecallRequest, fn=op_memory_recall
     ),
     "crm/notes/analyze_requested": Operation(
         payload_model=StartNoteAnalyzeRequest, fn=op_notes_analyze

@@ -354,15 +354,10 @@ class ServerConfig(BaseModel):
     stock_service_url: str | None = None
     shop_service_url: str | None = None
     geo_service_url: str | None = None
-    guest_runtime_service_url: str | None = None
     realtime_service_url: str | None = None
     provider_litserve_service_url: str | None = None
     voice_service_url: str | None = None
-    capability_gateway_service_url: str | None = None
-    code_runner_python_service_url: str | None = None
-    code_runner_node_service_url: str | None = None
-    code_runner_go_service_url: str | None = None
-    code_runner_csharp_service_url: str | None = None
+    sandbox_service_url: str | None = None
     platform_public_base_url: str | None = Field(
         default="https://linnex.io",
         description=(
@@ -392,19 +387,14 @@ class ServerConfig(BaseModel):
         "search": 8010,
         "provider_litserve": 8014,
         "voice": 8015,
-        "capability_gateway": 8016,
-        "code_runner_python": 8017,
-        "code_runner_node": 8018,
-        "code_runner_go": 8019,
-        "code_runner_csharp": 8020,
         "worktracker": 8021,
         "secrets": 8022,
         "wiki": 8023,
-        "guest_runtime": 8024,
         "realtime": 8025,
         "stock": 8026,
         "shop": 8027,
         "geo": 8028,
+        "sandbox": 8029,
     }
 
     def get_service_url(self, service: str | None = None) -> str:
@@ -458,24 +448,14 @@ class ServerConfig(BaseModel):
                 return self.shop_service_url
             case "geo":
                 return self.geo_service_url
-            case "guest_runtime":
-                return self.guest_runtime_service_url
             case "realtime":
                 return self.realtime_service_url
             case "provider_litserve":
                 return self.provider_litserve_service_url
             case "voice":
                 return self.voice_service_url
-            case "capability_gateway":
-                return self.capability_gateway_service_url
-            case "code_runner_python":
-                return self.code_runner_python_service_url
-            case "code_runner_node":
-                return self.code_runner_node_service_url
-            case "code_runner_go":
-                return self.code_runner_go_service_url
-            case "code_runner_csharp":
-                return self.code_runner_csharp_service_url
+            case "sandbox":
+                return self.sandbox_service_url
             case _:
                 raise ValueError(f"Unknown service: {service}")
 
@@ -2239,7 +2219,27 @@ class FilesConfig(BaseModel):
     )
 
 
-class GuestRuntimeFarmConfig(BaseModel):
+class SandboxConfig(BaseModel):
+    """Порты и число процессов granian внутри пода sandbox."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    workload_name: str = Field(default="")
+    capability_port: int = Field(default=8016, ge=1, le=65535)
+    python_port: int = Field(default=8017, ge=1, le=65535)
+    node_port: int = Field(default=8018, ge=1, le=65535)
+    go_port: int = Field(default=8019, ge=1, le=65535)
+    csharp_port: int = Field(default=8020, ge=1, le=65535)
+    guest_port: int = Field(default=8024, ge=1, le=65535)
+    capability_workers: int = Field(default=1, ge=1, le=32)
+    python_workers: int = Field(default=1, ge=1, le=32)
+    node_workers: int = Field(default=1, ge=1, le=32)
+    go_workers: int = Field(default=1, ge=1, le=32)
+    csharp_workers: int = Field(default=1, ge=1, le=32)
+    guest_workers: int = Field(default=1, ge=1, le=32)
+
+
+class SandboxGuestConfig(BaseModel):
     """Ферма code_agent: executor без auto-fallback."""
 
     executor: Literal["docker", "inprocess"] = Field(default="inprocess")
@@ -2254,18 +2254,18 @@ class GuestRuntimeFarmConfig(BaseModel):
     guest_cpu: str = Field(default="500m")
     guest_memory: str = Field(default="512Mi")
     pids_limit: int = Field(default=256, ge=1)
-    data_dir: str = Field(default="/tmp/guest-runtime")
+    data_dir: str = Field(default="/tmp/sandbox-guest")
     reaper_interval_seconds: int = Field(default=5, ge=1)
     log_lines_max: int = Field(default=2000, ge=1)
 
     @model_validator(mode="after")
     def idle_within_lifetime(self) -> Self:
         if self.idle_ttl_seconds > self.max_lifetime_seconds:
-            raise ValueError("guest_runtime.idle_ttl_seconds must be <= max_lifetime_seconds")
+            raise ValueError("sandbox_guest.idle_ttl_seconds must be <= max_lifetime_seconds")
         return self
 
 
-class CodeRunnerSettings(BaseModel):
+class SandboxExecConfig(BaseModel):
     """Пул и каталоги кэша code runner. Пустые пути — `<repo>/.cache`."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -2334,11 +2334,11 @@ class CodeRunnerSettings(BaseModel):
     )
     python_sandbox_site: str = Field(
         default="",
-        description="Target site-packages Python sandbox. Пусто — <repo>/.cache/code-runner-python-sandbox-site.",
+        description="Target site-packages Python sandbox. Пусто — <repo>/.cache/sandbox-python-site.",
     )
     node_sandbox_modules: str = Field(
         default="",
-        description="Prefix npm-пакетов Node sandbox. Пусто — <repo>/.cache/code-runner-node-sandbox-modules.",
+        description="Prefix npm-пакетов Node sandbox. Пусто — <repo>/.cache/sandbox-node-modules.",
     )
     runtime_dir: str = Field(
         default="",

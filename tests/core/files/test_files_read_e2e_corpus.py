@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.reader import FileReader
 from core.files.reader.models import ReadFileArgs
@@ -27,7 +27,7 @@ from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import require_corpus_bytes, store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _MOCK_VISION_TEXT = "MOCK_VISION"
@@ -42,7 +42,7 @@ _POSITIVE_E2E: tuple[CorpusFile, ...] = tuple(
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_capability_files_read_corpus_file(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -63,7 +63,7 @@ async def test_capability_files_read_corpus_file(
     )
     assert file_ref.file_id is not None
 
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     read_kwargs = read_file_kwargs_for_entry(entry, unique_id=unique_id)
     response = await registry.call(
         capability_files_read_request(

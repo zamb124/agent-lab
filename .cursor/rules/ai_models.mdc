@@ -46,7 +46,7 @@ alwaysApply: false
 1. `core/llm_context/**` + `core/clients/llm/context_layer.py` компилируют system/profile, активное окно, память, RAG и результаты tools в лимит токенов для `LLMClient.chat/stream/invoke` (`llm_context`, `llm_context_blocks`, `llm_context_source_registry`); самодельные «большие промпты» в `apps/*` запрещены.
 2. Слои политики: `settings.llm_context` → `CompanyAIProviders.llm_context` → ресурс `llm_context` → `NodeConfig.llm_context` → `llm.chat(llm_context=...)`; поздний слой — patch раннего.
 3. Профиль — `IdentityLLMContextProfileSource` (блок `kind=profile` stable prefix).
-4. Память: RAG отбирает эпизоды, упаковка и рендер `kind=memory` — строго хронологически; запись и сжатие памяти — фоновые, их ошибка логируется и не ломает успешный run.
+4. Память: блок `kind=memory` наполняет recall NetWorkle (`EntityService.recall_memory` через `CrmClient`) по имени пространства из `agent_memory` ресурса ноды после склейки слоёв; закрытый префикс окна пишется retain (`TaskService.retain_memory`) заметкой в то же пространство durable-активностью после успешного хода. Хранилища памяти у компилятора нет: `llm_context_memory_cursor` — только отметка префикса сообщений, уже отданного в retain; `llm-memory-*` и режимов памяти не существует.
 5. Известный `context_length` модели — жёсткий clamp; selected/dropped/usage пишутся в metadata и traces; большие результаты tools сжимаются детерминированно без LLM.
 6. Prompt caching — stable-prefix hash компилятора; provider-native controls мержатся только в `context_layer.py`.
 

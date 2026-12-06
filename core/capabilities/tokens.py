@@ -26,11 +26,11 @@ from core.capabilities.models import CapabilityExecutionContext
 from core.config import get_settings
 
 _ED25519_DERIVATION_CONTEXT = b"platform.capability.execution_token.ed25519.v1"
-CAPABILITY_GATEWAY_TOKEN_AUDIENCE = "capability_gateway"
+SANDBOX_CAPABILITY_TOKEN_AUDIENCE = "sandbox.capability"
 
 
 class CapabilityExecutionTokenClaims(BaseModel):
-    """Claims, которые подписывает flows перед запуском code-runner."""
+    """Claims, которые подписывает flows перед запуском в sandbox."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -52,7 +52,7 @@ class CapabilityExecutionTokenClaims(BaseModel):
     allowed_capabilities: list[str] = Field(default_factory=list)
     max_calls: int = Field(default=0, ge=0)
     approved_argument_hash: str | None = Field(default=None, min_length=1)
-    audience: str = Field(default=CAPABILITY_GATEWAY_TOKEN_AUDIENCE, min_length=1)
+    audience: str = Field(default=SANDBOX_CAPABILITY_TOKEN_AUDIENCE, min_length=1)
     test_scope: str | None = Field(default=None, min_length=1)
     exp: int = Field(..., gt=0)
 
@@ -93,7 +93,7 @@ def issue_execution_token(
         payload.pop("allowed_capabilities", None)
     if payload.get("max_calls", 0) == 0:
         payload.pop("max_calls", None)
-    if payload.get("audience") == CAPABILITY_GATEWAY_TOKEN_AUDIENCE:
+    if payload.get("audience") == SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
         payload.pop("audience", None)
     payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     payload_part = _b64url_encode(payload_bytes)
@@ -135,7 +135,7 @@ def assert_capability_allowed(
 
 def verify_execution_context(context: CapabilityExecutionContext) -> None:
     claims = verify_execution_token(context.execution_token)
-    if claims.audience != CAPABILITY_GATEWAY_TOKEN_AUDIENCE:
+    if claims.audience != SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
         raise ValueError(
             f"Invalid execution token audience: {claims.audience!r}"
         )
@@ -175,6 +175,28 @@ def verify_execution_context(context: CapabilityExecutionContext) -> None:
         raise ValueError(f"Execution token context mismatch: {joined}")
 
 
+def execution_identity_digest(context: CapabilityExecutionContext) -> str:
+    """Детерминированный digest идентичности исполнения для binding platform effects.
+
+    Вход — только инвариантные поля логического исполнения: они одинаковы в pass
+    постановки lease и в pass верификации durable-resume. Токен, request_id, channel,
+    exp, user_id и durable-счётчики прогресса меняются между проходами и в digest
+    не входят; набор полей совпадает с identity-полями PlatformEffectOrigin.
+    """
+    payload = {
+        "company_id": context.company_id,
+        "flow_id": context.flow_id,
+        "branch_id": context.branch_id,
+        "session_id": context.session_id,
+        "task_id": context.task_id,
+        "context_id": context.context_id,
+        "source_node_id": context.source_node_id,
+        "source_tool_call_id": context.source_tool_call_id,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def execution_token_exp(ttl_seconds: int) -> int:
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
@@ -197,10 +219,10 @@ def _decode_public_key(encoded: str) -> Ed25519PublicKey:
 
 def _signing_key() -> Ed25519PrivateKey:
     settings = get_settings()
-    configured_private = settings.code_runner.execution_token_private_key.strip()
+    configured_private = settings.sandbox_exec.execution_token_private_key.strip()
     if configured_private:
         private_key = _decode_private_key(configured_private)
-        configured_public = settings.code_runner.execution_token_public_key.strip()
+        configured_public = settings.sandbox_exec.execution_token_public_key.strip()
         if configured_public:
             expected_pub = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
             actual_pub = _decode_public_key(configured_public).public_bytes(
@@ -208,17 +230,17 @@ def _signing_key() -> Ed25519PrivateKey:
             )
             if not hmac.compare_digest(expected_pub, actual_pub):
                 raise ValueError(
-                    "code_runner.execution_token_public_key does not match execution_token_private_key"
+                    "sandbox_exec.execution_token_public_key does not match execution_token_private_key"
                 )
         return private_key
     if settings.server.env == "production":
         raise ValueError(
-            "code_runner.execution_token_private_key is required to issue execution tokens in production"
+            "sandbox_exec.execution_token_private_key is required to issue execution tokens in production"
         )
     fallback_secret = settings.auth.jwt_secret_key or settings.auth.secret_key
     if fallback_secret is None or not fallback_secret.strip():
         raise ValueError(
-            "code_runner.execution_token_private_key or auth.jwt_secret_key is required for execution tokens"
+            "sandbox_exec.execution_token_private_key or auth.jwt_secret_key is required for execution tokens"
         )
     seed = hmac.new(
         fallback_secret.encode("utf-8"),
@@ -232,8 +254,8 @@ def _signing_key() -> Ed25519PrivateKey:
 
 def _verifying_key() -> Ed25519PublicKey:
     settings = get_settings()
-    configured_public = settings.code_runner.execution_token_public_key.strip()
-    configured_private = settings.code_runner.execution_token_private_key.strip()
+    configured_public = settings.sandbox_exec.execution_token_public_key.strip()
+    configured_private = settings.sandbox_exec.execution_token_private_key.strip()
     if configured_public:
         public_key = _decode_public_key(configured_public)
         if configured_private:
@@ -245,7 +267,7 @@ def _verifying_key() -> Ed25519PublicKey:
             actual_pub = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
             if not hmac.compare_digest(expected_pub, actual_pub):
                 raise ValueError(
-                    "code_runner.execution_token_public_key does not match execution_token_private_key"
+                    "sandbox_exec.execution_token_public_key does not match execution_token_private_key"
                 )
         return public_key
     return _signing_key().public_key()

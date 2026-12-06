@@ -14,6 +14,7 @@ from apps.crm.api.entities import router as entities_router
 from apps.crm.api.entity_types import router as entity_types_router
 from apps.crm.api.grants import router as grants_router
 from apps.crm.api.graph import router as graph_router
+from apps.crm.api.memory import router as memory_router
 from apps.crm.api.namespace_integrations import router as namespace_integrations_router
 from apps.crm.api.namespace_summary import router as namespace_summary_router
 from apps.crm.api.namespaces import router as namespaces_router
@@ -34,6 +35,7 @@ router.include_router(namespaces_router)
 router.include_router(grants_router)
 router.include_router(graph_router)
 router.include_router(tasks_router)
+router.include_router(memory_router)
 router.include_router(namespace_summary_router)
 router.include_router(namespace_integrations_router)
 router.include_router(suggests_router)

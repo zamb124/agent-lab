@@ -434,7 +434,7 @@ class PlatformTracer:
         """Возвращает базовые атрибуты для всех spans.
 
         Без явного ``trace_ctx`` — из ``get_current_trace_context()`` (ContextVar
-        процесса: TaskIQ worker, capability-gateway): спаны внутри задачи
+        процесса: TaskIQ worker, sandbox): спаны внутри задачи
         наследуют session/task/flow атрибуты.
         """
         if trace_ctx is None:

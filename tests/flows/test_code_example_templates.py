@@ -9,7 +9,7 @@ text через mock-провайдер LLM тестового контура).
 
 http-post-json целится в testing-only echo endpoint capability-gateway:
 внешний интернет в тестах недоступен, SSRF пропускает только origin gateway —
-echo единственный POST-positive target (см. apps/capability_gateway/api/v1/
+echo единственный POST-positive target (см. apps/sandbox/capability/api/v1/
 capabilities.py::post_testing_echo). Это одновременно проверяет контракт
 входов: args.url подменяет дефолтный адрес примера.
 """
@@ -134,7 +134,7 @@ async def test_http_post_json_example_executes(
     template = await _fetch_template(
         flows_client_http, auth_headers_system, language, "http-post-json"
     )
-    echo_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/echo"
+    echo_url = f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/echo"
     output_state = await _execute_example(
         flows_client_http,
         auth_headers_system,
@@ -510,7 +510,7 @@ async def test_http_pagination_example_executes(
     template = await _fetch_template(
         flows_client_http, auth_headers_system, language, "http-pagination"
     )
-    paginated_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-paginated"
+    paginated_url = f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/testing-paginated"
     output_state = await _execute_example(
         flows_client_http,
         auth_headers_system,
@@ -540,7 +540,7 @@ async def test_http_retry_backoff_example_executes(
     template = await _fetch_template(
         flows_client_http, auth_headers_system, language, "http-retry-backoff"
     )
-    flaky_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-flaky"
+    flaky_url = f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/testing-flaky"
     output_state = await _execute_example(
         flows_client_http,
         auth_headers_system,
@@ -911,7 +911,7 @@ async def test_http_parallel_batch_example_executes(
     template = await _fetch_template(
         flows_client_http, auth_headers_system, language, "http-parallel-batch"
     )
-    paginated_url = f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/testing-paginated"
+    paginated_url = f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/testing-paginated"
     output_state = await _execute_example(
         flows_client_http,
         auth_headers_system,

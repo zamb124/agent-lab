@@ -21,7 +21,8 @@
         "nav_all_notes": "Все заметки",
         "nav_all_tasks": "Все задачи",
         "nav_all_entities": "Все сущности",
-        "nav_group_graph": "Граф"
+        "nav_group_graph": "Граф",
+        "agent_memory_spaces": "Память агента"
     },
     "routes": {
         "platform_services": "Сервисы",
@@ -399,7 +400,16 @@
         "confirm_missed_message": "Черновик анализа будет применён: сущности и связи появятся в графе заметки.",
         "action_resolve": "Применить",
         "action_cancel": "Отмена",
-        "action_dismiss": "Скрыть"
+        "action_dismiss": "Скрыть",
+        "confirm_duplicate_action": "Объединить сущности",
+        "confirm_missed_action": "Применить",
+        "confirm_contradiction_action": "Отметить проверенным",
+        "type_memory_contradiction": "Противоречие памяти",
+        "contradiction_summary": "Новое наблюдение заменило прежнюю формулировку убеждения.",
+        "contradiction_new": "Новое наблюдение",
+        "contradiction_previous": "Прежнее наблюдение",
+        "confirm_contradiction_title": "Подтвердить разбор противоречия",
+        "confirm_contradiction_message": "Противоречие будет отмечено как разобранное. Граф памяти не изменится — отредактируйте связи вручную при необходимости."
     },
     "templates_page": {
         "title": "Шаблоны пространств",

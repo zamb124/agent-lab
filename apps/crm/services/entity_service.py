@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import ClassVar, Literal, NotRequired, TypedDict
 
+from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import core.tracing.attributes as trace_attributes
@@ -49,6 +50,9 @@ from apps.crm.models.api import (
     DeduplicateResult,
     DraftEntityPatch,
     EntityMergeRequest,
+    MemoryRecallItem,
+    MemoryRecallRequest,
+    MemoryRecallResponse,
 )
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import (
@@ -80,6 +84,7 @@ from apps.crm.services.note_attachment_description import (
 )
 from apps.crm.services.saga import EntityDeletionSaga, SagaCompensationError, SagaStep
 from apps.crm.services.user_person_service import UserPersonService
+from apps.crm.system_templates import SYSTEM_RELATIONSHIP_TYPE_TEMPLATES
 from apps.crm.tasks.task_names import (
     CRM_REBUILD_DAILY_SUMMARY,
     CRM_REBUILD_PERIOD_SUMMARY,
@@ -91,7 +96,7 @@ from core.a2a.submit import A2ACallPending, a2a_resume_nonce, submit_a2a_call
 from core.authz.service import AuthzService
 from core.clients.a2a_client import A2AClient, A2AClientError, A2ATaskResult
 from core.context import get_context, resolve_namespace_or_raise
-from core.errors.boundary import PlatformConflictError
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.llm_context import (
     LLMContextBudgetError,
     LLMContextCompiler,
@@ -99,14 +104,16 @@ from core.llm_context import (
     LLMContextPatch,
 )
 from core.llm_context.resolver import resolve_llm_context_policy
+from core.llm_context.token_counter import SimpleTokenCounter
 from core.logging import get_logger
 from core.models.i18n_models import Language
 from core.models.identity_models import NamespaceCRMSettings
+from core.models.identity_models.namespace import Namespace
 from core.namespace import NamespaceService
 from core.pagination import CursorPage, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
-from core.rag.models import RAGMetadataFilter, RAGSearchOptions
+from core.rag.models import RAGMetadataFilter, RAGSearchOptions, RAGSearchResult
 from core.rag.post_retrieval_rerank import (
     RerankScoreCache,
     apply_rerank_after_retrieve_by_score_desc,
@@ -1161,6 +1168,8 @@ class EntityService:
         due_date: date | None = None,
         assignees: list[str] | None = None,
         note_date: date | None = None,
+        occurred_start: datetime | None = None,
+        occurred_end: datetime | None = None,
         attachment_ids: list[str] | None = None,
         source_entity_id: str | None = None,
         source_company_id: str | None = None,
@@ -1211,6 +1220,9 @@ class EntityService:
         elif isinstance(note_date, datetime):
             note_date = note_date.date()
 
+        if occurred_start is not None and occurred_end is not None and occurred_end < occurred_start:
+            raise ValueError("occurred_end must be greater than or equal to occurred_start")
+
         if status is None:
             status = "active"
         elif status == "":
@@ -1232,6 +1244,8 @@ class EntityService:
             company_id=self._get_company_id(),
             namespace=namespace,
             note_date=note_date,
+            occurred_start=occurred_start,
+            occurred_end=occurred_end,
             source_entity_id=source_entity_id,
             source_company_id=source_company_id,
             status=status,
@@ -1649,6 +1663,8 @@ class EntityService:
                 continue
             if value is not None:
                 setattr(entity, key, value)
+        if entity.occurred_start is not None and entity.occurred_end is not None and entity.occurred_end < entity.occurred_start:
+            raise ValueError("occurred_end must be greater than or equal to occurred_start")
         entity.namespace = next_namespace
         if "attributes" in updates:
             entity.attributes = update_attributes
@@ -2435,6 +2451,412 @@ class EntityService:
         )
         readable_ids = {e.entity_id for e in readable}
         return [(e, score) for e, score in results if e.entity_id in readable_ids]
+
+
+    _MEMORY_ENTITY_TYPES: ClassVar[frozenset[str]] = frozenset({"fact", "observation", "mental_model"})
+    _MEMORY_RRF_K: ClassVar[int] = 60
+    _MEMORY_BUDGET_SHAPE: ClassVar[dict[str, tuple[int, int]]] = {
+        "narrow": (8, 1),
+        "standard": (16, 2),
+        "wide": (32, 2),
+    }
+    _SOURCE_EXCERPT_CHARS: ClassVar[int] = 1200
+
+    async def _ensure_memory_relationship_types(self) -> None:
+        """Seed-if-missing supports/supersedes для компании — типы нужны extraction в банке памяти.
+
+        Новые компании получают их из SYSTEM_RELATIONSHIP_TYPE_TEMPLATES при init;
+        здесь — материализация для компаний, созданных до появления типов.
+        """
+        company_id = self._get_company_id()
+        memory_type_ids = {"supports", "supersedes", "superseded_by"}
+        existing = await RelationshipType.list_unordered(company_id, include_system=True)
+        existing_ids = {rt.type_id for rt in existing}
+        for template in SYSTEM_RELATIONSHIP_TYPE_TEMPLATES:
+            if template["type_id"] not in memory_type_ids or template["type_id"] in existing_ids:
+                continue
+            rel_type = RelationshipType(
+                type_id=template["type_id"],
+                company_id=company_id,
+                name=template["name"],
+                description=template.get("description"),
+                prompt=template.get("prompt"),
+                is_directed=template.get("is_directed", True),
+                inverse_type_id=template.get("inverse_type_id"),
+                icon=template.get("icon"),
+                color=template.get("color"),
+                is_system=True,
+                weight_default=template.get("weight_default", 1.0),
+                created_at=datetime.now(UTC),
+            )
+            try:
+                _ = await RelationshipType.create(rel_type)
+            except UniqueViolationError:
+                continue  # гонка seed-if-missing — строку создал параллельный запрос
+
+    async def require_agent_memory_bank(self, namespace_name: str) -> Namespace:
+        """Пространство-банк памяти или ошибка. Пустое имя — ValueError, чужое/не банк — boundary error."""
+        name = namespace_name.strip()
+        if name == "":
+            raise ValueError("namespace is required")
+        namespace = await self._namespace_service.get(name)
+        if namespace is None:
+            raise PlatformNotFoundError(
+                f"Memory namespace not found: {name}",
+                error_code="agent_memory_namespace_not_found",
+                error_params={"namespace": name},
+            )
+        crm_settings = namespace.crm_settings
+        if crm_settings is None or crm_settings.agent_memory_bank is not True:
+            raise PlatformConflictError(
+                f"Namespace '{name}' is not an agent memory bank",
+                error_code="agent_memory_namespace_conflict",
+                error_params={"namespace": name},
+            )
+        return namespace
+
+    async def recall_memory(self, request: MemoryRecallRequest) -> MemoryRecallResponse:
+        """Recall агента: FTS + semantic + graph 1-2 hop + occurred window, RRF, rerank, max_tokens.
+
+        Читает названное пространство и остальные company_workspace компании; читаемость
+        сущностей проверяется OpenFGA внутри рук (batch_filter_readable). Ранг экранного
+        hybrid_search_by_score_desc здесь не используется и не меняется.
+        """
+        namespace = await self.require_agent_memory_bank(request.namespace)
+        width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
+        workspaces = await self._namespace_service.list_company_workspaces(limit=200)
+        ns_names = [ws.name for ws in workspaces]
+        namespaces = [namespace.name] + [n for n in ns_names if n != namespace.name]
+
+        fts_ranked: list[tuple[CRMEntity, float]] = []
+        semantic_ranked: list[tuple[CRMEntity, float]] = []
+        for ns in namespaces:
+            fts_ranked.extend(await self.text_search(request.query, namespace=ns, limit=width))
+            semantic_ranked.extend(await self.search_entities(request.query, namespace=ns, limit=width))
+        fts_ranked = self._memory_recall_only_sorted(fts_ranked)[:width]
+        semantic_ranked = self._memory_recall_only_sorted(semantic_ranked)[:width]
+
+        graph_ranked = await self._memory_recall_graph_arm(fts_ranked, semantic_ranked, depth=depth, width=width)
+        time_ranked = await self._memory_recall_time_arm(request, namespaces, width)
+
+        merged = self._memory_recall_rrf_merge(
+            {
+                "text": fts_ranked,
+                "semantic": semantic_ranked,
+                "graph": graph_ranked,
+                "time": time_ranked,
+            }
+        )
+        reranked = await self._memory_recall_rerank(merged, request.query, width * 2)
+        reranked = await self._memory_recall_drop_superseded_observations(reranked)
+        items = await self._memory_recall_build_items(reranked, request)
+        return MemoryRecallResponse(
+            namespace=namespace.name,
+            namespaces=namespaces,
+            recall_mission=(
+                namespace.crm_settings.agent_memory_recall_mission if namespace.crm_settings else None
+            ),
+            items=items,
+        )
+
+    @staticmethod
+    def _memory_recall_content(entity: CRMEntity) -> str:
+        description = entity.description
+        if isinstance(description, str) and description.strip() != "":
+            return description.strip()
+        return entity.name
+
+    def _memory_recall_only_sorted(
+        self, ranked: list[tuple[CRMEntity, float]]
+    ) -> list[tuple[CRMEntity, float]]:
+        rows = [pair for pair in ranked if pair[0].entity_type in self._MEMORY_ENTITY_TYPES]
+        rows.sort(key=lambda pair: pair[1], reverse=True)
+        return rows
+
+    async def _memory_recall_graph_arm(
+        self,
+        fts_ranked: list[tuple[CRMEntity, float]],
+        semantic_ranked: list[tuple[CRMEntity, float]],
+        *,
+        depth: int,
+        width: int,
+    ) -> list[tuple[CRMEntity, float]]:
+        """Расширение графа на один-два хопа от сущностей первых рук. confidence поднимает ребро, weight — цена пути."""
+        seed_ids: list[str] = []
+        for entity, _ in [*fts_ranked, *semantic_ranked]:
+            if entity.entity_id not in seed_ids:
+                seed_ids.append(entity.entity_id)
+        if len(seed_ids) == 0:
+            return []
+        seed_namespaces = {entity.namespace for entity, _ in [*fts_ranked, *semantic_ranked]}
+        frontier = list(seed_ids)
+        scores: dict[str, float] = {}
+        visited = set(seed_ids)
+        for hop in range(1, depth + 1):
+            incident = await Relationship.incident_edges_by_entity_id(frontier)
+            next_frontier: list[str] = []
+            hop_scores: dict[str, float] = {}
+            for source_id, edges in incident.items():
+                for edge in edges:
+                    neighbor = (
+                        edge.target_entity_id
+                        if edge.source_entity_id == source_id
+                        else edge.source_entity_id
+                    )
+                    if neighbor == source_id:
+                        continue
+                    hop_weight = edge.confidence / (1.0 + max(edge.weight, 0.0)) / hop
+                    if hop_weight > hop_scores.get(neighbor, 0.0):
+                        hop_scores[neighbor] = hop_weight
+            for neighbor, score in hop_scores.items():
+                if score > scores.get(neighbor, 0.0):
+                    scores[neighbor] = score
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    next_frontier.append(neighbor)
+            frontier = next_frontier
+            if len(frontier) == 0:
+                break
+        if len(scores) == 0:
+            return []
+        top_ids = sorted(scores, key=lambda eid: scores[eid], reverse=True)[:width]
+        rows = await CRMEntity.list_by_entity_ids_unordered(top_ids)
+        rows = await self._entity_access.batch_filter_readable(
+            rows, self._get_user_id(), self._get_company_id()
+        )
+        ranked: list[tuple[CRMEntity, float]] = []
+        for row in rows:
+            if row.entity_type not in self._MEMORY_ENTITY_TYPES:
+                continue
+            if row.namespace not in seed_namespaces:
+                continue
+            ranked.append((row, scores[row.entity_id]))
+        ranked.sort(key=lambda pair: pair[1], reverse=True)
+        return ranked
+
+    async def _memory_recall_time_arm(
+        self,
+        request: MemoryRecallRequest,
+        namespaces: list[str],
+        width: int,
+    ) -> list[tuple[CRMEntity, float]]:
+        if request.occurred_start is None and request.occurred_end is None:
+            return []
+        rows: list[CRMEntity] = []
+        for ns in namespaces:
+            rows.extend(
+                await CRMEntity.list_window_overlap_by_occurred_start_desc(
+                    namespace=ns,
+                    entity_types=sorted(self._MEMORY_ENTITY_TYPES),
+                    occurred_start=request.occurred_start,
+                    occurred_end=request.occurred_end,
+                    limit=width,
+                )
+            )
+        rows = await self._entity_access.batch_filter_readable(
+            rows, self._get_user_id(), self._get_company_id()
+        )
+        rows.sort(key=lambda row: row.occurred_start or row.created_at, reverse=True)
+        ranked: list[tuple[CRMEntity, float]] = []
+        total = max(len(rows), 1)
+        for index, row in enumerate(rows[:width]):
+            ranked.append((row, 1.0 - index / total))
+        return ranked
+
+    def _memory_recall_rrf_merge(
+        self,
+        arms: dict[str, list[tuple[CRMEntity, float]]],
+    ) -> list[tuple[CRMEntity, float, list[str]]]:
+        ranks: dict[str, dict[str, int]] = {}
+        entities: dict[str, CRMEntity] = {}
+        for arm_name, ranked in arms.items():
+            arm_ranks: dict[str, int] = {}
+            for position, (entity, _) in enumerate(ranked, start=1):
+                if entity.entity_id in arm_ranks:
+                    continue
+                arm_ranks[entity.entity_id] = position
+                _ = entities.setdefault(entity.entity_id, entity)
+            ranks[arm_name] = arm_ranks
+        merged: list[tuple[CRMEntity, float, list[str]]] = []
+        for entity_id, entity in entities.items():
+            score = 0.0
+            match_types: list[str] = []
+            for arm_name, arm_ranks in ranks.items():
+                rank = arm_ranks.get(entity_id)
+                if rank is None:
+                    continue
+                score += 1.0 / (self._MEMORY_RRF_K + rank)
+                match_types.append(arm_name)
+            merged.append((entity, score, match_types))
+        merged.sort(key=lambda item: item[1], reverse=True)
+        return merged
+
+    async def _memory_recall_rerank(
+        self,
+        merged: list[tuple[CRMEntity, float, list[str]]],
+        query: str,
+        max_candidates: int,
+    ) -> list[tuple[CRMEntity, float, list[str]]]:
+        if len(merged) == 0:
+            return []
+        pool = merged[:max_candidates]
+        rag_results: list[RAGSearchResult] = []
+        for entity, score, _ in pool:
+            rag_results.append(
+                RAGSearchResult(
+                    content=self._memory_recall_content(entity),
+                    document_id=entity.entity_id,
+                    document_name=entity.name,
+                    namespace=entity.namespace,
+                    score=score,
+                    chunk_id=entity.entity_id,
+                )
+            )
+        reranked = await apply_rerank_after_retrieve_by_score_desc(
+            results=rag_results,
+            query=query,
+            provider_name=RAG_IN_PROCESS_PROVIDER_ID,
+            request_rerank=None,
+            profile_sd=None,
+            settings=get_settings(),
+            request_rerank_max_candidates=max_candidates,
+            score_cache=self._rerank_score_cache,
+        )
+        order = {item.document_id: position for position, item in enumerate(reranked)}
+        score_by_id = {item.document_id: item.score for item in reranked}
+        pool.sort(key=lambda item: order.get(item[0].entity_id, len(order)))
+        out: list[tuple[CRMEntity, float, list[str]]] = []
+        for entity, score, match_types in pool:
+            out.append((entity, score_by_id.get(entity.entity_id, score), match_types))
+        out.extend(merged[max_candidates:])
+        return out
+
+    async def _memory_recall_drop_superseded_observations(
+        self,
+        reranked: list[tuple[CRMEntity, float, list[str]]],
+    ) -> list[tuple[CRMEntity, float, list[str]]]:
+        """Вытесненные наблюдения уходят из ответа: на узел указывает более новое supersedes.
+
+        Текущее наблюдение — узел observation без входящего supersedes; история
+        формулировки остаётся в графе и видна человеку в NetWorkle.
+        """
+        observation_ids = [e.entity_id for e, _s, _m in reranked if e.entity_type == "observation"]
+        if not observation_ids:
+            return reranked
+        incident = await Relationship.incident_edges_by_entity_id(
+            observation_ids, relationship_types=["supersedes"]
+        )
+        superseded_ids = {
+            edge.target_entity_id
+            for edges in incident.values()
+            for edge in edges
+            if edge.target_entity_id in observation_ids
+        }
+        if not superseded_ids:
+            return reranked
+        return [row for row in reranked if row[0].entity_id not in superseded_ids]
+
+    async def _memory_recall_build_items(
+        self,
+        ranked: list[tuple[CRMEntity, float, list[str]]],
+        request: MemoryRecallRequest,
+    ) -> list[MemoryRecallItem]:
+        """Mental model в начало ответа, затем остальные; обрезка по max_tokens."""
+        counter = SimpleTokenCounter()
+        entities = [entity for entity, _, _ in ranked]
+        evidence_map = await self._memory_recall_evidence_ids(entities)
+        source_notes: dict[str, CRMEntity] = {}
+        if request.include_source:
+            source_ids: list[str] = []
+            for entity in entities:
+                source_id = self._memory_recall_source_note_id(entity)
+                if source_id is not None and source_id not in source_ids:
+                    source_ids.append(source_id)
+            for row in await CRMEntity.list_by_entity_ids_unordered(source_ids):
+                source_notes[row.entity_id] = row
+
+        mental: list[MemoryRecallItem] = []
+        rest: list[MemoryRecallItem] = []
+        for entity, score, match_types in ranked:
+            item = MemoryRecallItem(
+                entity_id=entity.entity_id,
+                namespace=entity.namespace,
+                entity_type=entity.entity_type,
+                entity_subtype=entity.entity_subtype,
+                name=entity.name,
+                content=self._memory_recall_content(entity),
+                occurred_start=entity.occurred_start,
+                occurred_end=entity.occurred_end,
+                score=score,
+                match_types=match_types,
+                evidence_entity_ids=evidence_map.get(entity.entity_id, []),
+                source_note_id=self._memory_recall_source_note_id(entity),
+                source_excerpt=(
+                    self._memory_recall_source_excerpt(entity, source_notes)
+                    if request.include_source
+                    else None
+                ),
+            )
+            if entity.entity_type == "mental_model":
+                mental.append(item)
+            else:
+                rest.append(item)
+        ordered = [*mental, *rest]
+        items: list[MemoryRecallItem] = []
+        used = 0
+        for item in ordered:
+            cost = counter.count_text(item.content) + counter.count_text(item.name) + 16
+            if item.source_excerpt is not None:
+                cost += counter.count_text(item.source_excerpt)
+            if used + cost > request.max_tokens and len(items) > 0:
+                break
+            used += cost
+            items.append(item)
+        return items
+
+    async def _memory_recall_evidence_ids(self, entities: list[CRMEntity]) -> dict[str, list[str]]:
+        observation_ids = [e.entity_id for e in entities if e.entity_type == "observation"]
+        if len(observation_ids) == 0:
+            return {}
+        incident = await Relationship.incident_edges_by_entity_id(
+            observation_ids, relationship_types=["supports"]
+        )
+        evidence: dict[str, list[str]] = {}
+        for entity_id, edges in incident.items():
+            ids: list[str] = []
+            for edge in edges:
+                neighbor = (
+                    edge.target_entity_id if edge.source_entity_id == entity_id else edge.source_entity_id
+                )
+                if neighbor not in ids:
+                    ids.append(neighbor)
+            evidence[entity_id] = ids
+        return evidence
+
+    @staticmethod
+    def _memory_recall_source_note_id(entity: CRMEntity) -> str | None:
+        attributes = entity.attributes or {}
+        raw = attributes.get("source_entity_id")
+        if isinstance(raw, str) and raw != "":
+            return raw
+        if entity.source_entity_id is not None and entity.source_entity_id != "":
+            return entity.source_entity_id
+        return None
+
+    def _memory_recall_source_excerpt(
+        self, entity: CRMEntity, source_notes: dict[str, CRMEntity]
+    ) -> str | None:
+        attributes = entity.attributes or {}
+        quote = attributes.get("quote")
+        if isinstance(quote, str) and quote.strip() != "":
+            return quote.strip()[: self._SOURCE_EXCERPT_CHARS]
+        source_id = self._memory_recall_source_note_id(entity)
+        if source_id is None:
+            return None
+        note = source_notes.get(source_id)
+        if note is None or not isinstance(note.description, str):
+            return None
+        return note.description.strip()[: self._SOURCE_EXCERPT_CHARS]
 
     async def aggregate_facets(
         self,
@@ -3642,12 +4064,49 @@ class EntityService:
                 )
                 _known_entity_rows.append(row)
 
+        # Консолидация памяти агента: в банке памяти инжектируем существующие наблюдения
+        # и факты как known_entities — extraction строит supports/supersedes к ним
+        # каноническим механизмом, без второго контура.
+        memory_observation_mission: str | None = None
+        memory_namespace_obj = await self._namespace_service.get(namespace)
+        memory_settings = memory_namespace_obj.crm_settings if memory_namespace_obj else None
+        if memory_settings is not None and memory_settings.agent_memory_bank is True:
+            memory_observation_mission = memory_settings.agent_memory_observation_mission
+            await self._ensure_memory_relationship_types()
+            recall = await self.recall_memory(
+                MemoryRecallRequest(
+                    namespace=namespace,
+                    query=request.text[:2000],
+                    budget="narrow",
+                )
+            )
+            for item in recall.items:
+                if any(ke.get("entity_id") == item.entity_id for ke in known_entities):
+                    continue
+                memory_row = await CRMEntity.get(item.entity_id)
+                if memory_row is None:
+                    continue
+                known_entities.append(
+                    {
+                        "entity_id": memory_row.entity_id,
+                        "name": memory_row.name,
+                        "type": memory_row.entity_type,
+                        "description": self._effective_description_for_analyze_inject(memory_row),
+                    }
+                )
+                _known_entity_rows.append(memory_row)
+
         prefix_parts: list[str] = []
         anchor_types = [et for et in entity_types if et.is_context_anchor]
         if anchor_types:
             anchor_lines = "\n".join(f"- {et.name} ({et.type_id})" for et in anchor_types)
             prefix_parts.append(
                 "ТИПЫ-ЯКОРЯ КОНТЕКСТА (привязка заметок к сделке, лиду и т.д.):\n" + anchor_lines
+            )
+        if memory_observation_mission:
+            prefix_parts.append(
+                "МИССИЯ НАБЛЮДЕНИЙ (политика формирования observation в этом пространстве):\n"
+                + memory_observation_mission
             )
         if prefix_parts:
             prompt = "\n\n".join(prefix_parts) + "\n\n" + prompt

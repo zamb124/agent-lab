@@ -24,7 +24,7 @@ def _runtime_lookup(
     go_bin: str = "",
     node_bin: str = "",
 ) -> Iterator[None]:
-    settings = get_settings().code_runner
+    settings = get_settings().sandbox_exec
     previous = (
         settings.runtime_dir,
         settings.go_bin,
@@ -63,8 +63,8 @@ def _make_executable(path: Path) -> Path:
 
 
 def test_runtime_dir_reads_nested_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CODE_RUNNER__RUNTIME_DIR", "/tmp/platform-runtimes")
-    assert BaseSettings().code_runner.runtime_dir == "/tmp/platform-runtimes"
+    monkeypatch.setenv("SANDBOX_EXEC__RUNTIME_DIR", "/tmp/platform-runtimes")
+    assert BaseSettings().sandbox_exec.runtime_dir == "/tmp/platform-runtimes"
 
 
 def test_resolves_managed_runtime_bin_without_path(tmp_path: Path) -> None:
@@ -114,6 +114,6 @@ def test_missing_runtime_message_lists_canonical_sources(tmp_path: Path) -> None
         message = runtime_executable_required_message("go")
 
     assert "go executable is required" in message
-    assert "code_runner.runtime_dir/bin/go" in message
+    assert "sandbox_exec.runtime_dir/bin/go" in message
     assert "PATH:go" in message
-    assert "code_runner.go_bin" in message
+    assert "sandbox_exec.go_bin" in message

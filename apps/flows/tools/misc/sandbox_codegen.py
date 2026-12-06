@@ -1,7 +1,7 @@
 """Мультиязычный инструмент генерации кода через capability sandbox.codegen.
 
 LLM codegen loop и исполнение сгенерированного кода в code-runner-<lang>
-выполняются в capability_gateway; тул резолвит ExecutionState-проекцию,
+выполняются в sandbox; тул резолвит ExecutionState-проекцию,
 зовёт capability и применяет возвращённые state/platform_effects/interrupt.
 """
 
@@ -30,7 +30,7 @@ from core.capabilities import (
     CapabilityLanguage,
     PlatformEffectEnvelope,
 )
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 
 _LANGUAGES = CAPABILITY_LANGUAGES
@@ -141,7 +141,7 @@ async def sandbox_codegen(
     model: str = "",
     *,
     state: ExecutionState,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> JsonObject:
     capability_language = language
     if capability_language not in _LANGUAGES:
@@ -149,10 +149,10 @@ async def sandbox_codegen(
     entrypoint_name = entrypoint.strip() if entrypoint is not None and entrypoint.strip() else None
     exec_state = _execution_state_for_codegen(state, run_variables)
     state_view = build_tool_context_view(exec_state)
-    # Unrestricted token: сгенерированный код вызывает любые capabilities — как у RemoteCodeRunner.
+    # Unrestricted token: сгенерированный код вызывает любые capabilities — как у RemoteSandboxRunner.
     execution_context = capability_execution_context(state)
     wall_time = int(get_flows_settings().node_execution_wall_time_cap_seconds)
-    response = await capability_gateway_client.call(
+    response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
             name="sandbox.codegen",

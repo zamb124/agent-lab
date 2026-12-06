@@ -20,7 +20,9 @@ from apps.crm.system_templates import (
 )
 from apps.crm.tasks.task_names import CRM_GENERATE_NAMESPACE_SUGGESTS
 from core.clients.scheduler_client import SchedulerClient
+from core.config.models import DatabaseConfig
 from core.context import get_context
+from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformNotFoundError
 from core.models.identity_models import Namespace, NamespaceCRMSettings
 from core.namespace import NamespaceService
@@ -35,8 +37,10 @@ class NamespaceTemplateService:
         namespace_service: NamespaceService,
         company_init_service: CompanyInitService,
         scheduler_client: SchedulerClient,
+        database: DatabaseConfig,
     ) -> None:
         self._namespace_service: NamespaceService = namespace_service
+        self._database: DatabaseConfig = database
         self._company_init_service: CompanyInitService = company_init_service
         self._scheduler_client: SchedulerClient = scheduler_client
 
@@ -244,6 +248,34 @@ class NamespaceTemplateService:
         )
 
         return namespace
+
+    async def ensure_namespace_from_template(
+        self,
+        namespace_name: str,
+        namespace_description: str | None,
+        template_id: str,
+        *,
+        index_namespace_entity: bool = True,
+    ) -> Namespace:
+        existing_namespace = await self._namespace_service.get(namespace_name)
+        if existing_namespace is not None:
+            return existing_namespace
+        company_id = self._get_company_id()
+        async with session_advisory_lock(
+            self._database.shared_url,
+            "crm-namespace-template-ensure",
+            f"{company_id}:{namespace_name}",
+            wait_timeout=30.0,
+        ):
+            existing_namespace = await self._namespace_service.get(namespace_name)
+            if existing_namespace is not None:
+                return existing_namespace
+            return await self.create_namespace_from_template(
+                namespace_name,
+                namespace_description,
+                template_id,
+                index_namespace_entity=index_namespace_entity,
+            )
 
     async def get_namespace_editability(self, namespace_name: str) -> NamespaceEditabilityResponse:
         types_here = await EntityType.catalog_by_is_system_desc_and_type_id_asc(

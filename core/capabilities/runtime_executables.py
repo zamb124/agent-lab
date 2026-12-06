@@ -19,7 +19,7 @@ class RuntimeExecutableResolution:
 
 
 def platform_runtime_dir() -> Path:
-    configured = get_settings().code_runner.runtime_dir.strip()
+    configured = get_settings().sandbox_exec.runtime_dir.strip()
     if configured == "":
         return Path(_DEFAULT_RUNTIME_DIR).expanduser()
     return Path(configured).expanduser()
@@ -39,12 +39,12 @@ def resolve_runtime_executable_with_details(
     checked: list[str] = []
     field_name, override = _bin_override(executable_name)
     if override != "":
-        checked.append(f"code_runner.{field_name}={override}")
+        checked.append(f"sandbox_exec.{field_name}={override}")
         resolved = _resolve_candidate(override)
         return RuntimeExecutableResolution(executable=resolved, checked=tuple(checked))
 
     managed_path = platform_runtime_bin_dir() / executable_name
-    checked.append(f"code_runner.runtime_dir/bin/{executable_name}={managed_path}")
+    checked.append(f"sandbox_exec.runtime_dir/bin/{executable_name}={managed_path}")
     if _is_executable(managed_path):
         return RuntimeExecutableResolution(
             executable=str(managed_path),
@@ -64,12 +64,12 @@ def runtime_executable_required_message(executable_name: str) -> str:
     checked = "; ".join(resolution.checked)
     return (
         f"{executable_name} executable is required; checked {checked}. "
-        f"Run `make bootstrap-runtimes` or set code_runner.{field_name}."
+        f"Run `make bootstrap-runtimes` or set sandbox_exec.{field_name}."
     )
 
 
 def _bin_override(executable_name: str) -> tuple[str, str]:
-    settings = get_settings().code_runner
+    settings = get_settings().sandbox_exec
     match executable_name:
         case "go":
             field_name = "go_bin"

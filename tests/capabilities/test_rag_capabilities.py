@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.capability_gateway.services.rag_capabilities import RAG_CLIENT_METHOD_NAMES
+from apps.sandbox.capability.services.rag_capabilities import RAG_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -73,8 +73,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_rag_capabilities_cover_every_client_method(capability_gateway_di) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+async def test_rag_capabilities_cover_every_client_method(sandbox_capability_di) -> None:
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     expected = {f"rag.{method}" for method in RAG_CLIENT_METHOD_NAMES}
     assert expected <= names
@@ -90,14 +90,14 @@ async def test_rag_capabilities_cover_every_client_method(capability_gateway_di)
 async def test_rag_capability_create_namespace_and_ingest_text(
     frontend_di,
     unique_id: str,
-capability_gateway_di) -> None:
+sandbox_capability_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
     assert user is not None
     namespace = f"rag_cap_{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):

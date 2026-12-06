@@ -14,11 +14,11 @@ from apps.flows.tools.web.web_browser import (
     browser_duckduckgo_links,
     browser_duckduckgo_links_batch,
 )
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
 
-_PEER_CLIENTS = (BrowserClient(CapabilityGatewayClient(ServiceClient())),)
+_PEER_CLIENTS = (BrowserClient(SandboxClient(ServiceClient())),)
 
 
 

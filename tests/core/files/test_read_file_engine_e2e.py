@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
-from core.clients.capability_gateway_client import CapabilityGatewayClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.extract_cache import (
@@ -28,7 +28,7 @@ from tests.core.files.corpus.read_helpers import (
 )
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (CapabilityGatewayClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _TEXT = "fake-text.txt"
@@ -171,7 +171,7 @@ async def test_read_file_tool_missing_name_returns_error_result(
 @pytest.mark.timeout(180)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_capability_files_read_returns_single_file_result(
-    capability_gateway_di,
+    sandbox_capability_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -183,7 +183,7 @@ async def test_capability_files_read_returns_single_file_result(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
 
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     response = await registry.call(
         capability_files_read_request(
             user_id=system_user_id,

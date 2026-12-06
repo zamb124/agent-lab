@@ -1,6 +1,6 @@
 """Cross-tenant изоляция почты через РЕАЛЬНЫЙ production-путь.
 
-pytest → POST http://127.0.0.1:9016/capability-gateway/api/v1/capabilities/call
+pytest → POST http://127.0.0.1:9029/sandbox/api/v1/capabilities/call
 (тот же вход, что у language-sandbox) → verify_execution_context (HMAC) →
 POST /flows/api/v1/tool-runtime/call → MailService в granian-процессе
 (company-scope → OpenFGA → GreenMail MTA).
@@ -55,7 +55,7 @@ from tests.core.mail.greenmail import (
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.flows.durable_runtime_harness import workflow_state
 
-GATEWAY_CALL_URL = "http://127.0.0.1:9016/capability-gateway/api/v1/capabilities/call"
+GATEWAY_CALL_URL = "http://127.0.0.1:9029/sandbox/api/v1/capabilities/call"
 
 
 def _mail_service(di) -> MailService:

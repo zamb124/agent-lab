@@ -15,7 +15,6 @@ from core.config.models import (
     BillingConfig,
     CalendarSyncConfig,
     CallsConfig,
-    CodeRunnerSettings,
     CustomerAuthConfig,
     DatabaseConfig,
     EventsConfig,
@@ -23,7 +22,6 @@ from core.config.models import (
     GeocodingConfig,
     GeoIpConfig,
     GoogleWorkspaceConfig,
-    GuestRuntimeFarmConfig,
     ImageGenConfig,
     LanesConfig,
     LegalConfig,
@@ -44,6 +42,9 @@ from core.config.models import (
     RAGConfig,
     RealtimeConfig,
     S3Config,
+    SandboxConfig,
+    SandboxExecConfig,
+    SandboxGuestConfig,
     SecretsConfig,
     ServerConfig,
     SGRConfig,
@@ -108,7 +109,8 @@ class BaseSettings(PydanticBaseSettings):
     s3: S3Config = Field(default_factory=S3Config)
     secrets: SecretsConfig = Field(default_factory=SecretsConfig)
     files: FilesConfig = Field(default_factory=FilesConfig)
-    guest_runtime: GuestRuntimeFarmConfig = Field(default_factory=GuestRuntimeFarmConfig)
+    sandbox_guest: SandboxGuestConfig = Field(default_factory=SandboxGuestConfig)
+    sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     mcp_branding: MCPBrandingConfig = Field(default_factory=MCPBrandingConfig)
     mcp_catalog: MCPCatalogConfig = Field(default_factory=MCPCatalogConfig)
     voice: SpeechProvidersConfig = Field(default_factory=SpeechProvidersConfig)
@@ -153,7 +155,7 @@ class BaseSettings(PydanticBaseSettings):
         ge=60,
         description="TTL Redis SET NX для ключа sync:transcribe_audio:{company_id}:{message_id}.",
     )
-    code_runner: CodeRunnerSettings = Field(default_factory=CodeRunnerSettings)
+    sandbox_exec: SandboxExecConfig = Field(default_factory=SandboxExecConfig)
     test_scope_default: str = Field(
         default="",
         description=(
@@ -365,8 +367,8 @@ class _SettingsProxy:
         return get_settings().transcribe_audio_redis_lock_ttl_seconds
 
     @property
-    def code_runner(self) -> CodeRunnerSettings:
-        return get_settings().code_runner
+    def sandbox_exec(self) -> SandboxExecConfig:
+        return get_settings().sandbox_exec
 
     @override
     def __repr__(self) -> str:

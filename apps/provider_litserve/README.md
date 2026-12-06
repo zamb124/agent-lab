@@ -75,7 +75,7 @@ LLM-моделей и Markdown endpoint в `provider_litserve` нет. Markdown 
 
 ## GPU на отдельной ноде кластера
 
-`provider_litserve` запускается единственным подом на GPU-ноде MicroK8s через `nodeSelector: accelerator=nvidia-gpu` и `resources.limits."nvidia.com/gpu": 1`. Manifest — [**`deploy/helm/agent-lab/templates/50-gpu/litserve.yaml`**](../../deploy/helm/agent-lab/templates/50-gpu/litserve.yaml). Образ тот же, что у всей платформы (`ghcr.io/zamb124/agent-lab:latest`), команда `python -m apps.provider_litserve.main`.
+`provider_litserve` запускается единственным подом на GPU-ноде MicroK8s через `nodeSelector: accelerator=nvidia-gpu` и `resources.limits."nvidia.com/gpu": 1`. Manifest — [**`deploy/helm/agent-lab/templates/50-gpu/litserve.yaml`**](../../deploy/helm/agent-lab/templates/50-gpu/litserve.yaml). Образ — GPU-сборка платформы `linnex.cr.cloud.ru/agent-lab-gpu:<image.tag>`, команда `python -m apps.provider_litserve.main`.
 
 Доступ к Postgres/Redis — через ClusterIP `postgres.platform.svc.cluster.local:5432` / `redis.platform.svc.cluster.local:6379` (никаких `ufw allow` или публичных пробросов). Доступ от других сервисов кластера — через ClusterIP `provider-litserve.platform.svc.cluster.local:8014` (env **`SERVER__PROVIDER_LITSERVE_SERVICE_URL=http://provider-litserve:8014`** задано в `templates/_helpers.tpl::agentlab.appEnv`). Внешний URL: `https://linnex.io/litserve/*` через основной Ingress (только админка `/litserve`, `/v1` остаётся внутрикластерным).
 

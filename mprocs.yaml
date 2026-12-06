@@ -35,8 +35,6 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run shop"
   geo:
     shell: "exec .venv/bin/python -m scripts.dev.run geo"
-  guest_runtime:
-    shell: "exec .venv/bin/python -m scripts.dev.run guest_runtime"
   realtime:
     shell: "exec .venv/bin/python -m scripts.dev.run realtime"
   redis-realtime:
@@ -51,16 +49,8 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run provider_litserve"
   voice:
     shell: "exec .venv/bin/python -m scripts.dev.run voice"
-  capability_gateway:
-    shell: "exec .venv/bin/python -m scripts.dev.run capability_gateway"
-  code_runner_python:
-    shell: "exec .venv/bin/python -m scripts.dev.run code_runner_python"
-  code_runner_node:
-    shell: "exec .venv/bin/python -m scripts.dev.run code_runner_node"
-  code_runner_go:
-    shell: "exec .venv/bin/python -m scripts.dev.run code_runner_go"
-  code_runner_csharp:
-    shell: "exec .venv/bin/python -m scripts.dev.run code_runner_csharp"
+  sandbox:
+    shell: "exec .venv/bin/python -m scripts.dev.run sandbox"
   flows_worker:
     shell: "exec .venv/bin/python -m scripts.dev.run flows_worker"
   rag_worker:

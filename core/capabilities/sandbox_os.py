@@ -1,4 +1,4 @@
-"""OS-уровень изоляции дочерних процессов code-runner: RLIMIT, группы процессов и контроль RSS."""
+"""OS-уровень изоляции дочерних процессов sandbox: RLIMIT, группы процессов и контроль RSS."""
 
 from __future__ import annotations
 

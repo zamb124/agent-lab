@@ -30,11 +30,11 @@ from tests.capabilities.capability_language_helpers import fetch_manifest
 pytestmark = pytest.mark.timeout(180)
 
 RUNNER_EXECUTE = {
-    "python": ("code_runner_python", "/code-runner-python/api/v1/execute"),
-    "javascript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "typescript": ("code_runner_node", "/code-runner-node/api/v1/execute"),
-    "csharp": ("code_runner_csharp", "/code-runner-csharp/api/v1/execute"),
-    "go": ("code_runner_go", "/code-runner-go/api/v1/execute"),
+    "python": ("sandbox", "/sandbox/api/v1/exec"),
+    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
+    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
+    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
+    "go": ("sandbox", "/sandbox/api/v1/exec"),
 }
 
 # case_id -> (url, токен, который обязан быть в тексте отказа; None — любой отказ)
@@ -51,7 +51,7 @@ SSRF_CASES: dict[str, tuple[str, str | None]] = {
     "cluster_local_suffix": ("http://x.cluster.local/", "blocked"),
     "single_label_host": ("http://intranet/", "blocked"),
     "userinfo_on_allowed_origin": (
-        "http://user:pass@127.0.0.1:9016/capability-gateway/api/v1/capabilities/manifest",
+        "http://user:pass@127.0.0.1:9029/sandbox/api/v1/capabilities/manifest",
         "userinfo",
     ),
     "decimal_ip_loopback": ("http://2130706433/", "blocked"),
@@ -337,11 +337,11 @@ async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
     """Все SSRF-кейсы режутся gateway одинаково из любого языка; manifest gateway доступен."""
     manifest_raw = await fetch_manifest(sandbox_services)
     manifest = CapabilityManifest.model_validate(manifest_raw)
-    gateway = sandbox_services["capability_gateway"]
+    gateway = sandbox_services["sandbox"]
     state: JsonObject = {
         "cases": {case_id: url for case_id, (url, _token) in SSRF_CASES.items()},
-        "manifest_url": f"{gateway}/capability-gateway/api/v1/capabilities/manifest",
-        "redirect_url": f"{gateway}/capability-gateway/api/v1/capabilities/manifest/",
+        "manifest_url": f"{gateway}/sandbox/api/v1/capabilities/manifest",
+        "redirect_url": f"{gateway}/sandbox/api/v1/capabilities/manifest/",
     }
     body = await _post_execute(
         sandbox_services,

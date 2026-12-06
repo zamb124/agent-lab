@@ -53,7 +53,6 @@ def _profile(
             rag_tokens=2_000,
             tool_result_tokens=200,
         ),
-        memory="session",
         retrieval=LLMContextRetrievalPolicy(
             mode=mode,
             top_k=top_k,

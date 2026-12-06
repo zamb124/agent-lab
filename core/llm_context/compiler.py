@@ -334,8 +334,6 @@ class LLMContextCompiler:
     def _block_allowed(self, block: LLMContextBlock, request: LLMContextCompileRequest) -> bool:
         policy = request.policy
         if block.budget_scope == "memory":
-            if policy.memory == "off":
-                return block.required
             if policy.retrieval.min_score is not None and block.score is not None:
                 return block.required or block.score >= policy.retrieval.min_score
             return True

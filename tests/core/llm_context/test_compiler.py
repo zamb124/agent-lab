@@ -41,7 +41,6 @@ def _policy(
             rag_tokens=rag_tokens,
             tool_result_tokens=tool_result_tokens,
         ),
-        memory="session",
         retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=8, rerank=True),
         compaction="auto",
         cache="provider_hints",
@@ -476,7 +475,6 @@ def test_compiler_filters_disabled_sources_unless_required() -> None:
     policy = _policy()
     policy = policy.model_copy(
         update={
-            "memory": "off",
             "retrieval": LLMContextRetrievalPolicy(mode="off", rerank=False),
             "compaction": "off",
         }
@@ -486,12 +484,6 @@ def test_compiler_filters_disabled_sources_unless_required() -> None:
         LLMContextCompileRequest(
             messages=[{"role": "ROLE_USER", "content": "current"}],
             candidate_blocks=[
-                LLMContextBlock(
-                    kind="memory",
-                    budget_scope="memory",
-                    content="optional memory",
-                    stable_key="memory:optional",
-                ),
                 LLMContextBlock(
                     kind="rag",
                     budget_scope="rag",
@@ -512,7 +504,6 @@ def test_compiler_filters_disabled_sources_unless_required() -> None:
 
     assert [block.stable_key for block in compiled.selected_blocks] == ["rag:required"]
     assert [block.stable_key for block in compiled.dropped_blocks] == [
-        "memory:optional",
         "tool:optional",
     ]
 

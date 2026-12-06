@@ -48,25 +48,25 @@ RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_I
       sleep $((n * 15)); \
     done
 
-# Предсобранный sandbox code-runner: под с readOnlyRootFilesystem не качает колёса на старте.
-# Каталоги читает uid 10001 (securityContext code-runner-*).
+# Предсобранные библиотеки sandbox: под с readOnlyRootFilesystem не качает колёса на старте.
+# Каталоги читает uid 10001 (securityContext пода sandbox).
 RUN groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
     && n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
-        -r apps/code_runner_python/sandbox-requirements.txt; do \
+        -r apps/sandbox/python/sandbox-requirements.txt; do \
          n=$((n + 1)); \
          if [ "$n" -ge 5 ]; then exit 1; fi; \
          sleep $((n * 15)); \
        done \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
-    && cp apps/code_runner_node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && cp apps/sandbox/node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
     && n=0; until npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs; do \
          n=$((n + 1)); \
          if [ "$n" -ge 5 ]; then exit 1; fi; \
          sleep $((n * 15)); \
        done \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/code_runner_node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
 # UI-бандлы: tsc (strict) и esbuild per-app → apps/<svc>/ui-dist/. В образ уходит
@@ -133,81 +133,6 @@ RUN python -m scripts.docs.prepare && \
     python -m scripts.docs.postprocess && \
     python -m scripts.docs.seo_postbuild
 
-# ============================================
-# Финальные стадии - отличаются только CMD/EXPOSE
-# ============================================
-
-# Flows
-FROM base-final AS agents
-COPY --from=docs-builder /app/documentation-dist ./documentation-dist
-EXPOSE 8001
-CMD ["granian", "--interface", "asgi", "apps.flows.main:app", "--host", "0.0.0.0", "--port", "8001", "--http", "auto", "--ws"]
-
-# Frontend
-FROM base-final AS frontend
-EXPOSE 8002
-CMD ["granian", "--interface", "asgi", "apps.frontend.main:app", "--host", "0.0.0.0", "--port", "8002", "--http", "auto", "--ws"]
-
-# CRM
-FROM base-final AS crm
-EXPOSE 8003
-CMD ["granian", "--interface", "asgi", "apps.crm.main:app", "--host", "0.0.0.0", "--port", "8003", "--http", "auto", "--ws"]
-
-# RAG
-FROM base-final AS rag
-EXPOSE 8004
-CMD ["granian", "--interface", "asgi", "apps.rag.main:app", "--host", "0.0.0.0", "--port", "8004", "--http", "auto", "--ws"]
-
-# Flows worker (TaskIQ — Granian не применим)
-FROM base-final AS worker
-CMD ["taskiq", "worker", "apps.flows.worker:worker_app", "--workers", "4"]
-
-# Scheduler
-FROM base-final AS scheduler
-CMD ["taskiq", "scheduler", "apps.scheduler.scheduler:scheduler"]
-
-# RAG Worker
-FROM base-final AS rag-worker
-CMD ["taskiq", "worker", "apps.rag.worker:worker_app", "--workers", "2"]
-
-# Sync
-FROM base-final AS sync
-EXPOSE 8005
-CMD ["granian", "--interface", "asgi", "apps.sync.main:app", "--host", "0.0.0.0", "--port", "8005", "--http", "auto", "--ws"]
-
-# Sync Worker
-FROM base-final AS sync-worker
-CMD ["taskiq", "worker", "apps.sync.worker:worker_app", "--workers", "2"]
-
-# Capability Gateway
-FROM base-final AS capability-gateway
-EXPOSE 8016
-CMD ["granian", "--interface", "asgi", "apps.capability_gateway.main:app", "--host", "0.0.0.0", "--port", "8016", "--http", "auto", "--ws"]
-
-# Python Code Runner
-FROM base-final AS code-runner-python
-EXPOSE 8017
-CMD ["granian", "--interface", "asgi", "apps.code_runner_python.main:app", "--host", "0.0.0.0", "--port", "8017", "--http", "auto", "--ws"]
-
-# Node Code Runner
-FROM base-final AS code-runner-node
-EXPOSE 8018
-CMD ["granian", "--interface", "asgi", "apps.code_runner_node.main:app", "--host", "0.0.0.0", "--port", "8018", "--http", "auto", "--ws"]
-
-# Go Code Runner
-FROM base-final AS code-runner-go
-EXPOSE 8019
-CMD ["granian", "--interface", "asgi", "apps.code_runner_go.main:app", "--host", "0.0.0.0", "--port", "8019", "--http", "auto", "--ws"]
-
-# C# Code Runner
-FROM base-final AS code-runner-csharp
-EXPOSE 8020
-CMD ["granian", "--interface", "asgi", "apps.code_runner_csharp.main:app", "--host", "0.0.0.0", "--port", "8020", "--http", "auto", "--ws"]
-
-# Migrations (init container)
-FROM base-final AS migrations
-CMD ["python", "-m", "scripts.db.migrate", "upgrade"]
-
 # Full — production target для CI/CD (build-push-action target=full).
 # Один immutable образ для всех 15 application Deployment'ов + 5 TaskIQ workers
 # + db-migrate init container. Конкретная команда задаётся через `command:`
@@ -219,4 +144,4 @@ COPY --from=docs-builder /app/documentation-dist ./documentation-dist
 COPY --from=docs-builder /app/seo-dist ./seo-dist
 COPY --from=ui-builder /out/apps/ ./apps/
 COPY --from=ui-builder /out/core/frontend/embed-dist ./core/frontend/embed-dist
-EXPOSE 8001 8002 8003 8004 8005 8006 8008 8009 8010 8015 8016 8017 8018 8019 8020
+EXPOSE 8001 8002 8003 8004 8005 8006 8008 8009 8010 8015 8029

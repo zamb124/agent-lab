@@ -11,7 +11,7 @@ alwaysApply: true
 
 SaaS автоматизации средних компаний. Подписка создаёт `Company` (`company_id`, свой subdomain) и открывает сервисы из § Сервисы и стек. Один аккаунт, одна компания, одна сессия.
 
-- Агентов строит сама компания во Flows: граф нод, код в isolated code-runner, skills, tools, MCP, datasources. Новая продуктовая потребность закрывается flow, skill или capability, а не новым сервисом.
+- Агентов строит сама компания во Flows: граф нод, код в isolated sandbox, skills, tools, MCP, datasources. Новая продуктовая потребность закрывается flow, skill или capability, а не новым сервисом.
 - AI-first: любая операция доступна человеку (UI) и агенту (builtin tool, capability, A2A) через один `op_*` и один контракт. Lara (`flow_id=lara`) — единый ассистент во всех SPA.
 - Всё, за что платит платформа (LLM, embeddings, STT/TTS, LiveKit, guest runtime), проходит billing span → settlement → `UsageRecord` → баланс компании; нет span — нет денег — баг → `billing.mdc`.
 - Мульти-бренд: одна кодовая база, несколько apex-доменов, бренд по `Host` → `configuration.mdc` § Бренды.
@@ -72,7 +72,7 @@ SaaS автоматизации средних компаний. Подписк�
 7. **Неявные фолбеки значений.** `value or "default"`, `getattr(obj, "field", fallback)` запрещены. Гейт: `scripts/gates/backend/wider_repo_strictness.py` (getattr); `or`-фолбек `[без гейта]`.
 8. **Широкие типы.** `Any`, `object`, `Unknown`, голые `dict`/`list`, `dict[str, Any]`, `Callable[..., Any]`, `cast`, `# type: ignore`, `# pyright: ignore` запрещены → § Типизация. Гейт: basedpyright, ratchet `cast_calls`, `object_annotations`, `type_ignore`.
 9. **Дублирование функционала.** Совпавшие по смыслу классы и модели сливаются end-to-end. `[без гейта]`
-10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteCodeRunner` → `code-runner-*` и capability-gateway; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
+10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteSandboxRunner` → `sandbox`; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
 11. **Translation-слои.** `*_to_*`, `*_from_*`, `convert_*`, `map_*`, `adapt_*`, `normalize_*`, `to_dict`/`from_dict`, proxy между почти одинаковыми моделями запрещены — нужен общий нативный тип. `[без гейта]`
 12. **Обёртки и посредники.** Wrapper, слой «чтобы не трогать callers», patch, метод-делегат запрещены: контракт меняется, consumers обновляются в том же изменении. `[без гейта]`
 13. **Дубли моделей.** Одна сущность — одна модель на всех слоях; `Foo`/`FooDTO`/`FooData`/`FooResponse` с теми же полями запрещены; отдельная модель — только при другой форме. `[без гейта]`
@@ -125,7 +125,7 @@ apps/<svc>/
 - `components.py`, `dependencies.py`, `container.py`, `*_queries.py`, `apps/<svc>/db/` и `db/repositories/` запрещены: recipes — в `di.py`, запросы — в модели. Гейт: `scripts/gates/backend/forbidden_paths.py`.
 - Общее — из `create_service_app` (`core/app/factory.py`): middleware, платформенные роутеры, health, tracing/logging lifecycle, каталог событий, `static_mounts`, `/{segment}/services`. Свой lifespan, `on_startup`/`on_shutdown`, `@app.exception_handler`, `app.add_middleware` в `main.py` запрещены → `architecture.mdc` § App-level поведение. `[без гейта]`
 - Статика и SPA-fallback — только `mount_service_spa` (`core/app/spa.py`) после собственных маршрутов; core-статику (`/static/core/lib` — собранный `embed-dist`, затем `/static/core`) монтирует только `mount_core_frontend`.
-- Сервис без UI (`secrets`, `scheduler`, `realtime`, `browser`, `search`, `voice`, `capability_gateway`, `code_runner_*`, `guest_runtime`) — подмножество той же схемы без новых папок `[без гейта]`. `idle` — процесс без HTTP: `di.py`, `worker.py`, `worker_a2a_push.py`, `tasks/`. `apps/test_a2a_sample` — образ A2A-агента тестового стека. Домен с моделями в `core/` держит в `apps/<svc>/` только `api/`, `realtime/`, `ui/` и `worker.py` с `tasks/`.
+- Сервис без UI (`secrets`, `scheduler`, `realtime`, `browser`, `search`, `voice`, `sandbox`) — подмножество той же схемы без новых папок `[без гейта]`. `idle` — процесс без HTTP: `di.py`, `worker.py`, `worker_a2a_push.py`, `tasks/`. `apps/test_a2a_sample` — образ A2A-агента тестового стека. Домен с моделями в `core/` держит в `apps/<svc>/` только `api/`, `realtime/`, `ui/` и `worker.py` с `tasks/`.
 - `apps/` содержит только процессы из § Сервисы и стек и библиотечный домен без HTTP-процесса `apps/worker_manifest.py` (топология очередей TaskIQ). Гейт: `scripts/gates/repo/rules_drift.py`.
 ### Исключения
 
@@ -138,7 +138,7 @@ apps/<svc>/
 
 `sdk/` — `platform` → `sdk.mdc`. `scripts/gates/backend/sdk_isolation.py`.
 
-`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `guest_runtime`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `scheduler`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
+`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `sandbox`, `scheduler`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
 
 ## Типизация
 
@@ -168,7 +168,7 @@ apps/<svc>/
 | Сессия исполнения | `session_id` = `flow_id:context_id`; `task_id`; `task_state`, `terminal_task_state`, `terminal_task_error` | `flows_runtime.mdc` |
 | Flow UI, артефакт | `FlowUIDocument`, `page_id`, `block_id`, `slot_id`; `artifact_id` | `flow_ui.mdc`, `a2a.mdc` |
 | Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id`; `loaded_agent_skill_ids` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
-| Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `guest_runtime_id`, `guest_lease_id` | `tools.mdc`, `eval.mdc`, `guest_runtime.mdc` |
+| Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `sandbox_guest_id`, `guest_lease_id` | `tools.mdc`, `eval.mdc`, `sandbox.mdc` |
 | Выбор модели, клиент сессии, исход client-tool | `llm_selection` `LLMSelection`; `device_name`; `outcome` `ClientToolOutcome` | `ai_models.mdc`, `desktop.mdc` |
 | Файл, документ Documents | `file_id` `FileRecord` `FileRef`; `catalog_id`, `document_type` | `files.mdc`, `office.mdc` |
 | RAG-документ, страница wiki | `document_id` `VectorDocument`; `wiki_page_id` `WikiPage` | `rag.mdc`, `wiki.mdc` |
@@ -183,7 +183,7 @@ apps/<svc>/
 | Голос, credential, расписание | `provider`/`model`/`voice`/`kind`; `credential_id`; `schedule_task_id`, `schedule_id` | `voice.mdc`, `integrations.mdc`, `taskiq.mdc` |
 | Событие, запрос, трейс | `PlatformEvent` (`event_id`, `type`, `payload`, `meta`); `request_id`, `trace_id`, `span_id` | `events.mdc`, `logging.mdc`, `tracing.mdc` |
 | Деньги, API-ключ, заявка | `usage_id` `UsageRecord`, `transaction_id`; `key_id` `ApiKeyRecord`; `lead_request_id` | `billing.mdc`, `authorization.mdc`, `frontend.mdc` |
-| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `capability_gateway_client` `CapabilityGatewayClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
+| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `sandbox_client` `SandboxClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
 
 | Смысл | Использовать | Не использовать |
 |---|---|---|
@@ -225,16 +225,14 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | search | 8010 | Platform Index Search, без ingress |
 | provider_litserve | 8014 | эмбеддинги, реранк, локальные STT/TTS/VAD |
 | voice | 8015 | real-time голос |
-| capability_gateway | 8016 | capabilities для sandbox |
-| code_runner_python, _node, _go, _csharp | 8017–8020 | isolated runners |
 | worktracker | 8021 | WorkItem |
 | secrets | 8022 | переменные и секреты компании |
 | wiki | 8023 | база знаний |
-| guest_runtime | 8024 | ферма `code_agent` |
 | realtime | 8025 | bus `PlatformEvent`, peer Centrifugo |
 | stock | 8026 | склад |
 | shop | 8027 | витрина, меню, заказ |
 | geo | 8028 | адреса, зоны, маршруты |
+| sandbox | 8029 | исполнение кода, язык в запросе |
 
 Очереди и воркеры TaskIQ — `apps/worker_manifest.py` → `taskiq.mdc`. Команды разработки → `AGENTS.md`.
 
@@ -281,9 +279,9 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `agent_plan.mdc` | `AgentPlan` |
 | `tools.mdc` | builtin `@tool`; `parameters_schema` |
 | `mcp.mdc` | внешние MCP во flows |
-| `eval.mdc` | код пользователя — `code-runner-*` |
+| `eval.mdc` | код пользователя — `sandbox` |
+| `sandbox.mdc` | один адрес исполнения и ферма `code_agent` |
 | `desktop.mdc` | Linnex Agent; `local_*` только на клиенте |
-| `guest_runtime.mdc` | `code_agent` на ферме |
 | `ai_models.mdc` | модели через `core.ai` |
 | `crm.mdc` | граф CRM; задача — `WorkItem` |
 | `worktracker.mdc` | любая задача — `WorkItem` |

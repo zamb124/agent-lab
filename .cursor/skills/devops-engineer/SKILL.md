@@ -244,7 +244,7 @@ helm rollback agent-lab <REV> -n platform
 6. GPU-ноду рестартили — проверь `kubectl exec deployment/provider-litserve -- nvidia-smi`
    (драйвер) и cold-start модели (логи `gigaam-v3-rnnt-ru` / `silero-tts-v5-5-ru` /
    `silero-vad-v5` загружаются один раз на старт пода).
-7. `voice` и `provider-litserve` оба на `master`. GPU-образ тянется локально с GHCR.
+7. `voice` и `provider-litserve` оба на `master`. GPU-образ тянется из `linnex.cr.cloud.ru` через pre-pull/pull secret.
 
 ### Расследование инцидента
 

@@ -31,41 +31,32 @@ MicroK8s (одна нода)
 
 В [`values.yaml`](helm/agent-lab/values.yaml): `litserve.nodeName: master`, `gpuNodeNames: [master]`. Под получает `nvidia.com/gpu: 1`. Taint `dedicated=gpu` не используется.
 
-## CI/CD
+## CI/CD и релиз
 
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — ручной запуск (**Actions → Deploy → Run workflow**):
+Канон выкатки — **`make prod`** ([`deploy/scripts/prod.sh`](scripts/prod.sh)) на машине с репозиторием, Docker, kubectl, helm и ключом `linnex.cr.cloud.ru` (`CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET` или связка ключей `cloudru-linnex` на macOS).
 
-1. **`build`** — `docker build --target full` → push в GHCR (`ghcr.io/<owner>/agent-lab:<sha>` + `:latest` на default branch).
-2. **`deploy`** — после **`KUBECONFIG_B64`** создаётся или обновляется Kubernetes Secret **`ghcr-agent-lab-pull`** из обязательных **`GHCR_PULL_USERNAME`** и **`GHCR_PULL_TOKEN`** (repository secrets; без них job падает), затем **`helm upgrade --install`** с опциональными overrides нод (см. inputs), затем `bash deploy/scripts/cluster-health.sh`.
+`make prod` идемпотентно:
 
-Полный список секретов: [`deploy/github-actions-secrets-checklist.md`](github-actions-secrets-checklist.md).
+1. берёт immutable тег из первых 7 символов `HEAD`;
+2. собирает и пушит в `linnex.cr.cloud.ru` только отсутствующие образы `agent-lab:<sha>`, `agent-lab-gpu:<sha>` и `agent-lab-postgres` по ревизии `deploy/postgres`;
+3. делает pre-pull на ноде через Secret `linnex-cr-pull`;
+4. запускает `make k8s-deploy IMAGE_TAG=<sha>` и затем `cluster-health.sh`.
 
-Параметры workflow (`workflow_dispatch`):
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) намеренно не собирает прод: hosted job падает с подсказкой использовать `make prod`. SSH, SCP и `docker compose` в контуре продакшена запрещены.
 
-| Input | Значение |
-|---|---|
-| `image_tag` | Пусто = тег из build (короткий SHA); иначе явный immutable тег образа. `latest` запрещён. |
-| `apps_node` | Нода для всех 10 apps. `unchanged` = дефолт из `values.yaml` (master). |
-| `workers_node` | Нода для всех 6 workers. `unchanged` = дефолт (master). |
-| `data_node` | Нода для StatefulSets (postgres/redis/loki/tempo/grafana). `unchanged` = master. **ВНИМАНИЕ:** переезд требует `migrate-pvc.sh`. |
-| `public_node` | Нода для hostNetwork-сервисов (livekit/coturn/onlyoffice). `unchanged` = master. **ВНИМАНИЕ:** переезд требует `rebind-public-node.sh`. |
-| `litserve_node` | Нода для provider-litserve. `unchanged` = `master`. |
-| `service_overrides` | CSV точечных override: `flows=master,redis=master,rag=auto`. |
-| `replace_orphan_platform_secret` | `true` один раз: удалить существующий `platform-secrets` без Helm перед первым install. |
+Базовые образы `agent-lab-base` и `agent-lab-base-gpu` собираются workflows `build-base.yml` / `build-base-gpu.yml` и тоже пушатся в `linnex.cr.cloud.ru`. Test-compose image `agent-lab-test-a2a:<hash>` предсобирает workflow `build-test-images.yml` на GitVerse runner `linnex-mac`; при offline runner'е `make test-up` собирает отсутствующий exact image локально. `provider_litserve` в test-up запускается host-local вместе с остальными сервисами.
 
-Логика подстановки нод: [`deploy/scripts/build_helm_node_sets.sh`](scripts/build_helm_node_sets.sh) собирает `--set <path>.nodeName=<value>` из ENV и передаёт в `helm upgrade`.
+Полный список секретов: [`deploy/github-actions-secrets-checklist.md`](github-actions-secrets-checklist.md). Логика подстановки нод для ручного Helm-деплоя: [`deploy/scripts/build_helm_node_sets.sh`](scripts/build_helm_node_sets.sh).
 
-**Локальный `make k8s-deploy`** с **`values-prod.yaml`** не создаёт docker-registry Secret: перед установкой выполните ту же команду, что в workflow (**`kubectl create secret docker-registry ghcr-agent-lab-pull ...`**), или задайте свой список **`image.pullSecrets`** и имя секрета в кластере.
+**Локальный `make k8s-deploy`** использует pull secret `linnex-cr-pull`, который создаётся скриптами Cloud.ru/прод-деплоя. Обычный релиз ставит `agent-lab` и `agent-lab-gpu` с одним `image.tag`. `latest` для платформенного образа запрещён. Диск ≥85% включает image GC — **`make k8s-gpu-prune`**.
 
-Обычный релиз: Deploy ставит `agent-lab` и `agent-lab-gpu` с одним `image.tag`. Образ LitServe тянется на master с NVMe. Диск ≥85% включает image GC — **`make k8s-gpu-prune`**.
-
-Никакого `docker compose`. Один helm-релиз. В CI **`helm --wait --timeout 60m`**. Ошибка **`another operation ... is in progress`**: **`make k8s-helm-clear-pending`**. **`concurrency`** ставит второй деплой в очередь (**`cancel-in-progress: false`**).
+Никакого `docker compose` в проде. Один helm-релиз. Ошибка **`another operation ... is in progress`**: **`make k8s-helm-clear-pending`**.
 
 ## Конфигурация платформы для Helm (ConfigMap)
 
 - **Канон** структуры и значений по умолчанию — только корневой **`conf.json`**.
 - **`deploy/helm/agent-lab/files/app-conf.k8s-overlay.json`** — только узкие дельты без Helm ENV. Это **не** блок **`server`** (URL между сервисами там не трогаем — их даёт Helm ENV). Пример: вложенная секция **`services.browser.browser`** (рантайм browser в конфиге приложения), например **`cdp_endpoints.lightpanda: null`**, чтобы в кластере не тащить локальный endpoint из канона.
-- **`deploy/helm/agent-lab/files/app-conf.json`** — **генерируется**, в репозитории **не хранится** (`.gitignore`). Перед **`helm template`** / **`helm lint`** / **`helm upgrade`** без целей **`make k8s-*`** нужно один раз выполнить **`make render-helm-app-conf`** и передать **`--set image.tag=<immutable-tag>`**, или полагаться на CI (**`.github/workflows/deploy.yml`** рендерит файл перед **`helm lint`**).
+- **`deploy/helm/agent-lab/files/app-conf.json`** — **генерируется**, в репозитории **не хранится** (`.gitignore`). Перед **`helm template`** / **`helm lint`** / **`helm upgrade`** без целей **`make k8s-*`** нужно выполнить **`make render-helm-app-conf`** и передать **`--set image.tag=<immutable-tag>`**.
 
 Скрипт: **`deploy/scripts/render_helm_app_conf.py`**.
 
@@ -102,7 +93,7 @@ kubectl delete secret platform-secrets -n platform
 | Скрипт | Где запускать | Назначение |
 |---|---|---|
 | [`bootstrap-master.sh`](scripts/bootstrap-master.sh) | master под root | hostname, harden-ssh, NVIDIA (`bootstrap-nvidia.sh`), MicroK8s, аддоны, лейбл GPU, Docker Engine (`bootstrap-host-docker.sh`) |
-| [`bootstrap-host-docker.sh`](scripts/bootstrap-host-docker.sh) | master под root | Docker CE рядом с MicroK8s, сокет `/var/run/docker.sock` для `guest-runtime` |
+| [`bootstrap-host-docker.sh`](scripts/bootstrap-host-docker.sh) | master под root | Docker CE рядом с MicroK8s, сокет `/var/run/docker.sock` для `sandbox` |
 | [`kubeconfig-for-github-actions.sh`](scripts/kubeconfig-for-github-actions.sh) | локально / master | base64 kubeconfig с `https://77.91.94.127:16443` для `KUBECONFIG_B64` |
 | [`bootstrap-nvidia.sh`](scripts/bootstrap-nvidia.sh) | master под root | NVIDIA driver + toolkit + containerd drop-in (exit 10 = reboot) |
 | [`setup-wildcard-tls.sh`](scripts/setup-wildcard-tls.sh) | локально / master / CI | `cert-manager-webhook-regru` + ClusterIssuer `letsencrypt-prod-dns01` + Certificate `platform-tls` |

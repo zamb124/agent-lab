@@ -50,7 +50,7 @@ pytest_plugins = [
     "tests.fixtures.shop",
     "tests.fixtures.datasources",
     "tests.fixtures.search_platform",
-    "tests.fixtures.capability_gateway",
+    "tests.fixtures.sandbox_capability",
     "tests.fixtures.openfga",
     "tests.fixtures.platform_redis_stores",
     "tests.profiling.plugin",
@@ -85,23 +85,18 @@ os.environ["SERVER__OFFICE_SERVICE_URL"] = "http://localhost:9008"
 os.environ["SERVER__SEARCH_SERVICE_URL"] = "http://localhost:9010"
 os.environ["SERVER__SCHEDULER_SERVICE_URL"] = "http://localhost:9006"
 os.environ["SERVER__VOICE_SERVICE_URL"] = "http://localhost:9015"
-os.environ["SERVER__CAPABILITY_GATEWAY_SERVICE_URL"] = "http://localhost:9016"
+os.environ["SERVER__SANDBOX_SERVICE_URL"] = "http://127.0.0.1:9029"
 os.environ["SERVER__PROVIDER_LITSERVE_SERVICE_URL"] = "http://localhost:9014"
-os.environ["SERVER__CODE_RUNNER_PYTHON_SERVICE_URL"] = "http://localhost:9017"
-os.environ["SERVER__CODE_RUNNER_NODE_SERVICE_URL"] = "http://localhost:9018"
-os.environ["SERVER__CODE_RUNNER_GO_SERVICE_URL"] = "http://localhost:9019"
-os.environ["SERVER__CODE_RUNNER_CSHARP_SERVICE_URL"] = "http://localhost:9020"
 os.environ["SERVER__WORKTRACKER_SERVICE_URL"] = "http://localhost:9021"
 os.environ["SERVER__WIKI_SERVICE_URL"] = "http://localhost:9023"
-os.environ["SERVER__GUEST_RUNTIME_SERVICE_URL"] = "http://localhost:9024"
 os.environ["SERVER__REALTIME_SERVICE_URL"] = "http://localhost:9025"
 os.environ["SERVER__GEO_SERVICE_URL"] = "http://localhost:9028"
 os.environ.setdefault("REALTIME__CENTRIFUGO_API_URL", "http://127.0.0.1:19000/api")
 os.environ.setdefault("REALTIME__CENTRIFUGO_API_KEY", "platform-test-centrifugo-http-api-key")
 os.environ.setdefault("CENTRIFUGO_WS_URL", "ws://127.0.0.1:19000/connection/websocket")
-os.environ.setdefault("GUEST_RUNTIME__EXECUTOR", "inprocess")
-os.environ.setdefault("GUEST_RUNTIME__MAX_LEASES_PER_COMPANY", "32")
-os.environ.setdefault("GUEST_RUNTIME__MAX_LEASES_CLUSTER", "128")
+os.environ.setdefault("SANDBOX_GUEST__EXECUTOR", "inprocess")
+os.environ.setdefault("SANDBOX_GUEST__MAX_LEASES_PER_COMPANY", "32")
+os.environ.setdefault("SANDBOX_GUEST__MAX_LEASES_CLUSTER", "128")
 os.environ.setdefault("VOICE__STT__PROVIDER", "mock")
 os.environ.setdefault("VOICE__STT__MOCK_TRANSCRIPT_TEXT", "Тестовая транскрипция sync worker")
 os.environ.setdefault("S3__ENABLED", "true")
@@ -306,9 +301,9 @@ _CODE_RUNNER_TEST_PREFIXES = (
 
 
 def _is_sandbox_runtime_test(nodeid: str) -> bool:
-    """Тесты с HTTP sandbox-контуром (capability_gateway + code_runner_*) на портах 9016–9020.
+    """Тесты HTTP sandbox-контура на порту 9029.
 
-    flows/integration и flows/e2e autouse-зависят от sandbox_services и RemoteCodeRunner;
+    flows/integration и flows/e2e autouse-зависят от sandbox_services и RemoteSandboxRunner;
     им нужен увеличенный pytest-timeout, как capabilities и code-runner API тестам.
     """
     if nodeid.startswith("tests/capabilities/"):
@@ -1269,13 +1264,13 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     yield None
 
 
-def _code_runner_available() -> bool:
-    """Проверяет доступность code_runner_python через HTTP health-check."""
+def _sandbox_available() -> bool:
+    """Проверяет доступность sandbox через HTTP health-check."""
     import httpx2
 
     try:
         response = httpx2.get(
-            "http://127.0.0.1:9017/health",
+            "http://127.0.0.1:9029/health",
             timeout=1.0,
         )
         return response.status_code == 200
@@ -1283,24 +1278,24 @@ def _code_runner_available() -> bool:
         return False
 
 
-SUPPRESSED_CODE_RUNNER_TESTS: set[str] = set()
+SUPPRESSED_SANDBOX_TESTS: set[str] = set()
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def skip_if_code_runner_unavailable(request: pytest.FixtureRequest) -> None:
-    """Пропускает тесты, требующие code_runner, если sandbox-сервисы недоступны.
+async def skip_if_sandbox_unavailable(request: pytest.FixtureRequest) -> None:
+    """Пропускает тесты, требующие sandbox, если стек недоступен.
 
-    Маркеры: @pytest.mark.requires_code_runner — обязательный маркер для skip.
+    Маркеры: @pytest.mark.requires_sandbox — обязательный маркер для skip.
     """
-    marker = request.node.get_closest_marker("requires_code_runner")
+    marker = request.node.get_closest_marker("requires_sandbox")
     if marker is None:
         return
     test_id = request.node.nodeid
-    if test_id in SUPPRESSED_CODE_RUNNER_TESTS:
-        pytest.skip("code_runner недоступен (проверено ранее). Запустите make app")
-    if not _code_runner_available():
-        SUPPRESSED_CODE_RUNNER_TESTS.add(test_id)
-        pytest.skip("code_runner_python недоступен. Запустите make app")
+    if test_id in SUPPRESSED_SANDBOX_TESTS:
+        pytest.skip("sandbox недоступен (проверено ранее). Запустите make app")
+    if not _sandbox_available():
+        SUPPRESSED_SANDBOX_TESTS.add(test_id)
+        pytest.skip("sandbox недоступен. Запустите make app")
 
 
 @pytest_asyncio.fixture(scope="session")

@@ -8,7 +8,7 @@ from core.capabilities.lsp_workspace import build_lsp_workspace
 from core.capabilities.models import (
     CAPABILITY_LANGUAGE_SET,
     CAPABILITY_LANGUAGES,
-    CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS,
+    CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS,
     CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
     CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
@@ -69,7 +69,7 @@ from core.capabilities.sandbox_libraries import (
     sandbox_modules_for_language,
 )
 from core.capabilities.tokens import (
-    CAPABILITY_GATEWAY_TOKEN_AUDIENCE,
+    SANDBOX_CAPABILITY_TOKEN_AUDIENCE,
     CapabilityExecutionTokenClaims,
     active_execution_token_public_key_b64,
     assert_capability_allowed,
@@ -93,7 +93,7 @@ __all__ = [
     "CapabilityLanguage",
     "CAPABILITY_LANGUAGES",
     "CAPABILITY_LANGUAGE_SET",
-    "CODE_RUNNER_EXECUTE_HTTP_TIMEOUT_SLACK_SECONDS",
+    "CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS",
     "CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS",
     "CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS",
     "CODE_SANDBOX_FILESYSTEM_LIMIT_MB",
@@ -127,7 +127,7 @@ __all__ = [
     "PlatformEffectOrigin",
     "build_lsp_workspace",
     "CapabilityExecutionTokenClaims",
-    "CAPABILITY_GATEWAY_TOKEN_AUDIENCE",
+    "SANDBOX_CAPABILITY_TOKEN_AUDIENCE",
     "CSHARP_ALLOWED_USINGS",
     "GO_ALLOWED_STDLIB_MODULES",
     "GO_FORBIDDEN_IMPORTS",

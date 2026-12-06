@@ -36,8 +36,7 @@ fi
 
 # Поды со старым образом не должны подняться и записать схему до нового деплоя.
 SCALE_DOWN=(
-  flows frontend crm rag sync worktracker office wiki guest-runtime realtime scheduler-api voice browser search secrets
-  capability-gateway code-runner-python code-runner-node code-runner-go code-runner-csharp
+  flows frontend crm rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets
   flows-worker scheduler rag-worker sync-worker crm-worker crm-summary-worker idle-worker search-worker
   openfga centrifugo
 )

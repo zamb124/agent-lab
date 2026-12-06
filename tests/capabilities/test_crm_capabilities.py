@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.capability_gateway.services.crm_capabilities import CRM_CLIENT_METHOD_NAMES
+from apps.sandbox.capability.services.crm_capabilities import CRM_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -72,8 +72,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_crm_capabilities_cover_every_client_method(capability_gateway_di) -> None:
-    manifest = await capability_gateway_di.capability_registry.manifest()
+async def test_crm_capabilities_cover_every_client_method(sandbox_capability_di) -> None:
+    manifest = await sandbox_capability_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     expected = {f"crm.{method}" for method in CRM_CLIENT_METHOD_NAMES}
     assert expected <= names
@@ -89,7 +89,7 @@ async def test_crm_capability_create_and_get_entity(
     crm_client,
     frontend_di,
     unique_id: str,
-capability_gateway_di) -> None:
+sandbox_capability_di) -> None:
     _ = crm_client
     company = await Company.get("system")
     assert company is not None
@@ -97,7 +97,7 @@ capability_gateway_di) -> None:
     assert user is not None
     namespace = f"g_{unique_id}"
     name = f"Capability person {unique_id}"
-    registry = capability_gateway_di.capability_registry
+    registry = sandbox_capability_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):

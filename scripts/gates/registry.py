@@ -36,7 +36,7 @@ _NETWORK = frozenset({"network"})
 
 GATES: tuple[Gate, ...] = (
     Gate("backend.strict_agent_architecture", _py("scripts.gates.backend.strict_agent_architecture"), _LINT),
-    Gate("backend.code_runner_isolation", _py("scripts.gates.backend.code_runner_isolation"), _LINT),
+    Gate("backend.sandbox_exec_isolation", _py("scripts.gates.backend.sandbox_exec_isolation"), _LINT),
     Gate("backend.wider_repo_strictness", _py("scripts.gates.backend.wider_repo_strictness"), _LINT),
     Gate("backend.cross_service_imports", _py("scripts.gates.backend.cross_service_imports"), _LINT),
     Gate("backend.command_owner_catalogs", _py("scripts.gates.backend.command_owner_catalogs"), _LINT),

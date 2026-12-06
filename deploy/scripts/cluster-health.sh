@@ -53,7 +53,7 @@ fi
 # При отключении компонента через Helm (*.enabled: false) уберите имя отсюда (см. deploy/README.md
 # «Состав приложений: Helm и cluster-health»).
 EXPECTED_DEPLOYMENTS=(
-  flows frontend crm rag sync worktracker office wiki guest-runtime realtime scheduler-api voice browser search secrets capability-gateway code-runner-python code-runner-node code-runner-go code-runner-csharp shop geo
+  flows frontend crm rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets shop geo
   flows-worker scheduler rag-worker sync-worker crm-worker crm-summary-worker idle-worker search-worker shop-worker geo-worker
   livekit livekit-egress onlyoffice grafana provider-litserve openfga centrifugo
   prometheus kube-state-metrics
@@ -335,35 +335,35 @@ else
   done
 fi
 
-# 18. Code runner python (рестарты / OOM)
-log_section "18) Code runner python (рестарты / OOM)"
-CODE_RUNNER_PYTHON_POD=$($K get pod -n "$PLATFORM_NS" -l app=code-runner-python \
+# 18. Sandbox: один адрес исполнения.
+log_section "18) Sandbox (рестарты / health)"
+SANDBOX_POD=$($K get pod -n "$PLATFORM_NS" -l app=sandbox \
   -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$CODE_RUNNER_PYTHON_POD" ]; then
-  log_warn "под code-runner-python не найден — секция пропущена"
+if [ -z "$SANDBOX_POD" ]; then
+  log_error "под sandbox не найден"
 else
-  RESTARTS=$($K get pod "$CODE_RUNNER_PYTHON_POD" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[?(@.name=='code-runner-python')].restartCount}" 2>/dev/null || echo "")
-  LAST_REASON=$($K get pod "$CODE_RUNNER_PYTHON_POD" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[?(@.name=='code-runner-python')].lastState.terminated.reason}" 2>/dev/null || echo "")
+  RESTARTS=$($K get pod "$SANDBOX_POD" -n "$PLATFORM_NS" \
+    -o jsonpath="{.status.containerStatuses[?(@.name=='sandbox')].restartCount}" 2>/dev/null || echo "")
+  LAST_REASON=$($K get pod "$SANDBOX_POD" -n "$PLATFORM_NS" \
+    -o jsonpath="{.status.containerStatuses[?(@.name=='sandbox')].lastState.terminated.reason}" 2>/dev/null || echo "")
   if [ -z "$RESTARTS" ]; then
-    log_error "code-runner-python pod: контейнер code-runner-python не найден"
+    log_error "sandbox pod: контейнер sandbox не найден"
   elif [ "$RESTARTS" -le 3 ]; then
-    log_ok "code-runner-python рестартов: $RESTARTS (<= 3)"
+    log_ok "sandbox рестартов: $RESTARTS (<= 3)"
   else
-    log_error "code-runner-python рестартов: $RESTARTS (> 3 — death-loop?)"
+    log_error "sandbox рестартов: $RESTARTS (> 3 — death-loop?)"
   fi
   if [ -n "$LAST_REASON" ] && [ "$LAST_REASON" = "OOMKilled" ]; then
-    log_error "code-runner-python lastState: OOMKilled"
+    log_error "sandbox lastState: OOMKilled"
   elif [ -n "$LAST_REASON" ]; then
-    log_warn "code-runner-python lastState reason: $LAST_REASON"
+    log_warn "sandbox lastState reason: $LAST_REASON"
   else
-    log_ok "code-runner-python lastState: clean"
+    log_ok "sandbox lastState: clean"
   fi
   check_step_with_output \
-    "code-runner-python GET /health (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $CODE_RUNNER_PYTHON_POD -- \
-      curl -fsS --max-time 15 http://127.0.0.1:8017/health >/dev/null"
+    "sandbox GET :8029/health (in-cluster)" \
+    "$K exec -n $PLATFORM_NS $SANDBOX_POD -- \
+      curl -fsS --max-time 15 http://127.0.0.1:8029/health >/dev/null"
 fi
 
 # 19. TaskIQ workers: K8s Ready маскирует внутренний process-manager death-loop и OOM.
@@ -402,28 +402,28 @@ check_taskiq_worker_pod() {
 check_taskiq_worker_pod idle-worker 3
 check_taskiq_worker_pod search-worker 3
 
-# Guest runtime: docker executor + host docker.sock на ноде, где крутится guest-runtime.
-log_section "20) Guest runtime docker executor"
-GUEST_POD=$($K get pod -n "$PLATFORM_NS" -l app=guest-runtime \
+# Sandbox guest: docker executor + host docker.sock в поде sandbox.
+log_section "20) Sandbox guest docker executor"
+GUEST_POD=$($K get pod -n "$PLATFORM_NS" -l app=sandbox \
   -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
 if [ -z "$GUEST_POD" ]; then
-  log_error "guest-runtime: под не найден"
+  log_error "sandbox: под не найден для проверки docker фермы"
 else
-  GUEST_EXECUTOR=$($K exec -n "$PLATFORM_NS" "$GUEST_POD" -- printenv GUEST_RUNTIME__EXECUTOR)
+  GUEST_EXECUTOR=$($K exec -n "$PLATFORM_NS" "$GUEST_POD" -- printenv SANDBOX_GUEST__EXECUTOR)
   if [ "$GUEST_EXECUTOR" != "docker" ]; then
-    log_error "guest-runtime executor must be docker, got ${GUEST_EXECUTOR:-empty}"
+    log_error "sandbox guest executor must be docker, got ${GUEST_EXECUTOR:-empty}"
   else
-    log_ok "guest-runtime executor=docker"
+    log_ok "sandbox guest executor=docker"
   fi
   if $K exec -n "$PLATFORM_NS" "$GUEST_POD" -- test -S /var/run/docker.sock; then
-    log_ok "guest-runtime docker.sock смонтирован"
+    log_ok "sandbox guest docker.sock смонтирован"
   else
-    log_error "guest-runtime: /var/run/docker.sock отсутствует"
+    log_error "sandbox guest: /var/run/docker.sock отсутствует"
   fi
   if $K exec -n "$PLATFORM_NS" "$GUEST_POD" -- docker info >/dev/null; then
-    log_ok "guest-runtime docker info"
+    log_ok "sandbox guest docker info"
   else
-    log_error "guest-runtime: docker info внутри пода не отвечает (нет Docker Engine на host?)"
+    log_error "sandbox guest: docker info внутри пода не отвечает (нет Docker Engine на host?)"
   fi
 fi
 

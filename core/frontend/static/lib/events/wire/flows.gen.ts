@@ -654,15 +654,9 @@ export interface ClientToolClaimResponse {
 }
 
 /**
- * Один вызов parked-волны — ровно wire-форма ClientToolCallSpec для компаньона.
+ * Исход вызова на машине пользователя.
  */
-export interface ClientToolPendingCall {
-    "tool_call_id": string;
-    "name": string;
-    "arguments"?: Record<string, JsonValue> | undefined;
-    "node_id": string;
-    [key: string]: unknown;
-}
+export type ClientToolOutcome = "ok" | "error" | "rejected" | "cancelled";
 
 /**
  * Pending-запись + статус claim для UI устройства.
@@ -674,7 +668,7 @@ export interface ClientToolPendingItem {
 }
 
 /**
- * Пarked client-tools волна, доступная для подхвата устройством владельца.
+ * Parked client-tools волна, доступная для подхвата устройством владельца.
  */
 export interface ClientToolPendingRecord {
     "task_id": string;
@@ -684,16 +678,12 @@ export interface ClientToolPendingRecord {
     "user_id": string;
     "company_id": string;
     "question"?: string | undefined;
-    "calls": ClientToolPendingCall[];
+    "calls": ClientToolCallSpec[];
+    /**
+     * Клиент сессии, который сам исполняет волну; None — волну подхватывает любое устройство владельца
+     */
+    "device_name"?: string | null | undefined;
     "created_at": string;
-    [key: string]: unknown;
-}
-
-/**
- * ClientToolPendingResponse
- */
-export interface ClientToolPendingResponse {
-    "items"?: ClientToolPendingItem[] | undefined;
     [key: string]: unknown;
 }
 
@@ -715,15 +705,15 @@ export interface ClientToolReleaseResponse {
 }
 
 /**
- * Результат одного вызова: текст для LLM и файлы, поднятые клиентом в платформу.
+ * Результат одного вызова: исход, вывод инструмента и файлы, поднятые клиентом в платформу.
  */
 export interface ClientToolResultItem {
     "tool_call_id": string;
+    "outcome": ClientToolOutcome;
     /**
-     * Текст результата для LLM; при is_error — понятное описание ошибки/отказа
+     * Вывод инструмента при ok, описание ошибки при error; пусто при rejected и cancelled
      */
-    "content": string;
-    "is_error"?: boolean | undefined;
+    "output"?: string | undefined;
     /**
      * Файлы, которые клиент поднял в платформенный Files API (local_upload_file)
      */
@@ -3334,6 +3324,10 @@ export interface ExecutionState {
      */
     "agent_plan"?: AgentPlan | null | undefined;
     /**
+     * agent_skill_id, загруженные каждой llm_node этой сессии, в порядке load
+     */
+    "loaded_agent_skill_ids"?: Record<string, string[]> | undefined;
+    /**
      * Активные breakpoints для нод (node_id -> enabled)
      */
     "breakpoints"?: Record<string, boolean> | undefined;
@@ -3373,6 +3367,14 @@ export interface ExecutionState {
      * Результаты локальных инструментов текущего хода от клиентского моста (transient input)
      */
     "client_tool_results"?: ClientToolResultItem[] | null | undefined;
+    /**
+     * Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)
+     */
+    "llm_selection"?: LLMSelection | null | undefined;
+    /**
+     * Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)
+     */
+    "device_name"?: string | null | undefined;
     /**
      * Блоки, отрендеренные агентом, по целям рендера (slot_id)
      */
@@ -5354,18 +5356,10 @@ export interface GuestLogLine {
  * GuestRebuildResponse
  */
 export interface GuestRebuildResponse {
-    "guest_runtime_id": string;
+    "sandbox_guest_id": string;
     "image_digest": string;
     "image_bytes": number;
     "build_status": GuestBuildStatus;
-    [key: string]: unknown;
-}
-
-/**
- * GuestRuntimeLogsResponse
- */
-export interface GuestRuntimeLogsResponse {
-    "items"?: GuestLogLine[] | undefined;
     [key: string]: unknown;
 }
 
@@ -5629,7 +5623,6 @@ export interface LLMContextPatch {
     "profile"?: string | null | undefined;
     "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
     "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
-    "memory"?: "off" | "session" | "node" | "flow" | "company" | null | undefined;
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
@@ -5649,6 +5642,15 @@ export interface LLMContextRetrievalPatch {
     "rerank_max_candidates"?: number | null | undefined;
     "freshness_weight"?: number | null | undefined;
     "freshness_half_life_days"?: number | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Модель, выбранная пользователем в чате: ``metadata.llm_selection`` A2A-сообщения.
+ */
+export interface LLMSelection {
+    "provider": string;
+    "model": string;
     [key: string]: unknown;
 }
 
@@ -5717,6 +5719,14 @@ export interface LaraPendingActionApplyPayload {
     "pending_action_id": string;
     "context_id": string;
     "idempotency_key"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ListResponse[ClientToolPendingItem]
+ */
+export interface ListResponse_ClientToolPendingItem_ {
+    "items": ClientToolPendingItem[];
     [key: string]: unknown;
 }
 
@@ -6216,6 +6226,10 @@ export interface NestedStateData {
     "messages"?: {
     [key: string]: unknown;
 }[] | undefined;
+    /**
+     * agent_skill_id, загруженные нодами этого вложенного state, в порядке load
+     */
+    "loaded_agent_skill_ids"?: Record<string, string[]> | undefined;
     /**
      * Путь прерывания внутри субагента
      */
@@ -7039,11 +7053,11 @@ export interface PlatformEffectEnvelope {
  * Cryptographic/scope binding issued only by the capability gateway.
  */
 export interface PlatformEffectOrigin {
-    "issuer"?: "linnex.capability-gateway" | undefined;
+    "issuer"?: "linnex.sandbox" | undefined;
     "capability_call_id": string;
     "causation_id": string;
     "capability_name": string;
-    "execution_token_sha256": string;
+    "execution_identity_sha256": string;
     "company_id": string;
     "flow_id": string;
     "branch_id": string;
@@ -7365,7 +7379,7 @@ export interface ResourceReference {
 /**
  * Типы ресурсов.
  */
-export type ResourceType = "llm" | "llm_context" | "handoff_context" | "rag" | "files" | "data_table";
+export type ResourceType = "llm" | "llm_context" | "handoff_context" | "rag" | "files" | "data_table" | "agent_memory";
 
 /**
  * ResourceUpdatePayload
@@ -7444,6 +7458,14 @@ export interface RunStartedPayload {
 export interface RunTerminalPayload {
     "terminal_task_state": "completed" | "input-required" | "canceled" | "failed" | "rejected" | "auth-required" | "handback" | "unknown";
     "terminal_task_error"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SandboxGuestLogsResponse
+ */
+export interface SandboxGuestLogsResponse {
+    "items"?: GuestLogLine[] | undefined;
     [key: string]: unknown;
 }
 
@@ -8466,7 +8488,7 @@ export interface FlowsCommandMap {
     "flows/browser_preview/takeover_requested": { payload: BrowserPreviewTakeoverPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/text_requested": { payload: BrowserPreviewTextPayload; result: ControlOkResponse },
     "flows/client_tools/claim_requested": { payload: ClientToolClaimPayload; result: ClientToolClaimResponse },
-    "flows/client_tools/pending_requested": { payload: EmptyPayload; result: ClientToolPendingResponse },
+    "flows/client_tools/pending_requested": { payload: EmptyPayload; result: ListResponse_ClientToolPendingItem_ },
     "flows/client_tools/release_requested": { payload: ClientToolReleasePayload; result: ClientToolReleaseResponse },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
@@ -8482,7 +8504,7 @@ export interface FlowsCommandMap {
     "flows/code_agent/ensure_source_requested": { payload: CodeAgentNodeRefPayload; result: CodeAgentEnsureSourceResponse },
     "flows/code_agent/import_archive_requested": { payload: CodeAgentImportArchiveRequest; result: CodeAgentNodeStatusResponse },
     "flows/code_agent/import_git_requested": { payload: CodeAgentImportGitRequest; result: CodeAgentNodeStatusResponse },
-    "flows/code_agent/logs_requested": { payload: CodeAgentLogsPayload; result: GuestRuntimeLogsResponse },
+    "flows/code_agent/logs_requested": { payload: CodeAgentLogsPayload; result: SandboxGuestLogsResponse },
     "flows/code_agent/rebuild_requested": { payload: CodeAgentRebuildRequest; result: GuestRebuildResponse },
     "flows/code_agent/status_requested": { payload: CodeAgentNodeRefPayload; result: CodeAgentNodeStatusResponse },
     "flows/company/init_requested": { payload: CompanyInitPayload; result: CompanyInitScheduledResponse },

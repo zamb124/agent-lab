@@ -31,7 +31,6 @@ _DEFAULT_NAMESPACE_DESCRIPTION = "Основное пространство"
 
 TECHNICAL_NAMESPACE_NAME_PREFIXES: tuple[str, ...] = (
     "office-catalog-",
-    "llm-memory-",
     "wiki-restricted-",
 )
 

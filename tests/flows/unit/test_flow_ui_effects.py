@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from hashlib import sha256
 
 import pytest
 
@@ -16,6 +15,7 @@ from core.capabilities.models import (
     PlatformEffectEnvelope,
     PlatformEffectOrigin,
 )
+from core.capabilities.tokens import execution_identity_digest
 from core.ui_document.document import FlowUIDocument, FlowUIMarkdownText
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 
@@ -85,7 +85,7 @@ def _envelope(
             capability_call_id="call-1",
             causation_id="tool-1",
             capability_name=capability_name,
-            execution_token_sha256=sha256(context.execution_token.encode("utf-8")).hexdigest(),
+            execution_identity_sha256=execution_identity_digest(context),
             company_id=context.company_id,
             flow_id=context.flow_id,
             branch_id=context.branch_id,

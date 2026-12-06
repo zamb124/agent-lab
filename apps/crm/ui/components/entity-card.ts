@@ -49,6 +49,7 @@ import './crm-related-neighbor-rows.js';
 import {
     entityDisplayIconName,
     normalizeCatalogIconName,
+    entityTypeDisplayName,
 } from '../_helpers/related-entity-presenter.js';
 import { extractNeighborEdges } from '../_helpers/neighbor-edges.js';
 import { searchScorePercent, relationshipConfidencePercent } from '../_helpers/search-score-percent.js';
@@ -2132,7 +2133,7 @@ export class CRMEntityCard extends PlatformElement {
                     ${this._renderFieldError('name')}
                     <div class="meta-row">
                         ${entity && entity.entity_type
-                            ? html`<span>${entity.entity_type}</span>`
+                            ? html`<span>${entityTypeDisplayName(entity.entity_type, this._entityTypes.items, typeof entity.namespace === 'string' ? entity.namespace : '') ?? entity.entity_type}</span>`
                             : nothing}
                         ${entity && entity.entity_subtype
                             ? html`<span class="dot">/</span><span>${entity.entity_subtype}</span>`

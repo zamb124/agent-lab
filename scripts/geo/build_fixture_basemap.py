@@ -24,7 +24,12 @@ DST = 'tests/geo/fixtures/tiles/basemap.pmtiles'
 # lng_min, lat_min, lng_max, lat_max — центр Москвы: зона доставки
 # тестовых витрин и viewport карт UI-документации с запасом на панораму.
 BBOX = (37.45, 55.65, 37.80, 55.86)
-ZMAX = 12
+# Ядро для высоких зумов: Кремль — Тверская (зона доставки и точки пикера
+# адреса). Деталь z12+ (пешеходные дорожки, здания) нужна только здесь —
+# так фикстура остаётся компактной при полной детализации в точках съёмки.
+CORE_BBOX = (37.55, 55.72, 37.70, 55.79)
+CORE_ZMIN = 12
+ZMAX = 14
 CENTER = (37.6176, 55.7558, 11)
 
 
@@ -63,8 +68,9 @@ def main() -> None:
         reader = Reader(MmapSource(f))
         tiles: dict[int, bytes] = {}
         for z in range(0, ZMAX + 1):
-            x0, y1 = lnglat_to_tile(BBOX[0], BBOX[1], z)
-            x1, y0 = lnglat_to_tile(BBOX[2], BBOX[3], z)
+            bbox = CORE_BBOX if z >= CORE_ZMIN else BBOX
+            x0, y1 = lnglat_to_tile(bbox[0], bbox[1], z)
+            x1, y0 = lnglat_to_tile(bbox[2], bbox[3], z)
             count = 0
             for x in range(min(x0, x1), max(x0, x1) + 1):
                 for y in range(min(y0, y1), max(y0, y1) + 1):

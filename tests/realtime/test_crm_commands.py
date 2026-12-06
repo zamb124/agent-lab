@@ -299,6 +299,61 @@ async def _setup_namespace_create(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_namespace_ensure(ctx: LiveCtx) -> JsonObject:
+    name = f"mem-{_token(ctx)}"
+    ctx.marker = name
+    return {
+        "name": name,
+        "description": f"Agent memory {ctx.unique_id}-{ctx.suffix}",
+        "template_id": "agent_memory",
+    }
+
+
+async def _ensure_memory_bank(ctx: LiveCtx) -> JsonObject:
+    name = f"mem-{_token(ctx)}"
+    response = await ctx.client.post(
+        f"{_API}/namespaces/ensure",
+        headers=ctx.headers,
+        json={"name": name, "template_id": "agent_memory"},
+    )
+    if response.status_code != 200:
+        raise AssertionError(f"memory bank ensure failed: {response.text}")
+    return require_json_object(response.json(), "ensure response")
+
+
+async def _setup_memory_retain(ctx: LiveCtx) -> JsonObject:
+    created = await _ensure_memory_bank(ctx)
+    return {
+        "namespace": _str_field(created, "name"),
+        "content": f"Live retain {ctx.unique_id}-{ctx.suffix}",
+        "idempotency_key": f"live-retain-{ctx.unique_id}-{ctx.suffix}",
+    }
+
+
+async def _setup_memory_recall(ctx: LiveCtx) -> JsonObject:
+    created = await _ensure_memory_bank(ctx)
+    namespace = _str_field(created, "name")
+    marker = f"livefact{ctx.unique_id}"
+    ctx.marker = marker
+    fact = await ctx.client.post(
+        f"{_API}/entities",
+        headers=ctx.headers,
+        json={
+            "entity_type": "fact",
+            "namespace": namespace,
+            "name": marker,
+            "description": f"Факт с маркером {marker} про живой recall",
+            "attributes": {"kind": "world"},
+        },
+    )
+    if fact.status_code != 200:
+        raise AssertionError(f"memory fact seed failed: {fact.text}")
+    return {
+        "namespace": namespace,
+        "query": marker,
+    }
+
+
 async def _setup_namespace_update(ctx: LiveCtx) -> JsonObject:
     created = await _create_namespace(ctx)
     return {
@@ -903,6 +958,16 @@ _CASES: dict[str, OpCase] = {
     ),
     "crm/namespaces/create_requested": _op(
         "POST", f"{_API}/namespaces", "body_minus_path", _setup_namespace_create, same=False,
+    ),
+    "crm/namespaces/ensure_requested": _op(
+        "POST", f"{_API}/namespaces/ensure", "body_minus_path", _setup_namespace_ensure, same=True,
+    ),
+    "crm/memory/retain_requested": _op(
+        "POST", f"{_API}/memory/retain", "body_minus_path", _setup_memory_retain, same=False,
+    ),
+    "crm/memory/recall_requested": _op(
+        "POST", f"{_API}/memory/recall", "body_minus_path", _setup_memory_recall,
+        same=True, compare="marker_row", marker_field="name",
     ),
     "crm/namespaces/update_requested": _op(
         "PUT", f"{_API}/namespaces/{{name}}", "body_minus_path", _setup_namespace_update, same=False,

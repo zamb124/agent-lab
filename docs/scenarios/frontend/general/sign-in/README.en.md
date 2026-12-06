@@ -12,10 +12,22 @@ The sign-in page offers authorization methods: pick the service you already use 
 
 ![Open the sign-in page](sign-in--01-sign-in-modal.png)
 
-## Step 2. Pick a sign-in method
+## Step 2. Check the starting screen
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Check the starting screen](sign-in--02-starting-screen.png)
+
+## Step 3. Find the main controls
+
+Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+
+![Find the main controls](sign-in--03-main-controls.png)
+
+## Step 4. Pick a sign-in method
 
 **Result demonstration.** After confirming with the chosen service you land right in the company console. A colleague's invite leads to this same page — just sign in and the company appears by itself.
 
 **Summary.** If sign-in fails, make sure you authorized with the right account in the chosen service, or contact support (the question icon at the top of the window).
 
-![Pick a sign-in method](sign-in--02-sign-in-providers.png)
+![Pick a sign-in method](sign-in--04-sign-in-providers.png)

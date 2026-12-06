@@ -27,8 +27,8 @@ uv run pytest tests/ -n 5 -m "not integration and not network"
 
 1. `runtime-bootstrap` — `scripts/dev/bootstrap_runtimes.py`.
 2. `uv run python -m scripts.testing.stack down` — остановка прошлого стека.
-3. `uv run python -m scripts.testing.process_preflight_cleanup` (`scripts/testing/process_preflight_cleanup.py`) — зачистка stale pytest, granian, TaskIQ и code-runner процессов по точным сигнатурам и портам.
-4. `uv run python -m scripts.testing.ensure_compose_images` — GHCR auth (`gh auth login` + `docker login`), pull-or-build образов, файл `.env.test-compose-images`. Транспортную ошибку `docker manifest inspect` (IPv6 `socket is not connected`) скрипт ретраит; `unauthorized` — повторный login; `manifest unknown` — raise; сетевая ошибка не выдаётся за «нет образа».
+3. `uv run python -m scripts.testing.process_preflight_cleanup` (`scripts/testing/process_preflight_cleanup.py`) — зачистка stale pytest, granian и TaskIQ процессов по точным сигнатурам и портам.
+4. `uv run python -m scripts.testing.ensure_compose_images` — local-first pull-or-build exact images из `linnex.cr.cloud.ru`, файл `.env.test-compose-images`. GitHub CLI/GHCR не нужны; registry auth требуется только при cache miss/pull/push и берётся из docker config, `CLOUD_RU_KEY_ID`/`CLOUD_RU_KEY_SECRET` или macOS keychain `cloudru-linnex`. Отсутствующий exact tag не подменяется `latest`, а собирается локально.
 5. `docker-compose -f docker-compose-test.yaml up -d` — Postgres `:54322`, Redis `:63792`, redis-realtime `:63793`, Centrifugo `:19000`, SeaweedFS `:19002`, OnlyOffice `:18088`, provider_litserve, `test-a2a-agent` `:18052`, LiveKit, Loki, Tempo, Alloy, Grafana.
 6. `uv run python -m scripts.testing.db_reset` (`scripts/testing/db_reset.py`) — TRUNCATE managed-таблиц всех баз и Redis FLUSHDB. Backend Postgres завис в `BgworkerShutdown` и `pg_terminate_backend` не снимает lock'и — скрипт делает один `docker restart agentlab_postgres_test` и повторяет drain.
 7. `uv run python -m scripts.testing.migrate` (`scripts/testing/migrate.py`) — цепочка миграций всех сервисных баз и сид компании `system`.
@@ -42,7 +42,7 @@ uv run python -m scripts.testing.stack status       # состояние про�
 tail -f /tmp/platform_test_stack/<name>.err      # логи процесса стека (<name>.log / <name>.err)
 ```
 
-Readiness стека — 180 с (`STACK_READINESS_TIMEOUT_SEC`), `provider_litserve` — 240 с: десятки granian и TaskIQ-процессов импортируются одновременно около двух минут, 90–120 с ложно роняют поздние `worktracker`, `capability_gateway`, `idle_worker`. Readiness-фикстуры pytest ретраят 30 с: стек уже поднят, но под stampede старта xdist health отвечает не сразу.
+Readiness стека — 180 с (`STACK_READINESS_TIMEOUT_SEC`), `provider_litserve` — 240 с: десятки granian и TaskIQ-процессов импортируются одновременно около двух минут, 90–120 с ложно роняют поздние `worktracker`, `sandbox`, `idle_worker`. Readiness-фикстуры pytest ретраят 30 с: стек уже поднят, но под stampede старта xdist health отвечает не сразу.
 
 Смена кода воркера или reader'а — перезапуск стека (`make test-up`): процессы стека не перечитывают код.
 
@@ -86,8 +86,8 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `flows` granian | 14 | CRM note-analyze A2A на live `:9001` делит процесс с параллельными A2A e2e |
 | `crm` granian | 8 | 10 gw бьют `/crm/api`; 1 worker — HOL `GET /tasks` и knowledge-import |
 | `secrets` granian | 4 | A2A analyze делает `require_can_view(company)` на resolve |
-| `capability_gateway` granian | 6 | capability-вызовы sandbox из всех gw |
-| `code_runner_python`, `_node`, `_go`, `_csharp` | 12 (+ `CODE_RUNNER_*_WORKERS=12`) | один granian на go/csharp: неограниченные `dotnet`/`go build` под `-n10` дают ReadTimeout 60 с |
+| `sandbox` capability granian | 6 | capability-вызовы sandbox из всех тестов |
+| sandbox exec python/node/go/csharp | 12 (+ `SANDBOX_EXEC__*_WORKERS=12`) | один granian на go/csharp: неограниченные `dotnet`/`go build` под `-n10` дают ReadTimeout 60 с |
 | `search` granian, `search_worker`, `sync_worker` | 2 | — |
 | `crm_summary_worker` | 2 | daily/period summary идут очередью `crm_summary`, а не `crm` |
 | `flows_worker` | 8 | OCC ledger — per `session_id`; один consumer сериализует A2A, note-analyze остаётся `running` до poll 90 с |
@@ -95,7 +95,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `idle_worker` | 2 | не масштабируется |
 | `rag_worker`, `a2a_push_worker`, остальные granian | 1 | не масштабируются |
 
-Недостаточная ёмкость при полном прогоне проявляется как `ServiceClientError`/`ReadTimeout` к `code_runner_python`, `NodeWallClockTimeoutError` в public search и `TaskiqResultTimeoutError` на параллельных tool/flow тестах. Executor'ы code-runner python/node раздают запросы через очередь свободных worker'ов (`_acquire_worker`/`_release_worker`), поэтому длинный запрос не блокирует соседей.
+Недостаточная ёмкость при полном прогоне проявляется как `ServiceClientError`/`ReadTimeout` к `sandbox`, `NodeWallClockTimeoutError` в public search и `TaskiqResultTimeoutError` на параллельных tool/flow тестах. Executor'ы sandbox python/node раздают запросы через очередь свободных worker'ов (`_acquire_worker`/`_release_worker`), поэтому длинный запрос не блокирует соседей.
 
 ## Таймауты пакетов
 
@@ -124,7 +124,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 - CRM lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
 - knowledge-import e2e не применяет seed `sales`: минимальный шаблон + `note`/`meeting`/`task`.
 
-Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (capability_gateway + code-runner на 9016–9020); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
+Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (sandbox parent 9029 + дети 9016–9024); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
 
 Прочие ожидания: HTTP-фикстуры `*_client_http` — timeout 60 с (очередь granian, не бюджет графа); A2A HTTP e2e длинного графа — `returnImmediately` + GetTask poll 60 с (`a2a_wait_task_completed`, `tests/flows/_a2a_v1.py`), blocking `SendMessage` держит flows granian и под `-n10` даёт `httpx2.ReadTimeout`; пока задача в `TASK_STATE_SUBMITTED`/`TASK_STATE_WORKING`, poll пропускает ответ с `result: null`; `wait_result` TaskIQ — `TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS` (90 с, `tests/fixtures/taskiq_timeouts.py`); tracing `_wait_spans` для graph-path ждёт `required_operation_substrings` до 30 с, а не первый span.
 
@@ -234,9 +234,9 @@ tests/
 ├── fixtures/              # общие фикстуры: services, workers, clients, auth, service_processes, platform_events, эмуляторы
 ├── core/                  # core/* по доменам (di, realtime, authz, files, rag, ai, ...)
 ├── flows/                 # unit, api, core, integration, e2e, a2a_conformance, channels, tools, evals
-├── crm/ sync/ rag/ office/ wiki/ worktracker/ stock/ search/ secrets/ scheduler/ voice/ browser/ guest_runtime/
+├── crm/ sync/ rag/ office/ wiki/ worktracker/ stock/ search/ secrets/ scheduler/ voice/ browser/ sandbox/
 ├── realtime/              # live WS ≡ REST каждой команды
-├── capabilities/          # sandbox-контур capability_gateway + code-runner
+├── capabilities/          # sandbox-контур capability + exec
 ├── frontend/ files/ idle/ observability/ provider_litserve/ e2e/ unit/ utils/ scripts/
 ├── frontend_core/         # unit (Vitest), browser (WTR), helpers
 └── ui/                    # движок UI-тестов; e2e/, design-system/, perf/

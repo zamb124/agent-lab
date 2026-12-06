@@ -13,7 +13,6 @@ import json
 import time
 from collections.abc import AsyncGenerator, Sequence
 from datetime import datetime, timezone
-from functools import partial
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -63,12 +62,15 @@ from apps.flows.src.runtime.exception_policy import (
 )
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.llm_context_memory import (
-    RuntimeMemoryWriteCommand,
+    RuntimeExperienceDecision,
+    RuntimeMemoryCloseDecision,
     RuntimeMemoryWriteResult,
-    apply_runtime_memory_cursor_advance,
     apply_runtime_memory_write_result,
+    build_state_experience_decision,
     build_state_messages_memory_close_decision,
-    write_runtime_memory_episode,
+    memory_cursor_key,
+    write_runtime_experience_fact,
+    write_runtime_memory_close,
 )
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import (
@@ -106,8 +108,8 @@ from core.a2a import (
 )
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import AICapability
-from core.ai.requirements import LLMSelection
 from core.ai.runtime import LLMRuntime
+from core.clients.crm_client import CrmClient
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
     LLMClient,
@@ -117,6 +119,7 @@ from core.clients.llm import (
     MockLLM,
     StreamEvent,
 )
+from core.clients.llm.messages import messages_to_openai
 from core.clients.llm.mock_control import (
     resolve_llm_node_mock,
     resolve_tool_mock_result,
@@ -136,15 +139,10 @@ from core.llm_context import (
     LLMContextProfile,
     LLMContextSourceRegistry,
 )
-from core.llm_context.memory import LLMContextMemoryStore
-from core.llm_context.memory_compaction import LLM_CONTEXT_MEMORY_SUMMARY_INSTRUCTION
 from core.logging import get_logger
 from core.logging.attributes import (
-    EVENT_FLOW_MEMORY_SUMMARIZE,
     EVENT_FLOW_REACT_COMPLETED,
     LOG_FLOW_ID,
-    LOG_FLOW_MEMORY_COMPACTION,
-    LOG_FLOW_MEMORY_SUMMARIZE_MS,
     LOG_FLOW_REACT_INTERRUPTED,
     LOG_FLOW_REACT_ITERATIONS,
     LOG_FLOW_REACT_MAX_ITERATIONS,
@@ -153,11 +151,9 @@ from core.logging.attributes import (
 from core.text_transforms.service import TextTransformService
 from core.tracing import TraceContext, get_tracer
 from core.tracing.attributes import (
-    ATTR_MEMORY_COMPACTION,
     ATTR_MEMORY_CURSOR_END,
     ATTR_MEMORY_CURSOR_KEY,
     ATTR_MEMORY_CURSOR_START,
-    ATTR_MEMORY_SCOPE,
     ATTR_NODE_ID,
     ATTR_WORKFLOW_EXECUTION_BRANCH_ID,
     ATTR_WORKFLOW_NODE_SCHEDULE_SEQUENCE,
@@ -334,7 +330,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         llm_node: LlmNodeRunnerHost | None = None,
         *,
         workflow_runtime: DurableWorkflowRuntime,
-        memory_store: LLMContextMemoryStore,
+        crm_client: CrmClient,
         text_transform_service: TextTransformService,
         llm_runtime: LLMRuntime,
         llm_models_service: LLMModelsService,
@@ -344,6 +340,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         tool_registry: ToolRegistryProtocol,
         llm_context_policy: LLMContextProfile | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
+        memory_namespace: str | None = None,
         agent_skill_host: AgentSkillRuntimeHost | None = None,
     ):
         super().__init__(
@@ -354,7 +351,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             llm_node=llm_node,
         )
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
-        self.memory_store: LLMContextMemoryStore = memory_store
+        self.crm_client: CrmClient = crm_client
         self.text_transform_service: TextTransformService = text_transform_service
         self.llm_runtime: LLMRuntime = llm_runtime
         self.llm_models_service: LLMModelsService = llm_models_service
@@ -366,6 +363,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         self.llm_context_source_registry: LLMContextSourceRegistry | None = (
             llm_context_source_registry
         )
+        self.memory_namespace: str | None = memory_namespace
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
@@ -387,17 +385,18 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     async def _close_context_memory_window(self, state: ExecutionState) -> None:
         if not self._context_memory_writes_enabled():
             return
+        namespace = self.memory_namespace
+        if namespace is None or namespace.strip() == "":
+            raise RuntimeError("memory write requires agent_memory namespace")
 
         decision = build_state_messages_memory_close_decision(
             state=state,
             node_id=self._source_node_id(),
             policy=self.llm_context_policy,
             messages=self._messages_for_llm_context(state),
+            namespace=namespace,
         )
         if decision is None:
-            return
-        if decision.episode is None:
-            apply_runtime_memory_cursor_advance(state, decision)
             return
 
         execution_branch_id = state.durable_execution_branch_id
@@ -407,31 +406,51 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if node_schedule_sequence is None:
             raise RuntimeError("Memory write requires NodeScheduled.sequence")
 
-        command = RuntimeMemoryWriteCommand(
-            session_id=state.session_id,
+        openai_messages = messages_to_openai(self._messages_for_llm_context(state))
+        cursor_map = dict(state.llm_context_memory_cursor)
+        slice_start = cursor_map.get(memory_cursor_key(self._source_node_id()), 0)
+        turn_slice = list(openai_messages[slice_start : decision.next_cursor])
+        experience_decision = build_state_experience_decision(
+            state=state,
+            node_id=self._source_node_id(),
+            messages=turn_slice,
+        )
+
+        _ = await self._run_context_memory_write_activity(
+            state,
+            decision,
+            namespace=namespace,
             execution_branch_id=execution_branch_id,
             node_schedule_sequence=node_schedule_sequence,
-            node_id=self._source_node_id(),
-            cursor_key=decision.cursor_key,
-            cursor=decision.cursor,
-            next_cursor=decision.next_cursor,
-            episode=decision.episode,
-            compaction=decision.compaction,
+            experience_decision=experience_decision,
         )
-        _ = await self._run_context_memory_write_activity(state, command)
 
     async def _run_context_memory_write_activity(
         self,
         state: ExecutionState,
-        command: RuntimeMemoryWriteCommand,
+        decision: RuntimeMemoryCloseDecision,
+        *,
+        namespace: str,
+        execution_branch_id: str,
+        node_schedule_sequence: int,
+        experience_decision: RuntimeExperienceDecision | None = None,
     ) -> RuntimeMemoryWriteResult:
+        node_id = self._source_node_id()
         input_payload = require_json_object(
-            command.model_dump(mode="json"),
+            {
+                "namespace": namespace,
+                "decision": decision.model_dump(mode="json"),
+                "experience_decision": (
+                    experience_decision.model_dump(mode="json") if experience_decision else None
+                ),
+                "session_id": state.session_id,
+                "node_id": node_id,
+            },
             "memory_write.activity_input",
         )
         activity_id = (
-            f"{command.session_id}:{command.execution_branch_id}:node:{command.node_id}:"
-            + f"memory_write:schedule:{command.node_schedule_sequence}:"
+            f"{state.session_id}:{execution_branch_id}:node:{node_id}:"
+            + f"memory_write:schedule:{node_schedule_sequence}:"
             + f"input:{hash_state_json(input_payload)}"
         )
         runtime = self.workflow_runtime
@@ -440,7 +459,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             activity_id=activity_id,
             activity_type="memory_write",
             input_payload=input_payload,
-            node_id=command.node_id,
+            node_id=node_id,
             idempotency_key=activity_id,
             side_effect_policy=SideEffectPolicy.idempotent,
         )
@@ -451,11 +470,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             )
             logger.info(
                 "llm_context.memory_write_replayed",
-                memory_id=result.memory_id,
+                note_id=result.note_id,
                 cursor_key=result.cursor_key,
-                node_id=command.node_id,
-                session_id=command.session_id,
-                execution_branch_id=command.execution_branch_id,
+                node_id=node_id,
+                session_id=state.session_id,
+                execution_branch_id=execution_branch_id,
             )
             return result
 
@@ -472,29 +491,34 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             async with tracer.platform_operation_span(
                 "flows.memory.write",
                 event_type="llm_context.memory_write",
-                resource_type="llm_context_memory",
-                resource_id=command.episode.memory_id,
+                resource_type="agent_memory",
+                resource_id=namespace,
                 trace_ctx=trace_ctx,
                 extra_attributes={
-                    ATTR_WORKFLOW_SESSION_ID: command.session_id,
-                    ATTR_WORKFLOW_EXECUTION_BRANCH_ID: command.execution_branch_id,
-                    ATTR_WORKFLOW_NODE_SCHEDULE_SEQUENCE: command.node_schedule_sequence,
-                    ATTR_NODE_ID: command.node_id,
-                    ATTR_MEMORY_CURSOR_KEY: command.cursor_key,
-                    ATTR_MEMORY_CURSOR_START: command.cursor,
-                    ATTR_MEMORY_CURSOR_END: command.next_cursor,
-                    ATTR_MEMORY_SCOPE: command.episode.scope,
-                    ATTR_MEMORY_COMPACTION: command.compaction,
+                    ATTR_WORKFLOW_SESSION_ID: state.session_id,
+                    ATTR_WORKFLOW_EXECUTION_BRANCH_ID: execution_branch_id,
+                    ATTR_WORKFLOW_NODE_SCHEDULE_SEQUENCE: node_schedule_sequence,
+                    ATTR_NODE_ID: node_id,
+                    ATTR_MEMORY_CURSOR_KEY: decision.cursor_key,
+                    ATTR_MEMORY_CURSOR_START: decision.cursor,
+                    ATTR_MEMORY_CURSOR_END: decision.next_cursor,
                 },
             ):
-                result = await write_runtime_memory_episode(
-                    store=self.memory_store,
-                    command=command,
-                    summarize_episode=partial(
-                        self._summarize_context_memory_episode,
-                        llm_selection=state.llm_selection,
-                    ),
+                result = await write_runtime_memory_close(
+                    crm_client=self.crm_client,
+                    namespace=namespace,
+                    decision=decision,
+                    session_id=state.session_id,
+                    node_id=node_id,
                 )
+                if experience_decision is not None:
+                    _ = await write_runtime_experience_fact(
+                        crm_client=self.crm_client,
+                        namespace=namespace,
+                        decision=experience_decision,
+                        session_id=state.session_id,
+                        node_id=node_id,
+                    )
                 apply_runtime_memory_write_result(state, result)
         except Exception as exc:
             completed_failed = await runtime.record_activity_completed(
@@ -525,11 +549,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             )
         logger.info(
             "llm_context.memory_write_completed",
-            memory_id=result.memory_id,
+            note_id=result.note_id,
             cursor_key=result.cursor_key,
-            node_id=command.node_id,
-            session_id=command.session_id,
-            execution_branch_id=command.execution_branch_id,
+            node_id=node_id,
+            session_id=state.session_id,
+            execution_branch_id=execution_branch_id,
         )
         return result
 
@@ -561,9 +585,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     def _context_memory_writes_enabled(self) -> bool:
         policy = self.llm_context_policy
         return (
-            policy is not None
+            self.memory_namespace is not None
+            and policy is not None
             and policy.mode != "off"
-            and policy.memory != "off"
             and policy.compaction != "off"
         )
 
@@ -571,45 +595,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if self.llm_node is None:
             return True
         return self.llm_node.messages_filter == "all"
-
-    async def _summarize_context_memory_episode(
-        self,
-        text: str,
-        *,
-        llm_selection: LLMSelection | None,
-    ) -> str:
-        effective = await resolve_effective_llm_config_for_node(
-            self.node_config,
-            llm_selection,
-            llm_models_service=self.llm_models_service,
-        )
-        llm_config = effective.config
-        summarize_start = time.perf_counter()
-        async with traced_operation(
-            "flows.memory.summarize",
-            event_type="llm_context.memory_summarize",
-            operation_category="llm",
-            resource_type="llm_context_memory",
-            trace_ctx=_get_trace_ctx_from_state(),
-        ):
-            summary = await self.text_transform_service.summarize(
-                text,
-                max_output_tokens=700,
-                instruction=LLM_CONTEXT_MEMORY_SUMMARY_INSTRUCTION,
-                provider=llm_config.provider,
-                model=llm_config.model,
-            )
-        summarize_ms = round((time.perf_counter() - summarize_start) * 1000.0, 3)
-        logger.info(
-            EVENT_FLOW_MEMORY_SUMMARIZE,
-            **{
-                LOG_FLOW_MEMORY_SUMMARIZE_MS: summarize_ms,
-                LOG_FLOW_MEMORY_COMPACTION: "llm_summary",
-                "summary_text_length": len(summary),
-                "source_text_length": len(text),
-            },
-        )
-        return summary
 
     def _resolve_tool_by_call_name(self, call_name: str) -> BaseTool | None:
         """Резолвит tool по имени вызова, включая API-совместимую санитизацию."""

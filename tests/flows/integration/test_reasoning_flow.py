@@ -27,7 +27,7 @@ INLINE_CALCULATOR = {
 
 
 @pytest.mark.asyncio
-@pytest.mark.requires_code_runner
+@pytest.mark.requires_sandbox
 class TestReasoningInAgent:
     """Тесты reasoning в flow с llm_node."""
 

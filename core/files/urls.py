@@ -9,11 +9,6 @@ _LITSERVE_PROCESS_NAME = "provider" + "_litserve"
 _SERVICE_TO_FILES_ROUTE_SEGMENT: dict[str, str] = {
     "office": "documents",
     _LITSERVE_PROCESS_NAME: "litserve",
-    "capability_gateway": "capability-gateway",
-    "code_runner_python": "code-runner-python",
-    "code_runner_node": "code-runner-node",
-    "code_runner_go": "code-runner-go",
-    "code_runner_csharp": "code-runner-csharp",
     "flows_worker": "flows",
     "crm_worker": "crm",
     "crm_summary_worker": "crm",

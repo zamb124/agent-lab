@@ -147,7 +147,9 @@ async def test_platform_main_dashboard_user_menu_scenario(
     calendar_modal = page.locator("platform-calendar-modal").first
     await expect(calendar_modal).to_be_visible(timeout=30000)
     await expect(calendar_modal.locator(".calendar-shell")).to_be_visible(timeout=30000)
-    await page.wait_for_timeout(400)
+    await expect(
+        calendar_modal.locator(".month-grid, .week-grid, .day-timeline").first
+    ).to_be_visible(timeout=30000)
     await expect(
         page.locator("glass-toast").filter(
             has_text=re.compile("Could not load events|Не удалось загрузить события|HTTP 500")

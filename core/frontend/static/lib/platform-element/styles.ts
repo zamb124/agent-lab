@@ -25,9 +25,13 @@ export const baseStyles = css`
         font: inherit;
     }
 
-    :host input,
-    :host textarea,
-    :host select {
+    /*
+     * :where() обнуляет специфичность reset (0,0,0): иначе :host input (0,1,1)
+     * перебивает токенные классы полей .field-pill-input (0,1,0) и их
+     * color: var(--field-pill-input-color) мёртв — текст инпутов наследует
+     * цвет контекста вместо токена поля.
+     */
+    :host :where(input, textarea, select) {
         font: inherit;
         color: inherit;
     }

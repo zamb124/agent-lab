@@ -272,9 +272,9 @@ async def run(args, state):
         http_method_result = await call(f"http.{method}", payload)
         results[f"http.{method}"] = http_method_result["status_code"]
     platform_result = await call("platform.request", {
-        "service": "capability_gateway",
+        "service": "sandbox",
         "method": "GET",
-        "path": "/capability-gateway/api/v1/capabilities/manifest",
+        "path": "/sandbox/api/v1/capabilities/manifest",
         "timeout_seconds": 10,
     })
     results["platform.request"] = platform_result["version"]
@@ -380,9 +380,9 @@ async function run(args, state) {
     results[`http.${method}`] = httpMethodResult.status_code;
   }
   const platformResult = await call("platform.request", {
-    service: "capability_gateway",
+    service: "sandbox",
     method: "GET",
-    path: "/capability-gateway/api/v1/capabilities/manifest",
+    path: "/sandbox/api/v1/capabilities/manifest",
     timeout_seconds: 10,
   });
   results["platform.request"] = platformResult.version;
@@ -536,9 +536,9 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     }
 
     platformResult, err := callObj("platform.request", map[string]any{
-        "service": "capability_gateway",
+        "service": "sandbox",
         "method": "GET",
-        "path": "/capability-gateway/api/v1/capabilities/manifest",
+        "path": "/sandbox/api/v1/capabilities/manifest",
         "timeout_seconds": 10,
     })
     if err != nil {
@@ -733,9 +733,9 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     }
 
     var platformResult = await CallObj("platform.request", new Dictionary<string, object?> {
-        ["service"] = "capability_gateway",
+        ["service"] = "sandbox",
         ["method"] = "GET",
-        ["path"] = "/capability-gateway/api/v1/capabilities/manifest",
+        ["path"] = "/sandbox/api/v1/capabilities/manifest",
         ["timeout_seconds"] = 10,
     });
     results["platform.request"] = platformResult["version"];
@@ -1015,7 +1015,7 @@ def tool_payloads(tool_ids: Mapping[str, str]) -> list[dict[str, Any]]:
 async def fetch_manifest(sandbox_services: Mapping[str, str]) -> dict[str, Any]:
     async with AsyncClient(timeout=30.0) as client:
         response = await client.get(
-            f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/manifest",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
             headers={
                 "X-Request-Id": "capability-test-request",
                 "X-Trace-Id": "capability-test-trace",
@@ -1031,7 +1031,7 @@ async def fetch_capability_documentation(
 ) -> CapabilityDocumentation:
     async with AsyncClient(timeout=30.0) as client:
         response = await client.get(
-            f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/documentation",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/documentation",
             params={"language": language},
             headers={
                 "X-Request-Id": "capability-test-request",
@@ -1047,7 +1047,7 @@ async def assert_language_documentation(language: str, sandbox_services: Mapping
     capability_names = {item["name"] for item in manifest["capabilities"]}
     async with AsyncClient(timeout=30.0) as client:
         response = await client.get(
-            f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/documentation",
+            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/documentation",
             params={"language": language},
             headers={
                 "X-Request-Id": "capability-test-request",
@@ -1198,8 +1198,8 @@ async def assert_language_runs_static_platform_capabilities(
                 "code": static_capability_code(language),
             },
             "state": {
-                "manifest_url": f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/manifest",
-                "echo_url": f"{sandbox_services['capability_gateway']}/capability-gateway/api/v1/capabilities/manifest",
+                "manifest_url": f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
+                "echo_url": f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
                 "file_name": f"capability-{language}-{unique_id}.txt",
                 "speech_file_name": f"capability-{language}-{unique_id}.wav",
                 "nested": {"value": "initial"},

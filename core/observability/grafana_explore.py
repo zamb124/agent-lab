@@ -16,7 +16,7 @@ from core.types import JsonObject
 _PLATFORM_TRACE_SELECTOR = (
     'service=~"(agents|frontend|flows|flows_worker|crm|crm_worker|rag|rag_worker|'
     'sync|sync_worker|office|voice|scheduler|browser|idle_worker|provider_litserve|'
-    'guest-runtime|.*flows.*)"'
+    'sandbox|.*flows.*)"'
 )
 
 

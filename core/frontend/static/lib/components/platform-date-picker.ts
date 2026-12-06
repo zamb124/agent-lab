@@ -1,5 +1,6 @@
 import { html, css, unsafeCSS, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { SelectController } from '../events/select-controller.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import { PlatformPopover } from './platform-popover.js';
@@ -254,6 +255,8 @@ interface CalendarCell {
 }
 
 export class PlatformDatePicker extends PlatformElement {
+    static i18nNamespace = 'platform';
+
     static override properties: PropertyDeclarations = {
         mode: { type: String, reflect: true },
         selection: { type: String, reflect: true },
@@ -292,6 +295,7 @@ export class PlatformDatePicker extends PlatformElement {
     declare max: string;
     declare step: number;
     declare locale: string;
+    private _localeSel: SelectController<string> | null;
     declare disabled: boolean;
     declare readonly: boolean;
     declare required: boolean;
@@ -456,7 +460,8 @@ export class PlatformDatePicker extends PlatformElement {
         this.min = '';
         this.max = '';
         this.step = 1;
-        this.locale = 'ru-RU';
+        this.locale = '';
+        this._localeSel = null;
         this.disabled = false;
         this.readonly = false;
         this.required = false;
@@ -484,6 +489,11 @@ export class PlatformDatePicker extends PlatformElement {
         this._anchor = null;
     }
 
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this._localeSel = this.select((state) => state.i18n.locale);
+    }
+
     requestOpen(): void {
         if (this.disabled) {
             throw new Error('PlatformDatePicker.requestOpen: picker is disabled');
@@ -497,16 +507,16 @@ export class PlatformDatePicker extends PlatformElement {
             return nothing;
         }
         return html`
-            <div class="dp-portal-popup" role="dialog" aria-modal="false" aria-label="Выбор даты">
+            <div class="dp-portal-popup" role="dialog" aria-modal="false" aria-label="${this.t('date_picker.dialog_label')}">
                 ${this._renderCalendarSection()}
                 ${this._renderTimeSection()}
                 <div class="footer-row">
                     <div class="range-label">${this._rangeStatusLabel()}</div>
                     <div class="footer-actions">
-                        <button type="button" class="text-btn" @click=${() => this._selectToday()}>Сегодня</button>
-                        <button type="button" class="text-btn" @click=${() => this._clearValue()}>Очистить</button>
+                        <button type="button" class="text-btn" @click=${() => this._selectToday()}>${this.t('date_picker.today')}</button>
+                        <button type="button" class="text-btn" @click=${() => this._clearValue()}>${this.t('date_picker.clear')}</button>
                         ${(this.mode === 'time' || this.mode === 'datetime') ? html`
-                            <button type="button" class="text-btn" @click=${() => this._applyTimeChanges()}>Применить</button>
+                            <button type="button" class="text-btn" @click=${() => this._applyTimeChanges()}>${this.t('date_picker.apply')}</button>
                         ` : ''}
                     </div>
                 </div>
@@ -682,9 +692,20 @@ export class PlatformDatePicker extends PlatformElement {
         this._viewMonth = base.getMonth();
     }
 
+    _effectiveLocale(): string {
+        if (typeof this.locale === 'string' && this.locale.trim().length > 0) {
+            return this.locale;
+        }
+        const stateLocale = this._localeSel ? this._localeSel.value : '';
+        if (typeof stateLocale === 'string' && stateLocale.length > 0) {
+            return stateLocale;
+        }
+        throw new Error('PlatformDatePicker: locale required (set attribute or i18n locale)');
+    }
+
     _monthLabel(): string {
         const date = new Date(this._viewYear, this._viewMonth, 1);
-        return date.toLocaleDateString(this.locale, {
+        return date.toLocaleDateString(this._effectiveLocale(), {
             month: 'long',
             year: 'numeric',
         });
@@ -696,7 +717,7 @@ export class PlatformDatePicker extends PlatformElement {
         for (let index = 0; index < DAYS_IN_WEEK; index += 1) {
             const value = new Date(monday);
             value.setDate(monday.getDate() + index);
-            labels.push(value.toLocaleDateString(this.locale, { weekday: 'short' }));
+            labels.push(value.toLocaleDateString(this._effectiveLocale(), { weekday: 'short' }));
         }
         return labels;
     }
@@ -1112,9 +1133,9 @@ export class PlatformDatePicker extends PlatformElement {
             return '';
         }
         if (this.mode === 'date') {
-            return this._singleDate.toLocaleDateString(this.locale);
+            return this._singleDate.toLocaleDateString(this._effectiveLocale());
         }
-        return `${this._singleDate.toLocaleDateString(this.locale)} ${pad2(this._singleDate.getHours())}:${pad2(this._singleDate.getMinutes())}`;
+        return `${this._singleDate.toLocaleDateString(this._effectiveLocale())} ${pad2(this._singleDate.getHours())}:${pad2(this._singleDate.getMinutes())}`;
     }
 
     _displayRangeValue(): string {
@@ -1127,8 +1148,8 @@ export class PlatformDatePicker extends PlatformElement {
             return `${start || '...'} - ${end || '...'}`;
         }
 
-        const start = this._rangeStart ? this._rangeStart.toLocaleDateString(this.locale) : '';
-        const end = this._rangeEnd ? this._rangeEnd.toLocaleDateString(this.locale) : '';
+        const start = this._rangeStart ? this._rangeStart.toLocaleDateString(this._effectiveLocale()) : '';
+        const end = this._rangeEnd ? this._rangeEnd.toLocaleDateString(this._effectiveLocale()) : '';
         if (!start && !end) {
             return '';
         }
@@ -1147,17 +1168,17 @@ export class PlatformDatePicker extends PlatformElement {
         }
         if (this.selection === 'range') {
             if (this.mode === 'time') {
-                return 'Выберите диапазон времени';
+                return this.t('date_picker.select_time_range');
             }
-            return 'Выберите диапазон дат';
+            return this.t('date_picker.select_date_range');
         }
         if (this.mode === 'time') {
-            return 'Выберите время';
+            return this.t('date_picker.select_time');
         }
         if (this.mode === 'datetime') {
-            return 'Выберите дату и время';
+            return this.t('date_picker.select_datetime');
         }
-        return 'Выберите дату';
+        return this.t('date_picker.select_date');
     }
 
     _rangeStatusLabel(): string {
@@ -1165,12 +1186,12 @@ export class PlatformDatePicker extends PlatformElement {
             return '';
         }
         if (!this._rangeStart) {
-            return 'Сначала выберите начальную дату';
+            return this.t('date_picker.select_start_first');
         }
         if (!this._rangeEnd) {
-            return 'Выберите конечную дату';
+            return this.t('date_picker.select_end_date');
         }
-        return 'Диапазон выбран';
+        return this.t('date_picker.range_selected');
     }
 
     _renderCalendarSection(): TemplateResult | null {
@@ -1183,15 +1204,15 @@ export class PlatformDatePicker extends PlatformElement {
             <div class="calendar-header">
                 <div class="month-label" aria-live="polite">${this._monthLabel()}</div>
                 <div class="nav-buttons">
-                    <button type="button" class="icon-btn" @click=${() => this._shiftMonth(-1)} aria-label="Предыдущий месяц">
+                    <button type="button" class="icon-btn" @click=${() => this._shiftMonth(-1)} aria-label="${this.t('date_picker.prev_month')}">
                         <platform-icon name="chevron-left" size="16"></platform-icon>
                     </button>
-                    <button type="button" class="icon-btn" @click=${() => this._shiftMonth(1)} aria-label="Следующий месяц">
+                    <button type="button" class="icon-btn" @click=${() => this._shiftMonth(1)} aria-label="${this.t('date_picker.next_month')}">
                         <platform-icon name="chevron-right" size="16"></platform-icon>
                     </button>
                 </div>
             </div>
-            <div class="calendar-grid" role="grid" aria-label="Календарь" @keydown=${(e: KeyboardEvent) => this._onGridKeyDown(e)}>
+            <div class="calendar-grid" role="grid" aria-label="${this.t('date_picker.calendar_label')}" @keydown=${(e: KeyboardEvent) => this._onGridKeyDown(e)}>
                 ${weekLabels.map((label) => html`<div class="weekday">${label}</div>`)}
                 ${cells.map((cell) => {
                     const classes = [
@@ -1227,7 +1248,7 @@ export class PlatformDatePicker extends PlatformElement {
                 <div class="time-label">${label}</div>
                 <div class="time-row">
                     <label class="time-field">
-                        <span class="divider">ч</span>
+                        <span class="divider">${this.t('date_picker.hours_suffix')}</span>
                         <input
                             class="time-input"
                             type="number"
@@ -1238,7 +1259,7 @@ export class PlatformDatePicker extends PlatformElement {
                         />
                     </label>
                     <label class="time-field">
-                        <span class="divider">м</span>
+                        <span class="divider">${this.t('date_picker.minutes_suffix')}</span>
                         <input
                             class="time-input"
                             type="number"
@@ -1258,11 +1279,11 @@ export class PlatformDatePicker extends PlatformElement {
             return null;
         }
         if (this.selection === 'single') {
-            return this._renderTimeField('single', 'Время');
+            return this._renderTimeField('single', this.t('date_picker.time_label'));
         }
         return html`
-            ${this._renderTimeField('start', 'Начало')}
-            ${this._renderTimeField('end', 'Конец')}
+            ${this._renderTimeField('start', this.t('date_picker.start_label'))}
+            ${this._renderTimeField('end', this.t('date_picker.end_label'))}
         `;
     }
 

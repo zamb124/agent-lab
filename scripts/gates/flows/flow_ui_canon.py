@@ -62,7 +62,7 @@ ALLOWED_UI_CAPABILITIES = frozenset({"render", "navigate"})
 
 
 def _check_ui_capabilities(failures: list[str]) -> None:
-    for path in sorted((ROOT / "apps/capability_gateway").rglob("*.py")):
+    for path in sorted((ROOT / "apps/sandbox/capability").rglob("*.py")):
         if "__pycache__" in path.parts:
             continue
         for match in UI_CAPABILITY_KEY.finditer(path.read_text(encoding="utf-8")):

@@ -15,7 +15,6 @@ from apps.flows.src.services.lara_facade import LaraFacade
 from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.services.tool_approval import ToolApprovalStore
 from core.billing.service import BillingService
-from core.clients.capability_gateway_client import CapabilityGatewayClient
 from core.clients.crm_client import CrmClient
 from core.clients.data_table_client import DataTableClient
 from core.clients.datasource_client import DatasourceClient
@@ -23,6 +22,7 @@ from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
 from core.clients.mail_client import MailClient
 from core.clients.rag_client import RagClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.search_client import SearchClient
 from core.clients.service_client import ServiceClient
 from core.clients.stock_client import StockClient
@@ -47,7 +47,7 @@ BuiltinToolClient: TypeAlias = (
     | CrmClient
     | SyncClient
     | RagClient
-    | CapabilityGatewayClient
+    | SandboxClient
     | DocumentsClient
     | DataTableClient
     | DatasourceClient
@@ -71,7 +71,7 @@ def builtin_tool_clients(
     mail_service: MailService,
     service_client: ServiceClient,
     rag_client: RagClient,
-    capability_gateway_client: CapabilityGatewayClient,
+    sandbox_client: SandboxClient,
 ) -> tuple[BuiltinToolClient, ...]:
     """Собирает клиенты из уже выбранных process-сервисов."""
     return (
@@ -94,12 +94,12 @@ def builtin_tool_clients(
         CrmClient(service_client),
         SyncClient(service_client),
         rag_client,
-        capability_gateway_client,
+        sandbox_client,
         DocumentsClient(service_client),
         DataTableClient(service_client),
         DatasourceClient(service_client),
         SearchClient(service_client),
         StockClient(service_client),
         FilesClient(service_client),
-        BrowserClient(capability_gateway_client),
+        BrowserClient(sandbox_client),
     )

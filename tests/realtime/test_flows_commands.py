@@ -66,7 +66,7 @@ _VOLATILE_KEYS = frozenset(
         "flow_config_version",
         "suite_version_id",
         "duration_ms",
-        "guest_runtime_id",
+        "sandbox_guest_id",
         "image_digest",
         "image_bytes",
         "original_name",

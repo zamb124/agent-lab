@@ -10,7 +10,6 @@ from core.models import StrictBaseModel
 from core.types import JsonObject
 
 LLMContextMode = Literal["off", "window", "smart", "agent"]
-LLMContextMemoryScope = Literal["off", "session", "node", "flow", "company"]
 LLMContextRetrievalMode = Literal["off", "semantic", "lexical", "hybrid"]
 LLMContextCompactionMode = Literal["off", "auto", "force"]
 LLMContextCacheMode = Literal["off", "auto", "provider_hints"]
@@ -96,7 +95,6 @@ def _default_profiles() -> dict[str, "LLMContextProfile"]:
         "off": LLMContextProfile(
             mode="off",
             budget=budgets["small"],
-            memory="off",
             retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
             compaction="off",
             cache="off",
@@ -104,7 +102,6 @@ def _default_profiles() -> dict[str, "LLMContextProfile"]:
         "compact": LLMContextProfile(
             mode="window",
             budget=budgets["small"],
-            memory="off",
             retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
             compaction="auto",
             cache="auto",
@@ -112,7 +109,6 @@ def _default_profiles() -> dict[str, "LLMContextProfile"]:
         "standard": LLMContextProfile(
             mode="smart",
             budget=budgets["medium"],
-            memory="session",
             retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=16, rerank=True),
             compaction="auto",
             cache="auto",
@@ -120,7 +116,6 @@ def _default_profiles() -> dict[str, "LLMContextProfile"]:
         "agent": LLMContextProfile(
             mode="agent",
             budget=budgets["large"],
-            memory="session",
             retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=32, rerank=True),
             compaction="auto",
             cache="provider_hints",
@@ -204,7 +199,6 @@ class LLMContextProfile(StrictBaseModel):
 
     mode: LLMContextMode = "smart"
     budget: LLMContextBudget = Field(default_factory=LLMContextBudget)
-    memory: LLMContextMemoryScope = "session"
     retrieval: LLMContextRetrievalPolicy = Field(default_factory=LLMContextRetrievalPolicy)
     compaction: LLMContextCompactionMode = "auto"
     cache: LLMContextCacheMode = "auto"
@@ -216,7 +210,6 @@ class LLMContextPatch(StrictBaseModel):
     profile: str | None = Field(default=None, min_length=1)
     mode: LLMContextMode | None = None
     budget: LLMContextBudgetPatch | LLMContextBudgetName | None = None
-    memory: LLMContextMemoryScope | None = None
     retrieval: LLMContextRetrievalPatch | LLMContextRetrievalMode | None = None
     compaction: LLMContextCompactionMode | None = None
     cache: LLMContextCacheMode | None = None
@@ -329,7 +322,6 @@ __all__ = [
     "LLMContextCompactionMode",
     "LLMContextCompileRequest",
     "LLMContextConfig",
-    "LLMContextMemoryScope",
     "LLMContextMessageRole",
     "LLMContextMode",
     "LLMContextPatch",
