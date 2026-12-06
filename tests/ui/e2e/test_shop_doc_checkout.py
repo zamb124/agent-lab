@@ -15,7 +15,7 @@ from tests.ui.e2e.test_shop_delivery_e2e import (
     _emulator_auth,
 )
 from tests.ui.e2e.test_shop_delivery_e2e import (
-    zoned_storefront as _zoned_storefront_fixture,  # noqa: F401
+    zoned_storefront,  # noqa: F401 — фикстура pytest регистрируется по имени биндинга
 )
 from tests.ui.e2e.test_shop_feed_e2e import _PHONE
 from tests.ui.e2e.test_shop_storefront_desktop import Storefront
