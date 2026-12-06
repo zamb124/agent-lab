@@ -186,7 +186,7 @@ async def test_shop_first_store(
         ),
     )
 
-    link = await shop_e2e_publish(page, shop_ui)
+    link = await shop_e2e_publish(page, shop_ui, f"tour{unique_id[:8]}")
     await scenario.step(
         "Опубликуйте витрину",
         page,

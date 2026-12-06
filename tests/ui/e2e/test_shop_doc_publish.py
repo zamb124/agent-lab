@@ -93,7 +93,7 @@ async def test_publish_storefront(
         ),
     )
 
-    link = await shop_e2e_publish(page, shop_ui)
+    link = await shop_e2e_publish(page, shop_ui, f"pub{unique_id[:8]}")
     href = (await link.get_attribute("href")) or ""
     await scenario.step(
         "Витрина опубликована",

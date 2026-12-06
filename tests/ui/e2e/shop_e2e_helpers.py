@@ -103,13 +103,17 @@ async def shop_e2e_set_point_on_map(page: Page, shop_ui: AppUI, shop_id: str) ->
     await expect(page.locator(".savebar")).to_have_count(0, timeout=30_000)
 
 
-async def shop_e2e_publish(page: Page, shop_ui: AppUI) -> Locator:
-    """Публикует магазин с главной и ждёт появления ссылки на витрину."""
+async def shop_e2e_publish(page: Page, shop_ui: AppUI, slug: str) -> Locator:
+    """Публикует магазин с главной и ждёт появления ссылки на витрину.
+
+    Ссылка ищется по slug магазина: в компании воркера накапливаются
+    витрины соседних тестов, `.first` среди всех ссылок — чужая карточка.
+    """
     await shop_e2e_open_home(page, shop_ui)
     publish = page.locator("shop-home-page .publish-cta platform-button").first
     await expect(publish).to_be_visible(timeout=15_000)
     await publish.click()
-    link = page.locator("shop-home-page a.hint[href*='public/s/']").first
+    link = page.locator(f"shop-home-page a.hint[href*='public/s/{slug}']").first
     await expect(link).to_be_visible(timeout=30_000)
     return link
 

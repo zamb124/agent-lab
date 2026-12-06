@@ -117,7 +117,7 @@ async def test_menu_items_and_modifiers(
     )
 
     await page.locator(
-        "platform-button[title='Edit']"
+        "platform-button:has(platform-icon[name='edit'])"
     ).first.click()
     product_modal = page.locator("shop-product-modal")
     await expect(product_modal).to_be_visible(timeout=15_000)
@@ -142,7 +142,7 @@ async def test_menu_items_and_modifiers(
     await expect(product_modal).to_have_count(0, timeout=10_000)
 
     await page.locator(
-        "platform-button[title='Modifiers']"
+        "platform-button:has(platform-icon[name='list-check'])"
     ).first.click()
     modifiers_modal = page.locator("shop-modifiers-modal")
     await expect(modifiers_modal).to_be_visible(timeout=15_000)

@@ -21,7 +21,7 @@ from tests.ui.e2e.test_shop_feedback_e2e import (
     _mark_done,
 )
 from tests.ui.e2e.test_shop_feedback_e2e import (
-    feedback_storefront as _feedback_storefront_fixture,  # noqa: F401
+    feedback_storefront,  # noqa: F401 — фикстура pytest регистрируется по имени биндинга
 )
 from tests.ui.e2e.test_shop_storefront_desktop import Storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
