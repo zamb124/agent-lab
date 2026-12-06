@@ -31,12 +31,12 @@ async def test_platform_shell_page_default_gallery(
         screenshot_name="default-visible",
         focus=None,
         details=(
-            "Playground загружает свойства варианта из manifest.yaml. "
-            "Проверьте компоновку и видимое состояние компонента."
+            "Здесь компонент показан так, как он выглядит в приложении. "
+            "Посмотрите на его состояние — это то, что увидит пользователь."
         ),
         details_en=(
-            "The playground loads the variant properties from manifest.yaml. "
-            "Check the component layout and visible state."
+            "The component is shown exactly as it appears in the application. "
+            "Look at its state — this is what the user sees."
         ),
     )
     await ui_kit_page.wait_rendered()
@@ -48,11 +48,11 @@ async def test_platform_shell_page_default_gallery(
         full_page=False,
         focus=root,
         details=(
-            "Корень компонента остаётся видимым после рендера. "
-            "Снимок фиксирует документированное состояние для визуальной проверки."
+            "Снимок фиксирует, как компонент выглядит на самом деле — "
+            "по нему удобно проверить, что всё на своих местах."
         ),
         details_en=(
-            "The component root remains visible after rendering. "
-            "The screenshot records the documented state for visual review."
+            "The screenshot captures how the component actually looks — "
+            "use it to check that everything is in place."
         ),
     )
