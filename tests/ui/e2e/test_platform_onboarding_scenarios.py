@@ -66,7 +66,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
         screenshot_name="dashboard-shows-the-company-s-main-services-system-only-services-are-hidden-from-a-regular-company",
         details="Dashboard показывает основные сервисы компании. Системные сервисы здесь не показываются обычной компании.. Выполните действие на показанном экране. Проверьте видимое изменение интерфейса, чтобы убедиться, что этап завершён и можно продолжать маршрут.",
         details_en="Dashboard shows the company's main services. System-only services are hidden from a regular company.. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.",
-        focus=page.locator("dashboard-service-card[svc-id='grafana']"),
+        focus=None,
     )
     menu = await _open_user_menu(page)
     await expect(menu.locator("[data-menu-action='apps']")).to_be_visible(timeout=30000)

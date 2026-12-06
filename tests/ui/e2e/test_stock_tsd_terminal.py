@@ -254,6 +254,23 @@ async def test_stock_tsd_receive(
         "B, stock updated instantly."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-move",
+    doc_slug="stock-tsd-move",
+    title="Перемещение на терминале: товар из ячейки в ячейку",
+    title_en="Moving stock on the handheld: bin to bin",
+    description=(
+        "**Для чего:** переложить товар внутри склада — ближе к зоне сборки или на верхний ярус — прямо с терминала, без компьютера.\n\n"
+        "**Какие проблемы решает:** скан товара сразу показывает, где он лежит; терминал ведёт по шагам «источник → приёмник → количество», поэтому перемещение нельзя провести «не туда».\n\n"
+        "**Результат:** товар числится в новой ячейке, остатки видны на терминале сразу после проводки."
+    ),
+    description_en=(
+        "**Purpose:** move goods inside the warehouse — closer to the picking zone or up a tier — right from the handheld, no desktop needed.\n\n"
+        "**Problems solved:** scanning a product shows where it sits; the terminal walks through 'source → destination → quantity', so a move cannot go to the wrong bin.\n\n"
+        "**Result:** the product is registered in the new bin, stock visible on the terminal right after posting."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -417,6 +434,23 @@ async def test_stock_tsd_move(
         "fact is written onto the bin's stock."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-count",
+    doc_slug="stock-tsd-count",
+    title="Пересчёт ячейки на терминале: факт против учёта",
+    title_en="Bin counting on the handheld: fact vs records",
+    description=(
+        "**Для чего:** сверить содержимое ячейки с учётом — точечная инвентаризация без остановки склада.\n\n"
+        "**Какие проблемы решает:** скан ячейки показывает учётное содержимое — считаете факт, а не угадываете номенклатуру; несколько товаров подряд ложатся в одну проводку.\n\n"
+        "**Результат:** расхождения зафиксированы одной проводкой, остатки соответствуют факту."
+    ),
+    description_en=(
+        "**Purpose:** reconcile a bin's contents with the records — spot inventory without stopping the warehouse.\n\n"
+        "**Problems solved:** scanning the bin shows the expected contents — you count facts instead of guessing items; several products in a row post as a single document.\n\n"
+        "**Result:** discrepancies are posted in one go, stock matches reality."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -536,6 +570,23 @@ async def test_stock_tsd_count(
         "stays bound to the container.\n\n"
         "**Result:** a loaded pallet is re-hung under a new bin — one "
         "operation in the system and on the floor."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-container-move",
+    doc_slug="stock-tsd-container-move",
+    title="Перемещение паллеты целиком: тара как единица",
+    title_en="Moving a whole pallet: container as a unit",
+    description=(
+        "**Для чего:** переместить паллету или короб со всем содержимым одним действием — не пересканируя каждый товар внутри.\n\n"
+        "**Какие проблемы решает:** скан паллеты показывает её груз — видно, что именно переедет; содержимое перемещается вместе с тарой автоматически.\n\n"
+        "**Результат:** паллета числится под новой ячейкой, весь груз на месте."
+    ),
+    description_en=(
+        "**Purpose:** move a pallet or box with all its contents in one action — no rescanning of every item inside.\n\n"
+        "**Problems solved:** scanning the pallet shows its load — you see exactly what will move; contents travel with the container automatically.\n\n"
+        "**Result:** the pallet is registered under the new bin with all its goods."
     ),
 )
 @pytest.mark.asyncio
@@ -676,6 +727,23 @@ async def test_stock_tsd_container_move(
         "executable line; the operator needs no printout.\n\n"
         "**Result:** both order lines picked and committed, bin "
         "stock reduced in the ledger."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document-pick",
+    doc_slug="stock-tsd-document-pick",
+    title="Сборка по накладной: терминал ведёт позиция за позицией",
+    title_en="Picking by document: the terminal guides line by line",
+    description=(
+        "**Для чего:** собрать заказ или перемещение по накладной — терминал сам подсказывает, что брать и откуда.\n\n"
+        "**Какие проблемы решает:** задание можно взять из очереди или отсканировать номер накладной; после перезагрузки терминала сессия и подсказка на месте — сборка не начинается заново; частичный коммит предлагает добрать остаток.\n\n"
+        "**Результат:** накладная собрана позиция за позицией, документ готов к следующему этапу."
+    ),
+    description_en=(
+        "**Purpose:** pick an order or transfer by document — the terminal itself suggests what to take and from where.\n\n"
+        "**Problems solved:** a task can be taken from the queue or scanned by document number; after a terminal restart the session and hint survive — picking never restarts; partial commits prompt to pick the remainder.\n\n"
+        "**Result:** the document is picked line by line, ready for the next stage."
     ),
 )
 @pytest.mark.asyncio
@@ -997,6 +1065,23 @@ async def test_stock_tsd_document_pick(
         "now sits on the container."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document-pack",
+    doc_slug="stock-tsd-document-pack",
+    title="Упаковка на терминале: товар в тару одним сканом",
+    title_en="Packing on the handheld: goods into a container",
+    description=(
+        "**Для чего:** упаковать собранный товар в короб или паллету — чтобы груз ехал и числился как единое место.\n\n"
+        "**Какие проблемы решает:** терминал сам ждёт тару после скана товара — порядок действий не перепутаешь; содержимое короба видно при скане в любой момент.\n\n"
+        "**Результат:** товар упакован в тару, место готово к отгрузке."
+    ),
+    description_en=(
+        "**Purpose:** pack picked goods into a box or pallet — so the load travels and is tracked as a single unit.\n\n"
+        "**Problems solved:** after scanning a product the terminal itself waits for the container — the order of actions cannot be mixed up; box contents are visible on scan at any time.\n\n"
+        "**Result:** goods packed into the container, the unit is ready for shipping."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -1155,6 +1240,23 @@ async def test_stock_tsd_document_pack(
         "without line-by-line re-scanning."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document-ship",
+    doc_slug="stock-tsd-document-ship",
+    title="Отгрузка со склада: скан зоны и проводка",
+    title_en="Shipping from the warehouse: zone scan and posting",
+    description=(
+        "**Для чего:** отгрузить собранную накладную — зафиксировать уход товара со склада без бумажной отметки.\n\n"
+        "**Какие проблемы решает:** скан отгрузочной зоны подготавливает плечо проводки — отгрузка оформляется одним действием; терминал сверяет позиции, расхождений нет.\n\n"
+        "**Результат:** накладная отгружена, остатки склада уменьшены по факту."
+    ),
+    description_en=(
+        "**Purpose:** ship a picked document — register goods leaving the warehouse without paper marks.\n\n"
+        "**Problems solved:** scanning the shipping zone prepares the posting — shipping is one action; the terminal reconciles lines, no discrepancies.\n\n"
+        "**Result:** the document is shipped, warehouse stock reduced by fact."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -1302,6 +1404,23 @@ async def test_stock_tsd_document_ship(
         "and destination cannot be mixed up.\n\n"
         "**Result:** stock moved from staging to the storage bin "
         "as one internal operation."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-putaway",
+    doc_slug="stock-tsd-putaway",
+    title="Размещение после приёмки: товар на своё место",
+    title_en="Putaway after receiving: goods to their place",
+    description=(
+        "**Для чего:** убрать принятый товар из зоны приёмки в ячейку хранения — финальный шаг поставки.\n\n"
+        "**Какие проблемы решает:** ячейка-приёмник подтверждается сканом — положить «не туда» невозможно; терминал показывает, что ожидает размещения, ничего не забывается в приёмной зоне.\n\n"
+        "**Результат:** товар размещён в ячейке хранения и доступен для заказов."
+    ),
+    description_en=(
+        "**Purpose:** move received goods from the receiving zone into storage bins — the final step of a delivery.\n\n"
+        "**Problems solved:** the destination bin is confirmed by scan — putting away to the wrong place is impossible; the terminal shows what awaits putaway, nothing is forgotten in receiving.\n\n"
+        "**Result:** goods stored in their bin and available for orders."
     ),
 )
 @pytest.mark.asyncio
@@ -1921,6 +2040,23 @@ async def test_stock_tsd_context_chips(
         "a single card; equipment bound without opening menus."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-inquiry",
+    doc_slug="stock-tsd-inquiry",
+    title="Справка по скану: товар, ячейка и техника",
+    title_en="Scan inquiry: product, bin and equipment",
+    description=(
+        "**Для чего:** узнать всё о любом объекте склада одним сканом — где товар, что в ячейке, чья техника.\n\n"
+        "**Какие проблемы решает:** скан товара открывает карточку с остатками по ячейкам; повторный скан ячейки переключает карточку на её содержимое — не нужно искать в меню; скан терминала привязывает технику к смене прямо из карточки.\n\n"
+        "**Результат:** любой вопрос «что это и где лежит» решается одним сканом."
+    ),
+    description_en=(
+        "**Purpose:** learn everything about any warehouse object with one scan — where the product is, what the bin holds, whose equipment it is.\n\n"
+        "**Problems solved:** scanning a product opens its card with per-bin stock; rescanning a bin switches the card to its contents — no menu diving; scanning a terminal assigns it to the shift right from the card.\n\n"
+        "**Result:** any 'what is this and where' question is answered by one scan."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -2076,6 +2212,23 @@ async def test_stock_tsd_inquiry_rescan(
         "bin, stock landed in the ledger."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-receive-multiline",
+    doc_slug="stock-tsd-receive-multiline",
+    title="Приёмка нескольких позиций: одна проводка на всё",
+    title_en="Multi-line receiving: one posting for everything",
+    description=(
+        "**Для чего:** принять поставку из нескольких позиций подряд — без оформления документа на каждую строку.\n\n"
+        "**Какие проблемы решает:** все принятые строки собираются в один экран проверки — видно весь объём до проводки; одна проводка на всю поставку вместо пачки документов.\n\n"
+        "**Результат:** три позиции лежат на одной ячейке, остатки обновлены одной проводкой."
+    ),
+    description_en=(
+        "**Purpose:** receive a multi-line delivery in sequence — no paperwork per line.\n\n"
+        "**Problems solved:** all received lines collect into one review screen — the whole volume is visible before posting; one posting for the entire delivery instead of a stack of documents.\n\n"
+        "**Result:** three items rest in one bin, stock updated in a single posting."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -2218,6 +2371,23 @@ async def test_stock_tsd_receive_multiline(
         "−5 visible to the system."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-count-zero",
+    doc_slug="stock-tsd-count-zero",
+    title="Пересчёт с нулевым фактом: ячейка пуста",
+    title_en="Counting with zero fact: the bin is empty",
+    description=(
+        "**Для чего:** зафиксировать, что ячейка пуста, хотя по учёту там числится товар — частая история после недовложений.\n\n"
+        "**Какие проблемы решает:** факт 0 вводится явно и виден в проверке как расхождение — ноль не «забытая строка», а результат пересчёта; проводка нуля честно снимает остаток.\n\n"
+        "**Результат:** учётный остаток обнулён, расхождение зафиксировано для разбора."
+    ),
+    description_en=(
+        "**Purpose:** record that a bin is empty although the records show stock — a common story after short-picking.\n\n"
+        "**Problems solved:** zero fact is entered explicitly and shows as a discrepancy in review — zero is a count result, not a forgotten line; posting zero honestly clears the stock.\n\n"
+        "**Result:** the recorded stock is zeroed, the discrepancy logged for investigation."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -2333,6 +2503,23 @@ async def test_stock_tsd_count_zero(
         "product card — no fields, no buttons."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-hid-scan",
+    doc_slug="stock-tsd-hid-scan",
+    title="HID-сканер: терминал понимает ввод как скан",
+    title_en="HID scanner: the terminal reads input as a scan",
+    description=(
+        "**Для чего:** работать с аппаратным сканером или кольцом — они шлют штрихкод как клавиатурный ввод.\n\n"
+        "**Какие проблемы решает:** терминал сам отличает быстрый ввод сканера от ручного набора — не нужно переключать режимы; скан сразу открывает карточку объекта.\n\n"
+        "**Результат:** HID-ввод распознан, карточка открылась без касаний экрана."
+    ),
+    description_en=(
+        "**Purpose:** work with a hardware scanner or ring scanner — they send barcodes as keyboard input.\n\n"
+        "**Problems solved:** the terminal itself tells fast scanner input from manual typing — no mode switching; a scan opens the object card immediately.\n\n"
+        "**Result:** HID input recognised, the card opened without touching the screen."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -2408,6 +2595,23 @@ async def test_stock_tsd_hid_scan(
         "draining instead of silently skipping.\n\n"
         "**Result:** a receipt entered offline shipped on "
         "reconnect, stock posted exactly once."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-offline-outbox",
+    doc_slug="stock-tsd-offline-outbox",
+    title="Работа без связи: outbox и доставка один раз",
+    title_en="Working offline: outbox and exactly-once delivery",
+    description=(
+        "**Для чего:** продолжать работу в дальнем углу склада или металлическом стеллаже, где связь пропадает.\n\n"
+        "**Какие проблемы решает:** без связи проводки складываются в outbox терминала — работа не встаёт; при возвращении связи документы доезжают ровно один раз — без дублей в остатках.\n\n"
+        "**Результат:** все офлайн-действия дошли до сервера, остатки корректны."
+    ),
+    description_en=(
+        "**Purpose:** keep working in a far corner or inside metal racking where connectivity drops.\n\n"
+        "**Problems solved:** without connectivity postings queue in the terminal outbox — work never stops; when the network returns documents arrive exactly once — no duplicates in stock.\n\n"
+        "**Result:** all offline actions reached the server, stock is correct."
     ),
 )
 @pytest.mark.asyncio
@@ -2551,6 +2755,23 @@ async def test_stock_tsd_offline_outbox(
         "scan, then the destination; nothing needs unpacking.\n\n"
         "**Result:** the pallet with all contents moved to the "
         "shipping zone in one commit."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document-container-move",
+    doc_slug="stock-tsd-document-container-move",
+    title="Перемещение по накладной с тарой: паллета внутри строки",
+    title_en="Document move with containers: pallet inside a line",
+    description=(
+        "**Для чего:** переместить товар по накладной, когда он лежит в таре, — паллетой, не разбирая груз.\n\n"
+        "**Какие проблемы решает:** накладная резервирует паллету целиком — содержимое едет вместе с ней; терминал сначала просит тару, затем ячейку-приёмник — порядок шагов исключает ошибку.\n\n"
+        "**Результат:** паллета перемещена под новую ячейку, весь товар внутри неё."
+    ),
+    description_en=(
+        "**Purpose:** move goods by document when they sit in a container — by the pallet, without breaking down the load.\n\n"
+        "**Problems solved:** the document reserves the whole pallet — contents travel with it; the terminal asks for the container first, then the destination bin — the step order prevents mistakes.\n\n"
+        "**Result:** the pallet moved under the new bin with all goods inside."
     ),
 )
 @pytest.mark.asyncio

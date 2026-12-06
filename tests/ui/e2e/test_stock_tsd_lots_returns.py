@@ -312,6 +312,23 @@ async def test_stock_tsd_receive_lots(
         "each — stock holds three single units under their SNs."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-receive",
+    doc_slug="stock-tsd-serials",
+    title="Приёмка серийных устройств: каждый номер под учётом",
+    title_en="Receiving serialized devices: every number tracked",
+    description=(
+        "**Для чего:** принять технику с серийными номерами — каждое устройство числится отдельно, а не «штуками».\n\n"
+        "**Какие проблемы решает:** терминал ведёт ввод номеров подряд — первый, остальные; по серийнику устройство находится в любой момент — гарантия и возвраты больше не лотерея.\n\n"
+        "**Результат:** три устройства с уникальными номерами приняты на ячейку."
+    ),
+    description_en=(
+        "**Purpose:** receive serialized equipment — every device tracked individually, not just counted.\n\n"
+        "**Problems solved:** the terminal guides serial entry in sequence — first, then the rest; any device is found by its serial at any time — warranty and returns stop being a lottery.\n\n"
+        "**Result:** three devices with unique numbers received into the bin."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -486,6 +503,23 @@ async def test_stock_tsd_serials(
         "both lines received back into bins, stock restored."
     ),
 )
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document",
+    doc_slug="stock-tsd-return",
+    title="Возврат по накладной: остаток восстанавливается",
+    title_en="Return by document: stock is restored",
+    description=(
+        "**Для чего:** оформить возврат товара по исполненной накладной — покупатель вернул заказ или поставщик забрал брак.\n\n"
+        "**Какие проблемы решает:** скан исполненной накладной находит документ сам — не нужно искать в журнале; возврат проводится одной кнопкой, остаток восстанавливается сразу.\n\n"
+        "**Результат:** документ возврата проведён, товар снова на остатке ячейки."
+    ),
+    description_en=(
+        "**Purpose:** register a return against a completed document — a customer sent back an order or a supplier took back defectives.\n\n"
+        "**Problems solved:** scanning the completed document finds it automatically — no journal digging; the return posts with one button, stock restored immediately.\n\n"
+        "**Result:** the return document is posted, the goods back in the bin."
+    ),
+)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
@@ -653,6 +687,23 @@ async def test_stock_tsd_return(
         "**Result:** of two lots the system reserved and picked "
         "the earlier one — its stock decreased, the later lot is "
         "untouched."
+    ),
+)
+@pytest.mark.scenario(
+    service="stock",
+    tag="tsd-document-pick",
+    doc_slug="stock-tsd-fefo-pick",
+    title="FEFO-сборка: сначала партия с ближайшим сроком",
+    title_en="FEFO picking: earliest expiry first",
+    description=(
+        "**Для чего:** собирать скоропортящийся товар правильно — первым уходит тот, у кого раньше истекает срок годности.\n\n"
+        "**Какие проблемы решает:** терминал сам ведёт за партией с ближайшим сроком — оператор не высчитывает даты в уме; списывается именно ранняя партия, просрочка не залеживается.\n\n"
+        "**Результат:** ячейка показывает списание правильной партии, сроки rotating под контролем."
+    ),
+    description_en=(
+        "**Purpose:** pick perishables correctly — the earliest-expiring batch ships first.\n\n"
+        "**Problems solved:** the terminal itself leads to the batch with the nearest expiry — the operator does not mentally compare dates; exactly the early batch is written off, expired stock never piles up.\n\n"
+        "**Result:** the bin shows the correct batch written off, expiry rotation under control."
     ),
 )
 @pytest.mark.asyncio
