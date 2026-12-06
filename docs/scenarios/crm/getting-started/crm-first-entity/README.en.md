@@ -20,6 +20,8 @@ A template is a ready-made set of record types. B2B sales already includes Leads
 
 ## Step 3. Space created
 
+The space sales_dept_92ad30 appeared in the list — it already has record types from the template. Click Open to enter it.
+
 ![Space created](crm-first-entity--03-namespace-created.png)
 
 ## Step 4. Space records

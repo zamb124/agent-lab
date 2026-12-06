@@ -132,7 +132,7 @@ async def test_crm_entity_detail_and_links_scenario(
 
     rel_fields = rel_form.locator("platform-field")
     await ui_set_platform_field(rel_fields.nth(1), "works_at")
-    target_input = rel_form.get_by_placeholder(re.compile("Find entity|Найти запись"))
+    target_input = rel_form.get_by_placeholder(re.compile("Find entity|Найти сущность"))
     await target_input.fill(contact_name)
     result_button = rel_form.locator(".search-result", has_text=contact_name)
     await expect(result_button).to_be_visible(timeout=30_000)

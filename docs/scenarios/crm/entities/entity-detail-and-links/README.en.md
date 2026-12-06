@@ -22,7 +22,7 @@ Click Edit, then Add relationship — the form opens: pick a link type (for exam
 
 Check the selected record name before creating the link. This prevents linking the wrong card; the chosen contact must be visible in the form.
 
-![Confirm the matching record](entity-detail-and-links--03-entity-linked-row.png)
+![Confirm the matching record](entity-detail-and-links--03-checkpoint-1.png)
 
 ## Step 4. Record linked
 
@@ -30,4 +30,4 @@ Check the selected record name before creating the link. This prevents linking t
 
 **Summary.** This stage is complete; continue to the next action in the guide.
 
-![Record linked](entity-detail-and-links--03-entity-linked-row.png)
+![Record linked](entity-detail-and-links--04-entity-linked-row.png)

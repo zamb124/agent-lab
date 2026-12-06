@@ -22,7 +22,7 @@ Add type unfolds a form: identifier (latin, e.g. `supplier`), a friendly name, a
 
 Before creating, review the name, description and direction. This keeps the label clear on cards and in the graph.
 
-![Review the link type settings](relationship-types--03-relationship-type-created.png)
+![Review the link type settings](relationship-types--03-checkpoint-2.png)
 
 ## Step 4. Type created
 
@@ -30,4 +30,4 @@ Before creating, review the name, description and direction. This keeps the labe
 
 **Summary.** This stage is complete; continue to the next action in the guide.
 
-![Type created](relationship-types--03-relationship-type-created.png)
+![Type created](relationship-types--04-relationship-type-created.png)

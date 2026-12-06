@@ -22,7 +22,7 @@ Before applying, the platform shows exactly what will happen: the note draft unf
 
 Review which record the platform will create from the note. This prevents an incorrect draft from entering the card index.
 
-![Review the suggestion before applying](suggests-quick-add--03-suggest-applied-entity.png)
+![Review the suggestion before applying](suggests-quick-add--03-checkpoint-1.png)
 
 ## Step 4. Draft records in the card index
 
@@ -30,4 +30,4 @@ Review which record the platform will create from the note. This prevents an inc
 
 **Summary.** This stage is complete; continue to the next action in the guide.
 
-![Draft records in the card index](suggests-quick-add--03-suggest-applied-entity.png)
+![Draft records in the card index](suggests-quick-add--04-suggest-applied-entity.png)

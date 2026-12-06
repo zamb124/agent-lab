@@ -22,7 +22,7 @@ Clicking a template unfolds its contents: the right panel lists all record types
 
 In the template contents, choose a record type relevant to your work. Its card shows its purpose and available fields.
 
-![Choose a suitable record type](templates-library--03-template-type-form.png)
+![Choose a suitable record type](templates-library--03-checkpoint-1.png)
 
 ## Step 4. Record type fields
 
@@ -32,4 +32,4 @@ The Edit button on a type card opens its schema: name, icon and the record field
 
 **Summary.** A template is not magic — it is a transparent set of types and fields: check it upfront and there will be no surprises after creating the space.
 
-![Record type fields](templates-library--03-template-type-form.png)
+![Record type fields](templates-library--04-template-type-form.png)

@@ -16,13 +16,13 @@ The Space → Integrations page lists available connections. For amoCRM you only
 
 Find the amoCRM card in the integrations list. It contains the subdomain field, connect button and callback address.
 
-![Find the amoCRM connection](namespace-integrations--02-integrations-subdomain.png)
+![Find the amoCRM connection](namespace-integrations--02-checkpoint-4.png)
 
 ## Step 3. Check the callback address
 
 Check the callback address before configuring amoCRM. The external service needs it to return you safely after authorization.
 
-![Check the callback address](namespace-integrations--02-integrations-subdomain.png)
+![Check the callback address](namespace-integrations--03-checkpoint-5.png)
 
 ## Step 4. Connect by subdomain
 
@@ -32,4 +32,4 @@ Enter your amoCRM subdomain — for example, `mycompany` from `mycompany.amocrm.
 
 **Summary.** Once connected, records and fields arrive in the space automatically; the sync schedule and AI note analysis are enabled by toggles on the same page.
 
-![Connect by subdomain](namespace-integrations--02-integrations-subdomain.png)
+![Connect by subdomain](namespace-integrations--04-integrations-subdomain.png)
