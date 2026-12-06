@@ -18,6 +18,7 @@ import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { ty
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/fields/platform-field.js';
 import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
+import { namespaceEnsureOp } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -42,6 +43,28 @@ function editor(): HTMLElement {
     return el;
 }
 
+
+// Глубокие обходы shadow-оболочек: лейблы и тексты живут во вложенных platform-field
+function deepText(root: ParentNode): string {
+    let t = root.textContent ?? '';
+    for (const el of root.querySelectorAll('*')) {
+        if (el instanceof HTMLElement && el.shadowRoot) t += ' ' + deepText(el.shadowRoot);
+    }
+    return t;
+}
+function deepQuery(root: ParentNode, selector: string): HTMLElement | null {
+    for (const el of root.querySelectorAll('*')) {
+        if (el instanceof HTMLElement) {
+            if (el.matches(selector)) return el;
+            if (el.shadowRoot) {
+                const found = deepQuery(el.shadowRoot, selector);
+                if (found !== null) return found;
+            }
+        }
+    }
+    return null;
+}
+
 const MEMORY_RESOURCE = {
     resource_id: 'res-memory-1',
     resource_type: 'agent_memory',
@@ -57,7 +80,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus();
+        bootstrapTestBus({ factories: [namespaceEnsureOp] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -97,26 +120,6 @@ describe('flows agent-memory resource — привязка памяти имен
 
         const field = editor().shadowRoot!.querySelector('platform-field');
         if (!(field instanceof HTMLElement) || !field.shadowRoot) throw new Error('namespace field required');
-        // Лейбл живёт во вложенных shadow-оболочках поля — глубокий обход
-        const deepText = (root: ParentNode): string => {
-            let t = root.textContent ?? '';
-            for (const el of root.querySelectorAll('*')) {
-                if (el instanceof HTMLElement && el.shadowRoot) t += ' ' + deepText(el.shadowRoot);
-            }
-            return t;
-        };
-        const deepQuery = (root: ParentNode, selector: string): HTMLElement | null => {
-            for (const el of root.querySelectorAll('*')) {
-                if (el instanceof HTMLElement) {
-                    if (el.matches(selector)) return el;
-                    if (el.shadowRoot) {
-                        const found = deepQuery(el.shadowRoot, selector);
-                        if (found !== null) return found;
-                    }
-                }
-            }
-            return null;
-        };
         // Гонка async bootstrap i18n: пересеиваем до появления человеческих текстов
         await waitUntil(() => {
             seedCopy();
@@ -183,6 +186,79 @@ describe('flows agent-memory resource — привязка памяти имен
             y: 0,
             width: 1100,
             height: 800,
+        });
+    });
+    it('из редактора памяти есть переход в банк — ссылка «Open memory in NetWorkle» активирует пространство и ведёт в ленту', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        // Пользователь вошёл в компанию — переход обязан активировать пространство именно в ней
+        getPlatformBus().dispatch(
+            CoreEvents.AUTH_USER_LOADED,
+            { user: { user_id: 'u1', name: 'User', company_id: 'company-1' } },
+            { source: 'system' },
+        );
+        localStorage.removeItem('platform:crm:last_namespace_by_company');
+
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE, config: { namespace: 'agent-brain' } }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+        void stage;
+
+        // Ссылка перехода видна, когда пространство привязано
+        await waitUntil(() => {
+            seedCopy();
+            const link = editor().shadowRoot!.querySelector('a.open-memory');
+            return link instanceof HTMLAnchorElement && link.textContent !== null && link.textContent.includes('Open memory');
+        }, 'open memory link rendered', { timeout: 6000 });
+        const link = editor().shadowRoot!.querySelector('a.open-memory');
+        if (!(link instanceof HTMLAnchorElement)) throw new Error('open memory link required');
+        expect(link.getAttribute('href')).to.equal('/crm/notes');
+        expect(link.textContent ?? '').to.include('NetWorkle');
+
+        // Клик: навигацию гасим (тест не уходит со страницы), запись выбора обязана случиться
+        link.addEventListener('click', (event) => event.preventDefault());
+        // Подписка на шину: переход обязан не только вести в банк, но и создать его
+        // из шаблона agent_memory, если пространства ещё нет — настройка одним кликом
+        const ensureCalls: Array<Record<string, unknown>> = [];
+        const unsubscribe = getPlatformBus().subscribeType(namespaceEnsureOp.events.REQUESTED, (event) => {
+            ensureCalls.push((event.payload ?? {}) as Record<string, unknown>);
+        });
+        link.click();
+        const raw = localStorage.getItem('platform:crm:last_namespace_by_company');
+        if (raw === null) throw new Error('namespace selection persisted required');
+        const map = JSON.parse(raw) as Record<string, string>;
+        expect(map['company-1']).to.equal('agent-brain');
+
+        // Банк создаётся из шаблона при первом переходе — пользователь не заводит пространство руками
+        await waitUntil(() => ensureCalls.length > 0, 'ensure namespace requested', { timeout: 6000 });
+        unsubscribe();
+        const ensurePayload = ensureCalls[0];
+        if (ensurePayload === undefined) throw new Error('ensure payload required');
+        expect(ensurePayload.name).to.equal('agent-brain');
+        expect(ensurePayload.template_id).to.equal('agent_memory');
+
+        // Пересеиваем копию до человеческих текстов (гонка async bootstrap i18n),
+        // иначе кадр ловит сырые ключи вместо переводов
+        await waitUntil(() => {
+            seedCopy();
+            const linkText = editor().shadowRoot!.querySelector('a.open-memory')?.textContent ?? '';
+            const allText = deepText(editor().shadowRoot!);
+            return linkText.includes('Open memory') && !allText.includes('resource_editor.');
+        }, 'human copy settled', { timeout: 6000 });
+
+        // Кадр редактора с переходом — доказательство нативного UX
+        const box = editor().getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-agent-memory-open-link.png',
+            x: Math.max(0, box.x - 16),
+            y: Math.max(0, box.y - 16),
+            width: Math.min(box.width + 32, 900),
+            height: Math.min(box.height + 32, 700),
         });
     });
 });

@@ -4,8 +4,13 @@
 
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
+import type { OpController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
+import '@platform/lib/components/platform-icon.js';
+import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
+import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import './flows-base-resource-editor.js';
 
 export class FlowsAgentMemoryResourceEditor extends PlatformElement {
@@ -19,13 +24,49 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
 
-    static override styles: CSSResultGroup = [PlatformElement.styles, css`:host{display:block}`];
+    static override styles: CSSResultGroup = [PlatformElement.styles, css`
+        :host{display:block}
+        .open-memory {
+            display: inline-flex; align-items: center; gap: var(--space-1);
+            margin-top: var(--space-2);
+            font-size: var(--text-sm); color: var(--accent);
+            text-decoration: none; cursor: pointer;
+        }
+        .open-memory:hover { text-decoration: underline; }
+    `];
+
+    private _companyId: SelectController<string | null>;
+    private _namespaceEnsure: OpController;
 
     constructor() {
         super();
         this.resourceId = '';
         this.resource = null;
         this.compactHeader = false;
+        this._companyId = this.select((state) => state.auth.activeCompanyId);
+        this._namespaceEnsure = this.useOp('crm/namespace_ensure');
+    }
+
+    /** Активирует пространство памяти в NetWorkle до перехода по href — выбор читается при старте CRM.
+     *  Банк создаётся из шаблона agent_memory при первом переходе: пользователь не обязан
+     *  знать, что пространство надо заводить руками, — клик по ссылке и есть настройка. */
+    private _onOpenMemory(namespace: string): void {
+        void this._namespaceEnsure.run({
+            name: namespace,
+            template_id: 'agent_memory',
+            description: null,
+        });
+        const companyId = this._companyId.value;
+        if (typeof companyId !== 'string' || companyId.trim().length === 0) {
+            return;
+        }
+        const existing = storageGetJson(LAST_NAMESPACE_STORAGE_KEY);
+        const map =
+            existing && typeof existing === 'object' && !Array.isArray(existing)
+                ? { ...(existing as Record<string, string>) }
+                : {};
+        map[companyId.trim()] = namespace;
+        storageSetJson(LAST_NAMESPACE_STORAGE_KEY, map);
     }
 
     override render(): TemplateResult {
@@ -56,6 +97,19 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+                ${namespace.length > 0
+                    ? html`
+                        <a
+                            slot="settings"
+                            class="open-memory"
+                            href="/crm/notes"
+                            @click=${() => this._onOpenMemory(namespace)}
+                        >
+                            <platform-icon name="ai" size="14"></platform-icon>
+                            ${this.t('agent_memory_resource_editor.open_memory')}
+                        </a>
+                    `
+                    : ''}
             </flows-base-resource-editor>
         `;
     }

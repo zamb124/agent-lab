@@ -85,6 +85,15 @@ export const namespaceEditabilityOp = createAsyncOp({
     restMirror: { method: 'GET', path: '/crm/api/v1/namespaces/:namespace_name/editability' },
 });
 
+export const namespaceEnsureOp = createAsyncOp({
+    name: 'crm/namespace_ensure',
+    silent: true,
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'crm/namespaces/ensure_requested',
+    restMirror: { method: 'POST', path: '/crm/api/v1/namespaces/ensure' },
+});
+
 export const namespaceCreateForm = createForm({
     name: 'crm/namespace_create_form',
     schema: {
@@ -145,6 +154,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'crm/namespaces': typeof namespacesResource;
         'crm/namespace_update': typeof namespaceUpdateOp;
         'crm/namespace_editability': typeof namespaceEditabilityOp;
+        'crm/namespace_ensure': typeof namespaceEnsureOp;
         'crm/namespace_create_form': typeof namespaceCreateForm;
         'crm/namespace_edit_form': typeof namespaceEditForm;
     }

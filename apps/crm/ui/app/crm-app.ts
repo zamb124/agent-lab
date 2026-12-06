@@ -13,6 +13,7 @@ import {
     namespacesResource,
     namespaceUpdateOp,
     namespaceEditabilityOp,
+    namespaceEnsureOp,
     namespaceCreateForm,
     namespaceEditForm,
 } from '../events/resources/namespaces.resource.js';
@@ -283,6 +284,7 @@ export class CRMApp extends PlatformApp {
     static factories = [
         namespacesResource,
         namespaceUpdateOp,
+        namespaceEnsureOp,
         namespaceEditabilityOp,
         namespaceCreateForm,
         namespaceEditForm,

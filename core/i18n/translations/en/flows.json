@@ -3343,6 +3343,7 @@
   },
   "agent_memory_resource_editor": {
     "field_namespace": "Memory namespace",
-    "hint_namespace": "Explicit NetWorkle namespace name created from the agent_memory template."
+    "hint_namespace": "Explicit NetWorkle namespace name created from the agent_memory template.",
+    "open_memory": "Open memory in NetWorkle"
   }
 }

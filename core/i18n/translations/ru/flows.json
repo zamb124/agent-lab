@@ -3342,6 +3342,7 @@
   },
   "agent_memory_resource_editor": {
     "field_namespace": "Namespace памяти",
-    "hint_namespace": "Явное имя пространства NetWorkle, созданного из шаблона agent_memory."
+    "hint_namespace": "Явное имя пространства NetWorkle, созданного из шаблона agent_memory.",
+    "open_memory": "Открыть память в NetWorkle"
   }
 }

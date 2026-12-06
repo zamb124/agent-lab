@@ -143,6 +143,8 @@ async def test_crm_memory_first_note(
     )
 
     # Шаг 3. Пишем память словами разговора
+    note_title = "Иван: стиль отчётов"
+    await note_page.locator(".title-input").fill(note_title)
     await editor.locator("[contenteditable], textarea, .pm-editor").first.click()
     await page.keyboard.type(note_text)
     await scenario.step(
@@ -168,6 +170,13 @@ async def test_crm_memory_first_note(
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
     await expect(note_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
+    # Ждём конца загрузки карточки: спиннер уходит, markdown отрендерен
+    await expect(
+        note_page.locator("platform-empty-state[loading]")
+    ).to_have_count(0, timeout=30_000)
+    await expect(
+        note_page.locator("crm-note-card-view h1.title")
+    ).to_be_visible(timeout=30_000)
     await scenario.step(
         "Память сохранена",
         page,

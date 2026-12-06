@@ -1709,7 +1709,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                             type="button"
                             class="search-mode-btn ${this._searchMode === mode ? 'active' : ''}"
                             @click=${(e: Event) => { e.preventDefault(); this._onSearchModeChange(mode); }}
-                        >${mode}</button>
+                        >${this.t(`entities.search_modes.${mode}`)}</button>
                     `)}
                 </div>
             ` : ''}

@@ -51,6 +51,21 @@ def _note_date_value(value: JsonValue | date | datetime) -> date:
     raise ValueError("note_date is required")
 
 
+# Функциональные слова без содержательной нагрузки: в OR-запросе совпадение
+# только по ним — ложное попадание («рецепт борща для лодки» ≠ «отчётность для инвесторов»).
+_FTS_STOPWORDS: frozenset[str] = frozenset(
+    {
+        # русские предлоги, союзы, частицы
+        "в", "на", "с", "по", "за", "из", "у", "о", "об", "от", "до", "для", "и", "а", "но", "или",
+        "не", "ни", "же", "бы", "ли", "то", "это", "как", "что", "кто", "когда", "где", "куда",
+        "во", "со", "к", "при", "про", "над", "под", "между", "через", "перед", "без", "ради",
+        "мы", "вы", "они", "он", "она", "оно", "я", "ты", "его", "её", "их", "нас", "вас", "мне", "тебе",
+        "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by",
+        "is", "are", "was", "were", "be", "been", "it", "its", "this", "that", "these", "those",
+    }
+)
+
+
 class CRMEntity(PlatformModel):
     """Строка ``crm_entities``, алиас ``crm``, ``__global_model__``.
 
@@ -573,12 +588,29 @@ class CRMEntity(PlatformModel):
             filters=filters,
             filter_field_types=filter_field_types,
         )
-        ts_param = sql.add(query)
-        where.append(f"search_vector @@ plainto_tsquery('simple', {ts_param})")
+        # OR-семантика живого вопроса: пользователь спрашивает прозой, и документ
+        # обязан найтись по совпадению хотя бы одного содержательного слова —
+        # plainto_tsquery с AND требовал все слова сразу и молчал почти всегда.
+        # ts_rank сам поднимает документы с большим числом совпавших лексем.
+        tokens = [
+            re.sub(r"[^\w]+", "", piece, flags=re.UNICODE)
+            for piece in re.split(r"\s+", query.strip())
+        ]
+        lexemes = [piece for piece in tokens if piece]
+        meaningful = [piece for piece in lexemes if piece.lower() not in _FTS_STOPWORDS]
+        # запрос из одних стоп-слов ищем как есть (точная фраза редка, но честна);
+        # в смешанном запросе функциональные слова не участвуют в OR
+        if len(meaningful) > 0:
+            lexemes = meaningful
+        if len(lexemes) == 0:
+            return []
+        tsquery_text = " | ".join("'" + piece.replace("'", "''") + "'" for piece in lexemes)
+        ts_param = sql.add(tsquery_text)
+        where.append(f"search_vector @@ to_tsquery('simple', {ts_param})")
         limit_param = sql.add(limit)
         fetched = await execute_raw(
             (
-                f"SELECT row_to_json(crm_entities) AS item, ts_rank(search_vector, plainto_tsquery('simple', {ts_param}))::float8 AS fts_rank FROM crm_entities WHERE "
+                f"SELECT row_to_json(crm_entities) AS item, ts_rank(search_vector, to_tsquery('simple', {ts_param}))::float8 AS fts_rank FROM crm_entities WHERE "
                 + " AND ".join(where)
                 + f" ORDER BY fts_rank DESC LIMIT {limit_param}"
             ),

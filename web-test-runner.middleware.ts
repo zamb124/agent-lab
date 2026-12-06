@@ -32,9 +32,17 @@ function _search(context: MiddlewareContext): string {
 
 function _loadPlatformI18nBundle(locale: string): Record<string, unknown> {
     const lang = locale === 'en' ? 'en' : 'ru';
-    const filePath = path.join(rootDir, 'core/i18n/translations', lang, 'platform.json');
-    const platform = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-    return { ...platform, platform };
+    const dir = path.join(rootDir, 'core/i18n/translations', lang);
+    // Все неймспейсы локали, не только platform: иначе HTTP-ответ i18n.effect
+    // затирал seeded в спеках service-переводы и кадры ловили сырые ключи
+    const bundle: Record<string, unknown> = {};
+    for (const file of fs.readdirSync(dir)) {
+        if (!file.endsWith('.json')) continue;
+        const ns = file.slice(0, -'.json'.length);
+        bundle[ns] = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Record<string, unknown>;
+    }
+    const platform = bundle.platform as Record<string, unknown>;
+    return { ...platform, ...bundle };
 }
 
 // --- Stateful customer-auth API emulator ----------------------------------
@@ -315,6 +323,23 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
         const locale = decodeURIComponent(pathname.slice('/api/i18n/'.length).split('/')[0] || 'ru');
         context.status = 200;
         context.body = JSON.stringify(_loadPlatformI18nBundle(locale));
+        context.set('content-type', 'application/json; charset=utf-8');
+        return;
+    }
+    // CRM namespaces/ensure — идемпотентное создание пространства из шаблона;
+    // нужен переходу flows → память (банк создаётся при первом клике)
+    if (method === 'POST' && pathname === '/crm/api/v1/namespaces/ensure') {
+        const chunks: Buffer[] = [];
+        for await (const chunk of context.req) chunks.push(chunk as Buffer);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
+        context.status = 200;
+        context.body = JSON.stringify({
+            name: typeof body.name === 'string' ? body.name : 'memory',
+            description: body.description ?? null,
+            template_id: body.template_id ?? null,
+            kind: 'company_workspace',
+            integration_badges: [],
+        });
         context.set('content-type', 'application/json; charset=utf-8');
         return;
     }

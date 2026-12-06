@@ -2388,6 +2388,14 @@ class EntityService:
             filter_field_types,
             limit * 3,
         )
+        # Честная отсечка до RRF-фьюжна: rank fusion разрушает абсолютный скор —
+        # мусор на rank 1 одного канала получал бы 50% как релевантный хит.
+        # Семантика ниже порога — это шум, а не слабый ответ: «не знаю» лучше выдумки.
+        semantic_entities = [
+            (entity, score)
+            for entity, score in semantic_entities
+            if score >= self._HYBRID_SEMANTIC_MIN_SCORE
+        ]
         fts_ranks: dict[str, int] = {}
         fts_map: dict[str, CRMEntity] = {}
         for rank, (entity, _) in enumerate(fts_entities, start=1):
@@ -2453,6 +2461,7 @@ class EntityService:
         return [(e, score) for e, score in results if e.entity_id in readable_ids]
 
 
+    _HYBRID_SEMANTIC_MIN_SCORE: ClassVar[float] = 0.1
     _MEMORY_ENTITY_TYPES: ClassVar[frozenset[str]] = frozenset({"fact", "observation", "mental_model"})
     _MEMORY_RRF_K: ClassVar[int] = 60
     _MEMORY_BUDGET_SHAPE: ClassVar[dict[str, tuple[int, int]]] = {
@@ -2534,7 +2543,11 @@ class EntityService:
             fts_ranked.extend(await self.text_search(request.query, namespace=ns, limit=width))
             semantic_ranked.extend(await self.search_entities(request.query, namespace=ns, limit=width))
         fts_ranked = self._memory_recall_only_sorted(fts_ranked)[:width]
-        semantic_ranked = self._memory_recall_only_sorted(semantic_ranked)[:width]
+        # Та же честная отсечка, что в экранном hybrid: векторная близость никогда не ноль,
+        # без пола мусорный запрос занимает rank 1 руки и RRF выдаёт его за память
+        semantic_ranked = self._memory_recall_only_sorted(
+            [(e, score) for e, score in semantic_ranked if score >= self._HYBRID_SEMANTIC_MIN_SCORE]
+        )[:width]
 
         graph_ranked = await self._memory_recall_graph_arm(fts_ranked, semantic_ranked, depth=depth, width=width)
         time_ranked = await self._memory_recall_time_arm(request, namespaces, width)
