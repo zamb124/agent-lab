@@ -382,6 +382,10 @@ services:
         label_ru: Задачи
         label_en: Tasks
         order: 2
+      memory:
+        label_ru: Память агента
+        label_en: Agent memory
+        order: 1
       notes:
         label_ru: Заметки
         label_en: Notes
