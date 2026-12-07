@@ -1,35 +1,31 @@
 # Office: catalog access and members
 
-**Purpose:** complete “Office: catalog access and members” confidently in the interface.
+**Purpose:** manage who sees a catalog's documents — from fully private to shared with the whole company.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** access is granted to the whole catalog at once — no need to invite colleagues to each document separately; switching to shared mode opens the catalog to the entire company in one action.
 
-**Result:** “Office: catalog access and members” is complete and confirmed on the final screen.
+**Result:** members added, the colleague sees the catalog with all its content.
 
 ## Step 1. Private catalog members modal
 
-Private catalog members modal. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+In a private catalog the member list is strictly limited — here you see everyone who has access. An outside employee will not even see such a catalog in their tree.
 
 ![Private catalog members modal](catalog-access-and-members--01-private-catalog-members-modal.png)
 
 ## Step 2. Member added to catalog
 
-Member added to catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The member appeared in the access list — the catalog is now visible to them. Rights can be changed or revoked anytime in this same window.
 
 ![Member added to catalog](catalog-access-and-members--02-member-added-to-catalog.png)
 
 ## Step 3. Catalog made company-visible
 
-Catalog made company-visible. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The catalog became shared: every company employee sees it without individual invitations. Suitable for regulations, templates and shared archives.
 
 ![Catalog made company-visible](catalog-access-and-members--03-catalog-made-company-visible.png)
 
 ## Step 4. Company member sees catalog
 
-Company member sees catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
+Check through the colleague's eyes: the catalog shows in their tree and opens with the same content. Collaboration is set up — you both see the same documents.
 
 ![Company member sees catalog](catalog-access-and-members--04-company-member-sees-catalog.png)

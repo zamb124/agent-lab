@@ -17,3 +17,33 @@ The catalog with a document inside is ready: structure created, file in place. N
 The access window shows who can see this catalog. Add a colleague from the list — and they instantly get access to all documents inside, without separate invitations for each file.
 
 ![Catalog access modal](share-catalog-and-document--02-catalog-access-modal.png)
+
+## Step 3. Public link enabled
+
+The public link is active — the document is now available to anyone with the link, even without an account. Convenient for sending a file to a client or partner.
+
+![Public link enabled](share-catalog-and-document--03-public-link-enabled.png)
+
+## Step 4. Link copied
+
+The link is in the clipboard — paste it into a messenger or email. The recipient opens the document in a browser, nothing to install.
+
+![Link copied](share-catalog-and-document--04-link-copied.png)
+
+## Step 5. Link rotated
+
+The link is reissued: the old one stopped working, only the new one is valid. This is how access is revoked if a link leaked.
+
+![Link rotated](share-catalog-and-document--05-link-rotated.png)
+
+## Step 6. Public link disabled
+
+The public link is off — external access closed, the document is again visible only to members. Old links stop working instantly.
+
+![Public link disabled](share-catalog-and-document--06-public-link-disabled.png)
+
+## Step 7. Document-level access
+
+Access can be granted pointwise — to a single document without opening the whole catalog. The catalog's other files stay closed for this member.
+
+![Document-level access](share-catalog-and-document--07-document-level-access.png)

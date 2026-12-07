@@ -29,3 +29,15 @@ Start typing a name in the search box — the list filters instantly and keeps o
 The details panel on the right shows everything about the selected file: size, author, dates, who has access. Actions are performed from here too — rename, share, delete.
 
 ![File details panel](explorer-search-and-organize--04-file-details-panel.png)
+
+## Step 5. Document starred
+
+The star on the document lit up — the file is in 'Favorites'. Now it is one click away in the eponymous section, wherever it is stored.
+
+![Document starred](explorer-search-and-organize--05-document-starred.png)
+
+## Step 6. List refreshed
+
+The list refreshed and shows the catalog's current state. Changes pull in automatically — if a colleague adds a file, you will see it.
+
+![List refreshed](explorer-search-and-organize--06-list-refreshed.png)
