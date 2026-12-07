@@ -1,35 +1,31 @@
 # Office: mobile documents workflow
 
-**Purpose:** complete “Office: mobile documents workflow” confidently in the interface.
+**Purpose:** working with documents from a phone — the whole service adapted to mobile screens and one-handed control.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** bottom navigation keeps sections under your thumb; Files/Recent tabs switch with a swipe; when the editor opens, navigation hides, giving the screen to the document.
 
-**Result:** “Office: mobile documents workflow” is complete and confirmed on the final screen.
+**Result:** documents are as fully available on mobile as on a computer.
 
 ## Step 1. Mobile bottom navigation
 
-Mobile bottom navigation. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The bottom navigation bar on mobile keeps the main sections under your thumb: files, search, favorites. Everything within one-handed reach.
 
 ![Mobile bottom navigation](mobile-documents-workflow--01-mobile-bottom-navigation.png)
 
 ## Step 2. Files and Recent tabs
 
-Files and Recent tabs. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The tabs on top switch two modes: Files — the whole catalog structure, Recent — recently opened documents. Quick access to current work and full archive overview in one window.
 
 ![Files and Recent tabs](mobile-documents-workflow--02-files-and-recent-tabs.png)
 
 ## Step 3. Mobile catalog picker
 
-Mobile catalog picker. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+On the phone catalogs open in the same tree, adapted for touch: large rows, swipe navigation. All document work is available on mobile.
 
 ![Mobile catalog picker](mobile-documents-workflow--03-mobile-catalog-picker.png)
 
 ## Step 4. Editor hides bottom nav
 
-Editor hides bottom nav. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
+When the editor is open, the bottom navigation hides — the whole screen is given to the document. The bar returns by itself once the editor closes.
 
 ![Editor hides bottom nav](mobile-documents-workflow--04-editor-hides-bottom-nav.png)

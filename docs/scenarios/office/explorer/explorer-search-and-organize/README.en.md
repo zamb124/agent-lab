@@ -1,47 +1,31 @@
 # Office: explorer search and organize
 
-**Purpose:** complete “Office: explorer search and organize” confidently in the interface.
+**Purpose:** master the document explorer — search by name, list views, favorites and the file details panel.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** search filters the list instantly — no need to scroll long catalogs; the favorite star collects frequent files in one place; the list/grid toggle adapts the view to the task.
 
-**Result:** “Office: explorer search and organize” is complete and confirmed on the final screen.
+**Result:** needed documents are found in seconds, important ones added to favorites.
 
 ## Step 1. Documents listed in catalog
 
-Documents listed in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+Open the catalog — all its documents and nested folders are listed with name, type and modification date. A document opens with one click, and a folder can be entered to go deeper.
 
 ![Documents listed in catalog](explorer-search-and-organize--01-documents-listed-in-catalog.png)
 
 ## Step 2. List and grid toggle
 
-List and grid toggle. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+Above the list there is a view toggle. The list is convenient for dates and sorting; the grid shows documents as large cards — easier to recognize files visually. The chosen view is remembered.
 
 ![List and grid toggle](explorer-search-and-organize--02-list-and-grid-toggle.png)
 
 ## Step 3. Search by name
 
-Search by name. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+Start typing a name in the search box — the list filters instantly and keeps only matching documents. No need to scroll long catalogs: a couple of letters and the file you need is in front of you.
 
 ![Search by name](explorer-search-and-organize--03-search-by-name.png)
 
 ## Step 4. File details panel
 
-File details panel. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The details panel on the right shows everything about the selected file: size, author, dates, who has access. Actions are performed from here too — rename, share, delete.
 
 ![File details panel](explorer-search-and-organize--04-file-details-panel.png)
-
-## Step 5. Document starred
-
-Document starred. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-![Document starred](explorer-search-and-organize--05-document-starred.png)
-
-## Step 6. List refreshed
-
-List refreshed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
-
-![List refreshed](explorer-search-and-organize--06-list-refreshed.png)

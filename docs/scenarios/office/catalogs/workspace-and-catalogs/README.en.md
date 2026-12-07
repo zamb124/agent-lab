@@ -1,41 +1,25 @@
 # Office: workspace and catalogs
 
-**Purpose:** complete “Office: workspace and catalogs” confidently in the interface.
+**Purpose:** build the storage structure from scratch — workspace, root and nested catalogs of any depth.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** the workspace separates a project's or team's documents from the rest; the catalog tree and breadcrumb path give an overview of the whole structure — you see where you are and what belongs where.
 
-**Result:** “Office: workspace and catalogs” is complete and confirmed on the final screen.
+**Result:** the catalog hierarchy is built and ready for documents.
 
 ## Step 1. Workspace selected
 
-Workspace selected. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The workspace is selected — its documents and catalogs show in the explorer. Each workspace has its own structure and members.
 
 ![Workspace selected](workspace-and-catalogs--01-workspace-selected.png)
 
 ## Step 2. Root catalog created
 
-Root catalog created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The new catalog appeared in the tree on the left and in the general list. Now you can put documents in it and create nested folders — the storage structure is ready.
 
 ![Root catalog created](workspace-and-catalogs--02-root-catalog-created.png)
 
 ## Step 3. Nested catalog created
 
-Nested catalog created. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The nested catalog is created inside its parent — in the tree it shows with an indent. This builds a hierarchy of any depth: for example, 'Contracts → 2024 → January'.
 
 ![Nested catalog created](workspace-and-catalogs--03-nested-catalog-created.png)
-
-## Step 4. Catalog renamed
-
-Catalog renamed. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-![Catalog renamed](workspace-and-catalogs--04-catalog-renamed.png)
-
-## Step 5. Catalog tree and breadcrumbs
-
-Catalog tree and breadcrumbs. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
-
-![Catalog tree and breadcrumbs](workspace-and-catalogs--05-catalog-tree-and-breadcrumbs.png)

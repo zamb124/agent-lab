@@ -1,39 +1,31 @@
 # Office: view text and other file types
 
-**Purpose:** complete “Office: view text and other file types” confidently in the interface.
+**Purpose:** quickly view text files, notes and logs without opening an editor — the built-in viewer shows content instantly.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** no need to wait for an editor to load for a single glance at a file; after viewing you return exactly to the same place in the list.
 
-**Result:** “Office: view text and other file types” is complete and confirmed on the final screen.
+**Result:** content viewed, position in the document list preserved.
 
 ## Step 1. Text file in catalog
 
-Text file in catalog. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-This is a full-screen overview, so no single control is highlighted.
+The text file sits in the catalog as a regular document. Such files open in the built-in viewer — instantly, without an editor.
 
 ![Text file in catalog](view-other-file-types--01-text-file-in-catalog.png)
 
 ## Step 2. Text viewer opened
 
-Text viewer opened. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-This is a full-screen overview, so no single control is highlighted.
+The built-in viewer shows the file content right above the list — code, notes, logs read without opening an editor. A fast way to peek inside a file.
 
 ![Text viewer opened](view-other-file-types--02-text-viewer-opened.png)
 
 ## Step 3. Back to explorer
 
-Back to explorer. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+You are back in the explorer — the document list is exactly where you left it. Work context is not lost during navigation.
 
 ![Back to explorer](view-other-file-types--03-back-to-explorer.png)
 
 ## Step 4. Document list after preview
 
-Document list after preview. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
+After closing the viewer you return exactly to the same place in the list — position and filters are preserved. Work continues without extra navigation.
 
 ![Document list after preview](view-other-file-types--04-document-list-after-preview.png)

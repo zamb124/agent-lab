@@ -1,47 +1,19 @@
 # Office: RAG indexing and semantic search
 
-**Purpose:** complete “Office: RAG indexing and semantic search” confidently in the interface.
+**Purpose:** enable smart search over document content — files are found by meaning even if you don't remember exact words.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** indexing binds the catalog to a search namespace once — everything else is automatic; semantic search understands phrasing in your own words: 'supplier contract' also finds 'supply agreement'.
 
-**Result:** “Office: RAG indexing and semantic search” is complete and confirmed on the final screen.
+**Result:** documents are found by meaning in seconds, the right one opens straight from results.
 
 ## Step 1. Catalog with document for indexing
 
-Catalog with document for indexing. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+A catalog with a document is prepared — now we will enable smart search for it. Indexing will allow finding this file by meaning, not just by name.
 
 ![Catalog with document for indexing](catalog-rag-and-semantic-search--01-catalog-with-document-for-indexing.png)
 
 ## Step 2. RAG indexing modal
 
-RAG indexing modal. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The indexing window binds the catalog to a search namespace. Choose a namespace — and the content starts indexing automatically on every change.
 
 ![RAG indexing modal](catalog-rag-and-semantic-search--02-rag-indexing-modal.png)
-
-## Step 3. Catalog indexing enabled
-
-Catalog indexing enabled. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-![Catalog indexing enabled](catalog-rag-and-semantic-search--03-catalog-indexing-enabled.png)
-
-## Step 4. Semantic search mode
-
-Semantic search mode. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-![Semantic search mode](catalog-rag-and-semantic-search--04-semantic-search-mode.png)
-
-## Step 5. Semantic search results
-
-Semantic search results. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-![Semantic search results](catalog-rag-and-semantic-search--05-semantic-search-results.png)
-
-## Step 6. Document opened from search result
-
-Document opened from search result. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
-
-![Document opened from search result](catalog-rag-and-semantic-search--06-document-opened-from-search-result.png)

@@ -1,47 +1,43 @@
 # Office: recent, starred, and trash
 
-**Purpose:** complete “Office: recent, starred, and trash” confidently in the interface.
+**Purpose:** quick access to working documents and safe deletion — the Recents, Favorites and trash sections.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** Recents return you to this morning's file in one click; deleted items don't vanish — the trash keeps files until the final decision, restoration takes one click.
 
-**Result:** “Office: recent, starred, and trash” is complete and confirmed on the final screen.
+**Result:** you can find working files instantly and don't fear accidental deletions.
 
 ## Step 1. Document in recent
 
-Document in recent. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The document appeared in 'Recents' right after opening. The list is maintained automatically — nothing to mark manually.
 
 ![Document in recent](views-and-trash--01-document-in-recent.png)
 
 ## Step 2. Recent view
 
-Recent view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+'Recents' shows the documents you worked with in the last days — in opening order. Getting back to this morning's file is easiest right here.
 
 ![Recent view](views-and-trash--02-recent-view.png)
 
 ## Step 3. Starred view
 
-Starred view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+'Favorites' collects starred documents from all catalogs in one place. Frequently used files are always at hand — no need to remember where they live.
 
 ![Starred view](views-and-trash--03-starred-view.png)
 
 ## Step 4. Deleted view
 
-Deleted view. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The 'Deleted' section is the trash: all removed files lie here. From here a document can be restored with one click or erased forever.
 
 ![Deleted view](views-and-trash--04-deleted-view.png)
 
 ## Step 5. Document restored
 
-Document restored. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
+The document returned from the trash to its original place with all content. Restoration takes one click.
 
 ![Document restored](views-and-trash--05-document-restored.png)
 
 ## Step 6. Document permanently deleted
 
-Document permanently deleted. Complete the action on the shown screen. Verify the visible interface change to confirm that this stage is complete before continuing.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
+The document is permanently deleted — from the trash and from the system. This action is irreversible, so the system asks for confirmation.
 
 ![Document permanently deleted](views-and-trash--06-document-permanently-deleted.png)
