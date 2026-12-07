@@ -858,8 +858,6 @@ async def op_flows_update(
     except PlatformConflictError as exc:
         raise_conflict(exc, error_code=exc.error_code, error_params=exc.error_params)
     except ValueError as exc:
-        import sys
-        print(f"UPDATE-INVALID-DEBUG {str(exc)[:400]}", file=sys.stderr, flush=True)
         raise_invalid(exc)
     return _flow_item_response(
         flow_config,

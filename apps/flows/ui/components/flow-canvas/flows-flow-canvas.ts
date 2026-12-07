@@ -1916,7 +1916,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             color_token: 'warning_bg',
         };
         (this._editor.addStickyNote({ note }));
-        this._persistStickyNotes([...canvasRecords((this._state()).stickyNotes), note]);
+        this._persistStickyNotes(canvasRecords((this._state()).stickyNotes));
     }
 
     _persistStickyNotes(notes: readonly unknown[]) {
