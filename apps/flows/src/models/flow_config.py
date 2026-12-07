@@ -25,6 +25,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.execution_limits import get_flow_execution_wall_time_cap_seconds
+from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.urn import extract_resource_id
 from core.context.context import get_context
 from core.logging import get_logger
@@ -337,6 +338,22 @@ class FlowListIndexItem(StrictBaseModel):
 
     flow_id: str
     flow_type: FlowType
+
+
+def _require_canonical_graph_nodes(nodes: Mapping[str, JsonValue] | None, label: str) -> None:
+    """Граница персистенции графа: каждая нода обязана соответствовать GraphNodeConfig.
+
+    Хранилище нод — JSONB, поэтому строгая схема проверяется здесь, в единственной
+    точке записи версий flow: неканоничная нода не может быть сохранена ни через
+    какой путь записи. Ошибка валидации включает id ноды.
+    """
+    if nodes is None:
+        return
+    for node_id, node in nodes.items():
+        try:
+            GraphNodeConfig.model_validate(node)
+        except ValueError as exc:
+            raise ValueError(f"{label}.{node_id}: node must match GraphNodeConfig schema: {exc}") from exc
 
 
 class FlowConfig(CompanyScopedModel):
@@ -699,8 +716,12 @@ class FlowConfig(CompanyScopedModel):
             "flow.content",
         )
 
+
     @classmethod
     async def create_version(cls, entity: Self) -> bool:
+        _require_canonical_graph_nodes(entity.nodes, "nodes")
+        for branch_key, branch in entity.branches.items():
+            _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes")
         context = get_context()
         if context is None or context.active_company is None or context.active_company.company_id == "":
             raise ValueError("flow save requires an active company")

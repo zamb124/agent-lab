@@ -187,7 +187,7 @@ async def flows_get_node(
 @tool(
     name="flows_list_nodes",
     description=(
-        "Индекс нод ветки flow: node_id, name, type, description, tools[]. "
+        "Индекс нод ветки flow: node_id, name, node_type, description, tools[]. "
         "Без prompt/code тел нод. Для полного тела одной ноды — flows_get_node."
     ),
     tags=["flows"],

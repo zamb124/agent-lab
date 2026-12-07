@@ -8,6 +8,7 @@ from typing import ClassVar, Protocol
 from urllib.parse import quote
 
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.services.lara_action_engine import LaraActionEngine, LaraPendingAction
 from core.clients.crm_client import CrmClient
 from core.clients.crm_models import CrmCapabilityCreateNoteArgs
@@ -254,6 +255,13 @@ class LaraFacade:
         if node_before is None:
             raise ValueError(f"Node '{node_id}' not found in branch '{resolved_branch_id}'")
         node_after: JsonObject = {**node_before, **patch}
+        try:
+            _ = GraphNodeConfig.model_validate(node_after)
+        except ValueError as exc:
+            raise ValueError(
+                f"patch для ноды '{node_id}' даёт невалидный GraphNodeConfig: {exc}."
+                + " Каноничные имена полей — по схеме ноды (node_type, а не type)."
+            ) from exc
         action = await self._action_engine.preview_action(
             company_id=company_id,
             user_id=user_id,
