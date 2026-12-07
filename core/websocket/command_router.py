@@ -179,8 +179,6 @@ def validate_ws_payload(model: type[PayloadModelT], payload: JsonObject) -> Payl
     try:
         return model.model_validate(payload)
     except ValidationError as exc:
-        import sys
-        print(f"WS-PAYLOAD-DEBUG model={model.__name__} err={str(exc)[:600]}", file=sys.stderr, flush=True)
         raise WsCommandError("ws_invalid_payload", str(exc), error_code="ws_invalid_payload") from exc
 
 

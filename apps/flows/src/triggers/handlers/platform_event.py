@@ -29,10 +29,9 @@ from apps.flows.src.triggers.handlers.base import (
     TriggerRegistrationError,
     TriggerValidationError,
 )
+from apps.flows.src.triggers.owner_identity import flow_owner_user
 from core.authz.ids import is_openfga_user_subject_id
-from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
-from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.clients.redis_client import RedisClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -141,34 +140,6 @@ async def _event_actor_user(
             f"platform event actor_user_id={actor_user_id!r} is not a platform user"
         )
     return actor
-
-
-async def _flow_owner_user(
-    authz_service: AuthzService,
-    *,
-    company_id: str,
-    flow_id: str,
-) -> User:
-    """Владелец flow из OpenFGA — identity исполнения, когда у события нет актора."""
-    subjects = await authz_service.list_users(
-        AuthzObject.flow(flow_id, company_id=company_id),
-        AuthzRelation.OWNER,
-    )
-    owner_ids = sorted(
-        subject.value
-        for subject in subjects
-        if subject.kind is AuthzSubjectKind.USER and subject.value
-    )
-    if not owner_ids:
-        raise ValueError(
-            f"platform event trigger dispatch: flow {flow_id} has no owner"
-        )
-    owner = await User.get(owner_ids[0])
-    if owner is None:
-        raise ValueError(
-            f"platform event trigger dispatch: flow owner {owner_ids[0]} not found"
-        )
-    return owner
 
 
 class PlatformEventTriggerHandler(BaseTriggerHandler):
@@ -388,7 +359,7 @@ async def dispatch_platform_event_triggers(
             try:
                 initiator = event_actor
                 if initiator is None:
-                    initiator = await _flow_owner_user(
+                    initiator = await flow_owner_user(
                         authz_service,
                         company_id=company_id,
                         flow_id=flow_id,

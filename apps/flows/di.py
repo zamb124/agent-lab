@@ -43,6 +43,7 @@ from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.flows.src.tools.builtin_dependencies import builtin_tool_clients
 from apps.flows.src.tools.registry import ToolRegistry
 from apps.flows.src.triggers.executor import TriggerExecutor
+from apps.flows.src.triggers.handlers.cron import CronTriggerHandler
 from apps.flows.src.triggers.handlers.email import EmailTriggerHandler
 from apps.flows.src.triggers.handlers.platform_event import PlatformEventTriggerHandler
 from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
@@ -56,6 +57,7 @@ from core.clients.loki_client import LokiClient
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
+from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.clients.tempo_client import TempoClient
 from core.config.models import (
@@ -178,6 +180,7 @@ def trigger_registry(
     redis_client: RedisClient,
     mail_service: MailService,
     trigger_executor: TriggerExecutor,
+    scheduler_client: SchedulerClient,
 ) -> TriggerRegistry:
     base_url = server.get_flows_webhook_public_base_url()
     registry = TriggerRegistry(base_url=base_url)
@@ -199,6 +202,14 @@ def trigger_registry(
         )
     )
     registry.register_handler(TriggerType.WEBHOOK, WebhookTriggerHandler(base_url, trigger_executor=trigger_executor))
+    registry.register_handler(
+        TriggerType.CRON,
+        CronTriggerHandler(
+            base_url,
+            scheduler_client=scheduler_client,
+            trigger_executor=trigger_executor,
+        ),
+    )
     return registry
 
 

@@ -191,8 +191,12 @@ class TestTriggerRegistry:
         assert "/triggers/webhook/" in result.triggers["webhook_1"].webhook_url
 
     @pytest.mark.asyncio
-    async def test_sync_triggers_cron_without_handler_is_error(self, app, di, unique_id):
-        """cron без handler в registry → status=error (пока runtime не реализован)."""
+    async def test_sync_triggers_cron_registers_and_unregisters_platform_schedule(
+        self, app, di, unique_id
+    ):
+        """Cron trigger создаёт platform schedule и cancel'ит его при удалении."""
+        from core.scheduler.models import PlatformScheduledTask, ScheduledTaskStatus
+
         registry = di.trigger_registry
         flow_id = f"cron_sync_{unique_id}"
         trigger = TriggerConfig(
@@ -211,8 +215,28 @@ class TestTriggerRegistry:
             triggers={"daily": trigger},
         )
         result = await registry.sync_triggers(flow_id, None, current_config)
-        assert result.triggers["daily"].status == TriggerStatus.ERROR
-        assert result.triggers["daily"].last_error is not None
+        registered = result.triggers["daily"]
+        assert registered.status == TriggerStatus.ACTIVE
+        assert registered.last_error is None
+        assert registered.schedule_id is not None
+
+        row = await PlatformScheduledTask.by_schedule_task_id("system", registered.schedule_id)
+        assert row is not None
+        assert row.target_service == "flows"
+        assert row.cron == "0 9 * * *"
+        assert row.timezone == "UTC"
+        assert row.payload["flow_id"] == flow_id
+        assert row.payload["trigger_id"] == "daily"
+        assert row.payload["company_id"] == "system"
+        assert row.payload["schedule_task_id"] == registered.schedule_id
+        assert row.status == ScheduledTaskStatus.PENDING
+
+        removed_config = current_config.model_copy(deep=True)
+        removed_config.triggers = {}
+        _ = await registry.sync_triggers(flow_id, result, removed_config)
+        cancelled = await PlatformScheduledTask.by_schedule_task_id("system", registered.schedule_id)
+        assert cancelled is not None
+        assert cancelled.status == ScheduledTaskStatus.CANCELLED
 
     @pytest.mark.asyncio
     async def test_sync_triggers_unregisters_removed(self, app, di, unique_id):

@@ -1450,15 +1450,22 @@ async def op_flows_metadata_update(
 ) -> FlowMetadataResponse:
     _ = user
     flow_id = _require_path_id(payload.flow_id, "flow_id")
-    _ = await require_edit_flow(di, flow_id)
+    scope = await require_edit_flow(di, flow_id)
     existing = await FlowConfig.current_for_flow(flow_id)
     if existing is None:
         raise_not_found(PlatformNotFoundError(f"Flow '{flow_id}' not found"))
     metadata: JsonObject = dict(existing.metadata)
     if payload.sticky_notes is not None:
         metadata["sticky_notes"] = payload.sticky_notes
-    updated = existing.model_copy(update={"metadata": metadata})
-    _ = await persist_flow_with_authz(di, updated)
+    # UI-метаданные не являются содержимым графа: обновление in-place в текущей
+    # строке без создания версии — черновик редактора не конфликтует по base_version.
+    existing.metadata = metadata
+    _ = await existing.save(update_fields={"metadata"})
+    await publish_event_to_user(
+        user_id=scope.user_id,
+        type="flows/flow/updated",
+        payload={"flow_id": flow_id, "version": existing.version},
+    )
     return FlowMetadataResponse(flow_id=flow_id, metadata=metadata)
 
 

@@ -137,6 +137,7 @@ class TriggerRegistry:
                 # Перерегистрируем
                 await self._unregister_trigger(flow_id, previous_trigger)
                 if current_trigger.enabled:
+                    current_trigger.schedule_id = None
                     updated_trigger = await self._register_trigger(flow_id, current_trigger)
                     current_triggers[trigger_id] = updated_trigger
                 else:
