@@ -66,8 +66,7 @@ class CompanySettingsUpdate(BaseModel):
     """Обновление базовых настроек компании.
 
     AI-провайдеры конфигурируются отдельным CRUD-роутером ``/ai-providers``
-    (см. core.ai.company_settings). Поля legacy (``rag_embedding`` / ``rag_rerank`` /
-    ``crm_summarize_provider``) удалены вместе с парсерами в ``core.ai.company_settings``.
+    (см. core.ai.company_settings).
     """
 
     name: str | None = Field(default=None, description="Название компании")
