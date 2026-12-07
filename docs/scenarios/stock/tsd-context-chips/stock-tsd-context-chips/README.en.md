@@ -23,3 +23,11 @@ A wave is the dispatcher-sliced pick route: the terminal lists only waves releas
 Three chips bound with two scans and one tap: the terminal now answers «what to do» with physics in mind — where I stand, which route is released, and what I'm driving. The cart is server-bound to the operator — a second terminal can't steal it.
 
 ![Context assembled: zone + wave + cart](stock-tsd-context-chips--03-tsd-context-bound.png)
+
+## Step 4. «Give me work» — first line of the bound context
+
+**Result demonstration.** Issue passed the triple zone + wave + resource filter: execution opened on the coffee line from zone A — the wave's task. The line was claimed for the operator in the same transaction.
+
+**Summary.** Context: zone chip → scan → wave chip → tap → equipment chip → scan → «give me work».
+
+![«Give me work» — first line of the bound context](stock-tsd-context-chips--04-tsd-context-give-work.png)
