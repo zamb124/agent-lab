@@ -50,7 +50,7 @@ _FLOW_CONFIG_RESPONSE_KEYS = frozenset(
         "version",
         "name",
         "description",
-        "type",
+        "flow_type",
         "entry",
         "nodes",
         "edges",
@@ -69,6 +69,8 @@ _FLOW_CONFIG_RESPONSE_KEYS = frozenset(
         "store_card_image_url",
         "source",
         "speech",
+        "interface",
+        "employee",
     }
 )
 _BRANCH_CONFIG_RESPONSE_KEYS = frozenset(

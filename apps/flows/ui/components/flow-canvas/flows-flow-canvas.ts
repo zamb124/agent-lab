@@ -1858,7 +1858,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 pos_x: asNumber(orig.pos_x) + 30,
                 pos_y: asNumber(orig.pos_y) + 30,
             };
-            if (orig.type === 'code_agent') {
+            if (orig.node_type === 'code_agent') {
                 delete copy.catalog_id;
                 const fromCatalogId = typeof orig.catalog_id === 'string' ? orig.catalog_id : '';
                 if (fromCatalogId.length > 0 && this.flowId) {
