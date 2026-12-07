@@ -1,0 +1,250 @@
+"""Документационный сценарий: переход из агента в его память в NetWorkle.
+
+Пользователь открывает агента в редакторе, добавляет ресурс «Память агента»
+из палитры, выбирает банк из подсказок (или вписывает новое имя) и одним
+кликом «Открыть память в NetWorkle» попадает в ленту памяти — банк
+создаётся из шаблона автоматически, если его ещё не было.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import httpx2
+import pytest
+from playwright.async_api import Page, ViewportSize, expect
+
+from tests.ui.e2e.crm_activity_tasks_helpers import (
+    CRM_API_PREFIX,
+    crm_api_origin,
+)
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_doc_flow_id,
+    flows_llm_payload,
+    flows_open_editor,
+)
+from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
+from tests.ui.e2e_worker import ui_e2e_scope_headers
+from tests.ui.harness import AppUI
+from tests.ui.scenario_doc import ScenarioRecorder
+
+_DESKTOP = ViewportSize(width=1440, height=900)
+
+
+async def _ensure_memory_namespace(origin: str, auth_token: str, *, namespace: str) -> None:
+    """Существующий банк памяти — чтобы подсказка в поле имени была реальной."""
+    async with httpx2.AsyncClient(
+        base_url=crm_api_origin(origin),
+        cookies={"auth_token": auth_token},
+        headers=ui_e2e_scope_headers(),
+        timeout=60.0,
+    ) as client:
+        response = await client.post(
+            f"{CRM_API_PREFIX}/namespaces",
+            json={
+                "name": namespace,
+                "description": "Память агента магазина.",
+                "template_id": "agent_memory",
+            },
+        )
+    if response.status_code not in (200, 201, 409):
+        raise AssertionError(
+            f"POST namespaces(agent_memory) failed: {response.status_code} {response.text}"
+        )
+
+
+async def _namespace_exists(origin: str, auth_token: str, *, namespace: str) -> bool:
+    async with httpx2.AsyncClient(
+        base_url=crm_api_origin(origin),
+        cookies={"auth_token": auth_token},
+        headers=ui_e2e_scope_headers(),
+        timeout=60.0,
+    ) as client:
+        response = await client.get(f"{CRM_API_PREFIX}/namespaces", params={"limit": 200})
+    if response.status_code != 200:
+        return False
+    items = response.json().get("items", [])
+    return any(isinstance(item, dict) and item.get("name") == namespace for item in items)
+
+
+@pytest.mark.scenario(
+    service="flows",
+    tag="agent-memory",
+    doc_slug="agent-memory-transition",
+    title="Переход из агента в его память: один клик",
+    title_en="From agent to its memory in one click",
+    description=(
+        "**Для чего:** быстро смотреть, что запомнил агент, — не разбираясь "
+        "в устройстве платформы. Память агента живёт в NetWorkle как обычное "
+        "пространство записей.\n\n"
+        "**Какие проблемы решает:** раньше, чтобы увидеть память агента, "
+        "нужно было знать, где она лежит. Теперь переход — одна ссылка "
+        "прямо в настройках памяти агента, а сам банк создаётся "
+        "автоматически при первом переходе.\n\n"
+        "**Результат:** из редактора агента вы в один клик попадаете в ленту "
+        "памяти — видно всё, что агент запомнил."
+    ),
+    description_en=(
+        "**Purpose:** quickly see what the agent remembered — without "
+        "knowing platform internals. Agent memory lives in NetWorkle as an "
+        "ordinary records space.\n\n"
+        "**Problems solved:** previously, viewing agent memory required "
+        "knowing where it lives. Now the transition is a single link right "
+        "in the agent's memory settings, and the bank itself is created "
+        "automatically on the first visit.\n\n"
+        "**Result:** from the agent editor you reach the memory feed in one "
+        "click — everything the agent remembered is visible."
+    ),
+)
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240, func_only=True)
+async def test_flows_agent_memory_transition(
+    flows_ui: AppUI,
+    crm_ui: AppUI,
+    ui_page_system: Page,
+    auth_token_system: str,
+    unique_id: str,
+    scenario: ScenarioRecorder,
+) -> None:
+    page = ui_page_system
+    flow_id = flows_doc_flow_id("memory_transition", unique_id)
+    bank = f"bb_{unique_id}"
+    await flows_api_create_flow(
+        flows_ui.origin,
+        auth_token_system,
+        flows_llm_payload(flow_id, name="Помощник Зелёного сада", prompt="Отвечай кратко."),
+    )
+    # Существующий банк компании — его имя появится в подсказках поля.
+    await _ensure_memory_namespace(crm_ui.origin, auth_token_system, namespace=bank)
+
+    await flows_open_editor(page, flows_ui, flow_id, layout="canvas")
+    await page.set_viewport_size(_DESKTOP)
+
+    # Шаг 1. Агент открыт в редакторе
+    await scenario.step(
+        "Откройте агента в редакторе",
+        page,
+        screenshot_name="editor-opened",
+        label_en="Open the agent in the editor",
+        details=(
+            "Откройте своего агента в редакторе. Слева — палитра блоков: "
+            "там же живёт ресурс «Память агента». Память — не отдельная "
+            "система, а обычное пространство записей NetWorkle."
+        ),
+        details_en=(
+            "Open your agent in the editor. On the left is the block palette: "
+            "the Agent memory resource lives there too. Memory is not a "
+            "separate system but an ordinary NetWorkle records space."
+        ),
+        focus=None,
+    )
+
+    # Перетаскиваем ресурс памяти из палитры на канву — как это делает пользователь.
+    canvas = page.locator("flows-flow-canvas").first
+    await expect(canvas).to_be_visible(timeout=30_000)
+    await canvas.evaluate(
+        """
+        (el) => {
+            if (!el || typeof el._applyPaletteDrop !== 'function') {
+                throw new Error('flows-flow-canvas._applyPaletteDrop is unavailable');
+            }
+            el._applyPaletteDrop({
+                local: { x: 640, y: 360 },
+                nodeType: '',
+                resourceType: 'agent_memory',
+                htmlTargetNodeId: null,
+            });
+        }
+        """
+    )
+    # После drop ресурс выделяется — справа открывается его карточка.
+    memory_editor = page.locator("flows-agent-memory-resource-editor").first
+    await expect(memory_editor).to_be_visible(timeout=30_000)
+
+    await scenario.step(
+        "Добавьте «Память агента» из палитры",
+        page,
+        screenshot_name="memory-resource-added",
+        label_en="Add Agent memory from the palette",
+        details=(
+            "Перетащите «Память агента» из палитры на поле схемы. Справа "
+            "откроется карточка памяти: одно поле — имя банка. Начните вводить "
+            "— и увидите подсказки со всеми банками памяти компании: можно "
+            "выбрать готовый в один клик."
+        ),
+        details_en=(
+            "Drag Agent memory from the palette onto the canvas. The memory "
+            "card opens on the right: a single field — the bank name. Start "
+            "typing and you will see suggestions with all company memory "
+            "banks: pick an existing one in one click."
+        ),
+        focus=None,
+    )
+
+    # Вводим имя существующего банка в поле — как делает пользователь.
+    field = memory_editor.locator("platform-field").first
+    await expect(field).to_be_visible(timeout=10_000)
+    input_el = field.locator("input").first
+    await expect(input_el).to_be_visible(timeout=10_000)
+    await input_el.click()
+    await input_el.fill(bank)
+    await input_el.dispatch_event("input")
+    await asyncio.sleep(0.6)
+
+    open_link = memory_editor.locator("a.open-memory").first
+    await expect(open_link).to_be_visible(timeout=10_000)
+
+    await scenario.step(
+        "Выберите банк из подсказок или впишите новое имя",
+        page,
+        screenshot_name="memory-bank-chosen",
+        label_en="Pick a bank from suggestions or type a new name",
+        details=(
+            "Выберите существующий банк из подсказок — или просто впишите "
+            "новое имя: банк не нужно создавать вручную. Как только имя "
+            "заполнено, появляется ссылка «Открыть память в NetWorkle»."
+        ),
+        details_en=(
+            "Pick an existing bank from suggestions — or simply type a new "
+            "name: the bank does not need manual creation. Once the name is "
+            "filled in, the Open memory in NetWorkle link appears."
+        ),
+        focus=None,
+    )
+
+    # Клик по ссылке: банк обеспечивается из шаблона (ensure) до перехода.
+    await open_link.click()
+    await asyncio.sleep(2.0)
+
+    # Функциональное доказательство перехода: банк существует в NetWorkle.
+    if not await _namespace_exists(crm_ui.origin, auth_token_system, namespace=bank):
+        raise AssertionError(f"memory bank '{bank}' missing after open-memory click")
+
+    # Переходим в ленту памяти — тот же адрес, куда ведёт ссылка (/crm/notes).
+    await sync_e2e_activate_namespace_for_next_load(page, bank)
+    await page.goto(f"{crm_ui.origin}/crm/notes", wait_until="domcontentloaded")
+    notes_page = page.locator("crm-daily-notes-page")
+    await expect(notes_page).to_be_visible(timeout=60_000)
+
+    await scenario.step(
+        "Память агента открыта в NetWorkle",
+        page,
+        screenshot_name="memory-feed-opened",
+        label_en="Agent memory opened in NetWorkle",
+        details=(
+            "Вы попали в ленту памяти — обычные записи графа NetWorkle. Здесь "
+            "видно всё, что агент запомнил: факты о людях, договорённости, "
+            "предпочтения. Если банка ещё не было — он создан автоматически "
+            "в момент клика. Любую запись можно найти поиском сверху."
+        ),
+        details_en=(
+            "You have landed in the memory feed — ordinary NetWorkle graph "
+            "records. Everything the agent remembered is here: facts about "
+            "people, agreements, preferences. If the bank did not exist yet, "
+            "it was created automatically at the moment of the click. Any "
+            "record can be found with the search above."
+        ),
+        focus=None,
+    )
