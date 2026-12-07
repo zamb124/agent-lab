@@ -340,16 +340,36 @@ class FlowListIndexItem(StrictBaseModel):
     flow_type: FlowType
 
 
-def _require_canonical_graph_nodes(nodes: Mapping[str, JsonValue] | None, label: str) -> None:
+def _require_canonical_graph_nodes(
+    nodes: Mapping[str, JsonValue] | None,
+    label: str,
+    *,
+    fragments: bool = False,
+) -> None:
     """Граница персистенции графа: каждая нода обязана соответствовать GraphNodeConfig.
 
     Хранилище нод — JSONB, поэтому строгая схема проверяется здесь, в единственной
     точке записи версий flow: неканоничная нода не может быть сохранена ни через
     какой путь записи. Ошибка валидации включает id ноды.
+
+    Ветки хранят ноды-фрагменты — частичные переопределения над базовым графом;
+    для них обязателен канон ключей (ни одного неизвестного поля), а нода,
+    несущая node_type, валидируется как полная. Слитый граф ветки валидирует
+    операция записи после merge.
     """
     if nodes is None:
         return
+    schema_keys = frozenset(GraphNodeConfig.model_fields.keys())
     for node_id, node in nodes.items():
+        if not isinstance(node, dict):
+            raise ValueError(f"{label}.{node_id}: node must be an object")
+        if fragments and "node_type" not in node:
+            unknown = sorted(key for key in node.keys() if key not in schema_keys)
+            if unknown:
+                raise ValueError(
+                    f"{label}.{node_id}: unknown node keys {unknown} — каноничные имена полей по GraphNodeConfig"
+                )
+            continue
         try:
             GraphNodeConfig.model_validate(node)
         except ValueError as exc:
@@ -721,7 +741,7 @@ class FlowConfig(CompanyScopedModel):
     async def create_version(cls, entity: Self) -> bool:
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
-            _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes")
+            _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes", fragments=True)
         context = get_context()
         if context is None or context.active_company is None or context.active_company.company_id == "":
             raise ValueError("flow save requires an active company")
