@@ -462,21 +462,15 @@ describe('flows agent-memory resource — привязка памяти имен
             });
         });
 
-        // свежая ссылка: ввод запроса — reactive state, lit перерендерил секцию,
-        // захваченный ранее узел мог быть заменён
+        // lit re-render после input — микротаска: ждём, пока кнопка разблокируется,
+        // иначе клик прилетает в ещё disabled кнопку пустого запроса и браузер глушит его
+        await waitUntil(() => {
+            const btn = deepQuery(editor().shadowRoot!, '.probe-button');
+            return btn instanceof HTMLButtonElement && btn.disabled === false;
+        }, 'probe button enabled', { timeout: 6000 });
         const freshButton = deepQuery(editor().shadowRoot!, '.probe-button');
         if (!(freshButton instanceof HTMLButtonElement)) throw new Error('probe button required');
         freshButton.click();
-
-        let sawSucceeded = false;
-        bus.subscribeType(memoryRecallOp.events.SUCCEEDED, () => { sawSucceeded = true; });
-        await new Promise((r) => setTimeout(r, 1500));
-        const el = editor() as any;
-        const btnNow = deepQuery(editor().shadowRoot!, '.probe-button');
-        console.log('PROBE-DIAG2 connected=' + String(btnNow?.isConnected) + ' inDoc=' + String(btnNow?.getRootNode() instanceof ShadowRoot) + ' parentSlots=' + String((btnNow?.parentElement?.className ?? 'none')) + ' succeeded=' + String(sawSucceeded)
-            + ' probeResult=' + JSON.stringify(el._probeResult).slice(0, 120)
-            + ' probeError=' + String(el._probeError)
-            + ' busy=' + String(el._recallOp?.busy));
 
         // Отладчик показывает находки с человеческими метками каналов — не сырыми ключами
         await waitUntil(() => {
