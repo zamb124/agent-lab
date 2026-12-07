@@ -56,8 +56,12 @@ async def _ensure_memory_namespace(origin: str, auth_token: str, *, namespace: s
         )
 
 
-async def _seed_memory_fact(origin: str, auth_token: str, *, namespace: str, content: str) -> None:
-    """Реальный факт в банке через retain — recall-отладчик показывает живую находку, не пустышку."""
+async def _seed_memory_fact(origin: str, auth_token: str, *, namespace: str, name: str, description: str) -> None:
+    """Факт в банке напрямую сущностью — конечная форма памяти после extraction.
+
+    retain в тесте не подходит: extraction идёт через LLM (в тестах MockLLM) и
+    асинхронно. Канон accuracy-harness — прямое создание fact-сущности.
+    """
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
         cookies={"auth_token": auth_token},
@@ -65,18 +69,18 @@ async def _seed_memory_fact(origin: str, auth_token: str, *, namespace: str, con
         timeout=60.0,
     ) as client:
         response = await client.post(
-            f"{CRM_API_PREFIX}/memory/retain",
+            f"{CRM_API_PREFIX}/entities",
             json={
+                "entity_type": "fact",
                 "namespace": namespace,
-                "content": content,
-                "idempotency_key": f"seed-{namespace}",
-                "title": "Разговор о сроках отчёта",
-                "metadata": {"source": "transition_scenario"},
+                "name": name,
+                "description": description,
+                "attributes": {"kind": "world"},
             },
         )
-    if response.status_code not in (200, 201, 202):
+    if response.status_code != 200:
         raise AssertionError(
-            f"POST memory/retain failed: {response.status_code} {response.text}"
+            f"POST entities(fact) failed: {response.status_code} {response.text}"
         )
 
 
@@ -152,7 +156,8 @@ async def test_flows_agent_memory_transition(
         crm_ui.origin,
         auth_token_system,
         namespace=bank,
-        content="Иван сказал, что отчёт нужен строго до полудня пятницы, иначе он не успеет к планёрке.",
+        name="Срок отчёта для Ивана",
+        description="Иван сказал, что отчёт нужен строго до полудня пятницы, иначе он не успеет к планёрке.",
     )
 
     await flows_open_editor(page, flows_ui, flow_id, layout="canvas")
@@ -313,7 +318,7 @@ async def test_flows_agent_memory_transition(
     await probe_input.fill("когда Ивану нужен отчёт?")
     probe_button = memory_editor.locator(".probe-button").first
     probe_item = memory_editor.locator(".probe-item").first
-    # extraction факта из заметки асинхронна — честно ждём находку несколькими проверками
+    # индексация факта (FTS/embedding) асинхронна — честно ждём находку несколькими проверками
     found = False
     for _attempt in range(8):
         await probe_button.click()

@@ -23,3 +23,15 @@ Drag Agent memory from the palette onto the canvas. The memory card opens on the
 Pick an existing bank from suggestions — or simply type a new name: the bank does not need manual creation. Once the name is filled in, the Open memory in NetWorkle link appears.
 
 ![Pick a bank from suggestions or type a new name](agent-memory-transition--03-memory-bank-chosen.png)
+
+## Step 4. Check what the agent recalls
+
+Before running the agent, check its memory right here: type a question and see exactly what the agent will recall, with match channels (text, semantics, graph relations) and a confidence score. If memory is silent, you see it honestly now — not mid-conversation.
+
+![Check what the agent recalls](agent-memory-transition--04-memory-probe-recall.png)
+
+## Step 5. Agent memory opened in NetWorkle
+
+You have landed in the memory feed — ordinary NetWorkle graph records. Everything the agent remembered is here: facts about people, agreements, preferences. If the bank did not exist yet, it was created automatically at the moment of the click. Any record can be found with the search above.
+
+![Agent memory opened in NetWorkle](agent-memory-transition--05-memory-feed-opened.png)
