@@ -32,6 +32,13 @@ class FlowInterfaceIdentity(StrictBaseModel):
     image_url: str | None = None
 
 
+class FlowInterfaceMemoryBank(StrictBaseModel):
+    """Банк памяти, который flow показывает в чате: имя пространства NetWorkle и человеческое имя."""
+
+    namespace: str
+    name: str
+
+
 class FlowInterfaceResponse(StrictBaseModel):
     flow_id: str
     branch_id: str
@@ -40,11 +47,13 @@ class FlowInterfaceResponse(StrictBaseModel):
     look: EmbedInterfaceLook | None = None
     capabilities: FlowInterfaceCapabilities
     flow_identity: FlowInterfaceIdentity
+    memory_banks: list[FlowInterfaceMemoryBank] = []
 
 
 __all__ = [
     "FlowInterfaceCapabilities",
     "FlowInterfaceIdentity",
+    "FlowInterfaceMemoryBank",
     "FlowInterfaceResponse",
     "FlowInterfaceViewer",
 ]

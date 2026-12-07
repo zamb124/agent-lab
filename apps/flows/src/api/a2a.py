@@ -39,6 +39,7 @@ from apps.flows.src.durable_execution.models import WorkflowProjectionMismatchEr
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
+from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
 from apps.flows.src.services.flows_loader import FlowsLoader
 from core.a2a import (
     A2A_ERROR_CODE_NAMES,
@@ -1221,6 +1222,7 @@ async def _flow_interface_internal(
             title=config.name,
             image_url=document.agent_identity_image_url(),
         ),
+        memory_banks=await scan_flow_memory_banks(config, branch_id),
     )
 
 
