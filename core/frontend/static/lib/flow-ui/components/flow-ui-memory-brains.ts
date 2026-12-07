@@ -13,14 +13,9 @@ import { flowUIText } from '../utils/text.js';
 import type { MemoryActivityEvent, MemoryBankInfo } from '../runtime/memory-activity.js';
 
 const BRAIN_SVG = html`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg">
-    <defs>
-        <linearGradient id="mb-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#a78bfa"/>
-            <stop offset="1" stop-color="#7c3aed"/>
-        </linearGradient>
-    </defs>
-    <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="url(#mb-grad)"/>
-    <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="url(#mb-grad)" opacity=".72"/>
+    <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="#ede9fe"/>
+    <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="#c4b5fd"/>
+    <path d="M8 8.2c.8-.6 1.9-.4 2.3.5M7.4 12.4c.9-.5 2-.1 2.4.8M16 8.2c-.8-.6-1.9-.4-2.3.5M16.6 12.4c-.9-.5-2-.1-2.4.8" stroke="#7c3aed" stroke-width="1.1" stroke-linecap="round" fill="none"/>
 </svg>`;
 
 /** Цвета пузырей по типу сущности — память читается с первого взгляда. */
@@ -78,7 +73,7 @@ export class FlowUiMemoryBrains extends LitElement {
         .cluster { display: inline-flex; align-items: center; }
         .brain-btn {
             position: relative;
-            width: 34px; height: 34px;
+            width: 36px; height: 36px;
             border-radius: 50%;
             border: 1px solid color-mix(in srgb, #7c3aed 45%, transparent);
             background: linear-gradient(145deg, color-mix(in srgb, #7c3aed 22%, var(--flow-ui-card, #fff)), color-mix(in srgb, #7c3aed 8%, var(--flow-ui-card, #fff)));
@@ -86,14 +81,14 @@ export class FlowUiMemoryBrains extends LitElement {
             cursor: pointer;
             display: inline-flex; align-items: center; justify-content: center;
             padding: 0;
-            margin-left: -10px;
+            margin-left: -7px;
             transition: transform .28s cubic-bezier(.34,1.56,.64,1), margin .28s cubic-bezier(.34,1.56,.64,1), box-shadow .2s;
             backdrop-filter: blur(8px);
         }
         .brain-btn:first-child { margin-left: 0; }
         .cluster:hover .brain-btn, .cluster.expanded .brain-btn { margin-left: 5px; transform: scale(1.06); }
         .brain-btn:hover { transform: scale(1.14) !important; z-index: 3; box-shadow: 0 4px 18px color-mix(in srgb, #7c3aed 45%, transparent); }
-        .brain-btn .brain-svg { width: 19px; height: 19px; filter: drop-shadow(0 1px 2px rgba(124,58,237,.4)); }
+        .brain-btn .brain-svg { width: 21px; height: 21px; filter: drop-shadow(0 1px 2px rgba(124,58,237,.4)); }
         .brain-btn[data-active='true']::after {
             content: '';
             position: absolute; inset: -3px;

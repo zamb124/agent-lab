@@ -23,17 +23,3 @@ This type listens to the event catalog (CRM, tasks, mail, and more). Set an id a
 Event type comes from the catalog (autocomplete list). A filter row is field / operator / value: the field comes from the event catalog, the operator is equals / not equals / contains, and the value might be the operator role. With no conditions the agent fires on every event of that type.
 
 ![Pick the event type and a filter condition](platform-event-filters--03-platform-event-filters-filled.png)
-
-## Step 4. Check the sample payload on Mapping
-
-The sample shows the event envelope: type, company, and useful payload fields. Path examples help pass the right data into the agent content.
-
-![Check the sample payload on Mapping](platform-event-filters--04-platform-event-mapping-sample.png)
-
-## Step 5. Save the trigger and find it in the list
-
-**Result demonstration.** Operator comment is in the list — the agent reacts only when a work item gets a comment with role operator.
-
-**Summary.** You can subscribe to a platform event and narrow it with a filter.
-
-![Save the trigger and find it in the list](platform-event-filters--05-platform-event-saved-in-list.png)

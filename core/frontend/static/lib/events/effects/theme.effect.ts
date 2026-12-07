@@ -48,6 +48,7 @@ export function syncPlatformThemeDom(mode: string): void {
 
 export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ theme: ThemeState }>) => Promise<void> {
     let listenerInstalled = false;
+    let lockObserver: MutationObserver | null = null;
 
     function installSystemListener(ctx: EffectCtx<{ theme: ThemeState }>): void {
         if (listenerInstalled) return;
@@ -59,8 +60,20 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
         });
     }
 
+    function installThemeLockObserver(ctx: EffectCtx<{ theme: ThemeState }>): void {
+        if (lockObserver !== null) return;
+        lockObserver = new MutationObserver(() => {
+            _applyToDom(ctx.getState().theme.mode);
+        });
+        lockObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['data-platform-theme-lock'],
+        });
+    }
+
     return async function themeEffect(event: PlatformEvent, ctx: EffectCtx<{ theme: ThemeState }>): Promise<void> {
         installSystemListener(ctx);
+        installThemeLockObserver(ctx);
 
         switch (event.type) {
             case CoreEvents.APP_BOOTSTRAP_STARTED: {

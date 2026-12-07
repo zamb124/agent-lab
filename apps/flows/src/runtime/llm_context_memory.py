@@ -10,8 +10,8 @@ from typing import Literal
 from a2a.types import Message
 from pydantic import Field
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.models.resource import AgentMemoryResourceConfig
+from apps.flows.src.state import ExecutionState
 from core.clients.crm_client import CrmClient
 from core.clients.llm.messages import messages_to_openai
 from core.llm_context import LLMContextProfile

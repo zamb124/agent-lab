@@ -1021,6 +1021,11 @@ class PythonSandboxExecutor:
                 refer_bit = 1 << 13
                 truncate_bit = 1 << 14
                 read_access = execute_bit | read_file_bit | read_dir_bit
+                abi = libc.syscall(444, None, 0, 1)
+                if abi < 0:
+                    raise SandboxPolicyViolation(
+                        "linux landlock abi probe failed: " + os.strerror(ctypes.get_errno())
+                    )
                 write_access = (
                     read_access
                     | write_file_bit
@@ -1028,10 +1033,14 @@ class PythonSandboxExecutor:
                     | remove_file_bit
                     | make_dir_bit
                     | make_reg_bit
-                    | refer_bit
-                    | truncate_bit
                 )
-                handled = write_access | (1 << 6) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 15)
+                if abi >= 2:
+                    write_access |= refer_bit
+                if abi >= 3:
+                    write_access |= truncate_bit
+                handled = write_access | (1 << 6) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12)
+                if abi >= 5:
+                    handled |= 1 << 15
 
                 class RulesetAttr(ctypes.Structure):
                     _fields_ = [("handled_access_fs", ctypes.c_uint64)]
