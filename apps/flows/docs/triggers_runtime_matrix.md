@@ -8,7 +8,7 @@
 |--------|--------|
 | **HTTP /test** | `POST /flows/api/v1/flows/{flow_id}/triggers/{trigger_id}/test` — только `InputMapper` (`apps/flows/src/triggers/input_mapper.py`) + JSON ответ, **без** запуска flow и **без** `output_actions`. |
 | **Инбанд вебхук** | Публичный URL в `apps/flows` для приёма события. |
-| **TriggerExecutor** | `TriggerExecutor.execute` в `apps/flows/src/triggers/executor.py` — маппинг + `enqueue(TASK_PROCESS_FLOW, ...)`. |
+| **TriggerExecutor** | `TriggerExecutor.execute` в `apps/flows/src/triggers/executor.py` — маппинг + canonical ingress через `FlowIngressService`/A2A channel; прямого пользовательского bypass очереди нет. |
 | **output_actions** | `OutputActionExecutor` в `apps/flows/src/triggers/executor.py`; вызов из `BaseChannel.process_task` после успешного `runtime_flow.run` (без interrupt, без breakpoint), если в `metadata` есть `trigger_id` и в триггере разрешён пост-выход (`post_flow_output_enabled`, контракт по типу в `trigger_type_contract.py`, эффективный список — `effective_output_actions_for_trigger`). |
 | **TaskIQ** | `process_flow_task` в `apps/flows/src/tasks/flow_tasks.py` — выполнение агента. |
 | **completed assert** | Integration e2e: `workflow_runtime.get_state(session_id)` → `terminal_task_state == "completed"` (MockLLM only). |
@@ -23,7 +23,7 @@
 
 ## Реестр `TriggerRegistry` (факт)
 
-`TriggerRegistry` (`apps/flows/src/triggers/registry.py`) хранит handlers в `_handlers` через `register_handler`. Классы: `TelegramTriggerHandler`, `WebhookTriggerHandler`, `EmailTriggerHandler`, `PlatformEventTriggerHandler` в `apps/flows/src/triggers/handlers/`. Экземпляр реестра `FlowsDi` не собирает. Если `get_handler` вернул `None` (для `cron` handler не регистрируют), `_register_trigger` ставит `status=error` и `last_error` `No handler for type <type>`.
+`TriggerRegistry` (`apps/flows/src/triggers/registry.py`) хранит handlers в `_handlers` через `register_handler`. Классы: `TelegramTriggerHandler`, `WebhookTriggerHandler`, `EmailTriggerHandler`, `PlatformEventTriggerHandler`, `CronTriggerHandler` в `apps/flows/src/triggers/handlers/`. Если `get_handler` вернул `None`, `_register_trigger` ставит `status=error` и `last_error` `No handler for type <type>`.
 
 ## По типу триггера (`TriggerType`)
 
@@ -33,7 +33,7 @@
 | `webhook` | `WebhookTriggerHandler`: `webhook_url`, `status=active` | `POST` `/flows/api/v1/triggers/webhook/{flow_id}/{trigger_id}` — envelope `{body,headers,query}` → `WebhookTriggerHandler.handle` → **202** `{status,task_id,context_id,session_id}` | маппинг, без `output_actions` | `handle` → `TriggerExecutor` | `process_task` → `OutputActionExecutor` при включённой рассылке | yes (`test_webhook_trigger_inbound`) | yes (callback → `NotificationServer`) |
 | `email` | `EmailTriggerHandler`: Redis `SADD flows:email_triggers:{mailbox_binding_id}` | нет HTTP; `mail_sync_tick` **и** `mail_sync_binding_task` → `dispatch_email_triggers_for_messages` (deterministic `task_id`/`context_id` из binding+flow+trigger+uid) | маппинг | dispatch → `TriggerExecutor` | `process_task` → `OutputActionExecutor` при включённой рассылке | yes (`test_email_trigger_inbound`) | — |
 | `platform_event` | `PlatformEventTriggerHandler`: Redis `SADD flows:event_triggers:{event_type}` | нет HTTP; consumer group `flows` (`PlatformEventConsumerService.handle_event`) → `dispatch_platform_event_triggers` | маппинг | dispatch → `TriggerExecutor` (deterministic `task_id`/`context_id` из `event_id + trigger_id`) | пост-выход выключен по контракту (как `cron`) | yes (`test_platform_event_filters_e2e`) | N/A (контракт) |
-| `cron` | **Нет** handler | зависит от будущей реализации | маппинг | — | пост-выход выключен по контракту | sync→error only | — |
+| `cron` | `CronTriggerHandler`: platform scheduler `create_schedule`; unregister → `cancel_schedule` | нет публичного инбанд HTTP; platform scheduler → `dispatch_cron_trigger` | маппинг | dispatch/manual fire → `TriggerExecutor`; logical tick idempotent через deterministic run id | пост-выход выключен по контракту | yes (`test_triggers` cron scheduler dispatch) | N/A (контракт) |
 
 ## Узкие места (сверка с UI)
 
