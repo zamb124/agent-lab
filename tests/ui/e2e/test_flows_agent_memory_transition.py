@@ -312,6 +312,40 @@ async def test_flows_agent_memory_transition(
         focus=None,
     )
 
+    # Пульс и лента памяти: банк живой — сидированный факт виден прямо в ноде.
+    feed_item = memory_editor.locator(".memory-item").first
+    await expect(feed_item).to_be_visible(timeout=15_000)
+    await expect(memory_editor.locator(".memory-pulse-line").first).to_contain_text("факт", timeout=10_000)
+
+    await scenario.step(
+        "Память видна прямо в ноде",
+        page,
+        screenshot_name="memory-feed-in-node",
+        label_en="Memory visible right in the node",
+        details=(
+            "Не нужно никуда переходить, чтобы понять, что агент запомнил: "
+            "прямо в карточке видно, сколько у него фактов, наблюдений и моделей, "
+            "и лента последних записей. Любую запись можно поправить или удалить "
+            "здесь же — это обычные записи NetWorkle, а не скрытое хранилище."
+        ),
+        details_en=(
+            "You do not need to go anywhere to see what the agent remembered: "
+            "the card shows how many facts, observations and models it has, "
+            "plus a feed of recent entries. Any entry can be edited or deleted "
+            "right here — these are ordinary NetWorkle records, not a hidden store."
+        ),
+        focus=None,
+    )
+
+    # Inline-правка прямо в ноде: запись раскрывается, редактируется и сохраняется.
+    await feed_item.locator(".memory-item-head").first.click()
+    edit_name = memory_editor.locator(".memory-edit-name").first
+    await expect(edit_name).to_be_visible(timeout=5_000)
+    await edit_name.fill("Срок отчёта для Ивана — уточнено")
+    await memory_editor.locator(".memory-save").first.click()
+    await expect(edit_name).not_to_be_visible(timeout=10_000)
+    await expect(memory_editor.locator(".memory-item-name").first).to_contain_text("уточнено", timeout=10_000)
+
     # Recall-отладчик: проверяем, что агент вспомнит, — до всякого запуска.
     probe_input = memory_editor.locator(".probe-input").first
     await expect(probe_input).to_be_visible(timeout=10_000)
