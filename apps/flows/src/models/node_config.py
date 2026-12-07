@@ -15,7 +15,6 @@ from typing import ClassVar, Literal, override
 
 from oxyde import Field as DbField
 from pydantic import (
-    AliasChoices,
     ConfigDict,
     Field,
     RootModel,
@@ -256,10 +255,7 @@ class NodeConfig(CompanyScopedModel):
         table_name: str = "nodes"
         unique_together: list[tuple[str, str]] = [("company_id", "node_id")]
 
-    node_id: str = DbField(
-        validation_alias=AliasChoices("node_id", "tool_id"),
-        description="Уникальный идентификатор ноды",
-    )
+    node_id: str = DbField(description="Уникальный идентификатор ноды")
     node_type: NodeType = DbField(description="Тип ноды - NodeType Enum")
     company_id: str = DbField(default="", db_index=True)
     node_row_id: str = DbField(default="", db_pk=True, db_type="TEXT")
