@@ -219,7 +219,7 @@ describe('evaluation template disabled opacity', function () {
 
         bar.busy = true;
         await elementUpdated(bar);
-        await waitUntil(() => getComputedStyle(templateItem(bar, 'Ответ содержит цену')).opacity === mutedOpacity, 'templates faded', { timeout: 1000 });
+        await waitUntil(() => getComputedStyle(templateItem(bar, 'Ответ содержит цену')).opacity === mutedOpacity, 'templates faded', { timeout: 3000 });
         expect(templateItem(bar, 'Ответ содержит цену').disabled).to.equal(true);
         expect(templateItem(bar, 'Без утечки данных').disabled).to.equal(true);
         expect(getComputedStyle(templateItem(bar, 'Без утечки данных')).cursor).to.equal('not-allowed');

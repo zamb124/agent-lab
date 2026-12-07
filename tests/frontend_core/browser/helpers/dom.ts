@@ -52,3 +52,8 @@ export function ensureTokensLoaded(): Promise<void> {
         document.head.appendChild(link);
     });
 }
+
+/** Дождаться конца CSS-анимаций элемента: геометрию меряем после enter-анимации, а не на её первом кадре. */
+export async function settleAnimations(el: Element): Promise<void> {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+}

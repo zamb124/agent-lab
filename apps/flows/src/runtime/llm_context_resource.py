@@ -156,7 +156,7 @@ async def resolve_llm_context_policy_for_runtime(
         # патче — противоречивая конфигурация и обязана падать громко, а не молчать.
         if _patch_sets_mode_off(node) or _patch_sets_mode_off(call):
             raise ValueError(
-                "agent_memory resource contradicts explicit llm_context mode=off: "
+                "agent_memory resource contradicts explicit llm_context mode=off: " +
                 "remove the memory resource or drop mode=off"
             )
         effective = config or get_settings().llm_context
@@ -178,7 +178,7 @@ def _has_agent_memory_resource(
 ) -> bool:
     merged = merge_flow_skill_node_resource_maps(flow_resources, skill_resources, node_resources_raw)
     for ref_raw in merged.values():
-        resource_type = ref_raw.get("resource_type") if isinstance(ref_raw, Mapping) else getattr(ref_raw, "resource_type", None)
+        resource_type = ref_raw.get("resource_type") if isinstance(ref_raw, Mapping) else ref_raw.resource_type
         if str(resource_type or "") in (ResourceType.AGENT_MEMORY.value, "agent_memory"):
             return True
     return False

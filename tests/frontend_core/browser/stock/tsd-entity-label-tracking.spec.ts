@@ -28,7 +28,7 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock.resource.js';
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '../../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.js';
-import { type TestEl } from '../helpers/dom.js';
+import { settleAnimations, type TestEl } from '../helpers/dom.js';
 
 const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/tsd-entity-label-tracking.png';
@@ -205,6 +205,7 @@ describe('tsd entity label tracking', function () {
 
         const panel = sheetRoot().shadowRoot?.querySelector('.panel');
         if (!(panel instanceof HTMLElement)) throw new Error('entity panel required');
+        await settleAnimations(panel);
         const box = panel.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT,

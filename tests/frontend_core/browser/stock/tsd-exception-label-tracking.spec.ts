@@ -17,7 +17,7 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '../../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.js';
-import { type TestEl } from '../helpers/dom.js';
+import { settleAnimations, type TestEl } from '../helpers/dom.js';
 
 const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const TSD_STYLE_ID = 'tsd-exception-tracking-tokens';
@@ -145,6 +145,7 @@ describe('tsd exception label tracking', function () {
 
         const panel = sheetRoot().shadowRoot?.querySelector('.panel');
         if (!(panel instanceof HTMLElement)) throw new Error('exception panel required');
+        await settleAnimations(panel);
         const box = panel.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT,
