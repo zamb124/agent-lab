@@ -174,3 +174,64 @@ class TestPassThrough:
         assert _parts_json(viewer_event.artifact) == [{"card": {}, "name": "Ann"}]
         without_artifact = TaskArtifactUpdateEvent(task_id=task.id, context_id=task.context_id)
         assert artifact_event_for_share_viewer(without_artifact, grant) is without_artifact
+class TestMemoryArtifactRedaction:
+    """Memory-артефакты: гость видит сам факт работы памяти и счётчики,
+    но имена записей и текст запроса — приватные данные компании."""
+
+    def test_recall_names_and_query_cut_but_counters_stay(self, unique_id: str) -> None:
+        artifact = Artifact(
+            artifact_id="memory:recall:abc",
+            name="memory:recall:abc",
+            parts=[_data_part({
+                "kind": "recall",
+                "namespace": "agent-memory",
+                "query_preview": "что мы решили про закупку",
+                "hit_count": 2,
+                "channels": {"text": 1, "semantic": 1},
+                "top": [
+                    {"name": "Решение по закупке", "entity_type": "fact", "score": 0.9},
+                    {"name": "Поставщик Луч", "entity_type": "company", "score": 0.7},
+                ],
+                "duration_ms": 42,
+            }, JSON_MEDIA_TYPE)],
+        )
+        redacted = redact_artifact(artifact, _grant(unique_id, []))
+        (payload,) = _parts_json(redacted)
+        assert payload["hit_count"] == 2
+        assert payload["channels"] == {"text": 1, "semantic": 1}
+        assert payload["duration_ms"] == 42
+        # имена вырезаны — остаются только тип и скор, структура активности видна
+        assert payload["top"] == [
+            {"entity_type": "fact", "score": 0.9},
+            {"entity_type": "company", "score": 0.7},
+        ]
+        assert "query_preview" not in payload
+        # исходник не тронут
+        original = get_part_data(artifact.parts[0])
+        assert original["top"][0]["name"] == "Решение по закупке"
+
+    def test_retain_payload_passes_through_shape(self, unique_id: str) -> None:
+        artifact = Artifact(
+            artifact_id="memory:retain:xyz",
+            name="memory:retain:xyz",
+            parts=[_data_part({
+                "kind": "retain",
+                "namespace": "agent-memory",
+                "written_count": 2,
+                "types": {"note": 1, "fact": 1},
+            }, JSON_MEDIA_TYPE)],
+        )
+        redacted = redact_artifact(artifact, _grant(unique_id, []))
+        (payload,) = _parts_json(redacted)
+        assert payload["written_count"] == 2
+        assert payload["types"] == {"note": 1, "fact": 1}
+
+    def test_non_memory_artifacts_untouched_by_memory_redaction(self, unique_id: str) -> None:
+        artifact = Artifact(
+            artifact_id="tool_call:1",
+            name="tool_call:1",
+            parts=[_data_part({"tool": "search", "query_preview": "kept"}, JSON_MEDIA_TYPE)],
+        )
+        redacted = redact_artifact(artifact, _grant(unique_id, []))
+        (payload,) = _parts_json(redacted)
+        assert payload == {"tool": "search", "query_preview": "kept"}

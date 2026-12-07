@@ -216,6 +216,20 @@ export const blockStyles = css`
     .fu-chip[data-kind='local_tool'] { background: color-mix(in srgb, var(--flow-ui-accent) 9%, var(--flow-ui-card)); border-color: color-mix(in srgb, var(--flow-ui-accent) 42%, var(--flow-ui-border)); color: var(--flow-ui-text); font-weight: 550; }
     .fu-chip[data-kind='local_tool'] .devicon { flex: none; color: var(--flow-ui-accent); }
     .fu-chip[data-kind='local_tool'][data-status='done'] { border-color: color-mix(in srgb, var(--flow-ui-success) 45%, var(--flow-ui-border)); }
+    .fu-chip[data-kind='memory'], .fu-chip[data-kind='memory_retain'] {
+        background: color-mix(in srgb, #7c3aed 10%, var(--flow-ui-card));
+        border-color: color-mix(in srgb, #7c3aed 42%, var(--flow-ui-border));
+        color: var(--flow-ui-text);
+        font-weight: 550;
+    }
+    .fu-chip[data-kind='memory']::before, .fu-chip[data-kind='memory_retain']::before {
+        content: '';
+        width: 7px; height: 7px; border-radius: 50%;
+        background: #7c3aed;
+        box-shadow: 0 0 6px color-mix(in srgb, #7c3aed 70%, transparent);
+    }
+    .fu-chip[data-kind='memory'] .detail { white-space: pre-line; max-width: 320px; }
+    .fu-chip .brain-icon { flex: none; color: #7c3aed; display: inline-flex; }
     @keyframes fu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
     .fu-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .fu-prompts button { padding: 9px 16px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: var(--flow-ui-transition); }

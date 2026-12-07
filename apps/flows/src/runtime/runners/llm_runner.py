@@ -524,6 +524,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         node_id=node_id,
                     )
                 apply_runtime_memory_write_result(state, result)
+                # Событие записи памяти в стрим — только в fresh-пути activity:
+                # replay возвращает результат раньше, дубля события не будет
+                emitter = await self.emitter_factory.create(state)
+                type_counts: dict[str, int] = {"note": 1}
+                if experience_decision is not None:
+                    type_counts["fact"] = 1
+                await emitter.emit_memory_retain(
+                    namespace=namespace,
+                    written_count=sum(type_counts.values()),
+                    types=type_counts,
+                )
         except Exception as exc:
             completed_failed = await runtime.record_activity_completed(
                 activity_id=activity_id,

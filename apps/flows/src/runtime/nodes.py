@@ -1463,10 +1463,18 @@ class LlmNode(BaseNode):
         self._memory_capture_enabled = memory_settings.capture_enabled if memory_settings is not None else True
 
         sources: list[LLMContextSource] = []
+
+        async def _emit_memory_recall(**kwargs: object) -> None:
+            # Событие памяти в A2A-стрим тем же контуром, что tool_call:
+            # каждый чат видит обращение к памяти живьём, в любом варианте UI
+            emitter = await self.emitter_factory.create(state)
+            await emitter.emit_memory_recall(**kwargs)
+
         memory_source = resolve_memory_context_source_for_runtime(
             crm_client=self.crm_client,
             settings=memory_settings,
             state=state,
+            on_recall=_emit_memory_recall,
         )
         if memory_source is not None:
             sources.append(memory_source)

@@ -189,7 +189,82 @@ class BaseEmitter(ABC):
         await self._publish(event)
         self._closed_artifact_streams.add(stream_name)
 
+    async def emit_memory_recall(
+        self,
+        *,
+        namespace: str,
+        query_preview: str,
+        hit_count: int,
+        channels: JsonObject,
+        top: list[JsonObject],
+        duration_ms: int,
+    ) -> None:
+        """Публикует обращение к памяти: агент вспомнил записи банка NetWorkle.
+
+        Событие едет тем же artifact-контуром, что tool_call, — каждый чат
+        (internal, embed, внешний) видит работу памяти в живых чанках стрима.
+        Имена записей — приватные данные компании: share-контур вырезает их
+        при отдаче гостю (share_task_redaction).
+        """
+        if namespace.strip() == "":
+            raise ValueError("namespace must be non-empty")
+        stream_name = f"memory:recall:{uuid.uuid4()}"
+        artifact = Artifact(
+            artifact_id=self._artifact_stream_id(stream_name),
+            name=stream_name,
+            parts=[_data_part({
+                "kind": "recall",
+                "namespace": namespace,
+                "query_preview": query_preview[:200],
+                "hit_count": hit_count,
+                "channels": channels,
+                "top": top,
+                "duration_ms": duration_ms,
+            })],
+        )
+        event = TaskArtifactUpdateEvent(
+            task_id=self.state.task_id,
+            context_id=self.state.context_id,
+            artifact=artifact,
+            append=False,
+            last_chunk=True,
+        )
+        await self._publish(event)
+        self._closed_artifact_streams.add(stream_name)
+
+    async def emit_memory_retain(
+        self,
+        *,
+        namespace: str,
+        written_count: int,
+        types: JsonObject,
+    ) -> None:
+        """Публикует запись в память: агент запомнил новое из разговора."""
+        if namespace.strip() == "":
+            raise ValueError("namespace must be non-empty")
+        stream_name = f"memory:retain:{uuid.uuid4()}"
+        artifact = Artifact(
+            artifact_id=self._artifact_stream_id(stream_name),
+            name=stream_name,
+            parts=[_data_part({
+                "kind": "retain",
+                "namespace": namespace,
+                "written_count": written_count,
+                "types": types,
+            })],
+        )
+        event = TaskArtifactUpdateEvent(
+            task_id=self.state.task_id,
+            context_id=self.state.context_id,
+            artifact=artifact,
+            append=False,
+            last_chunk=True,
+        )
+        await self._publish(event)
+        self._closed_artifact_streams.add(stream_name)
+
     async def emit_tool_result(
+
         self,
         tool_name: str,
         result: JsonValue,

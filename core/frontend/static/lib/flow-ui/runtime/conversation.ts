@@ -218,6 +218,44 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             });
             continue;
         }
+        // Активность памяти: recall/retain артефакты едут тем же artifact-контуром —
+        // каждый чат видит, как агент обращается к памяти, живьём и по-человечески
+        if (name.startsWith('memory:recall:')) {
+            if (settings.show_activity === false) continue;
+            const hits = typeof payload.hit_count === 'number' ? payload.hit_count : 0;
+            const topItems = Array.isArray(payload.top) ? payload.top : [];
+            const names = topItems
+                .map((t) => (isPlainRecord(t) && typeof t.name === 'string' ? t.name : ''))
+                .filter((n) => n !== '')
+                .slice(0, 3);
+            const channels = isPlainRecord(payload.channels) ? Object.keys(payload.channels) : [];
+            const channelLabels = channels
+                .map((c) => flowUIText(locale, `memory_channel_${c}`))
+                .filter((c) => c !== '')
+                .join(' · ');
+            const label = hits > 0
+                ? flowUIText(locale, 'memory_recall_hits').replace('{count}', String(hits))
+                : flowUIText(locale, 'memory_recall_empty');
+            byId.set(String(artifact.artifactId), {
+                id: artifact.artifactId,
+                kind: 'memory',
+                label,
+                detail: [names.join(' · '), channelLabels].filter((s) => s !== '').join('\n'),
+                status: 'done',
+            });
+            continue;
+        }
+        if (name.startsWith('memory:retain:')) {
+            if (settings.show_activity === false) continue;
+            byId.set(String(artifact.artifactId), {
+                id: artifact.artifactId,
+                kind: 'memory_retain',
+                label: flowUIText(locale, 'memory_retain_written'),
+                detail: '',
+                status: 'done',
+            });
+            continue;
+        }
         if (typeof payload.tool !== 'string' || typeof payload.tool_call_id !== 'string') continue;
         const isSkill = payload.tool === 'load_agent_skill';
         if (isSkill ? settings.show_skill_loads === false : !showTools) continue;

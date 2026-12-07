@@ -6,6 +6,12 @@
 
 const FLOW_UI_TEXT = Object.freeze({
     ru: Object.freeze({
+        memory_recall_hits: 'Вспомнил {count} из памяти',
+        memory_recall_empty: 'Искал в памяти — не нашёл',
+        memory_retain_written: 'Запомнил новое',
+        memory_channel_text: 'текст',
+        memory_channel_semantic: 'смысл',
+        memory_channel_graph: 'связи',
         composer_send: 'Отправить',
         composer_stop: 'Остановить',
         composer_placeholder: 'Спросите о чём угодно…',
@@ -100,6 +106,12 @@ const FLOW_UI_TEXT = Object.freeze({
         breakpoint_continue: 'Продолжить',
     }),
     en: Object.freeze({
+        memory_recall_hits: 'Recalled {count} from memory',
+        memory_recall_empty: 'Searched memory — nothing found',
+        memory_retain_written: 'Memorized something new',
+        memory_channel_text: 'text',
+        memory_channel_semantic: 'semantic',
+        memory_channel_graph: 'graph',
         composer_send: 'Send',
         composer_stop: 'Stop',
         composer_placeholder: 'Ask anything…',

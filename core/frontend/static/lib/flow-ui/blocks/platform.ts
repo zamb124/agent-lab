@@ -34,14 +34,21 @@ const LOCAL_DEVICE_ICON = html`<svg class="devicon" viewBox="0 0 16 16" width="1
     <path d="M1 13.5h14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
 </svg>`;
 
+/** Иконка мозга для чипов памяти: фиолетовый brain — фирменный знак работы памяти агента. */
+const MEMORY_BRAIN_ICON = html`<svg class="brain-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+    <path d="M6.2 2.6c-1.5 0-2.7 1.2-2.7 2.7 0 .4.1.8.2 1.1-.9.6-1.5 1.6-1.5 2.8 0 1.1.5 2 1.3 2.6.1 1.4 1.3 2.6 2.8 2.6.6 0 1.2-.2 1.7-.6V2.9c-.5-.2-1.1-.3-1.8-.3z" fill="currentColor" opacity=".9"/>
+    <path d="M9.8 2.6c1.5 0 2.7 1.2 2.7 2.7 0 .4-.1.8-.2 1.1.9.6 1.5 1.6 1.5 2.8 0 1.1-.5 2-1.3 2.6-.1 1.4-1.3 2.6-2.8 2.6-.6 0-1.2-.2-1.7-.6V2.9c.5-.2 1.1-.3 1.8-.3z" fill="currentColor" opacity=".55"/>
+</svg>`;
+
 export function activityChips(items: readonly FlowUiActivityItem[], locale: string = 'ru') {
     return html`<div class="fu-chips">${items.map((item) => {
         const isLocal = item.kind === 'local_tool';
+        const isMemory = item.kind === 'memory' || item.kind === 'memory_retain';
         const title = isLocal
             ? `${flowUIText(locale, 'local_tool_hint')}${item.detail !== '' ? `\n${item.detail}` : ''}`
             : item.detail;
         return html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${title}>
-        ${isLocal ? LOCAL_DEVICE_ICON : ''}${item.label}${item.detail !== '' && !isLocal ? html`<span class="detail">${item.detail}</span>` : ''}
+        ${isLocal ? LOCAL_DEVICE_ICON : ''}${isMemory ? MEMORY_BRAIN_ICON : ''}${item.label}${item.detail !== '' && !isLocal ? html`<span class="detail">${item.detail}</span>` : ''}
     </span>`;
     })}</div>`;
 }
