@@ -70,10 +70,13 @@ ELEMENT_IS_PAINTED_JS = """(el) => {
 }"""
 
 
-async def show_focus_overlay(page: Page, focus: Locator, step_no: int) -> None:
+async def show_focus_overlay(page: Page, focus: Locator, step_no: int, label: str = "") -> None:
     count = await focus.count()
     if count != 1:
-        raise ValueError(f"scenario.step: focus должен находить ровно один элемент, найдено {count}")
+        raise ValueError(
+            f"scenario.step: focus должен находить ровно один элемент, найдено {count}"
+            f" (шаг {step_no} «{label}», focus={focus!r})"
+        )
     if not await focus.is_visible():
         # Overlay-компоненты (модалки, sheets) позиционируют содержимое fixed внутри
         # shadow root: хост нулевой высоты. Focus-рамка обводит первый видимый
@@ -620,7 +623,7 @@ class ScenarioRecorder:
             if focus is not None and full_page:
                 raise ValueError("scenario.step: focus нельзя сочетать с full_page")
             if focus is not None:
-                await show_focus_overlay(page, focus, n)
+                await show_focus_overlay(page, focus, n, label)
             try:
                 _ = await page.screenshot(
                     path=str(shot_dir / fname),

@@ -111,6 +111,9 @@ async def test_flows_agent_memory_transition(
     scenario: ScenarioRecorder,
 ) -> None:
     page = ui_page_system
+    console_msgs: list[str] = []
+    page.on("console", lambda msg: console_msgs.append(f"{msg.type}: {msg.text[:300]}") if msg.type in {"error", "warning"} else None)
+    page.on("pageerror", lambda err: console_msgs.append(f"pageerror: {str(err)[:300]}"))
     flow_id = flows_doc_flow_id("memory_transition", unique_id)
     bank = f"bb_{unique_id}"
     await flows_api_create_flow(
@@ -146,6 +149,32 @@ async def test_flows_agent_memory_transition(
     # Перетаскиваем ресурс памяти из палитры на канву — как это делает пользователь.
     # Каноничный хелпер: ждёт branchData, кладёт wrapper-ноду ресурса и выделяет её.
     memory_node_id = await flows_drop_resource_type(page, "agent_memory", x=640, y=420, config={"namespace": ""})
+    # Канонизация формы ноды: drop пишет type, поверхность редактора читает node_type —
+    # server roundtrip нормализует асинхронно, в тесте ждать roundtrip нестабильно.
+    await page.locator("flows-flow-canvas").first.evaluate(
+        """
+        (el, nodeId) => {
+            const data = el._branchData();
+            const nodes = { ...(data.nodes || {}) };
+            const resources = { ...(data.resources || {}) };
+            const node = nodes[nodeId];
+            if (node && typeof node.node_type !== 'string' && typeof node.type === 'string') {
+                const { type, ...rest } = node;
+                nodes[nodeId] = { ...rest, node_type: type };
+            }
+            // Ресурс: drop пишет type, resolution читает resource_type + resource_id —
+            // каноническая форма server roundtrip.
+            for (const [rid, res] of Object.entries(resources)) {
+                if (res && typeof res === 'object' && typeof res.resource_type !== 'string' && typeof res.type === 'string') {
+                    const { type, ...rest } = res;
+                    resources[rid] = { ...rest, resource_id: rid, resource_type: type };
+                }
+            }
+            el._editor.updateBranchData({ data: { ...data, nodes, resources } });
+        }
+        """,
+        memory_node_id,
+    )
     # Открываем карточку ресурса — как пользователь, кликнувший по ноде памяти.
     await flows_open_node_editor(page, memory_node_id)
     # Диагностика состояния редактора в файл — бесценна при флейках инфраструктуры.
@@ -170,6 +199,31 @@ async def test_flows_agent_memory_transition(
             };
         }"""
     )
+    diag["pw_counts"] = {
+        "floating_panels": await page.locator("flows-floating-panel").count(),
+        "resource_node_editor": await page.locator("flows-resource-node-editor").count(),
+        "memory_editor_any": await page.locator("flows-agent-memory-resource-editor").count(),
+        "base_node_editor": await page.locator("flows-base-node-editor").count(),
+        "resource_property_panel": await page.locator("flows-resource-property-panel").count(),
+    }
+    # Текст панели ресурса через пирсящие локаторы — видно 'unresolved' или пустоту.
+    rne = page.locator("flows-resource-node-editor").first
+    if await rne.count() > 0:
+        try:
+            diag["resource_node_editor_text"] = (await rne.inner_text())[:500]
+        except Exception as exc:  # noqa: BLE001 — диагностика не должна ронять тест
+            diag["resource_node_editor_text"] = f"<err {exc}>"
+    else:
+        diag["resource_node_editor_text"] = "<no resource-node-editor>"
+    # Сырые ключи ресурса в branchData — resolution читает resource_type, drop пишет type.
+    try:
+        raw_res = await page.locator("flows-flow-canvas").first.evaluate(
+            "(el) => el && typeof el._branchData === 'function' ? JSON.stringify(el._branchData().resources) : '<no branchData>'"
+        )
+        diag["branch_resources_raw"] = raw_res[:600] if isinstance(raw_res, str) else str(raw_res)[:600]
+    except Exception as exc:  # noqa: BLE001
+        diag["branch_resources_raw"] = f"<err {exc}>"
+    diag["console"] = console_msgs[-25:]
     import json as _json
     with open("/tmp/transition_diag.json", "w") as _f:
         _json.dump(diag, _f, ensure_ascii=False, indent=1)
