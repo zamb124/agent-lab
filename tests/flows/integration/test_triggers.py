@@ -219,8 +219,9 @@ class TestTriggerRegistry:
         assert registered.status == TriggerStatus.ACTIVE
         assert registered.last_error is None
         assert registered.schedule_id is not None
+        schedule_task_id = registered.schedule_id
 
-        row = await PlatformScheduledTask.by_schedule_task_id("system", registered.schedule_id)
+        row = await PlatformScheduledTask.by_schedule_task_id("system", schedule_task_id)
         assert row is not None
         assert row.target_service == "flows"
         assert row.cron == "0 9 * * *"
@@ -228,13 +229,13 @@ class TestTriggerRegistry:
         assert row.payload["flow_id"] == flow_id
         assert row.payload["trigger_id"] == "daily"
         assert row.payload["company_id"] == "system"
-        assert row.payload["schedule_task_id"] == registered.schedule_id
+        assert row.payload["schedule_task_id"] == schedule_task_id
         assert row.status == ScheduledTaskStatus.PENDING
 
         removed_config = current_config.model_copy(deep=True)
         removed_config.triggers = {}
         _ = await registry.sync_triggers(flow_id, result, removed_config)
-        cancelled = await PlatformScheduledTask.by_schedule_task_id("system", registered.schedule_id)
+        cancelled = await PlatformScheduledTask.by_schedule_task_id("system", schedule_task_id)
         assert cancelled is not None
         assert cancelled.status == ScheduledTaskStatus.CANCELLED
 
