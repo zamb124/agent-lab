@@ -13,45 +13,18 @@
 поэтому смешанные волны (корпоративные + локальные тулы) не теряют результаты.
 """
 
-from typing import TYPE_CHECKING, ClassVar, NoReturn
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.flows.src.runtime.exceptions import FlowInterrupt
-from apps.flows.src.runtime.tool_call_context import get_active_tool_call_context
-from apps.flows.src.state.interrupt import ClientToolsInterrupt
+from apps.flows.src.tools.client_tool_park import raise_client_tool_interrupt
 from apps.flows.src.tools.decorator import tool
-from core.a2a.client_tools import ClientToolCallSpec
-from core.types import JsonObject, require_json_object
 
 if TYPE_CHECKING:
     from apps.flows.src.state import ExecutionState
 
 WORKSPACE_TAG = "workspace"
 
-CLIENT_TOOLS_QUESTION = "Выполняю локальные инструменты на вашем компьютере…"
-
-
-def _raise_client_tool_interrupt(
-    tool_name: str,
-    arguments: JsonObject,
-) -> NoReturn:
-    """Паркует волну: спек вызова уезжает клиентскому мосту в ``ClientToolsInterrupt``."""
-    tool_context = get_active_tool_call_context()
-    if tool_context is None:
-        raise RuntimeError(f"{tool_name} requires active durable tool call context")
-    spec = ClientToolCallSpec(
-        tool_call_id=tool_context.tool_call_id,
-        name=tool_name,
-        arguments=require_json_object(arguments, f"{tool_name}.arguments"),
-        node_id=tool_context.node_id,
-    )
-    raise FlowInterrupt(
-        body=ClientToolsInterrupt(
-            question=CLIENT_TOOLS_QUESTION,
-            calls=[spec],
-        )
-    )
 
 
 class LocalReadArgs(BaseModel):
@@ -291,7 +264,7 @@ async def local_read(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_read",
         {"path": path, "offset": offset, "limit": limit},
     )
@@ -314,7 +287,7 @@ async def local_write(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_write",
         {"path": path, "content": content},
     )
@@ -339,7 +312,7 @@ async def local_edit(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_edit",
         {
             "path": path,
@@ -366,7 +339,7 @@ async def local_glob(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_glob",
         {"pattern": pattern, "path": path},
     )
@@ -392,7 +365,7 @@ async def local_grep(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_grep",
         {
             "pattern": pattern,
@@ -425,7 +398,7 @@ async def local_shell(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_shell",
         {
             "command": command,
@@ -453,7 +426,7 @@ async def local_upload_file(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_upload_file",
         {"path": path},
     )
@@ -476,7 +449,7 @@ async def local_list_dir(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_list_dir",
         {"path": path, "depth": depth, "include_hidden": include_hidden},
     )
@@ -499,7 +472,7 @@ async def local_move(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_move",
         {"from": from_path, "to": to_path},
     )
@@ -522,7 +495,7 @@ async def local_delete(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_delete",
         {"path": path, "recursive": recursive},
     )
@@ -541,7 +514,7 @@ async def local_mkdir(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_mkdir",
         {"path": path},
     )
@@ -564,7 +537,7 @@ async def local_download_file(
     state: "ExecutionState",
 ) -> str:
     _ = state
-    _raise_client_tool_interrupt(
+    raise_client_tool_interrupt(
         "local_download_file",
         {"file_id": file_id, "path": path},
     )

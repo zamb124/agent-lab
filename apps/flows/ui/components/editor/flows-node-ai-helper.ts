@@ -8,6 +8,7 @@ import {
     laraNodeHelperBranchId,
 } from '../../_helpers/lara-node-helper.js';
 import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { createFlowsEditorClientTools } from './flows-editor-client-tools.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 export class FlowsNodeAiHelper extends PlatformElement {
@@ -70,6 +71,13 @@ export class FlowsNodeAiHelper extends PlatformElement {
         this._getExtraMetadataVariables = async () => flattenLaraFlowsContext(this._nodeContext());
     }
 
+    private _clientToolsHandler() {
+        return createFlowsEditorClientTools(this._editor as never, {
+            flowId: this.flowId,
+            branchId: this.branchId,
+        });
+    }
+
     _nodeContext() {
         const editorState = asObject(this._editor.state);
         const branchData = isPlainObject((editorState as any).branchData) ? (editorState as any).branchData : {};
@@ -105,6 +113,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
                     flow-id="lara"
                     branch-id=${context.assistant_branch_id}
                     .getExtraMetadataVariables=${this._getExtraMetadataVariables}
+                    .clientToolsHandler=${this._clientToolsHandler()}
                 ></platform-flow-ui>
             </div>
         `;

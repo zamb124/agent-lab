@@ -909,6 +909,10 @@ class ExecutionState(FlexibleBaseModel):
         min_length=1,
         description="Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)",
     )
+    client_tool_names: list[str] = Field(
+        default_factory=list,
+        description="Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена",
+    )
     ui_slots: dict[str, list[FlowUIBlock]] = Field(
         default_factory=dict,
         description="Блоки, отрендеренные агентом, по целям рендера (slot_id)",

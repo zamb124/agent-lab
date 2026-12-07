@@ -44,10 +44,17 @@ export interface ClientToolsInterruptWire {
     calls: ClientToolCallSpec[];
 }
 
-/** Исполнитель локальных инструментов внутри сессии (окно Linnex Agent). */
+/** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
 export interface ClientToolsHandler {
-    /** Уходит в `metadata.device_name` хода: волну этого хода не подхватывает другое устройство. */
-    deviceName: string;
+    /**
+     * Уходит в `metadata.device_name` хода: волну desktop-каталога local_* не подхватывает
+     * другое устройство. `null` — клиент не desktop-исполнитель (browser-поверхность вроде
+     * редактора flow): её волны в индекс устройств не попадают, и local_* этого хода
+     * остаются доступны настоящему устройству.
+     */
+    deviceName: string | null;
+    /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
+    clientToolNames?: readonly string[];
     execute(interrupt: ClientToolsInterruptWire): Promise<ClientToolResultItem[]>;
 }
 
@@ -382,6 +389,7 @@ export class FlowUIClient {
             breakpoints: this._getBreakpoints(),
             llmSelection: this._getLlmSelection(),
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
+            clientTools: this._clientTools?.clientToolNames ?? null,
         };
     }
 

@@ -1,7 +1,7 @@
 ---
 name: flows-editor
 description: Point-fetch Flows graph by ids and apply confirm-first node/flow patches plus chat embed blocks. Use when editing a flow graph from Lara.
-allowed-tools: flows_get_node flows_list_nodes flows_read_context flows_patch_node flows_patch_flow ui_render
+allowed-tools: flows_get_node flows_list_nodes flows_read_context flows_patch_node flows_patch_flow ui_render flows_editor_get_selection flows_editor_focus_node flows_editor_highlight_dataflow
 ---
 
 # Flows editor
@@ -26,6 +26,8 @@ There is **no** standing `*_payload_json` / full FlowConfig dump. Bodies come fr
 6. Structured UI — `ui_render` (slot_id `conversation`) when helpful.
 
 ## Rules
+
+- When the user needs to see what you mean in the open editor, use `flows_editor_focus_node` / `flows_editor_highlight_dataflow`; read live multi-selection with `flows_editor_get_selection`. These run in the user's browser tab: on error the editor is not open — ask the user to open it instead of retrying.
 
 - Never invent `flow_id` / `node_id`.
 - After propose, always tell the user confirmation is required before apply.

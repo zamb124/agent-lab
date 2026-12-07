@@ -48,6 +48,7 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "user_groups",
         "llm_selection",
         "device_name",
+        "client_tool_names",
         "loaded_agent_skill_ids",
     }
 )

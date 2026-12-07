@@ -72,6 +72,8 @@ export interface BuildSendMessageOptions {
     llmSelection?: LLMSelection | null;
     /** Клиент сессии, который сам исполняет локальные инструменты (`metadata.device_name`). */
     deviceName?: string | null;
+    /** Имена client tools, которые клиент этого хода исполняет сам (`metadata.client_tools`). */
+    clientTools?: readonly string[] | null;
 }
 
 export interface BuildListTasksOptions {
@@ -251,6 +253,7 @@ export function buildSendMessageBody(message: A2aUserMessage, {
     breakpoints = null,
     llmSelection = null,
     deviceName = null,
+    clientTools = null,
 }: BuildSendMessageOptions = {}): A2aRpcBody {
     const params: { message: A2aUserMessage; metadata?: Record<string, unknown> } = { message };
     const metadata: Record<string, unknown> = {};
@@ -277,6 +280,14 @@ export function buildSendMessageBody(message: A2aUserMessage, {
     if (deviceName !== null) {
         if (deviceName.trim() === '') throw new Error('flow-ui: metadata.device_name must be non-empty');
         metadata.device_name = deviceName;
+    }
+    if (clientTools !== null && clientTools !== undefined && clientTools.length > 0) {
+        for (const toolName of clientTools) {
+            if (typeof toolName !== 'string' || toolName.trim() === '') {
+                throw new Error('flow-ui: metadata.client_tools entries must be non-empty strings');
+            }
+        }
+        metadata.client_tools = [...clientTools];
     }
     if (Object.keys(metadata).length > 0) params.metadata = metadata;
     return rpc(streaming ? 'SendStreamingMessage' : 'SendMessage', params);

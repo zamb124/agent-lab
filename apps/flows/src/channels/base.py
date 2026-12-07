@@ -231,6 +231,23 @@ def _requested_device_name(metadata: JsonObject | None) -> str | None:
     return raw.strip()
 
 
+def _requested_client_tool_names(metadata: JsonObject | None) -> list[str]:
+    """Имена client tools, которые клиент хода исполняет сам; пустой список — поверхность не заявлена."""
+    if not metadata:
+        return []
+    raw = metadata.get("client_tools")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("metadata.client_tools must be a list of tool names")
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("metadata.client_tools entries must be non-empty strings")
+        names.append(item.strip())
+    return names
+
+
 class PermissionDenied(Exception):
     """
     Исключение для отсутствия прав доступа.
@@ -469,7 +486,17 @@ class BaseChannel(ABC):
         body = interrupt.body if interrupt is not None else None
         # Отмена и ошибка оставляют interrupt в state: волна ждёт клиента только
         # при terminal input-required.
-        if state.terminal_task_state != "input-required" or not isinstance(body, ClientToolsInterrupt):
+        # Подхват устройством (desktop loop) — только для волн desktop-каталога local_*.
+        # Волна с browser-surface вызовами (flows_editor_*) исполняется вкладкой браузера,
+        # открывшей ход, и в индекс устройств не попадает: desktop не умеет её выполнять.
+        wave_is_desktop_only = isinstance(body, ClientToolsInterrupt) and all(
+            call.name.startswith("local_") for call in body.calls
+        )
+        if (
+            state.terminal_task_state != "input-required"
+            or not isinstance(body, ClientToolsInterrupt)
+            or not wave_is_desktop_only
+        ):
             await self._client_tool_dispatch.clear_pending(state.task_id)
             return
         ctx = self.context
@@ -1011,6 +1038,7 @@ class BaseChannel(ABC):
 
         llm_selection = _requested_llm_selection(params.metadata)
         device_name = _requested_device_name(params.metadata)
+        client_tool_names = _requested_client_tool_names(params.metadata)
 
         # Mock Control System: deterministic ответы для tool/node/flow/llm из metadata.__mock__.
         # Очереди ответов и манифест пишутся в Redis со scope по session_id, поэтому
@@ -1071,10 +1099,11 @@ class BaseChannel(ABC):
         state.user_groups = user_groups
         state.ui_action = None
         state.client_tool_results = None
-        # Выбор модели и клиент-исполнитель относятся к ходу, а не к сессии:
-        # ход без ключа не наследует значение прошлого хода.
+        # Выбор модели, клиент-исполнитель и заявленные client tools относятся
+        # к ходу, а не к сессии: ход без ключа не наследует значение прошлого хода.
         state.llm_selection = llm_selection
         state.device_name = device_name
+        state.client_tool_names = client_tool_names
 
         pinned_version = saved_state.flow_config_version if saved_state else None
 
