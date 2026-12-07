@@ -46,3 +46,26 @@
 7. `post_flow_output_enabled` в `TriggerConfig` и `effective_output_actions_for_trigger` определяют, подставляются ли дефолтные `output_actions` в API и выполняется ли `OutputActionExecutor` после `process_task` для данного типа.
 8. Mapping UI: клик по примеру добавляет пару `state → payload` (пути webhook относительно envelope); how-to для email / platform_event / cron.
 9. Telegram verify/register: `get_telegram_api_base(config)` — единый override `api_base` (тесты через `NotificationServer`).
+
+## Ingress/continuation audit: где заканчивается пользовательский вход
+
+Проверка Wave 1 против legacy bypass фиксирует разделение двух разных путей:
+
+| Путь | Класс | Фактическая реализация | Вывод |
+|------|-------|------------------------|-------|
+| `POST /flows/api/v1/tasks/submit` | пользовательский compatibility adapter | только authz + нормализация `session_id`, затем `FlowIngressService.submit_text` → canonical A2A ingress | не legacy bypass; отдельного runtime/execution path нет |
+| A2A `SendMessage` | canonical пользовательский ingress | `FlowIngressService` → `BaseChannel` prepare/projection → `enqueue(TASK_PROCESS_FLOW)` | canonical |
+| `BaseChannel.create_task` | внутренний execution handoff | после routing/resume/identity/A2A projection ставит `TASK_PROCESS_FLOW` в worker | canonical continuation, не пользовательский bypass |
+| HITL completion | внутренний resume | `hitl_work_item_service` ставит `TASK_PROCESS_FLOW(is_resume=True)` после WorkItem resolution | canonical continuation |
+| handoff child/parent | внутренний resume/branch | `handoff_orchestrator_service` ставит `TASK_PROCESS_FLOW` для уже созданных child/parent execution states | canonical continuation |
+| remote activity finished | внутренний durable resume | `remote_task_finished_tasks` сначала записывает completed activity в ledger, затем `TASK_PROCESS_FLOW(is_resume=True)` | canonical continuation |
+
+Измеримая проверка адаптера и canonical parity:
+
+```text
+tests/flows/api/test_v1.py::TestTasksAPI::test_submit_task
+tests/flows/integration/test_taskiq_integration.py::TestTaskIQAPIIntegration::test_api_submit_uses_taskiq
+tests/flows/integration/test_taskiq_integration.py::TestTaskIQAPIIntegration::test_a2a_endpoint_uses_taskiq
+```
+
+Все три зелёные в одном прогоне: `/tasks/submit` и A2A endpoint доходят до completed через один и тот же worker execution substrate. Пользовательских прямых `enqueue(TASK_PROCESS_FLOW)` вне canonical ingress не найдено; оставшиеся прямые постановки являются внутренними continuation/resume шагами durable runtime и не создают второго входа в систему.

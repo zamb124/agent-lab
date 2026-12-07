@@ -24,6 +24,7 @@ from core.clients.llm import LLMToolCall
 from core.config import get_settings
 from core.tasks import enqueue
 from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
+from tests.flows.conftest import persist_owned_flow
 
 pytestmark = pytest.mark.real_taskiq
 
@@ -401,7 +402,7 @@ class TestTaskIQAPIIntegration:
             },
             edges=[{"from_node": "main", "to_node": None}],
         )
-        await FlowConfig.create_version(flow_config)
+        await persist_owned_flow(di, flow_config)
         return flow_id
 
     @pytest.mark.asyncio
