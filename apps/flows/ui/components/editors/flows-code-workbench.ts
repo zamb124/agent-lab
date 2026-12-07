@@ -23,6 +23,8 @@ import {
     flowCodeMirrorLanguage,
     isKnownStarterCode,
     normalizeFlowCodeLanguage,
+    isKnownMapStarterCode,
+    mapStarterCodeForLanguage,
     starterCodeForLanguage,
 } from '../../_helpers/flows-code-languages.js';
 import {
@@ -47,6 +49,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         variant: { type: String },
         code: { type: String },
         language: { type: String },
+        starterProfile: { type: String },
         /** Только variant=node; объект parameters_schema из конфига ноды */
         parametersSchema: { type: Object },
         /** flows.code_docs: node | editor */
@@ -68,6 +71,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     declare variant: string;
     declare code: string;
     declare language: string;
+    declare starterProfile: string;
     declare parametersSchema: Record<string, unknown>;
     declare documentationPerspective: string;
     declare completionVariableKeys: any[];
@@ -199,6 +203,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         this.variant = 'node';
         this.code = '';
         this.language = 'python';
+        this.starterProfile = 'default';
         this.parametersSchema = EMPTY_PARAMETERS_SCHEMA;
         this.documentationPerspective = 'node';
         this.completionVariableKeys = [];
@@ -552,14 +557,18 @@ export class FlowsCodeWorkbench extends PlatformElement {
         const normalized = normalizeFlowCodeLanguage(language);
         const currentCode = typeof this.code === 'string' ? this.code : '';
         const detail: any = { type: 'language', language: normalized };
+        const mapProfile = this.starterProfile === 'map';
         if (
             currentCode.trim().length === 0
             || isKnownStarterCode(currentCode)
+            || isKnownMapStarterCode(currentCode)
             || isBackendStarterCode(currentCode)
         ) {
-            const backendStarter = backendStarterForLanguage(normalized);
-            detail.code = backendStarter !== null ? backendStarter.code : starterCodeForLanguage(normalized);
-            if (backendStarter !== null) {
+            const backendStarter = mapProfile ? null : backendStarterForLanguage(normalized);
+            detail.code = mapProfile
+                ? mapStarterCodeForLanguage(normalized)
+                : backendStarter !== null ? backendStarter.code : starterCodeForLanguage(normalized);
+            if (!mapProfile && backendStarter !== null) {
                 const schema = this._parametersSchemaObject();
                 const properties = isPlainObject(schema) && isPlainObject(schema.properties)
                     ? schema.properties

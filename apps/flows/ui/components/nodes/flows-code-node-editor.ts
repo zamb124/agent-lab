@@ -12,7 +12,12 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import './flows-base-node-editor.js';
 import '../editors/flows-code-workbench.js';
 import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
-import { isKnownStarterCode, normalizeFlowCodeLanguage } from '../../_helpers/flows-code-languages.js';
+import {
+    isKnownMapStarterCode,
+    isKnownStarterCode,
+    mapStarterCodeForLanguage,
+    normalizeFlowCodeLanguage,
+} from '../../_helpers/flows-code-languages.js';
 import {
     backendStarterForLanguage,
     ensureCodeStartersLoaded,
@@ -191,6 +196,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         const code = typeof cfg.code === 'string' ? cfg.code : '';
         const untouched = code.trim().length === 0
             || isKnownStarterCode(code)
+            || isKnownMapStarterCode(code)
             || isBackendStarterCode(code);
         if (!untouched) {
             return;
@@ -208,6 +214,17 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         }
         this._starterHydrateKey = key;
         const language = normalizeFlowCodeLanguage(cfg.language);
+        if (this.flowNodeType === 'map') {
+            const starterCode = mapStarterCodeForLanguage(language);
+            if (code.trim() === starterCode.trim()) {
+                return;
+            }
+            this._emitPatch({
+                code: starterCode,
+                parameters_schema: EMPTY_PARAMETERS_SCHEMA,
+            });
+            return;
+        }
         const starters = await ensureCodeStartersLoaded((payload) => this._codeTemplates.run(payload));
         if (starters === null) {
             return;
@@ -302,6 +319,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
                         .code=${code}
                         .language=${language}
                         .parametersSchema=${this._parametersSchemaCache}
+                        .starterProfile=${this.flowNodeType === 'map' ? 'map' : 'default'}
                         .completionFlowId=${fid}
                         .completionBranchId=${bid}
                         .completionVariableKeys=${this._completionVariableKeys}

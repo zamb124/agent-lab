@@ -6,7 +6,7 @@
  * патчей по верному backend-контракту.
  */
 
-import { fixture, fixtureCleanup, html, expect, elementUpdated, aTimeout, waitUntil, oneEvent } from '../helpers/render.js';
+import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, aTimeout, waitUntil, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -45,6 +45,7 @@ import {
 import '../../../../apps/flows/ui/components/nodes/flows-base-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-llm-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-code-node-editor.js';
+import '../../../../apps/flows/ui/components/nodes/flows-map-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-channel-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-hitl-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-datasource-node-editor.js';
@@ -469,6 +470,78 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(changeEv.detail.patch).to.have.property('language', 'typescript');
         expect(changeEv.detail.patch.code).to.include('async function run');
         expect(changeEv.detail.patch).to.have.property('tool_id', null);
+    });
+
+    it('flows-map-node-editor — execution policy fields emit canonical patches', async () => {
+        const node = {
+            node_id: 'a',
+            node_type: 'map',
+            name: 'A',
+            code: 'async def run(args, state):\n    return args["item"]\n',
+            max_concurrency: 4,
+            failure_policy: 'fail_fast',
+            side_effect_policy: 'non_idempotent',
+        };
+        const el = await fixture<TestEl>(html`
+            <flows-map-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
+                .nodeConfig=${node} .flowNodeType=${'map'}>
+            </flows-map-node-editor>
+        `);
+        await elementUpdated(el);
+        const fields = qsa(shadow(el), 'platform-field');
+        expect(fields.length).to.equal(3);
+        expect((fields[0] as TestEl).value).to.equal(4);
+        expect((fields[1] as TestEl).value).to.equal('fail_fast');
+        expect((fields[2] as TestEl).value).to.equal('non_idempotent');
+        const child = q(shadow(el), 'flows-code-node-editor');
+        expect(child).to.not.be.null;
+        expect((child as TestEl).flowNodeType).to.equal('map');
+
+        const patches: any[] = [];
+        el.addEventListener('change', (event) => { patches.push((event as CustomEvent).detail.patch); });
+        fields[0]!.dispatchEvent(new CustomEvent('change', {
+            detail: { value: 6 }, bubbles: true, composed: true,
+        }));
+        fields[1]!.dispatchEvent(new CustomEvent('change', {
+            detail: { value: 'collect_errors' }, bubbles: true, composed: true,
+        }));
+        fields[2]!.dispatchEvent(new CustomEvent('change', {
+            detail: { value: 'pure' }, bubbles: true, composed: true,
+        }));
+        await elementUpdated(el);
+        expect(patches).to.deep.equal([
+            { max_concurrency: 6 },
+            { failure_policy: 'collect_errors' },
+            { side_effect_policy: 'pure' },
+        ]);
+
+        fields[0]!.dispatchEvent(new CustomEvent('change', {
+            detail: { value: 0 }, bubbles: true, composed: true,
+        }));
+        await elementUpdated(el);
+        expect(patches.length).to.equal(3);
+        expect((el as TestEl)._maxConcurrencyError).to.include('1');
+    });
+
+    it('flows-map-node-editor — пустой processor получает map starter, а не generic HTTP starter', async () => {
+        const node = { node_id: 'a', node_type: 'map', name: 'A', code: '' };
+        const el = fixtureSync<TestEl>(html`
+            <flows-map-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
+                .nodeConfig=${node} .flowNodeType=${'map'}>
+            </flows-map-node-editor>
+        `);
+        const patches: any[] = [];
+        el.addEventListener('change', (event) => { patches.push((event as CustomEvent).detail.patch); });
+        await elementUpdated(el);
+        await waitUntil(() => patches.some((patch) => (
+            patch !== null
+            && typeof patch === 'object'
+            && typeof patch.code === 'string'
+            && patch.code.includes('args["item"]')
+        )));
+        const starterPatch = patches.find((patch) => typeof patch.code === 'string');
+        expect(starterPatch.code).to.include('args["index"]');
+        expect(starterPatch.code).to.not.include('http.get');
     });
 
     it('flows-llm-node-editor — выбранный code tool сохраняет language для иконки на ноде', async () => {

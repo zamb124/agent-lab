@@ -7,6 +7,7 @@ import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 
 import '../nodes/flows-llm-node-editor.js';
 import '../nodes/flows-code-node-editor.js';
+import '../nodes/flows-map-node-editor.js';
 import '../nodes/flows-builtin-tool-editor.js';
 import '../nodes/flows-channel-node-editor.js';
 import '../nodes/flows-flow-node-editor.js';
@@ -85,7 +86,6 @@ export function renderFlowsNodeEditorSurface(ctx: any) {
                 @delete-node=${onDelete} @duplicate-node=${onDuplicate}
             ></flows-llm-node-editor>`;
         case 'code':
-        case 'map':
             return html`<flows-code-node-editor
                 .nodeId=${nodeId} .flowId=${flowId} .branchId=${branchId}
                 .nodeConfig=${node} .flowNodeType=${node.node_type}
@@ -96,6 +96,17 @@ export function renderFlowsNodeEditorSurface(ctx: any) {
                 @change=${onChange}
                 @delete-node=${onDelete} @duplicate-node=${onDuplicate}
             ></flows-code-node-editor>`;
+        case 'map':
+            return html`<flows-map-node-editor
+                .nodeId=${nodeId} .flowId=${flowId} .branchId=${branchId}
+                .nodeConfig=${node} .flowNodeType=${node.node_type}
+                .flowVariables=${flowVariables} .graphNodes=${graphNodes}
+                .previewExecutionState=${preview}
+                .dataflowNode=${dataflowNode}
+                ?embedded=${embedded}
+                @change=${onChange}
+                @delete-node=${onDelete} @duplicate-node=${onDuplicate}
+            ></flows-map-node-editor>`;
         case 'builtin':
             return html`<flows-builtin-tool-editor
                 .nodeId=${nodeId} .flowId=${flowId} .branchId=${branchId}

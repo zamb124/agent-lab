@@ -17,6 +17,12 @@ export const FLOW_CODE_LANGUAGES = Object.freeze([
 async def run(args, state):
     return {}
 `,
+        mapStarter: `# Map item processor: args.item — текущий элемент, args.index — его индекс.
+async def run(args, state):
+    item = args["item"]
+    index = args["index"]
+    return {"index": index, "item": item}
+`,
         edgeStarter: `async def check(args, state):
     return state.get("route") == "expected_value"
 `,
@@ -32,6 +38,13 @@ async def run(args, state):
 // args come from node inputs; playground POST /code/execute args, otherwise {}.
 async function run(args, state) {
   return {};
+}
+`,
+        mapStarter: `// Map item processor: args.item is the current element, args.index is its position.
+async function run(args, state) {
+  const item = args.item;
+  const index = args.index;
+  return { index, item };
 }
 `,
         edgeStarter: `async function check(args, state) {
@@ -52,6 +65,13 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
   return {};
 }
 `,
+        mapStarter: `// Map item processor: args.item is the current element, args.index is its position.
+async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
+  const item = args.item;
+  const index = args.index;
+  return { index, item };
+}
+`,
         edgeStarter: `async function check(args: Record<string, unknown>, state: Record<string, unknown>) {
   return state.route === "expected_value";
 }
@@ -70,6 +90,15 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
 // args come from node inputs or playground ExecuteRequest.args.
 func run(args map[string]any, state map[string]any) (any, error) {
     return map[string]any{}, nil
+}
+`,
+        mapStarter: `package main
+
+// Map item processor: args["item"] is the current element, args["index"] is its position.
+func run(args map[string]any, state map[string]any) (any, error) {
+    item := args["item"]
+    index := args["index"]
+    return map[string]any{"index": index, "item": item}, nil
 }
 `,
         edgeStarter: `package main
@@ -95,6 +124,21 @@ using System.Threading.Tasks;
 async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
 {
     return new Dictionary<string, object?>();
+}
+`,
+        mapStarter: `using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// Map item processor: args["item"] is the current element, args["index"] is its position.
+async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var item = args["item"];
+    var index = args["index"];
+    return new Dictionary<string, object?>
+    {
+        ["index"] = index,
+        ["item"] = item,
+    };
 }
 `,
         edgeStarter: `using System.Collections.Generic;
@@ -177,12 +221,24 @@ export function edgeConditionStarterCodeForLanguage(value: unknown) {
     return requireFlowCodeLanguageMeta(value).edgeStarter;
 }
 
+export function mapStarterCodeForLanguage(value: unknown) {
+    return requireFlowCodeLanguageMeta(value).mapStarter;
+}
+
 export function isKnownStarterCode(code: string) {
     if (typeof code !== 'string') {
         return false;
     }
     const trimmed = code.trim();
     return FLOW_CODE_LANGUAGES.some((item) => item.starter.trim() === trimmed);
+}
+
+export function isKnownMapStarterCode(code: string) {
+    if (typeof code !== 'string') {
+        return false;
+    }
+    const trimmed = code.trim();
+    return FLOW_CODE_LANGUAGES.some((item) => item.mapStarter.trim() === trimmed);
 }
 
 export function isKnownEdgeConditionStarterCode(code: string) {

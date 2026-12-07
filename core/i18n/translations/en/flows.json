@@ -2526,6 +2526,20 @@
         "empty_diff": "No changes",
         "open_full": "Full response"
     },
+    "map_node_editor": {
+        "max_concurrency": "Batch size",
+        "max_concurrency_hint": "Maximum number of item activities executed in one durable partition. Larger batches increase parallelism; smaller batches make progress and recovery more granular.",
+        "max_concurrency_invalid": "Enter an integer from {min} to {max}",
+        "failure_policy": "Item failures",
+        "failure_policy_hint": "Fail fast stops the following partitions after the first item failure. Collect errors preserves successful item results and returns typed failures in map_errors.",
+        "failure_fail_fast": "Fail fast",
+        "failure_collect_errors": "Collect errors",
+        "side_effect_policy": "Item side effects",
+        "side_effect_policy_hint": "Durable ledger policy for every item activity. Use non-idempotent for external writes, idempotent for safely repeatable writes, pure for deterministic calculations.",
+        "side_effect_pure": "Pure calculation",
+        "side_effect_idempotent": "Idempotent write",
+        "side_effect_non_idempotent": "Non-idempotent write"
+    },
     "datasource_node_editor": {
         "connector_id": "Connector",
         "datasource_id": "Connection",

@@ -2525,6 +2525,20 @@
         "empty_diff": "Нет отличий",
         "open_full": "Полный ответ"
     },
+    "map_node_editor": {
+        "max_concurrency": "Размер batch",
+        "max_concurrency_hint": "Максимальное число item activities в одном durable partition. Больший batch увеличивает параллелизм, меньший — делает прогресс и recovery гранулярнее.",
+        "max_concurrency_invalid": "Введите целое число от {min} до {max}",
+        "failure_policy": "Ошибки элементов",
+        "failure_policy_hint": "Fail fast останавливает следующие partitions после первой ошибки. Collect errors сохраняет успешные item results и возвращает типизированные ошибки в map_errors.",
+        "failure_fail_fast": "Останавливать при ошибке",
+        "failure_collect_errors": "Собирать ошибки",
+        "side_effect_policy": "Side effects элементов",
+        "side_effect_policy_hint": "Durable ledger policy каждой item activity. Non-idempotent — для внешних записей, idempotent — для безопасно повторяемых записей, pure — для детерминированных вычислений.",
+        "side_effect_pure": "Чистое вычисление",
+        "side_effect_idempotent": "Идемпотентная запись",
+        "side_effect_non_idempotent": "Неидемпотентная запись"
+    },
     "datasource_node_editor": {
         "connector_id": "Коннектор",
         "datasource_id": "Подключение",
