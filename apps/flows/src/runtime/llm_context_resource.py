@@ -178,8 +178,10 @@ def _has_agent_memory_resource(
 ) -> bool:
     merged = merge_flow_skill_node_resource_maps(flow_resources, skill_resources, node_resources_raw)
     for ref_raw in merged.values():
-        resource_type = ref_raw.get("resource_type") if isinstance(ref_raw, Mapping) else ref_raw.resource_type
-        if str(resource_type or "") in (ResourceType.AGENT_MEMORY.value, "agent_memory"):
+        resource_type = ref_raw.get("resource_type") if isinstance(ref_raw, Mapping) else getattr(ref_raw, "resource_type", None)
+        # ResourceType — str-enum: равенство покрывает typed refs (enum) и сырые dict (str);
+        # str(enum) неприменим — он даёт имя члена ("ResourceType.AGENT_MEMORY"), а не значение
+        if resource_type is not None and resource_type == ResourceType.AGENT_MEMORY:
             return True
     return False
 

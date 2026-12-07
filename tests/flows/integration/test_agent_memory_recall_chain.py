@@ -105,7 +105,34 @@ async def test_recall_chain_resolution_compile_crm_artifact(
 
         # (1) strict: memory source обязан попасть в registry, иначе цепь разорвана на входе
         registry = runner.llm_context_source_registry
-        assert registry is not None, "llm_context_source_registry is None — resolution молча не нашёл банк"
+        if registry is None:
+            # диагностическая декомпозиция разрыва — какой именно гейт сработал
+            from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
+            from apps.flows.src.runtime.nodes import _config_resource_refs
+
+            node_refs = _config_resource_refs(node.config)
+            banks_direct = await resolve_agent_memory_settings_for_runtime(
+                flow_resources={}, skill_resources=None, node_resources_raw=node_refs
+            )
+            # плотная декомпозиция: что видит policy-резолв внутри ноды на самом деле
+            base_probe = node._create_default_config()
+            direct_policy = await node._resolve_effective_llm_context_policy(base_probe, state)
+            from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
+            manual_policy = await resolve_llm_context_policy_for_runtime(
+                llm_context_resource_key=None,
+                flow_resources={}, skill_resources=None,
+                node_resources_raw=node_refs,
+                node=base_probe.llm_context,
+            )
+            raise AssertionError(
+                "registry None; "
+                f"runner_policy={runner.llm_context_policy.mode if runner.llm_context_policy else None} "
+                f"direct_policy={direct_policy.mode} manual_policy={manual_policy.mode} "
+                f"base_llm_context={'yes' if base_probe.llm_context is not None else 'no'} "
+                f"node_refs={list(node_refs.keys())} banks_direct={len(banks_direct or [])} "
+                f"mem_ns={runner.memory_namespace}"
+            )
+        assert registry is not None
         memory_sources = [s for s in registry.sources if s.name == "memory"]
         assert len(memory_sources) == 1, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
 
