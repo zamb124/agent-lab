@@ -8,8 +8,7 @@ from typing import ClassVar, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import (
-    AliasChoices,
-    BaseModel,
+        BaseModel,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -99,17 +98,13 @@ class AuthConfig(BaseModel):
 
 
 class DatabaseConfig(BaseModel):
-    """Конфигурация базы данных: ровно пять URL PostgreSQL + redis (без дублирующего url)."""
+    """Конфигурация базы данных: URL PostgreSQL по сервисам + redis."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     checkpointer_url: str = "postgresql://agent_user:agent_password@localhost:5432/agent_platform"
-    shared_url: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("shared_url", "url"),
-    )
-    flows_url: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("flows_url"),
-    )
+    shared_url: str | None = None
+    flows_url: str | None = None
     crm_url: str | None = None
     sync_url: str | None = None
     rag_url: str | None = None
@@ -329,12 +324,10 @@ class ServerConfig(BaseModel):
     # URL сервисов для межсервисного взаимодействия
     flows_service_url: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("flows_service_url"),
         description="Внутренний или dev URL сервиса flows (ServiceClient, локальные вызовы).",
     )
     flows_webhook_public_base_url: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("flows_webhook_public_base_url"),
         description=(
             "Явный публичный origin без завершающего слэша для setWebhook (если отличается от "
             "канона ingress). Если пусто — {platform_public_base_url}/flows, иначе flows_service_url."

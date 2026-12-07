@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.types import JsonObject, JsonValue
 
@@ -17,11 +17,7 @@ class CrmSearchEntitiesArgs(BaseModel):
     query: str = Field(
         ...,
         min_length=1,
-        validation_alias=AliasChoices("query", "search"),
-        description=(
-            "Semantic search text (vector over name/description), like the entity list search box. "
-            "Call argument name is query."
-        ),
+        description="Semantic search text (vector over name/description), like the entity list search box.",
     )
     entity_type: str | None = Field(
         None,
