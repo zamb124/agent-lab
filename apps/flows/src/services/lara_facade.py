@@ -261,8 +261,8 @@ class LaraFacade:
             _ = GraphNodeConfig.model_validate(node_after)
         except ValueError as exc:
             raise ValueError(
-                f"patch для ноды '{node_id}' даёт невалидный GraphNodeConfig: {exc}."
-                + " Каноничные имена полей — по схеме ноды (node_type, а не type)."
+                f"patch for node '{node_id}' produces an invalid GraphNodeConfig: {exc}."
+                + " Use canonical node schema field names (node_type, not type)."
             ) from exc
         action = await self._action_engine.preview_action(
             company_id=company_id,

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from pydantic import ValidationError
+
 from apps.flows.src.models import FlowConfig, ResourceType
 from apps.flows.src.models.resource import (
     AgentMemoryResourceConfig,
@@ -9,6 +13,7 @@ from apps.flows.src.models.resource import (
     ResourceReference,
 )
 from apps.flows.src.resources.merge import merge_shared_definition_config_with_patch
+from core.types import JsonObject, JsonValue
 from core.ui_document.interface import FlowInterfaceMemoryBank
 
 
@@ -20,12 +25,11 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
     Банки с show_in_chat=False не показываются; дубликаты по namespace сливаются.
     """
     refs: list[ResourceReference] = []
-    flow_level = getattr(config, "resources", None) or {}
-    refs.extend(_as_references(flow_level))
+    refs.extend(_as_references(config.resources))
     # Базовый граф живёт в top-level nodes — именно там ресурсы нод в обычном случае;
     # branches — варианты-переопределения поверх, их ноды тоже сканируются.
     # Ноды на этом уровне — сырые конфиги (dict), а не типизированные модели.
-    for node in (getattr(config, "nodes", None) or {}).values():
+    for node in (config.nodes or {}).values():
         refs.extend(_as_references(_node_resources(node)))
     branch = config.branches.get(branch_id)
     if branch is not None:
@@ -43,26 +47,24 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
     return list(banks.values())
 
 
-
-def _node_resources(node: object) -> dict:
-    if isinstance(node, dict):
-        raw = node.get("resources")
-        return raw if isinstance(raw, dict) else {}
-    raw = getattr(node, "resources", None)
+def _node_resources(node: JsonObject) -> JsonObject:
+    raw = node.get("resources")
     return raw if isinstance(raw, dict) else {}
 
 
-def _as_references(resources: object) -> list[ResourceReference]:
-    if not isinstance(resources, dict):
-        return []
+def _as_references(resources: Mapping[str, ResourceReference | JsonValue]) -> list[ResourceReference]:
     out: list[ResourceReference] = []
     for raw in resources.values():
-        try:
-            ref = ResourceReference.model_validate(raw) if isinstance(raw, dict) else raw
-        except Exception:
+        if isinstance(raw, ResourceReference):
+            out.append(raw)
             continue
-        if isinstance(ref, ResourceReference):
-            out.append(ref)
+        if not isinstance(raw, dict):
+            continue
+        try:
+            ref = ResourceReference.model_validate(raw)
+        except ValidationError:
+            continue
+        out.append(ref)
     return out
 
 

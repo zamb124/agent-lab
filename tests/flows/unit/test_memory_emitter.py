@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from a2a.types import TaskArtifactUpdateEvent
 
-from apps.flows.src.runtime.llm_context_memory import CRMContextMemorySource
+from apps.flows.src.runtime.llm_context_memory import CRMContextMemorySource, MemoryRecallHook
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
 from core.a2a.codec import get_part_data
@@ -94,7 +94,7 @@ class _RecallClient:
         return {"items": list(self._items)}
 
 
-def _source(client: _RecallClient, on_recall: object) -> CRMContextMemorySource:
+def _source(client: _RecallClient, on_recall: MemoryRecallHook | None) -> CRMContextMemorySource:
     return CRMContextMemorySource(
         crm_client=client,  # type: ignore[arg-type]
         namespace="agent-memory",

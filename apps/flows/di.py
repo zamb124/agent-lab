@@ -61,7 +61,6 @@ from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.clients.tempo_client import TempoClient
 from core.config.models import (
-    DatabaseConfig,
     ImageGenConfig,
     LoggingConfig,
     ServerConfig,
@@ -251,7 +250,6 @@ class FlowsDi(
     sandbox_client: SandboxClient
     code_lsp_service: CodeLspService
     data_table_service: DataTableService
-    database: DatabaseConfig
     datasource_executors: DatasourceExecutors
     datasource_service: DatasourceService
     client_tool_dispatch_service: ClientToolDispatchService

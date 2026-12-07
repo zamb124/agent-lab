@@ -92,7 +92,7 @@ async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) ->
         headers=ui_e2e_scope_headers(),
         timeout=60.0,
     ) as client:
-        old_obs = await client.post(
+        first_observation = await client.post(
             f"{CRM_API_PREFIX}/entities",
             json={
                 "entity_type": "observation",
@@ -102,9 +102,9 @@ async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) ->
                 "attributes": {"kind": "world"},
             },
         )
-        if old_obs.status_code != 200:
-            raise AssertionError(f"seed old observation failed: {old_obs.status_code} {old_obs.text}")
-        new_obs = await client.post(
+        if first_observation.status_code != 200:
+            raise AssertionError(f"seed old observation failed: {first_observation.status_code} {first_observation.text}")
+        superseding_observation = await client.post(
             f"{CRM_API_PREFIX}/entities",
             json={
                 "entity_type": "observation",
@@ -114,13 +114,13 @@ async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) ->
                 "attributes": {"kind": "world"},
             },
         )
-        if new_obs.status_code != 200:
-            raise AssertionError(f"seed new observation failed: {new_obs.status_code} {new_obs.text}")
+        if superseding_observation.status_code != 200:
+            raise AssertionError(f"seed new observation failed: {superseding_observation.status_code} {superseding_observation.text}")
         edge = await client.post(
             f"{CRM_API_PREFIX}/relationships",
             json={
-                "source_entity_id": new_obs.json()["entity_id"],
-                "target_entity_id": old_obs.json()["entity_id"],
+                "source_entity_id": superseding_observation.json()["entity_id"],
+                "target_entity_id": first_observation.json()["entity_id"],
                 "relationship_type": "supersedes",
                 "namespace": namespace,
             },

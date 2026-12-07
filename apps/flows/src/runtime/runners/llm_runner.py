@@ -533,7 +533,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 await emitter.emit_memory_retain(
                     namespace=namespace,
                     written_count=sum(type_counts.values()),
-                    types=type_counts,
+                    types={type_name: count for type_name, count in type_counts.items()},
                 )
         except Exception as exc:
             completed_failed = await runtime.record_activity_completed(

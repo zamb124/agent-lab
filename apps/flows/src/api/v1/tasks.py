@@ -59,7 +59,7 @@ class TaskSubmitRequest(StrictBaseModel):
 
 @router.post("/submit")
 async def submit_task(request: TaskSubmitRequest, di: Di) -> JsonObject:
-    """Backward-compatible adapter к canonical A2A SendMessage ingress."""
+    """REST-вход текстовой задачи: authz и нормализация сессии, исполнение — canonical A2A SendMessage ingress."""
     context = get_context()
     if context is None:
         raise ValueError("Context is required. Context must be created in middleware.")

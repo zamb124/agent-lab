@@ -1466,11 +1466,26 @@ class LlmNode(BaseNode):
 
         sources: list[LLMContextSource] = []
 
-        async def _emit_memory_recall(**kwargs: object) -> None:
+        async def _emit_memory_recall(
+            *,
+            namespace: str,
+            query_preview: str,
+            hit_count: int,
+            channels: JsonObject,
+            top: list[JsonObject],
+            duration_ms: int,
+        ) -> None:
             # Событие памяти в A2A-стрим тем же контуром, что tool_call:
             # каждый чат видит обращение к памяти живьём, в любом варианте UI
             emitter = await self.emitter_factory.create(state)
-            await emitter.emit_memory_recall(**kwargs)
+            await emitter.emit_memory_recall(
+                namespace=namespace,
+                query_preview=query_preview,
+                hit_count=hit_count,
+                channels=channels,
+                top=top,
+                duration_ms=duration_ms,
+            )
 
         for bank in memory_banks or []:
             memory_source = resolve_memory_context_source_for_runtime(

@@ -367,11 +367,11 @@ def _require_canonical_graph_nodes(
             unknown = sorted(key for key in node.keys() if key not in schema_keys)
             if unknown:
                 raise ValueError(
-                    f"{label}.{node_id}: unknown node keys {unknown} — каноничные имена полей по GraphNodeConfig"
+                    f"{label}.{node_id}: unknown node keys {unknown}; use canonical GraphNodeConfig field names"
                 )
             continue
         try:
-            GraphNodeConfig.model_validate(node)
+            _ = GraphNodeConfig.model_validate(node)
         except ValueError as exc:
             raise ValueError(f"{label}.{node_id}: node must match GraphNodeConfig schema: {exc}") from exc
 

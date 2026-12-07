@@ -6,6 +6,7 @@ from typing import override
 
 from apps.flows.src.models import CronTriggerConfig, TriggerConfig, TriggerStatus, TriggerType
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.tasks.task_names import TASK_DISPATCH_CRON_TRIGGER
 from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.base import (
     BaseTriggerHandler,
@@ -95,8 +96,6 @@ class CronTriggerHandler(BaseTriggerHandler):
                 trigger_id=trigger.trigger_id,
                 message="request context with active_company is required for initial cron registration",
             )
-        from apps.flows.src.tasks.task_names import TASK_DISPATCH_CRON_TRIGGER
-
         created = await self._scheduler_client.create_schedule(
             PlatformScheduleCreateRequest(
                 target_service="flows",

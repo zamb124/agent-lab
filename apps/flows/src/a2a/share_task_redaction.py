@@ -81,7 +81,7 @@ def _redact_memory_artifact(artifact: Artifact) -> Artifact:
     redacted = Artifact()
     redacted.CopyFrom(artifact)
     del redacted.parts[:]
-    parts = []
+    parts: list[Part] = []
     for part in artifact.parts:
         if not part_has_data(part):
             parts.append(part)
@@ -97,7 +97,7 @@ def _redact_memory_artifact(artifact: Artifact) -> Artifact:
                     for item in top
                     if isinstance(item, dict)
                 ]
-            clean.pop("query_preview", None)
+            _ = clean.pop("query_preview", None)
             parts.append(Part(data=value_from_json(clean), media_type=part.media_type))
         else:
             parts.append(part)
@@ -108,7 +108,7 @@ def _redact_memory_artifact(artifact: Artifact) -> Artifact:
 def redact_artifact(artifact: Artifact, grant: FlowUIShareGrant) -> Artifact:
     """Копия артефакта; для ``state`` части редактируются по grant, memory-имена вырезаются всегда."""
 
-    if isinstance(artifact.name, str) and artifact.name.startswith("memory:"):
+    if artifact.name.startswith("memory:"):
         return _redact_memory_artifact(artifact)
     if artifact.artifact_id != STATE_ARTIFACT_ID or not grant.redacted_paths:
         return artifact

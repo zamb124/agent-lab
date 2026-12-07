@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Literal, Protocol
 
 from a2a.types import Message
 from pydantic import Field
@@ -27,6 +27,21 @@ from core.types import (
 )
 
 RuntimeMemoryCompaction = Literal["raw"]
+
+
+class MemoryRecallHook(Protocol):
+    """Подписчик факта recall: runner выпускает событие памяти в A2A-стрим."""
+
+    async def __call__(
+        self,
+        *,
+        namespace: str,
+        query_preview: str,
+        hit_count: int,
+        channels: JsonObject,
+        top: list[JsonObject],
+        duration_ms: int,
+    ) -> None: ...
 
 _MEMORY_BLOCK_CHARS = 4000
 
@@ -60,7 +75,7 @@ class CRMContextMemorySource:
         max_tokens: int = 2048,
         freshness_days: int | None = None,
         include_sources: bool = True,
-        on_recall: object = None,
+        on_recall: MemoryRecallHook | None = None,
     ) -> None:
         clean = namespace.strip()
         if clean == "":
@@ -74,7 +89,7 @@ class CRMContextMemorySource:
         self._include_sources: bool = include_sources
         # Hook активности памяти: runner-контур подписывается на факт recall,
         # чтобы выпустить событие в A2A-стрим — чаты видят работу памяти живьём
-        self._on_recall = on_recall
+        self._on_recall: MemoryRecallHook | None = on_recall
         # Дедупликация событий внутри одного прогона ноды: агентный цикл
         # пересобирает контекст на каждой итерации с тем же запросом —
         # пользователю нужен один чип recall на запрос, а не стопка дублей
@@ -88,9 +103,10 @@ class CRMContextMemorySource:
         query = request.query
         if query is None or query.strip() == "":
             return []
-        recall_request: dict[str, object] = {
+        clean_query = query.strip()
+        recall_request: JsonObject = {
             "namespace": self._namespace,
-            "query": query.strip(),
+            "query": clean_query,
             "budget": self._recall_budget,
             "max_tokens": self._max_tokens,
             "include_source": self._include_sources,
@@ -103,17 +119,18 @@ class CRMContextMemorySource:
         response = await self._crm_client.recall_memory(recall_request)
         mission = response.get("recall_mission")
         items = require_json_array(response.get("items"), "crm.recall_memory.items")
-        emit_recall = callable(self._on_recall) and query.strip() not in self._recall_emitted_queries
-        if emit_recall:
-            self._recall_emitted_queries.add(query.strip())
-            channels: dict[str, int] = {}
-            top: list[dict[str, object]] = []
+        on_recall = self._on_recall
+        if on_recall is not None and clean_query not in self._recall_emitted_queries:
+            self._recall_emitted_queries.add(clean_query)
+            channel_counts: dict[str, int] = {}
+            top: list[JsonObject] = []
             for raw in items:
                 if not isinstance(raw, dict):
                     continue
-                for match in raw.get("match_types") or []:
+                match_types = raw.get("match_types")
+                for match in match_types if isinstance(match_types, list) else []:
                     if isinstance(match, str):
-                        channels[match] = channels.get(match, 0) + 1
+                        channel_counts[match] = channel_counts.get(match, 0) + 1
                 if len(top) < 3:
                     top.append({
                         "name": str(raw.get("name") or ""),
@@ -121,11 +138,11 @@ class CRMContextMemorySource:
                         "score": raw.get("score") if isinstance(raw.get("score"), (int, float)) else 0,
                     })
             duration_ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
-            await self._on_recall(
+            await on_recall(
                 namespace=self._namespace,
-                query_preview=str(query).strip()[:200],
+                query_preview=clean_query[:200],
                 hit_count=len(items),
-                channels=channels,
+                channels={channel: count for channel, count in channel_counts.items()},
                 top=top,
                 duration_ms=duration_ms,
             )
@@ -165,7 +182,7 @@ def resolve_memory_context_source_for_runtime(
     crm_client: CrmClient,
     settings: AgentMemoryResourceConfig | None,
     state: ExecutionState | None,
-    on_recall: object = None,
+    on_recall: MemoryRecallHook | None = None,
 ) -> CRMContextMemorySource | None:
     """Memory source есть только когда resource после склейки дал настройки банка."""
     if state is None or settings is None:
@@ -478,6 +495,7 @@ async def write_runtime_experience_fact(
 
 __all__ = [
     "CRMContextMemorySource",
+    "MemoryRecallHook",
     "RuntimeMemoryCloseDecision",
     "RuntimeMemoryWriteResult",
     "apply_runtime_memory_write_result",

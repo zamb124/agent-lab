@@ -53,7 +53,7 @@
 
 | Путь | Класс | Фактическая реализация | Вывод |
 |------|-------|------------------------|-------|
-| `POST /flows/api/v1/tasks/submit` | пользовательский compatibility adapter | только authz + нормализация `session_id`, затем `FlowIngressService.submit_text` → canonical A2A ingress | не legacy bypass; отдельного runtime/execution path нет |
+| `POST /flows/api/v1/tasks/submit` | REST-вход текстовой задачи (свой протокол, `flows.mdc`) | только authz + нормализация `session_id`, затем `FlowIngressService.submit_text` → canonical A2A ingress | не legacy bypass; отдельного runtime/execution path нет |
 | A2A `SendMessage` | canonical пользовательский ingress | `FlowIngressService` → `BaseChannel` prepare/projection → `enqueue(TASK_PROCESS_FLOW)` | canonical |
 | `BaseChannel.create_task` | внутренний execution handoff | после routing/resume/identity/A2A projection ставит `TASK_PROCESS_FLOW` в worker | canonical continuation, не пользовательский bypass |
 | HITL completion | внутренний resume | `hitl_work_item_service` ставит `TASK_PROCESS_FLOW(is_resume=True)` после WorkItem resolution | canonical continuation |
