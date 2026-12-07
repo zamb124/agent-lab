@@ -143,7 +143,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     .label=${this.t('agent_memory_resource_editor.field_recall_budget')}
                     .hint=${this.t('agent_memory_resource_editor.hint_recall_budget')}
                     .config=${{
-                        options: [
+                        values: [
                             { value: 'narrow', label: this.t('agent_memory_resource_editor.budget_narrow') },
                             { value: 'standard', label: this.t('agent_memory_resource_editor.budget_standard') },
                             { value: 'wide', label: this.t('agent_memory_resource_editor.budget_wide') },
