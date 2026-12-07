@@ -168,6 +168,19 @@ export const PLATFORM_FILES_DOWNLOAD_PATH_RE =
     /\/[^/]+\/api\/v1\/files\/download\/([^/?#]+)/;
 
 /**
+ * file_id из платформенной download-ссылки; '' для внешних url.
+ * Зеркало backend core/files/file_ref.py::file_id_from_download_url — FileRef,
+ * потерявший file_id в транзите (A2A file Part несёт только url), восстанавливается
+ * по каноническому пути ссылки.
+ */
+export function platformFileIdFromDownloadUrl(url: string): string {
+    if (typeof url !== 'string' || url === '') return '';
+    const match = PLATFORM_FILES_DOWNLOAD_PATH_RE.exec(url.trim());
+    const id = match ? match[1] : undefined;
+    return typeof id === 'string' ? decodeURIComponent(id) : '';
+}
+
+/**
  * URL варианта изображения для существующей download-ссылки.
  *
  * Для любых `/{segment}/api/v1/files/download/{file_id}` (относительных и

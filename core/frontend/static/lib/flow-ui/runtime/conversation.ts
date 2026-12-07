@@ -16,6 +16,7 @@ import {
     USER_MESSAGE_ARTIFACT_NAME,
 } from '../../a2a/constants.js';
 import { decodePart, filesFromParts, firstDataFromParts, textFromParts } from '../../a2a/parts.js';
+import { platformFileIdFromDownloadUrl } from '../../utils/platform-files-url.js';
 import { flowUIText } from '../utils/text.js';
 import { taskInterrupt, type FlowUiTaskInterrupt } from './operator-handoff-from-task.js';
 
@@ -113,8 +114,12 @@ function statusMessage(status: AnyRecord | undefined): AnyRecord | undefined {
 
 /** FileRef из A2A file Part (клиентское вложение пользователя). */
 function fileRefFromPart(file: { url: string; filename: string; mediaType: string }): AnyRecord {
+    // A2A file Part несёт только url; у платформенного вложения это download-ссылка
+    // с file_id в пути — восстанавливаем, чтобы панель файлов открывала viewer,
+    // а дедуп в sessionFiles сходился с серверным state.files по ключу file_id.
+    const fileId = platformFileIdFromDownloadUrl(file.url);
     return {
-        file_id: null,
+        file_id: fileId !== '' ? fileId : null,
         url: file.url,
         original_name: file.filename !== '' ? file.filename : file.url.split('/').pop(),
         content_type: file.mediaType !== '' ? file.mediaType : 'application/octet-stream',
