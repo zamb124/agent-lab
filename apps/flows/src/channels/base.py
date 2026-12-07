@@ -555,7 +555,6 @@ class BaseChannel(ABC):
         metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
         user_id: str | None = None,
-        taskiq_task_id: str | None = None,
         ui_action: FlowUIActionMessage | None = None,
         share_grant: FlowUIShareGrant | None = None,
         client_tool_results: list[ClientToolResultItem] | None = None,
@@ -710,7 +709,6 @@ class BaseChannel(ABC):
             handoff_child_session_id=handoff_child_session_id,
             handoff_child_flow_id=handoff_child_flow_id,
             handoff_child_branch_id=handoff_child_branch_id,
-            taskiq_task_id=taskiq_task_id,
         )
 
     async def start_task(
@@ -723,7 +721,6 @@ class BaseChannel(ABC):
         metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
         user_id: str | None = None,
-        taskiq_task_id: str | None = None,
     ) -> PreparedTaskParams:
         """Canonical async ingress: prepare routing/resume/identity, then enqueue execution."""
         params = await self._prepare_task_params(
@@ -734,7 +731,6 @@ class BaseChannel(ABC):
             metadata=metadata,
             files_data=files_data,
             user_id=user_id,
-            taskiq_task_id=taskiq_task_id,
         )
         await self.create_task(params)
         return params
@@ -877,7 +873,6 @@ class BaseChannel(ABC):
                 context_data=context_data,
                 trace_context=trace_context_data,
                 background_kind="flow_task",
-                taskiq_task_id=params.taskiq_task_id,
             )
 
         if route_reply_span_ctx is not None and route_reply_span_attrs is not None:

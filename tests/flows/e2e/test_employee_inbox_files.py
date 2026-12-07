@@ -70,7 +70,9 @@ async def test_work_item_assigned_puts_attachments_on_session(
         ],
     )
 
-    dispatched = await EmployeeInboxService(di.work_item_service).dispatch_work_item_assigned(
+    dispatched = await EmployeeInboxService(
+        di.work_item_service, di.flow_ingress_service
+    ).dispatch_work_item_assigned(
         event_id=unique_id,
         company_id="system",
         employee_user_id=emp_id,

@@ -64,7 +64,6 @@ class PreparedTaskParams:
     handoff_child_session_id: str | None
     handoff_child_flow_id: str | None
     handoff_child_branch_id: str | None
-    taskiq_task_id: str | None
 
     def __init__(
         self,
@@ -88,7 +87,6 @@ class PreparedTaskParams:
         handoff_child_session_id: str | None = None,
         handoff_child_flow_id: str | None = None,
         handoff_child_branch_id: str | None = None,
-        taskiq_task_id: str | None = None,
     ) -> None:
         self.task_id = task_id
         self.context_id = context_id
@@ -110,4 +108,3 @@ class PreparedTaskParams:
         self.handoff_child_session_id = handoff_child_session_id
         self.handoff_child_flow_id = handoff_child_flow_id
         self.handoff_child_branch_id = handoff_child_branch_id
-        self.taskiq_task_id = taskiq_task_id

@@ -233,7 +233,8 @@ async def test_dispatch_match_fires_completed_and_dedups(
         body_text="body",
     )
     fired = await dispatch_email_triggers_for_messages(
-        di=di,
+        redis_client=di.redis_client,
+        trigger_executor=di.trigger_executor,
         binding=binding,
         messages=[message],
         dedup_ttl_seconds=3600,
@@ -252,7 +253,8 @@ async def test_dispatch_match_fires_completed_and_dedups(
     assert state.response == "Email processed"
 
     fired_again = await dispatch_email_triggers_for_messages(
-        di=di,
+        redis_client=di.redis_client,
+        trigger_executor=di.trigger_executor,
         binding=binding,
         messages=[message],
         dedup_ttl_seconds=3600,
@@ -328,7 +330,8 @@ async def test_dispatch_filter_mismatch_no_state(
         body_text="x",
     )
     fired = await dispatch_email_triggers_for_messages(
-        di=di,
+        redis_client=di.redis_client,
+        trigger_executor=di.trigger_executor,
         binding=binding,
         messages=[message],
         dedup_ttl_seconds=3600,
@@ -428,7 +431,8 @@ async def test_sync_binding_new_mail_dispatches(
     assert len(incremental.received_messages) >= 1
 
     fired = await dispatch_email_triggers_for_messages(
-        di=di,
+        redis_client=di.redis_client,
+        trigger_executor=di.trigger_executor,
         binding=binding,
         messages=incremental.received_messages,
         dedup_ttl_seconds=3600,

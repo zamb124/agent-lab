@@ -56,6 +56,30 @@ async def _ensure_memory_namespace(origin: str, auth_token: str, *, namespace: s
         )
 
 
+async def _seed_memory_fact(origin: str, auth_token: str, *, namespace: str, content: str) -> None:
+    """Реальный факт в банке через retain — recall-отладчик показывает живую находку, не пустышку."""
+    async with httpx2.AsyncClient(
+        base_url=crm_api_origin(origin),
+        cookies={"auth_token": auth_token},
+        headers=ui_e2e_scope_headers(),
+        timeout=60.0,
+    ) as client:
+        response = await client.post(
+            f"{CRM_API_PREFIX}/memory/retain",
+            json={
+                "namespace": namespace,
+                "content": content,
+                "idempotency_key": f"seed-{namespace}",
+                "title": "Разговор о сроках отчёта",
+                "metadata": {"source": "transition_scenario"},
+            },
+        )
+    if response.status_code not in (200, 201, 202):
+        raise AssertionError(
+            f"POST memory/retain failed: {response.status_code} {response.text}"
+        )
+
+
 async def _namespace_exists(origin: str, auth_token: str, *, namespace: str) -> bool:
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
@@ -123,6 +147,13 @@ async def test_flows_agent_memory_transition(
     )
     # Существующий банк компании — его имя появится в подсказках поля.
     await _ensure_memory_namespace(crm_ui.origin, auth_token_system, namespace=bank)
+    # Реальный факт в банке — recall-отладчик доказывается живой находкой с каналами.
+    await _seed_memory_fact(
+        crm_ui.origin,
+        auth_token_system,
+        namespace=bank,
+        content="Иван сказал, что отчёт нужен строго до полудня пятницы, иначе он не успеет к планёрке.",
+    )
 
     await flows_open_editor(page, flows_ui, flow_id, layout="canvas")
     await page.set_viewport_size(_DESKTOP)
@@ -272,6 +303,45 @@ async def test_flows_agent_memory_transition(
             "Pick an existing bank from suggestions — or simply type a new "
             "name: the bank does not need manual creation. Once the name is "
             "filled in, the Open memory in NetWorkle link appears."
+        ),
+        focus=None,
+    )
+
+    # Recall-отладчик: проверяем, что агент вспомнит, — до всякого запуска.
+    probe_input = memory_editor.locator(".probe-input").first
+    await expect(probe_input).to_be_visible(timeout=10_000)
+    await probe_input.fill("когда Ивану нужен отчёт?")
+    probe_button = memory_editor.locator(".probe-button").first
+    probe_item = memory_editor.locator(".probe-item").first
+    # extraction факта из заметки асинхронна — честно ждём находку несколькими проверками
+    found = False
+    for _attempt in range(8):
+        await probe_button.click()
+        try:
+            await expect(probe_item).to_be_visible(timeout=4_000)
+            found = True
+            break
+        except AssertionError:
+            continue
+    if not found:
+        raise AssertionError("probe never surfaced the seeded memory — debugger broken or extraction lost")
+
+    await scenario.step(
+        "Проверьте, что вспомнит агент",
+        page,
+        screenshot_name="memory-probe-recall",
+        label_en="Check what the agent recalls",
+        details=(
+            "Прежде чем запускать агента, проверьте память прямо здесь: впишите "
+            "вопрос — и увидите, что именно агент вспомнит, с каналами находки "
+            "(текст, смысл, связи графа) и оценкой уверенности. Если память молчит — "
+            "увидите это честно сейчас, а не в середине разговора с клиентом."
+        ),
+        details_en=(
+            "Before running the agent, check its memory right here: type a "
+            "question and see exactly what the agent will recall, with match "
+            "channels (text, semantics, graph relations) and a confidence score. "
+            "If memory is silent, you see it honestly now — not mid-conversation."
         ),
         focus=None,
     )

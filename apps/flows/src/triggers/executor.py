@@ -94,18 +94,12 @@ class TriggerExecutor:
     ) -> Context:
         existing_context = get_context()
         if existing_context is not None and existing_context.active_company is not None:
-            return Context(
-                user=existing_context.user,
-                host=existing_context.host,
-                session_id=existing_context.session_id,
-                flow_id=flow_id,
-                channel=f"trigger:{trigger_type}",
-                language=existing_context.language,
-                active_company=existing_context.active_company,
-                user_companies=existing_context.user_companies,
-                trace_id=existing_context.trace_id,
-                auth_token=existing_context.auth_token,
-                metadata=dict(existing_context.metadata or {}),
+            return existing_context.model_copy(
+                update={
+                    "flow_id": flow_id,
+                    "channel": f"trigger:{trigger_type}",
+                    "metadata": dict(existing_context.metadata or {}),
+                }
             )
 
         flow_row = await FlowConfig.current_unscoped(flow_id)

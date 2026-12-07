@@ -16,16 +16,15 @@ Write-back в WorkItem (видимость «агент взял задачу»)
 
 from __future__ import annotations
 
-from apps.flows.src.models.flow_config import FlowConfig
-from apps.flows.src.services.execution_identity import resolve_execution_context
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
-from core.context import clear_context, get_context, set_context
+import uuid
+
+from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
+from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from core.context.job_context import build_job_context
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import is_flow_employee, require_flow_employee_flow_id
 from core.logging import get_logger
 from core.models.identity_models import Company, User
-from core.tasks import enqueue
 from core.types import JsonObject
 from core.worktracker.models import (
     FlowSessionLink,
@@ -37,12 +36,24 @@ from core.worktracker.service import WorkItemService
 
 logger = get_logger(__name__)
 
+_EMPLOYEE_INBOX_RUN_NAMESPACE = uuid.UUID("7f37f6f4-d7a4-4db4-9a91-66e302a4f9d1")
+
+
+def employee_inbox_task_id(event_id: str, employee_user_id: str) -> str:
+    """Deterministic logical task id входящего platform event для inbox dedupe."""
+    return str(uuid.uuid5(_EMPLOYEE_INBOX_RUN_NAMESPACE, f"{event_id}:{employee_user_id}"))
+
 
 class EmployeeInboxService:
     """Запуск flow-сотрудника на входящую работу (sync / worktracker)."""
 
-    def __init__(self, work_item_service: WorkItemService) -> None:
+    def __init__(
+        self,
+        work_item_service: WorkItemService,
+        flow_ingress_service: FlowIngressService,
+    ) -> None:
         self._work_item_service: WorkItemService = work_item_service
+        self._flow_ingress_service: FlowIngressService = flow_ingress_service
 
     async def dispatch_sync_message(
         self,
@@ -122,6 +133,7 @@ class EmployeeInboxService:
                     work_item_id=work_item_id,
                     flow_id=flow_id,
                     context_id=context_id,
+                    a2a_task_id=employee_inbox_task_id(event_id, employee_user_id),
                     sender_user_id=sender_user_id,
                 )
             except Exception as write_back_exc:
@@ -179,50 +191,46 @@ class EmployeeInboxService:
             session_id="",
             channel="employee_inbox",
         )
-        previous_context = get_context()
-        _ = set_context(initiator_context)
-        try:
-            flow_config = await FlowConfig.current_for_flow(flow_id)
-            if flow_config is None:
-                raise ValueError(f"employee inbox: flow {flow_id} not found")
 
-            execution = await resolve_execution_context(
-                flow_config=flow_config,
-                initiator_context=initiator_context,
-            )
-
-            session_id = f"{flow_id}:{context_id}"
+        task_id = employee_inbox_task_id(event_id, employee_user_id)
+        existing_task = await A2ATaskProjection.any_task_for_context(
+            company_id=company_id,
+            flow_id=flow_id,
+            context_id=context_id,
+            task_id=task_id,
+        )
+        if existing_task is not None:
             logger.info(
-                "employee_inbox.run",
+                "employee_inbox.duplicate_event_ignored",
                 flow_id=flow_id,
                 employee_user_id=employee_user_id,
                 source=source,
-                context_id=context_id,
+                event_id=event_id,
+                task_id=task_id,
             )
-            _ = await enqueue(
-                TASK_PROCESS_FLOW,
-                flow_id=flow_id,
-                session_id=session_id,
-                user_id=execution.context.user.user_id,
-                initiator_user_id=execution.initiator_user_id,
-                content=text,
-                branch_id=branch_id,
-                channel="a2a",
-                task_id=context_id,
-                context_id=context_id,
-                metadata=metadata,
-                is_resume=False,
-                files=[ref.to_json_object() for ref in files],
-                context_data=execution.context.to_dict(),
-                trace_context=None,
-                background_kind="employee_inbox",
-                taskiq_task_id=f"{event_id}:{employee_user_id}",
-            )
-        finally:
-            if previous_context is None:
-                clear_context()
-            else:
-                _ = set_context(previous_context)
+            return True
+
+        logger.info(
+            "employee_inbox.run",
+            flow_id=flow_id,
+            employee_user_id=employee_user_id,
+            source=source,
+            context_id=context_id,
+        )
+        _ = await self._flow_ingress_service.start_text(
+            flow_id=flow_id,
+            context=initiator_context,
+            content=text,
+            context_id=context_id,
+            task_id=task_id,
+            branch_id=branch_id,
+            metadata={
+                **metadata,
+                "employee_inbox_event_id": event_id,
+            },
+            files_data=files,
+            channel_name="a2a",
+        )
         return True
 
     async def _write_back_started(
@@ -232,6 +240,7 @@ class EmployeeInboxService:
         work_item_id: str,
         flow_id: str,
         context_id: str,
+        a2a_task_id: str,
         sender_user_id: str,
     ) -> None:
         """FlowSessionLink + системный комментарий «агент взял задачу»."""
@@ -247,7 +256,7 @@ class EmployeeInboxService:
                 *item.links,
                 FlowSessionLink(
                     session_id=session_id,
-                    a2a_task_id=context_id,
+                    a2a_task_id=a2a_task_id,
                     context_id=context_id,
                     flow_id=flow_id,
                 ),
@@ -291,4 +300,4 @@ class EmployeeInboxService:
             )
 
 
-__all__ = ["EmployeeInboxService"]
+__all__ = ["EmployeeInboxService", "employee_inbox_task_id"]

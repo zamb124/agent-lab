@@ -611,8 +611,6 @@ class TestTriggerExecutor:
         self, app, client, di, unique_id, mock_llm_with_queue
     ):
         """TriggerExecutor создает правильный ExecutionState."""
-        from apps.flows.src.triggers.executor import TriggerExecutor
-
         mock_llm_with_queue(["Response from triggered agent"])
         flow_id = f"executor_test_{unique_id}"
         agent = FlowConfig(
@@ -629,7 +627,7 @@ class TestTriggerExecutor:
             config={},
             output_mapping={"content": "@trigger:body.text", "context.source": "@const:webhook"},
         )
-        executor = TriggerExecutor()
+        executor = di.trigger_executor
         payload = {"body": {"text": "Hello from webhook"}}
         result = await executor.execute(
             flow_id=flow_id, trigger=trigger, payload=payload, user_id=f"user_{unique_id}"
@@ -808,7 +806,11 @@ class TestTelegramTriggerHandler:
             },
         )
         await persist_owned_flow(di, agent)
-        handler = TelegramTriggerHandler(base_url="http://test", flow_factory=di.flow_factory)
+        handler = TelegramTriggerHandler(
+            base_url="http://test",
+            flow_factory=di.flow_factory,
+            trigger_executor=di.trigger_executor,
+        )
         payload_denied = {
             "update_id": 2,
             "message": {"text": "hello", "from": {"id": 333}, "chat": {"id": 999}},
@@ -841,7 +843,11 @@ class TestTelegramTriggerHandler:
             },
         )
         await persist_owned_flow(di, agent)
-        handler = TelegramTriggerHandler(base_url="http://test", flow_factory=di.flow_factory)
+        handler = TelegramTriggerHandler(
+            base_url="http://test",
+            flow_factory=di.flow_factory,
+            trigger_executor=di.trigger_executor,
+        )
         payload_wrong = {
             "update_id": 1,
             "message": {"text": "/unknown", "from": {"id": 111}, "chat": {"id": 999}},
@@ -855,7 +861,11 @@ class TestTelegramTriggerHandler:
         """TelegramTriggerHandler генерирует правильный webhook URL."""
         from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 
-        handler = TelegramTriggerHandler(base_url="https://example.com", flow_factory=di.flow_factory)
+        handler = TelegramTriggerHandler(
+            base_url="https://example.com",
+            flow_factory=di.flow_factory,
+            trigger_executor=di.trigger_executor,
+        )
         url = handler.generate_webhook_url("my_agent", "my_trigger")
         assert url == "https://example.com/flows/api/v1/triggers/telegram/my_agent/my_trigger"
 
@@ -878,6 +888,7 @@ class TestTelegramTriggerHandler:
         handler = TelegramTriggerHandler(
             base_url="https://fallback.example.com",
             flow_factory=di.flow_factory,
+            trigger_executor=di.trigger_executor,
         )
         set_context(
             Context(
@@ -900,7 +911,11 @@ class TestTelegramTriggerHandler:
         """TelegramTriggerHandler верифицирует secret_token."""
         from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 
-        handler = TelegramTriggerHandler(base_url="http://test", flow_factory=di.flow_factory)
+        handler = TelegramTriggerHandler(
+            base_url="http://test",
+            flow_factory=di.flow_factory,
+            trigger_executor=di.trigger_executor,
+        )
         trigger = TriggerConfig(
             trigger_id="test",
             name="Test",
@@ -1979,9 +1994,7 @@ class TestTriggerOutputActionsE2E:
             triggers={"webhook_trigger": trigger},
         )
         await persist_owned_flow(di, flow_config)
-        from apps.flows.src.triggers.executor import TriggerExecutor
-
-        executor = TriggerExecutor()
+        executor = di.trigger_executor
         payload = {"message": "Hello agent!"}
         server.clear()
         result = await executor.execute(flow_id=flow_id, trigger=trigger, payload=payload)
@@ -2034,9 +2047,7 @@ class TestTriggerOutputActionsE2E:
             triggers={"multi_trigger": trigger},
         )
         await persist_owned_flow(di, flow_config)
-        from apps.flows.src.triggers.executor import TriggerExecutor
-
-        executor = TriggerExecutor()
+        executor = di.trigger_executor
         payload = {"message": "Test multi-action", "chat_id": "111222333"}
         await executor.execute(flow_id=flow_id, trigger=trigger, payload=payload)
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -2077,9 +2088,7 @@ class TestTriggerOutputActionsE2E:
             triggers={"cond_trigger": trigger},
         )
         await persist_owned_flow(di, flow_config)
-        from apps.flows.src.triggers.executor import TriggerExecutor
-
-        executor = TriggerExecutor()
+        executor = di.trigger_executor
         server.clear()
         await executor.execute(
             flow_id=flow_id, trigger=trigger, payload={"message": "Test", "notify": True}

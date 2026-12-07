@@ -419,7 +419,11 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
         },
     )
     fired_match = await dispatch_platform_event_triggers(
-        di=di, event=matching
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=matching,
     )
     assert fired_match == 2
 
@@ -438,7 +442,11 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
         },
     )
     fired_mismatch = await dispatch_platform_event_triggers(
-        di=di, event=mismatch
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=mismatch,
     )
     assert fired_mismatch == 1
 
@@ -507,7 +515,13 @@ async def test_dispatch_enum_filter_on_comment_role(
         },
     )
     assert (
-        await dispatch_platform_event_triggers(di=di, event=hit)
+        await dispatch_platform_event_triggers(
+            redis_client=di.redis_client,
+            workflow_runtime=di.workflow_runtime,
+            authz_service=di.authz_service,
+            trigger_executor=di.trigger_executor,
+            event=hit,
+        )
     ) == 1
 
     miss_comment = require_json_object(hit.payload, "hit payload")
@@ -521,7 +535,13 @@ async def test_dispatch_enum_filter_on_comment_role(
         },
     )
     assert (
-        await dispatch_platform_event_triggers(di=di, event=miss)
+        await dispatch_platform_event_triggers(
+            redis_client=di.redis_client,
+            workflow_runtime=di.workflow_runtime,
+            authz_service=di.authz_service,
+            trigger_executor=di.trigger_executor,
+            event=miss,
+        )
     ) == 0
 
     member = platform_event_trigger_index_member(
@@ -591,7 +611,13 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
         company_id="system",
         payload=payload,
     )
-    fired = await dispatch_platform_event_triggers(di=di, event=event)
+    fired = await dispatch_platform_event_triggers(
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=event,
+    )
     assert fired == 1
 
     member = platform_event_trigger_index_member(
@@ -820,7 +846,13 @@ async def test_create_accepts_boolean_integer_number_filters_and_dispatch(
         payload={"flag": True, "score": 7, "ratio": 1.25},
     )
     assert (
-        await dispatch_platform_event_triggers(di=di, event=hit)
+        await dispatch_platform_event_triggers(
+            redis_client=di.redis_client,
+            workflow_runtime=di.workflow_runtime,
+            authz_service=di.authz_service,
+            trigger_executor=di.trigger_executor,
+            event=hit,
+        )
     ) == 1
 
     miss = PlatformEvent(
@@ -829,7 +861,13 @@ async def test_create_accepts_boolean_integer_number_filters_and_dispatch(
         payload={"flag": True, "score": 7, "ratio": 0.5},
     )
     assert (
-        await dispatch_platform_event_triggers(di=di, event=miss)
+        await dispatch_platform_event_triggers(
+            redis_client=di.redis_client,
+            workflow_runtime=di.workflow_runtime,
+            authz_service=di.authz_service,
+            trigger_executor=di.trigger_executor,
+            event=miss,
+        )
     ) == 0
 
     member = platform_event_trigger_index_member(
@@ -974,7 +1012,13 @@ async def test_dispatch_persists_completed_state(
         },
         meta=PlatformEventMeta(actor_user_id=system_user_id),
     )
-    fired = await dispatch_platform_event_triggers(di=di, event=event)
+    fired = await dispatch_platform_event_triggers(
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=event,
+    )
     assert fired == 1
 
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
@@ -1043,12 +1087,24 @@ async def test_dispatch_idempotent_same_run_id(
         },
         meta=PlatformEventMeta(actor_user_id=system_user_id),
     )
-    assert await dispatch_platform_event_triggers(di=di, event=event) == 1
+    assert await dispatch_platform_event_triggers(
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=event,
+    ) == 1
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
     session_id = f"{flow_id}:{run_id}"
     state1 = await _await_completed_state(di, session_id)
 
-    assert await dispatch_platform_event_triggers(di=di, event=event) == 1
+    assert await dispatch_platform_event_triggers(
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=event,
+    ) == 1
     state2 = await di.workflow_runtime.get_state(session_id)
     assert state2 is not None
     assert state2.session_id == state1.session_id
@@ -1118,7 +1174,8 @@ async def test_handle_event_fires_triggers(
         workflow_runtime=di.workflow_runtime,
         authz_service=di.authz_service,
         hitl_work_item_service=di.node_constructor.hitl_work_item_service,
-        employee_inbox_service=EmployeeInboxService(di.work_item_service),
+        employee_inbox_service=EmployeeInboxService(di.work_item_service, di.flow_ingress_service),
+        trigger_executor=di.trigger_executor,
     )
     await consumer.handle_event(event)
 
@@ -1185,7 +1242,13 @@ async def test_filter_mismatch_no_state(
             "actor_user_id": f"user_{unique_id}",
         },
     )
-    assert await dispatch_platform_event_triggers(di=di, event=event) == 0
+    assert await dispatch_platform_event_triggers(
+        redis_client=di.redis_client,
+        workflow_runtime=di.workflow_runtime,
+        authz_service=di.authz_service,
+        trigger_executor=di.trigger_executor,
+        event=event,
+    ) == 0
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
     state = await di.workflow_runtime.get_state(f"{flow_id}:{run_id}")
     assert state is None

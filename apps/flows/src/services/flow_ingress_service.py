@@ -97,7 +97,6 @@ class FlowIngressService:
         metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
         channel_name: str = "a2a",
-        taskiq_task_id: str | None = None,
     ) -> PreparedTaskParams:
         """Async canonical ingress через ``BaseChannel.start_task`` без ожидания terminal state."""
         request_metadata = dict(metadata or {})
@@ -113,7 +112,6 @@ class FlowIngressService:
                 task_id=task_id,
                 metadata=request_metadata,
                 files_data=files_data,
-                taskiq_task_id=taskiq_task_id,
             )
         finally:
             if previous_context is None:
@@ -145,13 +143,21 @@ class FlowIngressService:
             task_id=task_id or "",
             parts=[Part(text=content)],
         )
-        result = await channel.on_message_send(
-            SendMessageRequest(
-                message=message,
-                configuration=SendMessageConfiguration(return_immediately=return_immediately),
-                metadata=struct_from_mapping(request_metadata),
-            ),
-        )
+        previous_context = get_context()
+        _ = set_context(context)
+        try:
+            result = await channel.on_message_send(
+                SendMessageRequest(
+                    message=message,
+                    configuration=SendMessageConfiguration(return_immediately=return_immediately),
+                    metadata=struct_from_mapping(request_metadata),
+                ),
+            )
+        finally:
+            if previous_context is None:
+                clear_context()
+            else:
+                _ = set_context(previous_context)
         if not isinstance(result, Task):
             raise TypeError("canonical A2A ingress returned Message instead of Task")
         return result
