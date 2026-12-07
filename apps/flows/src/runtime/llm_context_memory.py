@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from a2a.types import Message
 from pydantic import Field
 
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.models.resource import AgentMemoryResourceConfig
 from core.clients.crm_client import CrmClient
 from core.clients.llm.messages import messages_to_openai
 from core.llm_context import LLMContextProfile
@@ -54,6 +56,10 @@ class CRMContextMemorySource:
         crm_client: CrmClient,
         namespace: str,
         session_id: str,
+        recall_budget: str = "standard",
+        max_tokens: int = 2048,
+        freshness_days: int | None = None,
+        include_sources: bool = True,
     ) -> None:
         clean = namespace.strip()
         if clean == "":
@@ -61,6 +67,10 @@ class CRMContextMemorySource:
         self._crm_client: CrmClient = crm_client
         self._namespace: str = clean
         self._session_id: str = session_id
+        self._recall_budget: str = recall_budget
+        self._max_tokens: int = max_tokens
+        self._freshness_days: int | None = freshness_days
+        self._include_sources: bool = include_sources
 
     @property
     def name(self) -> str:
@@ -70,15 +80,18 @@ class CRMContextMemorySource:
         query = request.query
         if query is None or query.strip() == "":
             return []
-        response = await self._crm_client.recall_memory(
-            {
-                "namespace": self._namespace,
-                "query": query.strip(),
-                "budget": "standard",
-                "max_tokens": 2048,
-                "include_source": True,
-            }
-        )
+        recall_request: dict[str, object] = {
+            "namespace": self._namespace,
+            "query": query.strip(),
+            "budget": self._recall_budget,
+            "max_tokens": self._max_tokens,
+            "include_source": self._include_sources,
+        }
+        if self._freshness_days is not None:
+            now = datetime.now(timezone.utc)
+            recall_request["occurred_start"] = (now - timedelta(days=self._freshness_days)).isoformat()
+            recall_request["occurred_end"] = now.isoformat()
+        response = await self._crm_client.recall_memory(recall_request)
         mission = response.get("recall_mission")
         items = require_json_array(response.get("items"), "crm.recall_memory.items")
         lines: list[str] = []
@@ -115,16 +128,20 @@ class CRMContextMemorySource:
 def resolve_memory_context_source_for_runtime(
     *,
     crm_client: CrmClient,
-    namespace: str | None,
+    settings: AgentMemoryResourceConfig | None,
     state: ExecutionState | None,
 ) -> CRMContextMemorySource | None:
-    """Memory source есть только когда resource после склейки дал имя пространства."""
-    if state is None or namespace is None:
+    """Memory source есть только когда resource после склейки дал настройки банка."""
+    if state is None or settings is None:
         return None
     return CRMContextMemorySource(
         crm_client=crm_client,
-        namespace=namespace,
+        namespace=settings.namespace,
         session_id=state.session_id,
+        recall_budget=settings.recall_budget,
+        max_tokens=settings.max_tokens,
+        freshness_days=settings.freshness_days,
+        include_sources=settings.include_sources,
     )
 
 

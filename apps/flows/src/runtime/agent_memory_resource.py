@@ -18,41 +18,40 @@ from apps.flows.src.resources.merge import (
 from core.types import JsonObject
 
 
-async def resolve_agent_memory_namespace_for_runtime(
+async def resolve_agent_memory_settings_for_runtime(
     *,
     flow_resources: Mapping[str, ResourceReferenceInput],
     skill_resources: Mapping[str, ResourceReferenceInput] | None,
     node_resources_raw: Mapping[str, ResourceReferenceInput],
-) -> str | None:
-    """Возвращает Namespace.name из единственного agent_memory ресурса склеенной карты.
+) -> AgentMemoryResourceConfig | None:
+    """Возвращает настройки единственного agent_memory ресурса склеенной карты.
 
-    Ноль ресурсов — None (память у ноды не настроена). Два и более — ошибка:
-    граница памяти одна, иначе вызов не имеет имени пространства.
+    Ноль ресурсов — None (память у ноды не настроена). Два банка с разными именами —
+    ошибка: граница памяти одна, иначе вызов не имеет имени пространства.
     """
     merged = merge_flow_skill_node_resource_maps(
         flow_resources, skill_resources, node_resources_raw
     )
-    namespaces: list[str] = []
+    configs: list[AgentMemoryResourceConfig] = []
     for key, ref_raw in merged.items():
         ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
         config = await _agent_memory_config(key, ref)
         if config is None:
             continue
-        namespace = str(config.get("namespace") or "").strip()
-        if namespace == "":
+        if config.namespace.strip() == "":
             raise ValueError(f"agent_memory resource '{key}' requires non-empty namespace")
-        namespaces.append(namespace)
-    if len(namespaces) == 0:
+        configs.append(config)
+    if len(configs) == 0:
         return None
-    unique = list(dict.fromkeys(namespaces))
-    if len(unique) > 1:
+    unique_namespaces = list(dict.fromkeys(c.namespace for c in configs))
+    if len(unique_namespaces) > 1:
         raise ValueError(
-            "multiple agent_memory resources after merge: " + ", ".join(sorted(unique))
+            "multiple agent_memory resources after merge: " + ", ".join(sorted(unique_namespaces))
         )
-    return unique[0]
+    return configs[0]
 
 
-async def _agent_memory_config(key: str, ref: ResourceReference) -> JsonObject | None:
+async def _agent_memory_config(key: str, ref: ResourceReference) -> AgentMemoryResourceConfig | None:
     if ref.is_inline:
         if ref.resource_type != ResourceType.AGENT_MEMORY:
             return None
@@ -74,8 +73,7 @@ async def _agent_memory_config(key: str, ref: ResourceReference) -> JsonObject |
             definition.config,
             ref.config,
         )
-    typed = AgentMemoryResourceConfig.model_validate(merged_config)
-    return typed.model_dump(mode="json")
+    return AgentMemoryResourceConfig.model_validate(merged_config)
 
 
-__all__ = ["resolve_agent_memory_namespace_for_runtime"]
+__all__ = ["resolve_agent_memory_settings_for_runtime"]

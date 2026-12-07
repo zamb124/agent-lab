@@ -134,10 +134,37 @@ class DataTableResourceConfig(StrictBaseModel):
     file_id: str = Field(default="", description="Platform FileRecord.file_id")
 
 
+MemoryRecallBudgetShape: TypeAlias = Literal["narrow", "standard", "wide"]
+
+
 class AgentMemoryResourceConfig(StrictBaseModel):
-    """Явно названное NetWorkle-пространство памяти агента."""
+    """Настройки памяти агента: банк NetWorkle и то, как агент вспоминает и запоминает.
+
+    Все параметры recall имеют дефолты, совпадающие с прежним хардкодом runtime, —
+    существующие ресурсы с одним `namespace` валидны без миграции и ведут себя так же.
+    """
 
     namespace: str = Field(min_length=1, max_length=100, description="Namespace.name банка памяти")
+    recall_budget: MemoryRecallBudgetShape = Field(
+        default="standard",
+        description="Глубина recall: narrow/standard/wide — ширина выдачи и глубина обхода графа",
+    )
+    max_tokens: int = Field(
+        default=2048, ge=128, le=16384,
+        description="Лимит токенов блока памяти в контексте LLM",
+    )
+    freshness_days: int | None = Field(
+        default=None, ge=1,
+        description="Учитывать память не старше N дней (occurred window); None — без ограничения",
+    )
+    include_sources: bool = Field(
+        default=True,
+        description="Включать цитаты-источники записей в блок памяти",
+    )
+    capture_enabled: bool = Field(
+        default=True,
+        description="Автоматически запоминать закрытые окна диалога в банк (retain)",
+    )
 
 
 ResourceConfigUnion: TypeAlias = (

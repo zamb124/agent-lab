@@ -3342,7 +3342,20 @@
     },
     "agent_memory_resource_editor": {
         "field_namespace": "Memory bank",
-        "hint_namespace": "Name of the bank where the agent stores memory. Start typing to see existing company banks; if the bank does not exist yet, it is created automatically on the first visit.",
-        "open_memory": "Open memory in NetWorkle"
+        "hint_namespace": "Name of the NetWorkle bank where the agent stores memory — the same graph that holds clients and deals. Start typing to see existing company banks; if the bank does not exist yet, it is created automatically on the first visit.",
+        "open_memory": "Open memory in NetWorkle",
+        "field_recall_budget": "Memory depth",
+        "hint_recall_budget": "How widely the agent searches the bank: narrow is fast and cheap, wide searches broader including relations between records.",
+        "budget_narrow": "Narrow",
+        "budget_standard": "Standard",
+        "budget_wide": "Deep",
+        "field_max_tokens": "Memory size in context",
+        "hint_max_tokens": "How many tokens the agent may spend on memories per reply. More means better recall but a costlier context.",
+        "field_freshness_days": "Forget older than, days",
+        "hint_freshness_days": "When set, the agent recalls only records newer than this. Empty means it remembers everything.",
+        "field_capture_enabled": "Remember conversations",
+        "hint_capture_enabled": "The agent automatically stores memory from finished parts of the dialogue into the bank.",
+        "field_include_sources": "Show sources",
+        "hint_include_sources": "Together with memory the agent receives citations of the source records — answers are more precise and verifiable."
     }
 }

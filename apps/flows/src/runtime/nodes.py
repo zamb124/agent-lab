@@ -77,7 +77,7 @@ from apps.flows.src.reflection import (
     evaluate_reflection_gate,
 )
 from apps.flows.src.runners.remote import load_sandbox_capability_manifest
-from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_namespace_for_runtime
+from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
@@ -1047,6 +1047,7 @@ class LlmNode(BaseNode):
         self.flow_factory: FlowFactoryProtocol = flow_factory
         self.crm_client: CrmClient = crm_client
         self._memory_namespace: str | None = None
+        self._memory_capture_enabled: bool = True
         self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
@@ -1215,6 +1216,7 @@ class LlmNode(BaseNode):
             llm_context_policy=llm_context_policy,
             llm_context_source_registry=llm_context_source_registry,
             memory_namespace=self._memory_namespace,
+            memory_capture_enabled=self._memory_capture_enabled,
             agent_skill_host=agent_skill_host,
         )
 
@@ -1434,6 +1436,7 @@ class LlmNode(BaseNode):
         policy: LLMContextProfile,
     ) -> LLMContextSourceRegistry | None:
         self._memory_namespace = None
+        self._memory_capture_enabled = True
         if policy.mode == "off":
             return None
 
@@ -1450,17 +1453,18 @@ class LlmNode(BaseNode):
             state.branch_id,
             state.flow_config_version,
         )
-        memory_namespace = await resolve_agent_memory_namespace_for_runtime(
+        memory_settings = await resolve_agent_memory_settings_for_runtime(
             flow_resources=flow_resources or {},
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
         )
-        self._memory_namespace = memory_namespace
+        self._memory_namespace = memory_settings.namespace if memory_settings is not None else None
+        self._memory_capture_enabled = memory_settings.capture_enabled if memory_settings is not None else True
 
         sources: list[LLMContextSource] = []
         memory_source = resolve_memory_context_source_for_runtime(
             crm_client=self.crm_client,
-            namespace=memory_namespace,
+            settings=memory_settings,
             state=state,
         )
         if memory_source is not None:

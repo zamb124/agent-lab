@@ -136,6 +136,93 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="enum"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_recall_budget')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_recall_budget')}
+                    .config=${{
+                        options: [
+                            { value: 'narrow', label: this.t('agent_memory_resource_editor.budget_narrow') },
+                            { value: 'standard', label: this.t('agent_memory_resource_editor.budget_standard') },
+                            { value: 'wide', label: this.t('agent_memory_resource_editor.budget_wide') },
+                        ],
+                    }}
+                    .value=${typeof config.recall_budget === 'string' ? config.recall_budget : 'standard'}
+                    @change=${(e: CustomEvent) => {
+                        const value = typeof e.detail?.value === 'string' ? e.detail.value : 'standard';
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, recall_budget: value } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="number"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_max_tokens')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_max_tokens')}
+                    .value=${typeof config.max_tokens === 'number' ? config.max_tokens : 2048}
+                    @change=${(e: CustomEvent) => {
+                        const num = Number(e.detail?.value);
+                        if (!Number.isFinite(num)) {
+                            return;
+                        }
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, max_tokens: Math.max(128, Math.min(16384, Math.round(num))) } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="number"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_freshness_days')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_freshness_days')}
+                    .value=${typeof config.freshness_days === 'number' ? config.freshness_days : ''}
+                    @change=${(e: CustomEvent) => {
+                        const raw = e.detail?.value;
+                        const num = Number(raw);
+                        const days = raw === '' || raw === null || !Number.isFinite(num) || num < 1
+                            ? null
+                            : Math.round(num);
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, freshness_days: days } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="boolean"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_capture_enabled')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_capture_enabled')}
+                    .value=${config.capture_enabled !== false}
+                    @change=${(e: CustomEvent) => {
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, capture_enabled: e.detail?.value === true } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="boolean"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_include_sources')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_include_sources')}
+                    .value=${config.include_sources !== false}
+                    @change=${(e: CustomEvent) => {
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, include_sources: e.detail?.value === true } },
+                        });
+                    }}
+                ></platform-field>
                 ${namespace.length > 0
                     ? html`
                         <a

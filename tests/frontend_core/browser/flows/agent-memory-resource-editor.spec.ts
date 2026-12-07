@@ -123,9 +123,9 @@ describe('flows agent-memory resource — привязка памяти имен
         // Гонка async bootstrap i18n: пересеиваем до появления человеческих текстов
         await waitUntil(() => {
             seedCopy();
-            return deepText(field.shadowRoot!).includes('Memory namespace');
+            return deepText(field.shadowRoot!).includes('Memory bank');
         }, 'field label human', { timeout: 6000 });
-        expect(deepText(field.shadowRoot!)).to.include('Memory namespace');
+        expect(deepText(field.shadowRoot!)).to.include('Memory bank');
 
         // Пользователь пишет имя своего банка памяти — того, что создал в NetWorkle
         // platform-field — диспетчер: input живёт во вложенном виджете, глубокий поиск
@@ -177,7 +177,7 @@ describe('flows agent-memory resource — привязка памяти имен
         }, 'hint explains NetWorkle namespace', { timeout: 6000 });
         const hintText = deepText(hintHost.shadowRoot!);
         expect(hintText).to.include('NetWorkle');
-        expect(hintText).to.include('agent_memory');
+        expect(hintText).to.include('bank');
 
         // Кадр открытой подсказки полным viewport — popover шире редактора
         await executeServerCommand('review-screenshot', {
@@ -315,5 +315,78 @@ describe('flows agent-memory resource — привязка памяти имен
             width: Math.min(box.width + 32, 900),
             height: Math.min(box.height + 32, 700),
         });
+    });
+
+    it('разработчик агента настраивает память человеческими параметрами — глубина, размер, свежесть, захват', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        const changes: Array<Record<string, unknown>> = [];
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE, config: { namespace: 'agent-brain' } }}
+                    @change=${(e: CustomEvent) => {
+                        const detail = e.detail as Record<string, unknown> | null;
+                        if (detail !== null && typeof detail === 'object' && 'patch' in detail) {
+                            changes.push(detail);
+                        }
+                    }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+        void stage;
+
+        // Все пять контролов настройки отрендерились: банк + четыре параметра поведения
+        await waitUntil(() => {
+            seedCopy();
+            const fields = editor().shadowRoot!.querySelectorAll('platform-field');
+            return fields.length >= 5;
+        }, 'memory tuning fields rendered', { timeout: 6000 });
+        const fields = [...editor().shadowRoot!.querySelectorAll('platform-field')];
+        const types = fields.map((f) => f.getAttribute('type'));
+        expect(types).to.include('enum');
+        expect(types.filter((t) => t === 'number').length).to.equal(2);
+        expect(types.filter((t) => t === 'boolean').length).to.equal(2);
+
+        // Подписи человеческие — разработчик читает смысл, а не ключи конфига
+        const allText = deepText(editor().shadowRoot!);
+        expect(allText).to.include('Memory depth');
+        expect(allText).to.include('Memory size in context');
+        expect(allText).to.include('Forget older than');
+        expect(allText).to.include('Remember conversations');
+        expect(allText).to.include('Show sources');
+
+        // Разработчик меняет размер памяти в контексте — уходит patch config.max_tokens
+        const numberFields = fields.filter((f) => f.getAttribute('type') === 'number');
+        const tokensField = numberFields[0];
+        if (!(tokensField instanceof HTMLElement) || !tokensField.shadowRoot) throw new Error('tokens field required');
+        const numInput = deepQuery(tokensField.shadowRoot!, 'input');
+        if (!(numInput instanceof HTMLInputElement)) throw new Error('tokens input required');
+        numInput.value = '4096';
+        numInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        await waitUntil(() => changes.some((c) => {
+            const patch = c.patch as Record<string, unknown> | undefined;
+            const config = patch?.config as Record<string, unknown> | undefined;
+            return config?.max_tokens === 4096;
+        }), 'max_tokens patch emitted', { timeout: 6000 });
+
+        // Разработчик выключает автозапоминание — уходит patch config.capture_enabled=false
+        const boolFields = fields.filter((f) => f.getAttribute('type') === 'boolean');
+        const captureField = boolFields[0];
+        if (!(captureField instanceof HTMLElement) || !captureField.shadowRoot) throw new Error('capture field required');
+        const toggle = deepQuery(captureField.shadowRoot!, 'button[role="switch"]');
+        if (!(toggle instanceof HTMLButtonElement)) throw new Error('capture toggle required');
+        toggle.click();
+        await waitUntil(() => changes.some((c) => {
+            const patch = c.patch as Record<string, unknown> | undefined;
+            const config = patch?.config as Record<string, unknown> | undefined;
+            return config?.capture_enabled === false;
+        }), 'capture_enabled patch emitted', { timeout: 6000 });
+
+        // Патчи несут только обычный config ресурса — никаких memory-only полей вне config
+        const lastChange = changes[changes.length - 1];
+        const patch = lastChange.patch as Record<string, unknown>;
+        expect(Object.keys(patch)).to.deep.equal(['config']);
     });
 });

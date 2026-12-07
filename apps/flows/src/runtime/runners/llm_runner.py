@@ -341,6 +341,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         llm_context_policy: LLMContextProfile | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         memory_namespace: str | None = None,
+        memory_capture_enabled: bool = True,
         agent_skill_host: AgentSkillRuntimeHost | None = None,
     ):
         super().__init__(
@@ -364,6 +365,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             llm_context_source_registry
         )
         self.memory_namespace: str | None = memory_namespace
+        self.memory_capture_enabled: bool = memory_capture_enabled
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
@@ -384,6 +386,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
     async def _close_context_memory_window(self, state: ExecutionState) -> None:
         if not self._context_memory_writes_enabled():
+            return
+        if not self.memory_capture_enabled:
             return
         namespace = self.memory_namespace
         if namespace is None or namespace.strip() == "":
