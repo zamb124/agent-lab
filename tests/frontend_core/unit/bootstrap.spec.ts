@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import { installFakeStorage } from '../helpers/fake-storage.js';
 import { installFetchMock } from '../helpers/mock-fetch.js';
+import { FakeMutationObserver } from '../helpers/dom-shim.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { SliceDef } from '@platform/lib/events/reducers/index.js';
 
@@ -54,11 +55,13 @@ function installWindowShim() {
     const prevNavigator = globalThis.navigator;
     const prevLocation = globalThis.location;
     const prevMatchMedia = globalThis.matchMedia;
+    const prevMutationObserver = Reflect.get(globalThis, 'MutationObserver');
     Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
     Object.defineProperty(globalThis, 'document', { value: fakeDocument, configurable: true, writable: true });
     Object.defineProperty(globalThis, 'navigator', { value: fakeWindow.navigator, configurable: true });
     Object.defineProperty(globalThis, 'location', { value: fakeWindow.location, configurable: true });
     Object.defineProperty(globalThis, 'matchMedia', { value: fakeWindow.matchMedia, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'MutationObserver', { value: FakeMutationObserver, configurable: true, writable: true });
     return {
         window: fakeWindow,
         uninstall() {
@@ -76,6 +79,11 @@ function installWindowShim() {
                 Reflect.deleteProperty(globalThis, 'location');
             }
             Object.defineProperty(globalThis, 'matchMedia', { value: prevMatchMedia, configurable: true, writable: true });
+            if (prevMutationObserver !== undefined) {
+                Object.defineProperty(globalThis, 'MutationObserver', { value: prevMutationObserver, configurable: true, writable: true });
+            } else {
+                Reflect.deleteProperty(globalThis, 'MutationObserver');
+            }
         },
     };
 }

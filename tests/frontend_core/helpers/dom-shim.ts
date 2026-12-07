@@ -14,6 +14,51 @@ class FakeClassList {
     contains = (c: string): boolean => this.list.has(c);
 }
 
+interface FakeMutationRecord {
+    type: 'attributes';
+    target: object;
+    attributeName: string;
+}
+
+interface AttributeObservation {
+    observer: FakeMutationObserver;
+    attributeFilter: readonly string[] | null;
+}
+
+const attributeObservations = new WeakMap<object, AttributeObservation[]>();
+
+/** MutationObserver для атрибутов: записи доставляются микрозадачей, как в браузере. */
+export class FakeMutationObserver {
+    private readonly _callback: (records: FakeMutationRecord[]) => void;
+
+    constructor(callback: (records: FakeMutationRecord[]) => void) {
+        this._callback = callback;
+    }
+
+    observe(target: object, options: { attributes?: boolean; attributeFilter?: string[] }): void {
+        if (options.attributes !== true && options.attributeFilter === undefined) return;
+        const observations = attributeObservations.get(target) ?? [];
+        observations.push({ observer: this, attributeFilter: options.attributeFilter ?? null });
+        attributeObservations.set(target, observations);
+    }
+
+    disconnect(): void {}
+
+    takeRecords(): FakeMutationRecord[] { return []; }
+
+    deliver(record: FakeMutationRecord): void {
+        queueMicrotask(() => this._callback([record]));
+    }
+}
+
+function notifyAttributeObservers(target: object, attributeName: string): void {
+    for (const { observer, attributeFilter } of attributeObservations.get(target) ?? []) {
+        if (attributeFilter === null || attributeFilter.includes(attributeName)) {
+            observer.deliver({ type: 'attributes', target, attributeName });
+        }
+    }
+}
+
 class FakeElement {
     readonly attributes = new Map<string, string>();
     style: Record<string, string> = {};
@@ -21,9 +66,15 @@ class FakeElement {
     readonly children: FakeElement[] = [];
     tagName = '';
 
-    setAttribute(name: string, value: string): void { this.attributes.set(name, String(value)); }
+    setAttribute(name: string, value: string): void {
+        this.attributes.set(name, String(value));
+        notifyAttributeObservers(this, name);
+    }
     getAttribute(name: string): string | null { return this.attributes.has(name) ? this.attributes.get(name) ?? null : null; }
-    removeAttribute(name: string): void { this.attributes.delete(name); }
+    removeAttribute(name: string): void {
+        this.attributes.delete(name);
+        notifyAttributeObservers(this, name);
+    }
     addEventListener(): void {}
     removeEventListener(): void {}
     appendChild(child: FakeElement): void { this.children.push(child); }
@@ -116,7 +167,7 @@ export function installDomShim(opts: DomShimOptions = {}) {
     };
 
     const prev: Record<string, unknown> = {};
-    for (const k of ['window', 'document', 'navigator', 'location', 'matchMedia', 'Notification', 'localStorage']) {
+    for (const k of ['window', 'document', 'navigator', 'location', 'matchMedia', 'Notification', 'localStorage', 'MutationObserver']) {
         prev[k] = Reflect.get(globalThis, k);
     }
     const setGlobal = (key: string, value: unknown): void => {
@@ -129,6 +180,7 @@ export function installDomShim(opts: DomShimOptions = {}) {
     setGlobal('matchMedia', matchMedia);
     setGlobal('Notification', window.Notification);
     setGlobal('localStorage', localStorage);
+    setGlobal('MutationObserver', FakeMutationObserver);
 
     return {
         window,
@@ -144,7 +196,7 @@ export function installDomShim(opts: DomShimOptions = {}) {
         },
         uninstall(): void {
             for (const id of intervals) clearInterval(id);
-            for (const k of ['window', 'document', 'navigator', 'location', 'matchMedia', 'Notification', 'localStorage']) {
+            for (const k of ['window', 'document', 'navigator', 'location', 'matchMedia', 'Notification', 'localStorage', 'MutationObserver']) {
                 if (prev[k] !== undefined) {
                     Object.defineProperty(globalThis, k, { value: prev[k], configurable: true, writable: true });
                 } else {

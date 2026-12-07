@@ -56,7 +56,7 @@ describe('userMessageOfTask', () => {
         expect(userMessageOfTask(task({ history }))).toEqual({
             text: 'hello world',
             files: [
-                { file_id: null, url: 'https://f/api/v1/files/download/abc/report.pdf', original_name: 'report.pdf', content_type: 'application/pdf', file_size: null },
+                { file_id: 'abc', url: 'https://f/api/v1/files/download/abc/report.pdf', original_name: 'report.pdf', content_type: 'application/pdf', file_size: null },
                 { file_id: null, url: 'https://f/x/photo.png', original_name: 'photo.png', content_type: 'application/octet-stream', file_size: null },
             ],
             action: { action: 'submit', source: 'btn', fields: { a: 1 }, payload: {} },
@@ -270,8 +270,9 @@ describe('conversationTurn', () => {
         const store = new FlowUIStore();
         store.resetContext('c1');
         const upload = { url: 'https://f/api/v1/files/download/f1/a.pdf', filename: 'a.pdf', mediaType: 'application/pdf' };
-        store.applyFrame({ result: { task: task({ id: 't1', history: [{ role: 'ROLE_USER', parts: [{ text: 'first' }, upload] }] }) } });
-        store.applyFrame({ result: { task: task({ id: 't2', history: [{ role: 'ROLE_USER', parts: [{ text: 'second' }, upload] }],
+        const external = { url: 'https://cdn.example/x/photo.png', filename: 'photo.png', mediaType: 'image/png' };
+        store.applyFrame({ result: { task: task({ id: 't1', history: [{ role: 'ROLE_USER', parts: [{ text: 'first' }, upload, external] }] }) } });
+        store.applyFrame({ result: { task: task({ id: 't2', history: [{ role: 'ROLE_USER', parts: [{ text: 'second' }, upload, external] }],
             artifacts: [{ artifactId: 'state', name: 'state', parts: [{ data: { files: [
                 { file_id: 'f1', url: 'https://f/api/v1/files/download/f1/a.pdf', original_name: 'a.pdf', content_type: 'application/pdf', file_size: 10 },
                 { file_id: 'f2', url: 'https://f/api/v1/files/download/f2/b.png', original_name: 'b.png', content_type: 'image/png', file_size: 20 },
@@ -282,8 +283,9 @@ describe('conversationTurn', () => {
         expect(turns.map((turn) => [turn.taskId, turn.user?.text])).toEqual([['t1', 'first'], ['t2', 'second']]);
         const files = sessionFiles(store);
         expect(files).toHaveLength(3);
-        expect(files.map((file) => file.file_id)).toEqual([null, 'f1', 'f2']);
-        expect(files[0]).toMatchObject({ url: 'https://f/api/v1/files/download/f1/a.pdf', original_name: 'a.pdf', content_type: 'application/pdf' });
+        expect(files.map((file) => file.file_id)).toEqual(['f1', null, 'f2']);
+        expect(files[0]).toEqual({ file_id: 'f1', url: 'https://f/api/v1/files/download/f1/a.pdf', original_name: 'a.pdf', content_type: 'application/pdf', file_size: 10 });
+        expect(files[1]).toMatchObject({ file_id: null, url: 'https://cdn.example/x/photo.png', original_name: 'photo.png', content_type: 'image/png' });
         expect(files[2]).toEqual({ file_id: 'f2', url: 'https://f/api/v1/files/download/f2/b.png', original_name: 'b.png', content_type: 'image/png', file_size: 25 });
     });
 });

@@ -54,6 +54,31 @@ describe('themeEffect: bootstrap', () => {
     });
 });
 
+describe('themeEffect: theme lock observer', () => {
+    it('lock, выставленный и снятый после bootstrap, переприменяет тему в DOM', async () => {
+        storage.localStorage.setItem('platform:core:theme', 'light');
+        const effect = createThemeEffect();
+        await effect(ev(CoreEvents.APP_BOOTSTRAP_STARTED), buildCtx(() => ({ theme: { mode: 'light', source: 'storage' } }), []));
+        expect(dom.documentElement.getAttribute('data-theme')).toBe('light');
+        dom.documentElement.setAttribute('data-platform-theme-lock', 'dark');
+        await Promise.resolve();
+        expect(dom.documentElement.getAttribute('data-theme')).toBe('dark');
+        expect(dom.themeColorMeta.getAttribute('content')).toBe('#0a0a0c');
+        dom.documentElement.removeAttribute('data-platform-theme-lock');
+        await Promise.resolve();
+        expect(dom.documentElement.getAttribute('data-theme')).toBe('light');
+    });
+
+    it('чужие атрибуты <html> не переприменяют тему', async () => {
+        const effect = createThemeEffect();
+        await effect(ev(CoreEvents.APP_BOOTSTRAP_STARTED), buildCtx(() => ({ theme: { mode: 'dark', source: 'system' } }), []));
+        dom.documentElement.setAttribute('data-theme', 'light');
+        dom.documentElement.setAttribute('lang', 'ru');
+        await Promise.resolve();
+        expect(dom.documentElement.getAttribute('data-theme')).toBe('light');
+    });
+});
+
 describe('themeEffect: SET_REQUESTED', () => {
     it('сохраняет в storage и применяет к DOM', async () => {
         const effect = createThemeEffect();
