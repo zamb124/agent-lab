@@ -20,6 +20,12 @@ import '@platform/lib/components/fields/platform-field.js';
 import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
 import { namespaceEnsureOp, namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
 import { memoryRecallOp } from '../../../../apps/crm/ui/events/resources/memory.resource.js';
+import {
+    entitiesResource,
+    entitySearchOp,
+    entityAggregateOp,
+    entityUpdateOp,
+} from '../../../../apps/crm/ui/events/resources/entities.resource.js';
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -81,7 +87,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -507,5 +513,184 @@ describe('flows agent-memory resource — привязка памяти имен
             width: Math.min(box.width + 32, 900),
             height: Math.min(box.height + 32, 900),
         });
+    });
+    /** Каноничный мок живого банка: aggregate отдаёт счётчики типов, query — ленту сущностей. */
+    function mockMemoryBank(opts: {
+        counts?: Record<string, number>;
+        items?: Array<Record<string, unknown>>;
+    }): void {
+        const bus = getPlatformBus();
+        bus.subscribeType(entityAggregateOp.events.REQUESTED, (event) => {
+            queueMicrotask(() => {
+                bus.dispatch(
+                    entityAggregateOp.events.SUCCEEDED,
+                    { result: { by_type: opts.counts ?? {}, by_status: {}, by_month: {} } },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+        bus.subscribeType(entitySearchOp.events.REQUESTED, (event) => {
+            queueMicrotask(() => {
+                bus.dispatch(
+                    entitySearchOp.events.SUCCEEDED,
+                    { result: { items: opts.items ?? [], next_cursor: null, has_more: false } },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+    }
+
+    const FEED_ITEMS: Array<Record<string, unknown>> = [
+        {
+            entity_id: 'feed-fact-1',
+            entity_type: 'fact',
+            namespace: 'agent-brain',
+            name: 'Deadline preference',
+            description: 'Ivan wants the report before Friday noon.',
+            created_at: '2026-01-10T10:00:00+00:00',
+            updated_at: '2026-01-10T10:00:00+00:00',
+        },
+        {
+            entity_id: 'feed-obs-1',
+            entity_type: 'observation',
+            namespace: 'agent-brain',
+            name: 'Ivan is deadline-driven',
+            description: 'Ivan consistently anchors work to hard deadlines.',
+            created_at: '2026-01-09T10:00:00+00:00',
+            updated_at: '2026-01-09T10:00:00+00:00',
+        },
+    ];
+
+    async function fixtureWithBank(): Promise<void> {
+        await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE, config: { namespace: 'agent-brain' } }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+    }
+
+    it('пульс и лента памяти: живые сущности банка прямо в ноде — с человеческими метками, без memory-only backend', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        mockMemoryBank({
+            counts: { fact: 5, observation: 3, mental_model: 2, note: 11 },
+            items: FEED_ITEMS,
+        });
+        await fixtureWithBank();
+
+        // Пульс считает только дистиллированную память — факты, наблюдения, модели;
+        // сырые заметки (note) в пульс не входят, это материал extraction, не знание
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('5 facts');
+        }, 'pulse counts rendered', { timeout: 6000 });
+        const pulseText = deepText(editor().shadowRoot!);
+        expect(pulseText).to.include('5 facts');
+        expect(pulseText).to.include('3 observations');
+        expect(pulseText).to.include('2 mental models');
+        expect(pulseText).to.include('What the agent remembers');
+
+        // Лента: обычные сущности банка с человеческими метками типов — не сырыми ключами графа
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Ivan wants the report before Friday noon.');
+        }, 'feed items rendered', { timeout: 6000 });
+        const feedText = deepText(editor().shadowRoot!);
+        expect(feedText).to.include('Deadline preference');
+        expect(feedText).to.include('Ivan is deadline-driven');
+        const typeChips = Array.from(editor().shadowRoot!.querySelectorAll('.memory-item-type')).map((el) => el.textContent?.trim());
+        expect(typeChips).to.include('Fact');
+        expect(typeChips).to.include('Observation');
+    });
+
+    it('inline-правка памяти в ноде: сохранение уходит обычным entity update NetWorkle — тем же op, что в ленте CRM', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        mockMemoryBank({ counts: { fact: 1 }, items: FEED_ITEMS });
+        await fixtureWithBank();
+
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Deadline preference');
+        }, 'feed rendered', { timeout: 6000 });
+
+        // Клик по записи раскрывает inline-редактор — править память можно не уходя из редактора агента
+        const head = deepQuery(editor().shadowRoot!, '.memory-item-head');
+        if (!(head instanceof HTMLElement)) throw new Error('memory item head required');
+        head.click();
+        await waitUntil(() => deepQuery(editor().shadowRoot!, '.memory-edit-name') !== null, 'edit inputs rendered', { timeout: 6000 });
+
+        const nameInput = deepQuery(editor().shadowRoot!, '.memory-edit-name');
+        if (!(nameInput instanceof HTMLInputElement)) throw new Error('edit name input required');
+        nameInput.value = 'Deadline preference — updated';
+        nameInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+        // Сохранение — обычный crm/entity_update: никакого memory-only редактора
+        const updatePayloads: Array<Record<string, unknown>> = [];
+        const bus = getPlatformBus();
+        bus.subscribeType(entityUpdateOp.events.REQUESTED, (event) => {
+            const payload = event.payload as Record<string, unknown>;
+            updatePayloads.push(payload);
+            queueMicrotask(() => {
+                bus.dispatch(
+                    entityUpdateOp.events.SUCCEEDED,
+                    { result: { entity_id: payload.entity_id } },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+        const saveButton = deepQuery(editor().shadowRoot!, '.memory-save');
+        if (!(saveButton instanceof HTMLButtonElement)) throw new Error('save button required');
+        saveButton.click();
+
+        await waitUntil(() => updatePayloads.length > 0, 'entity update dispatched', { timeout: 6000 });
+        expect(updatePayloads[0]?.entity_id).to.equal('feed-fact-1');
+        expect(updatePayloads[0]?.name).to.equal('Deadline preference — updated');
+
+        // После сохранения редактор закрывается — лента обновилась обычным перезапросом
+        await waitUntil(() => deepQuery(editor().shadowRoot!, '.memory-edit-name') === null, 'edit closed after save', { timeout: 6000 });
+    });
+
+    it('удаление памяти из ноды: двухшаговое подтверждение уходит обычным entity remove NetWorkle', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        mockMemoryBank({ counts: { fact: 1 }, items: FEED_ITEMS });
+        await fixtureWithBank();
+
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Deadline preference');
+        }, 'feed rendered', { timeout: 6000 });
+
+        // Первый клик — не удаляет, а спрашивает честно: случайное удаление памяти недопустимо
+        const deleteButton = deepQuery(editor().shadowRoot!, '.memory-delete');
+        if (!(deleteButton instanceof HTMLButtonElement)) throw new Error('delete button required');
+        deleteButton.click();
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Really delete?');
+        }, 'delete confirm rendered', { timeout: 6000 });
+
+        // Второй клик — обычный remove ресурс-коллекции crm/entities, тот же что в NetWorkle
+        const removePayloads: Array<unknown> = [];
+        const bus = getPlatformBus();
+        bus.subscribeType(entitiesResource.events.REMOVE_REQUESTED, (event) => {
+            removePayloads.push(event.payload);
+            queueMicrotask(() => {
+                bus.dispatch(
+                    entitiesResource.events.REMOVED,
+                    { entity_id: 'feed-fact-1' },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+        const confirmButton = deepQuery(editor().shadowRoot!, '.memory-delete-confirm');
+        if (!(confirmButton instanceof HTMLButtonElement)) throw new Error('confirm button required');
+        confirmButton.click();
+
+        await waitUntil(() => removePayloads.length > 0, 'entity remove dispatched', { timeout: 6000 });
     });
 });

@@ -3365,6 +3365,25 @@
         "channel_text": "Text",
         "channel_semantic": "Semantic",
         "channel_graph": "Graph",
-        "channel_time": "Time"
+        "channel_time": "Time",
+        "feed_title": "What the agent remembers",
+        "pulse_loading": "Loading memory…",
+        "pulse_empty": "Memory is empty for now — it will appear after the agent first conversations",
+        "plural_fact_one": "fact",
+        "plural_fact_few": "facts",
+        "plural_fact_many": "facts",
+        "plural_observation_one": "observation",
+        "plural_observation_few": "observations",
+        "plural_observation_many": "observations",
+        "plural_model_one": "mental model",
+        "plural_model_few": "mental models",
+        "plural_model_many": "mental models",
+        "type_fact": "Fact",
+        "type_observation": "Observation",
+        "type_mental_model": "Model",
+        "edit_save": "Save",
+        "edit_cancel": "Cancel",
+        "delete": "Delete",
+        "delete_confirm": "Really delete?"
     }
 }

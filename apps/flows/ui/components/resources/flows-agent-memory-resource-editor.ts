@@ -22,6 +22,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         _probeQuery: { type: String, state: true },
         _probeResult: { type: Object, state: true },
         _probeError: { type: Boolean, state: true },
+        _pulse: { type: Object, state: true },
+        _feedItems: { type: Array, state: true },
+        _editingId: { type: String, state: true },
+        _confirmDeleteId: { type: String, state: true },
     };
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
@@ -63,6 +67,32 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full, 999px);
             background: var(--accent-soft, rgba(99,102,241,0.12)); color: var(--accent);
         }
+        .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-pulse-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
+        .memory-pulse-line { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-2); }
+        .memory-pulse-loading { opacity: 0.6; }
+        .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .memory-item-head { display: flex; gap: var(--space-2); align-items: baseline; cursor: pointer; }
+        .memory-item-head:hover .memory-item-name { color: var(--accent); }
+        .memory-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; white-space: nowrap; }
+        .memory-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
+        .memory-item-time { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
+        .memory-item-content { font-size: var(--text-sm); color: var(--text-primary); margin-top: var(--space-1); white-space: pre-wrap; }
+        .memory-item-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
+        .memory-action {
+            font-size: var(--text-xs); padding: 2px var(--space-2); border: 1px solid var(--border);
+            border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); cursor: pointer;
+        }
+        .memory-action:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+        .memory-save { color: var(--accent); border-color: var(--accent); }
+        .memory-delete-confirm { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); font-weight: 600; }
+        .memory-edit-name, .memory-edit-description {
+            width: 100%; box-sizing: border-box; padding: var(--space-2) var(--space-3);
+            border: 1px solid var(--border); border-radius: var(--radius-md);
+            font-size: var(--text-sm); background: var(--bg-primary); color: var(--text-primary);
+            font-family: inherit;
+        }
+        .memory-edit-description { margin-top: var(--space-1); resize: vertical; }
     `];
 
     private _companyId: SelectController<string | null>;
@@ -73,6 +103,17 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     private declare _probeQuery: string;
     private declare _probeResult: Record<string, unknown> | null;
     private declare _probeError: boolean;
+    private declare _pulse: Record<string, number> | null;
+    private declare _feedItems: Array<Record<string, unknown>>;
+    private declare _editingId: string | null;
+    private declare _confirmDeleteId: string | null;
+    private _aggregateOp: OpController;
+    private _searchOp: OpController;
+    private _updateOp: OpController;
+    private _entitiesRemove: ResourceController;
+    private _loadedFor: string;
+    private _editName: string;
+    private _editDescription: string;
 
     constructor() {
         super();
@@ -87,6 +128,17 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._probeError = false;
         this._namespaces = this.useResource('crm/namespaces');
         this._namespacesLoaded = false;
+        this._aggregateOp = this.useOp('crm/entity_aggregate');
+        this._searchOp = this.useOp('crm/entity_search');
+        this._updateOp = this.useOp('crm/entity_update');
+        this._entitiesRemove = this.useResource('crm/entities');
+        this._pulse = null;
+        this._feedItems = [];
+        this._editingId = null;
+        this._confirmDeleteId = null;
+        this._loadedFor = '';
+        this._editName = '';
+        this._editDescription = '';
     }
 
     override connectedCallback(): void {
@@ -180,6 +232,120 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         }
     }
 
+    /** Пульс и лента памяти — обычные сущности NetWorkle через обычные ops:
+     *  никакого memory-only backend, банк читается тем же контрактом, что лента CRM. */
+    private async _loadMemoryState(namespace: string): Promise<void> {
+        if (namespace.length === 0) {
+            return;
+        }
+        const memoryTypesFilter = {
+            $or: [
+                { field: 'entity_type', op: '$eq', value: 'fact' },
+                { field: 'entity_type', op: '$eq', value: 'observation' },
+                { field: 'entity_type', op: '$eq', value: 'mental_model' },
+            ],
+        };
+        try {
+            const aggregate = await this._aggregateOp.run({ namespace });
+            const byType = aggregate !== null && typeof aggregate === 'object' && typeof (aggregate as Record<string, unknown>).by_type === 'object'
+                ? (aggregate as Record<string, unknown>).by_type as Record<string, number>
+                : {};
+            this._pulse = byType;
+        } catch (err) {
+            this._pulse = {};
+        }
+        try {
+            const page = await this._searchOp.run({ namespace, limit: 8, filters: memoryTypesFilter });
+            const items = page !== null && typeof page === 'object' && Array.isArray((page as Record<string, unknown>).items)
+                ? (page as Record<string, unknown>).items as Array<Record<string, unknown>>
+                : [];
+            this._feedItems = items;
+        } catch (err) {
+            this._feedItems = [];
+        }
+    }
+
+    override willUpdate(changed: Map<string, unknown>): void {
+        super.willUpdate(changed);
+        const config = this.resource && typeof this.resource.config === 'object' && this.resource.config !== null
+            ? this.resource.config as Record<string, unknown>
+            : {};
+        const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
+        if (namespace.length > 0 && namespace !== this._loadedFor) {
+            this._loadedFor = namespace;
+            this._pulse = null;
+            this._feedItems = [];
+            void this._loadMemoryState(namespace);
+        }
+    }
+
+    /** Русская плюрализация: 1 факт, 3 факта, 5 фактов. */
+    private _plural(n: number, one: string, few: string, many: string): string {
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+        return many;
+    }
+
+    /** Человеческие метки типов памяти — не сырые fact/observation из графа. */
+    private _memoryTypeLabel(raw: unknown): string {
+        const key = typeof raw === 'string' ? raw : '';
+        if (key === 'fact') return this.t('agent_memory_resource_editor.type_fact');
+        if (key === 'observation') return this.t('agent_memory_resource_editor.type_observation');
+        if (key === 'mental_model') return this.t('agent_memory_resource_editor.type_mental_model');
+        return key;
+    }
+
+    private _formatStamp(raw: unknown): string {
+        if (typeof raw !== 'string' || raw.length === 0) return '';
+        const date = new Date(raw);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString(undefined, {
+            day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+        });
+    }
+
+    private _startEdit(item: Record<string, unknown>): void {
+        this._editingId = typeof item.entity_id === 'string' ? item.entity_id : null;
+        this._editName = typeof item.name === 'string' ? item.name : '';
+        this._editDescription = typeof item.description === 'string' ? item.description : '';
+        this._confirmDeleteId = null;
+    }
+
+    /** Сохранение правки — обычный entity update CRM, тот же что в ленте NetWorkle. */
+    private async _saveEdit(): Promise<void> {
+        const entityId = this._editingId;
+        if (entityId === null) {
+            return;
+        }
+        try {
+            await this._updateOp.run({
+                entity_id: entityId,
+                name: this._editName.trim(),
+                description: this._editDescription.trim(),
+            });
+        } catch (err) {
+            return;
+        }
+        this._editingId = null;
+        await this._loadMemoryState(this._loadedFor);
+    }
+
+    /** Удаление — обычный entity remove CRM через resource collection. */
+    private async _deleteItem(entityId: string): Promise<void> {
+        try {
+            await this._entitiesRemove.remove(entityId);
+        } catch (err) {
+            return;
+        }
+        this._confirmDeleteId = null;
+        if (this._editingId === entityId) {
+            this._editingId = null;
+        }
+        await this._loadMemoryState(this._loadedFor);
+    }
+
     private _matchTypeLabel(raw: unknown): string {
         const key = typeof raw === 'string' ? raw : '';
         const map: Record<string, string> = {
@@ -190,6 +356,85 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         };
         const label = key in map ? map[key] : undefined;
         return typeof label === 'string' ? label : key;
+    }
+
+    /** Пульс банка + мини-лента памяти: разработчик видит, ЧТО агент запомнил,
+     *  прямо в ноде — и правит обычными операциями NetWorkle, не уходя из редактора. */
+    private _renderMemorySection(namespace: string): TemplateResult | string {
+        if (namespace.length === 0) {
+            return '';
+        }
+        const pulse = this._pulse;
+        const counts: Array<[string, number]> = [];
+        if (pulse !== null) {
+            const facts = typeof pulse.fact === 'number' ? pulse.fact : 0;
+            const observations = typeof pulse.observation === 'number' ? pulse.observation : 0;
+            const models = typeof pulse.mental_model === 'number' ? pulse.mental_model : 0;
+            if (facts > 0) {
+                counts.push([`${facts} ${this._plural(facts, this.t('agent_memory_resource_editor.plural_fact_one'), this.t('agent_memory_resource_editor.plural_fact_few'), this.t('agent_memory_resource_editor.plural_fact_many'))}`, facts]);
+            }
+            if (observations > 0) {
+                counts.push([`${observations} ${this._plural(observations, this.t('agent_memory_resource_editor.plural_observation_one'), this.t('agent_memory_resource_editor.plural_observation_few'), this.t('agent_memory_resource_editor.plural_observation_many'))}`, observations]);
+            }
+            if (models > 0) {
+                counts.push([`${models} ${this._plural(models, this.t('agent_memory_resource_editor.plural_model_one'), this.t('agent_memory_resource_editor.plural_model_few'), this.t('agent_memory_resource_editor.plural_model_many'))}`, models]);
+            }
+        }
+        const items = this._feedItems;
+        return html`
+            <div class="memory-pulse">
+                <div class="memory-pulse-title">${this.t('agent_memory_resource_editor.feed_title')}</div>
+                ${pulse === null
+                    ? html`<div class="memory-pulse-line memory-pulse-loading">${this.t('agent_memory_resource_editor.pulse_loading')}</div>`
+                    : counts.length === 0
+                        ? html`<div class="memory-pulse-line">${this.t('agent_memory_resource_editor.pulse_empty')}</div>`
+                        : html`<div class="memory-pulse-line">${counts.map((entry) => entry[0]).join(' · ')}</div>`}
+                ${items.map((item) => {
+                    const entityId = typeof item.entity_id === 'string' ? item.entity_id : '';
+                    const editing = this._editingId !== null && this._editingId === entityId;
+                    const confirming = this._confirmDeleteId === entityId;
+                    return html`
+                        <div class="memory-item" data-entity-id=${entityId}>
+                            ${editing
+                                ? html`
+                                    <input
+                                        class="memory-edit-name"
+                                        type="text"
+                                        .value=${this._editName}
+                                        @input=${(e: InputEvent) => { this._editName = (e.target as HTMLInputElement).value; }}
+                                    />
+                                    <textarea
+                                        class="memory-edit-description"
+                                        rows="3"
+                                        .value=${this._editDescription}
+                                        @input=${(e: InputEvent) => { this._editDescription = (e.target as HTMLTextAreaElement).value; }}
+                                    ></textarea>
+                                    <div class="memory-item-actions">
+                                        <button class="memory-action memory-save" @click=${() => void this._saveEdit()}>${this.t('agent_memory_resource_editor.edit_save')}</button>
+                                        <button class="memory-action" @click=${() => { this._editingId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</button>
+                                    </div>
+                                `
+                                : html`
+                                    <div class="memory-item-head" @click=${() => this._startEdit(item)}>
+                                        <span class="memory-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
+                                        <span class="memory-item-name">${typeof item.name === 'string' ? item.name : ''}</span>
+                                        <span class="memory-item-time">${this._formatStamp(item.created_at)}</span>
+                                    </div>
+                                    <div class="memory-item-content">${typeof item.description === 'string' ? item.description : ''}</div>
+                                    <div class="memory-item-actions">
+                                        ${confirming
+                                            ? html`
+                                                <button class="memory-action memory-delete-confirm" @click=${() => void this._deleteItem(entityId)}>${this.t('agent_memory_resource_editor.delete_confirm')}</button>
+                                                <button class="memory-action" @click=${() => { this._confirmDeleteId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</button>
+                                            `
+                                            : html`<button class="memory-action memory-delete" @click=${(e: Event) => { e.stopPropagation(); this._confirmDeleteId = entityId; }}>${this.t('agent_memory_resource_editor.delete')}</button>`}
+                                    </div>
+                                `}
+                        </div>
+                    `;
+                })}
+            </div>
+        `;
     }
 
     private _renderProbeSection(config: Record<string, unknown>, namespace: string): TemplateResult | string {
@@ -240,7 +485,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                             : items.map((item) => html`
                                 <div class="probe-item">
                                     <div class="probe-item-head">
-                                        <span class="probe-item-type">${String(item.entity_type ?? '')}</span>
+                                        <span class="probe-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
                                         <span class="probe-item-name">${String(item.name ?? '')}</span>
                                         <span class="probe-item-score">${typeof item.score === 'number' ? item.score.toFixed(2) : ''}</span>
                                     </div>
@@ -388,6 +633,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     `
                     : ''}
             </flows-base-resource-editor>
+            ${this._renderMemorySection(namespace)}
             ${this._renderProbeSection(config, namespace)}
         `;
     }

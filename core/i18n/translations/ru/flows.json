@@ -3364,6 +3364,25 @@
         "channel_text": "Текст",
         "channel_semantic": "Семантика",
         "channel_graph": "Граф",
-        "channel_time": "Время"
+        "channel_time": "Время",
+        "feed_title": "Что агент запомнил",
+        "pulse_loading": "Загружаю память…",
+        "pulse_empty": "Память пока пуста — она появится после первых разговоров агента",
+        "plural_fact_one": "факт",
+        "plural_fact_few": "факта",
+        "plural_fact_many": "фактов",
+        "plural_observation_one": "наблюдение",
+        "plural_observation_few": "наблюдения",
+        "plural_observation_many": "наблюдений",
+        "plural_model_one": "модель",
+        "plural_model_few": "модели",
+        "plural_model_many": "моделей",
+        "type_fact": "Факт",
+        "type_observation": "Наблюдение",
+        "type_mental_model": "Модель",
+        "edit_save": "Сохранить",
+        "edit_cancel": "Отмена",
+        "delete": "Удалить",
+        "delete_confirm": "Точно удалить?"
     }
 }
