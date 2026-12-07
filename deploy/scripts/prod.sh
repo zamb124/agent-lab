@@ -92,6 +92,14 @@ ensure_tree() {
 
 bash deploy/scripts/cloudru_docker_config.sh
 
+BUILDX_PROXY_ARGS=()
+if [ "$(docker info --format '{{.HTTPProxy}}' 2>/dev/null || true)" = "http.docker.internal:3128" ]; then
+  BUILDX_PROXY_ARGS+=(
+    --build-arg "HTTP_PROXY=http://http.docker.internal:3128"
+    --build-arg "HTTPS_PROXY=http://http.docker.internal:3128"
+  )
+fi
+
 if have_manifest agent-lab "${TAG}"; then
   log_skip "образ ${APP_IMAGE}"
 else
@@ -99,6 +107,7 @@ else
   base_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base)"
   log_do "сборка ${APP_IMAGE}"
   docker buildx build --platform linux/amd64 --pull --push \
+    "${BUILDX_PROXY_ARGS[@]}" \
     --target full \
     --build-arg "BASE_IMAGE=${REGISTRY}/agent-lab-base@${base_digest}" \
     -t "${APP_IMAGE}" \
@@ -112,6 +121,7 @@ else
   gpu_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base-gpu)"
   log_do "сборка ${GPU_IMAGE}"
   docker buildx build --platform linux/amd64 --pull --push \
+    "${BUILDX_PROXY_ARGS[@]}" \
     --file "${TREE}/Dockerfile.gpu" \
     --build-arg "BASE_GPU_IMAGE=${REGISTRY}/agent-lab-base-gpu@${gpu_digest}" \
     -t "${GPU_IMAGE}" \
@@ -124,6 +134,7 @@ else
   ensure_tree
   log_do "сборка ${PG_IMAGE}"
   docker buildx build --platform linux/amd64 --pull --push \
+    "${BUILDX_PROXY_ARGS[@]}" \
     --file "${TREE}/deploy/postgres/Dockerfile" \
     -t "${PG_IMAGE}" \
     -t "${REGISTRY}/agent-lab-postgres:${PG_REV}" \
