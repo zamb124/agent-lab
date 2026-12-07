@@ -5265,6 +5265,18 @@ export interface GraphNodeConfig {
     "parameters_schema"?: Record<string, JsonValue> | null | undefined;
     "output_key"?: string | null | undefined;
     "llm_node_class"?: string | null | undefined;
+    /**
+     * Map node: размер durable batch partition / верхняя граница параллельных item activities
+     */
+    "max_concurrency"?: number | undefined;
+    /**
+     * Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors
+     */
+    "failure_policy"?: "fail_fast" | "collect_errors" | undefined;
+    /**
+     * Map node: side-effect policy каждой item activity в durable ledger
+     */
+    "side_effect_policy"?: "pure" | "idempotent" | "non_idempotent" | undefined;
     "flow_id"?: string | null | undefined;
     "branch_id"?: string | undefined;
     "call_type"?: NodeToolCallType | null | undefined;
@@ -6381,6 +6393,18 @@ export interface NodeConfig {
      */
     "llm_node_class"?: string | null | undefined;
     /**
+     * Map node: размер durable batch partition / верхняя граница параллельных item activities
+     */
+    "max_concurrency"?: number | undefined;
+    /**
+     * Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors
+     */
+    "failure_policy"?: "fail_fast" | "collect_errors" | undefined;
+    /**
+     * Map node: side-effect policy каждой item activity в durable ledger
+     */
+    "side_effect_policy"?: "pure" | "idempotent" | "non_idempotent" | undefined;
+    /**
      * ID вложенного flow (NodeType.FLOW)
      */
     "flow_id"?: string | null | undefined;
@@ -6679,7 +6703,7 @@ export type NodeToolCallType = "call" | "handoff";
  * Каждый тип ноды имеет соответствующий класс в apps.flows.src.runtime.nodes
  * Zero-Guess: нет magic strings, только Enum значения.
  */
-export type NodeType = "llm_node" | "code" | "flow" | "remote_flow" | "external_api" | "mcp" | "datasource" | "channel" | "hitl_node" | "reflection" | "resource" | "code_agent";
+export type NodeType = "llm_node" | "code" | "map" | "flow" | "remote_flow" | "external_api" | "mcp" | "datasource" | "channel" | "hitl_node" | "reflection" | "resource" | "code_agent";
 
 /**
  * NodeWriteRecordedPayload

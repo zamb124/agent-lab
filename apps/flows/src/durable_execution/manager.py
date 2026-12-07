@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -1164,7 +1166,7 @@ class DurableWorkflowRuntime:
         record: ActivityRecord,
         event_type: WorkflowEventType,
     ) -> None:
-        for attempt_index in range(5):
+        for attempt_index in range(64):
             state, expected_head_sequence, expected_execution_branch_id, status = (
                 await self._load_head_for_append(
                     company_id=record.company_id,
@@ -1203,8 +1205,15 @@ class DurableWorkflowRuntime:
                     expected_execution_branch_id=expected_execution_branch_id,
                 )
             except WorkflowConcurrencyError:
-                if attempt_index == 4:
+                if attempt_index == 63:
                     raise
+                # Activity lifecycle facts commute: payload order between concurrent item
+                # activities is irrelevant, while the workflow stream itself must stay
+                # strictly sequential. Deterministic jitter breaks lock-step retries
+                # without making replay order input-dependent.
+                digest = hashlib.sha256(record.activity_id.encode("utf-8")).digest()
+                slot = int.from_bytes(digest[:2], "big") % 17
+                await asyncio.sleep(min(0.01 * (attempt_index + 1), 0.08) + slot / 1000)
                 continue
             await self._cache_projection(
                 company_id=record.company_id,
@@ -1216,6 +1225,9 @@ class DurableWorkflowRuntime:
                 status=status or WorkflowStatus.running,
             )
             return
+        raise WorkflowConcurrencyError(
+            f"Failed to append activity lifecycle event for workflow {record.session_id!r}"
+        )
 
     async def _cache_projection(
         self,

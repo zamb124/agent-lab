@@ -64,7 +64,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 ### Состояние
 
 1. Системные поля `FROZEN_STATE_FIELDS` (`apps/flows/src/state/mutation_policy.py`) не меняются пользовательским кодом (CodeNode, inline tool, evaluation) — `FrozenStateFieldError`; остальные поля и extra нода пишет свободно.
-2. Параллельный merge: `messages` — extend, `tool_results` — update; из параллельных tools переносятся только `USER_TOOL_PARALLEL_STATE_MERGE_FIELDS`; системные поля веток не перезаписывают объединённый state.
+2. Параллельный merge: `messages` — extend, `tool_results` — update; из параллельных tools переносятся только `USER_TOOL_PARALLEL_STATE_MERGE_FIELDS`; системные поля веток не перезаписывают объединённый state. Durable `map` исполняет item partitions внутри одной runtime-ноды, но каждый item оформляется отдельной `map_item` activity с deterministic identity, не зависящей от повторного `NodeScheduled.sequence`; completed item replay возвращает ledger result и не исполняет runner повторно.
 3. `messages` — единый упорядоченный лог с `metadata.node_id` источника; физически сокращает его только async-запись памяти context layer (`prune_state_messages_to_memory_cursor_for_runtime`).
 4. Flow UI: документ интерфейса в state не хранится; `apply_flow_ui_action` (`apps/flows/src/flow_ui/action.py`) пишет `fields` по их путям, ставит `ui_action` и `content`; события агента копятся в `queue_ui_events` и забираются `drain_ui_events()`; `ui_slots` пишет только доверенный runtime (`FIELDS_COPY_FROM_RUNTIME_NODE_STATE`) → `flow_ui.mdc`.
 5. Для вложенного flow `current_nodes` сбрасывается в `[]`.

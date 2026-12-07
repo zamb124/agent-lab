@@ -35,6 +35,7 @@ class NodeType(str, Enum):
 
     LLM_NODE = "llm_node"          # LLM с ReAct-циклом и tools
     CODE = "code"                   # Выполнение кода (Python, JavaScript, Go)
+    MAP = "map"                     # Durable fan-out по элементам с per-item activity ledger
     FLOW = "flow"                   # Вложенный flow (subflow)
     REMOTE_FLOW = "remote_flow"   # Внешний flow по A2A протоколу
     EXTERNAL_API = "external_api"   # Вызов внешнего HTTP API

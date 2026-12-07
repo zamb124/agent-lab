@@ -76,7 +76,7 @@ from apps.flows.src.reflection import (
     ReflectionTargetSnapshot,
     evaluate_reflection_gate,
 )
-from apps.flows.src.runners.remote import load_sandbox_capability_manifest
+from apps.flows.src.runners.remote import RemoteSandboxRunner, load_sandbox_capability_manifest
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
@@ -161,7 +161,7 @@ from core.config.models import ImageGenConfig, ServerConfig
 from core.context import get_context as get_request_context
 from core.datasources.models import DatasourceOperation
 from core.datasources.service import DatasourceExecutors, DatasourceService
-from core.errors import NodeWallClockTimeoutError
+from core.errors import CodeExecutionRuntimeError, NodeWallClockTimeoutError
 from core.integrations.mcp import mcp_tool_reference_id
 from core.llm_context import (
     LLMContextPatch,
@@ -211,6 +211,7 @@ DURABLE_CONTEXT_NODE_TYPES: frozenset[NodeType] = frozenset(
     {
         NodeType.LLM_NODE,
         NodeType.CODE,
+        NodeType.MAP,
         NodeType.FLOW,
         NodeType.REMOTE_FLOW,
         NodeType.CODE_AGENT,
@@ -1711,6 +1712,207 @@ class CodeNode(BaseNode):
 
         args.update(inputs)
         return args
+
+
+class MapNode(BaseNode):
+    """Durable fan-out по элементам через per-item activity ledger.
+
+    Канонический контракт:
+    - ``input_mapping.items`` resolve'ится в JSON array;
+    - inline ``code`` вызывается для каждого item с args ``item`` и ``index``;
+    - остальные input_mapping targets являются shared args;
+    - каждый item — отдельная durable activity с deterministic input hash;
+    - partition size ограничен ``max_concurrency``, поэтому fan-out bounded и restart-safe;
+    - ``collect_errors`` считает пользовательскую ошибку item typed data, а не infrastructure failure.
+    """
+
+    node_type: ClassVar[NodeType | None] = NodeType.MAP
+
+    def __init__(
+        self,
+        node_id: str,
+        config: JsonObject | None = None,
+        *,
+        execution: FlowExecutionContext,
+        redis_client: RedisClient,
+    ):
+        super().__init__(node_id, config, execution=execution, redis_client=redis_client)
+        cfg = self.config
+        self.language: str = _config_string(cfg, "language", "python")
+        raw_entrypoint = cfg.get("entrypoint")
+        self.entrypoint: str | None = (
+            raw_entrypoint.strip()
+            if isinstance(raw_entrypoint, str) and raw_entrypoint.strip()
+            else None
+        )
+        raw_code = cfg.get("code")
+        self.code: str | None = raw_code if isinstance(raw_code, str) else None
+        raw_max_concurrency = _config_optional_int(cfg, "max_concurrency")
+        self.max_concurrency: int = raw_max_concurrency if raw_max_concurrency is not None else 8
+        if not 1 <= self.max_concurrency <= 32:
+            raise ValueError(f"Map node '{self.node_id}': max_concurrency must be between 1 and 32")
+        self.failure_policy: str = _config_string(cfg, "failure_policy", "fail_fast")
+        if self.failure_policy not in {"fail_fast", "collect_errors"}:
+            raise ValueError(
+                f"Map node '{self.node_id}': failure_policy must be fail_fast or collect_errors"
+            )
+        raw_side_effect_policy = _config_string(cfg, "side_effect_policy", "non_idempotent")
+        try:
+            self.side_effect_policy: SideEffectPolicy = SideEffectPolicy(raw_side_effect_policy)
+        except ValueError as exc:
+            raise ValueError(
+                f"Map node '{self.node_id}': side_effect_policy must be pure, idempotent or non_idempotent"
+            ) from exc
+        if self.input_mapping:
+            for reserved_key in ("item", "index"):
+                if reserved_key in self.input_mapping:
+                    raise ValueError(
+                        f"Map node '{self.node_id}': input_mapping target {reserved_key!r} is reserved"
+                    )
+
+    def _runner(self):
+        return self.execution.sandbox_runners.runner(self.language)
+
+    def _item_activity_input(
+        self,
+        state: ExecutionState,
+        *,
+        code: str,
+        args: JsonObject,
+        item_index: int,
+    ) -> JsonObject:
+        return require_json_object(
+            {
+                "node_id": self.node_id,
+                "language": self.language,
+                "entrypoint": self.entrypoint,
+                "code": code,
+                "args": args,
+                "item_index": item_index,
+                "state_hash": self._state_hash_for_activity(state),
+            },
+            "map_node.item_activity_input",
+        )
+
+    async def _run_item(
+        self,
+        state: ExecutionState,
+        *,
+        runner: RemoteSandboxRunner,
+        code: str,
+        shared_args: JsonObject,
+        item: JsonValue,
+        item_index: int,
+    ) -> JsonObject:
+        args: JsonObject = dict(shared_args)
+        args["item"] = item
+        args["index"] = item_index
+        input_payload = self._item_activity_input(
+            state,
+            code=code,
+            args=args,
+            item_index=item_index,
+        )
+        item_state = state.runtime_copy()
+
+        async def invoke() -> NodeRunResult:
+            try:
+                result = await runner.execute_tool(
+                    code,
+                    args,
+                    item_state,
+                    entrypoint=self.entrypoint,
+                )
+            except CodeExecutionRuntimeError as exc:
+                if self.failure_policy == "fail_fast":
+                    raise
+                return {
+                    "ok": False,
+                    "error": {
+                        "error_type": type(exc).__name__,
+                        "message": str(exc),
+                    },
+                }
+            return {"ok": True, "result": result}
+
+        input_hash = hash_state_json(input_payload)
+        execution_branch_id = state.durable_execution_branch_id
+        if execution_branch_id is None:
+            raise RuntimeError("Map item activity requires execution_branch_id")
+        activity_id = (
+            f"{state.session_id}:{execution_branch_id}:node:{self.node_id}:"
+            + f"map_item:{item_index}:input:{input_hash}"
+        )
+        envelope = await self._run_durable_activity(
+            state,
+            activity_type="map_item",
+            input_payload=input_payload,
+            side_effect_policy=self.side_effect_policy,
+            invoke=invoke,
+            activity_id=activity_id,
+            idempotency_key=activity_id,
+        )
+        return require_json_object(envelope, "map_node.item_result")
+
+    @override
+    async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
+        code = self.code
+        if code is None or code.strip() == "":
+            raise ValueError(f"Map node '{self.node_id}': non-empty inline code is required")
+        items_value = inputs.get("items")
+        if not isinstance(items_value, list):
+            raise ValueError(
+                f"Map node '{self.node_id}': input_mapping must resolve 'items' to a JSON array"
+            )
+        items: list[JsonValue] = list(items_value)
+        shared_args: JsonObject = {
+            key: value for key, value in inputs.items() if key != "items"
+        }
+        runner = self._runner()
+        results: list[JsonValue] = [None] * len(items)
+        errors: list[JsonObject] = []
+
+        for partition_start in range(0, len(items), self.max_concurrency):
+            partition = list(enumerate(items[partition_start:partition_start + self.max_concurrency], start=partition_start))
+            outcomes = await asyncio.gather(
+                *(
+                    self._run_item(
+                        state,
+                        runner=runner,
+                        code=code,
+                        shared_args=shared_args,
+                        item=item,
+                        item_index=item_index,
+                    )
+                    for item_index, item in partition
+                ),
+                return_exceptions=True,
+            )
+            first_failure: BaseException | None = None
+            for (item_index, _item), outcome in zip(partition, outcomes, strict=True):
+                if isinstance(outcome, BaseException):
+                    if first_failure is None:
+                        first_failure = outcome
+                    continue
+                envelope = outcome
+                if envelope.get("ok") is True:
+                    results[item_index] = envelope.get("result")
+                    continue
+                error_raw = envelope.get("error")
+                error = require_json_object(error_raw, "map_node.item_error")
+                errors.append({"index": item_index, **error})
+            if first_failure is not None:
+                raise first_failure
+
+        return {
+            "results": results,
+            "errors": errors,
+            "item_count": len(items),
+            "completed_count": len(items) - len(errors),
+            "error_count": len(errors),
+            "max_concurrency": self.max_concurrency,
+            "failure_policy": self.failure_policy,
+        }
 
 
 class FlowNode(BaseNode):
@@ -3821,6 +4023,7 @@ class ResourceNode(BaseNode):
 RUNTIME_NODE_CLASSES: Mapping[NodeType, type[BaseNode]] = {
     NodeType.LLM_NODE: LlmNode,
     NodeType.CODE: CodeNode,
+    NodeType.MAP: MapNode,
     NodeType.FLOW: FlowNode,
     NodeType.REMOTE_FLOW: RemoteFlowNode,
     NodeType.CODE_AGENT: CodeAgentNode,
@@ -3921,6 +4124,8 @@ class NodeConstructor:
             )
         if node_cls is CodeNode:
             return CodeNode(node_id, config, execution=execution, redis_client=redis_client)
+        if node_cls is MapNode:
+            return MapNode(node_id, config, execution=execution, redis_client=redis_client)
         if node_cls is FlowNode:
             return FlowNode(
                 node_id,

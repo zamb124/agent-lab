@@ -33,6 +33,7 @@ from apps.flows.src.runtime.nodes import (
     ExternalAPINode,
     FlowNode,
     LlmNode,
+    MapNode,
     MCPNode,
     RemoteFlowNode,
     ResourceNode,
@@ -62,6 +63,8 @@ def _infer_node_type_for_tool(node: BaseNode) -> NodeType:
         return NodeType.LLM_NODE
     if isinstance(node, CodeNode):
         return NodeType.CODE
+    if isinstance(node, MapNode):
+        return NodeType.MAP
     if isinstance(node, FlowNode):
         return NodeType.FLOW
     if isinstance(node, RemoteFlowNode):

@@ -85,6 +85,7 @@ export function renderFlowsNodeEditorSurface(ctx: any) {
                 @delete-node=${onDelete} @duplicate-node=${onDuplicate}
             ></flows-llm-node-editor>`;
         case 'code':
+        case 'map':
             return html`<flows-code-node-editor
                 .nodeId=${nodeId} .flowId=${flowId} .branchId=${branchId}
                 .nodeConfig=${node} .flowNodeType=${node.node_type}

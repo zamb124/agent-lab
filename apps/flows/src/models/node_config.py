@@ -450,6 +450,22 @@ class NodeConfig(CompanyScopedModel):
     output_key: str | None = Field(default=None, description="Ключ результата ноды")
     llm_node_class: str | None = Field(default=None, description="Кастомный класс llm_node")
 
+    # Для map-ноды
+    max_concurrency: int = DbField(
+        default=8,
+        description="Map node: размер durable batch partition / верхняя граница параллельных item activities",
+    )
+    failure_policy: Literal["fail_fast", "collect_errors"] = DbField(
+        default="fail_fast",
+        db_type="TEXT",
+        description="Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors",
+    )
+    side_effect_policy: Literal["pure", "idempotent", "non_idempotent"] = DbField(
+        default="non_idempotent",
+        db_type="TEXT",
+        description="Map node: side-effect policy каждой item activity в durable ledger",
+    )
+
     # Для вложенных flow (не для remote_flow — только url)
     flow_id: str | None = Field(default=None, description="ID вложенного flow (NodeType.FLOW)")
     branch_id: str = Field(
@@ -756,6 +772,19 @@ class NodeConfig(CompanyScopedModel):
             )
             return self
 
+        if self.node_type == NodeType.MAP:
+            if not (1 <= self.max_concurrency <= 32):
+                raise ValueError("map node: max_concurrency must be between 1 and 32")
+            if self.prompt is not None and str(self.prompt).strip():
+                raise ValueError("map node: prompt must be empty")
+            if self.tools:
+                raise ValueError("map node: tools must be empty")
+            if self.react is not None:
+                raise ValueError("map node: react is not allowed")
+            if self.structured_output:
+                raise ValueError("map node: structured_output must be False")
+            return self
+
         if self.node_type != NodeType.RESOURCE:
             if self.agent_skills and self.node_type != NodeType.LLM_NODE:
                 raise ValueError("agent_skills are only allowed on llm_node")
@@ -867,6 +896,19 @@ class GraphNodeConfig(StrictBaseModel):
     parameters_schema: JsonObject | None = Field(default=None)
     output_key: str | None = Field(default=None)
     llm_node_class: str | None = Field(default=None)
+
+    max_concurrency: int = Field(
+        default=8,
+        description="Map node: размер durable batch partition / верхняя граница параллельных item activities",
+    )
+    failure_policy: Literal["fail_fast", "collect_errors"] = Field(
+        default="fail_fast",
+        description="Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors",
+    )
+    side_effect_policy: Literal["pure", "idempotent", "non_idempotent"] = Field(
+        default="non_idempotent",
+        description="Map node: side-effect policy каждой item activity в durable ledger",
+    )
 
     flow_id: str | None = Field(default=None)
     branch_id: str = Field(default="default")
@@ -1027,6 +1069,19 @@ class GraphNodeConfig(StrictBaseModel):
                 idle_ttl_seconds=self.idle_ttl_seconds,
                 guest_env=self.guest_env,
             )
+            return self
+
+        if self.node_type == NodeType.MAP:
+            if not (1 <= self.max_concurrency <= 32):
+                raise ValueError("map node: max_concurrency must be between 1 and 32")
+            if self.prompt is not None and str(self.prompt).strip():
+                raise ValueError("map node: prompt must be empty")
+            if self.tools:
+                raise ValueError("map node: tools must be empty")
+            if self.react is not None:
+                raise ValueError("map node: react is not allowed")
+            if self.structured_output:
+                raise ValueError("map node: structured_output must be False")
             return self
 
         if self.node_type != NodeType.RESOURCE:

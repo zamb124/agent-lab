@@ -98,6 +98,7 @@ def create_default_node_registry() -> NodeRegistry:
     descriptions = {
         NodeType.LLM_NODE: "LLM агент с ReAct циклом",
         NodeType.CODE: "Выполнение кода",
+        NodeType.MAP: "Durable fan-out по элементам с per-item activity ledger",
         NodeType.FLOW: "Вложенный flow",
         NodeType.REMOTE_FLOW: "Внешний A2A flow",
         NodeType.CODE_AGENT: "Агент из дерева исходников (Documents) + контейнер sandbox guest",
