@@ -14,6 +14,7 @@ from apps.flows.src.resources.merge import (
     merge_flow_skill_node_resource_maps,
     merge_shared_definition_config_with_patch,
 )
+from core.config import get_settings
 from core.llm_context import (
     LLMContextConfig,
     LLMContextPatch,
@@ -139,13 +140,55 @@ async def resolve_llm_context_policy_for_runtime(
         node_resources_raw=node_resources_raw,
     )
     company_patch = company if company is not None else resolve_company_llm_context_patch()
-    return resolve_llm_context_policy(
+    policy = resolve_llm_context_policy(
         config=config,
         company=company_patch,
         resource=resource,
         node=node,
         call=call,
     )
+    if policy.mode == "off" and _has_agent_memory_resource(
+        flow_resources, skill_resources, node_resources_raw
+    ):
+        # Прикреплённый agent_memory ресурс — явный opt-in контекстного слоя:
+        # платформенный default_profile="off" не имеет права молча выключать память,
+        # которую пользователь явно подключил к ноде. Явный mode="off" в node/call
+        # патче — противоречивая конфигурация и обязана падать громко, а не молчать.
+        if _patch_sets_mode_off(node) or _patch_sets_mode_off(call):
+            raise ValueError(
+                "agent_memory resource contradicts explicit llm_context mode=off: "
+                "remove the memory resource or drop mode=off"
+            )
+        effective = config or get_settings().llm_context
+        elevated = effective.model_copy(update={"default_profile": "standard"})
+        policy = resolve_llm_context_policy(
+            config=elevated,
+            company=company_patch,
+            resource=resource,
+            node=node,
+            call=call,
+        )
+    return policy
+
+
+def _has_agent_memory_resource(
+    flow_resources: Mapping[str, ResourceReferenceInput],
+    skill_resources: Mapping[str, ResourceReferenceInput] | None,
+    node_resources_raw: Mapping[str, ResourceReferenceInput],
+) -> bool:
+    merged = merge_flow_skill_node_resource_maps(flow_resources, skill_resources, node_resources_raw)
+    for ref_raw in merged.values():
+        resource_type = ref_raw.get("resource_type") if isinstance(ref_raw, Mapping) else getattr(ref_raw, "resource_type", None)
+        if str(resource_type or "") in (ResourceType.AGENT_MEMORY.value, "agent_memory"):
+            return True
+    return False
+
+
+def _patch_sets_mode_off(patch: LLMContextPatch | JsonObject | None) -> bool:
+    if patch is None:
+        return False
+    raw = patch if isinstance(patch, dict) else patch.model_dump(mode="python", exclude_none=True)
+    return raw.get("mode") == "off"
 
 
 __all__ = [
