@@ -92,10 +92,14 @@ async def _recall_items(
     *,
     namespace: str,
     query: str,
+    budget: str | None = None,
 ) -> list[dict]:
+    body: dict[str, str] = {"namespace": namespace, "query": query}
+    if budget is not None:
+        body["budget"] = budget
     response = await crm_client.post(
         "/crm/api/v1/memory/recall",
-        json={"namespace": namespace, "query": query},
+        json=body,
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -146,24 +150,22 @@ async def _seed_bank(
     return theme_to_id
 
 
-async def _measure_bank(
+async def _measure_seeded_bank(
     crm_client: AsyncClient,
     headers: dict[str, str],
     *,
     namespace: str,
     size: int,
-    unique_id: str,
+    theme_to_id: dict[str, str],
+    budget: str | None = None,
 ) -> dict[str, float]:
-    await _ensure_memory_namespace(crm_client, headers, namespace)
-    theme_to_id = await _seed_bank(
-        crm_client, headers, namespace=namespace, size=size, unique_id=unique_id
-    )
+    """Замер точности на УЖЕ засеянном банке — один банк может мериться несколькими бюджетами."""
     themes = list(theme_to_id)
     hits_at_1 = 0
     hits_at_5 = 0
     for theme in themes:
         _t, _f, question = next(row for row in _CORPUS if row[0] == theme)
-        items = await _recall_items(crm_client, headers, namespace=namespace, query=question)
+        items = await _recall_items(crm_client, headers, namespace=namespace, query=question, budget=budget)
         ids = [item.get("entity_id") for item in items]
         if ids and ids[0] == theme_to_id[theme]:
             hits_at_1 += 1
@@ -172,12 +174,12 @@ async def _measure_bank(
     noise_leaks = 0
     lexical_leaks = 0
     for noise_query in _NOISE_QUERIES:
-        items = await _recall_items(crm_client, headers, namespace=namespace, query=noise_query)
+        items = await _recall_items(crm_client, headers, namespace=namespace, query=noise_query, budget=budget)
         if items:
             noise_leaks += 1
             for item in items[:3]:
                 print(
-                    f"NOISE-LEAK bank={size} query={noise_query[:20]!r} "
+                    f"NOISE-LEAK bank={size} budget={budget} query={noise_query[:20]!r} "
                     f"name={str(item.get('name'))[:40]!r} types={item.get('match_types')} score={item.get('score')}"
                 )
             if any("text" in (item.get("match_types") or []) for item in items):
@@ -191,10 +193,27 @@ async def _measure_bank(
         "lexical_noise_honesty": 1.0 - lexical_leaks / len(_NOISE_QUERIES),
     }
     print(
-        f"EVAL bank_size={size} precision@1={report['precision_at_1']:.2f} "
+        f"EVAL bank_size={size} budget={budget or 'default'} precision@1={report['precision_at_1']:.2f} "
         f"recall@5={report['recall_at_5']:.2f} noise_honesty={report['noise_honesty']:.2f}"
     )
     return report
+
+
+async def _measure_bank(
+    crm_client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    namespace: str,
+    size: int,
+    unique_id: str,
+) -> dict[str, float]:
+    await _ensure_memory_namespace(crm_client, headers, namespace)
+    theme_to_id = await _seed_bank(
+        crm_client, headers, namespace=namespace, size=size, unique_id=unique_id
+    )
+    return await _measure_seeded_bank(
+        crm_client, headers, namespace=namespace, size=size, theme_to_id=theme_to_id
+    )
 
 
 @pytest.mark.asyncio
@@ -229,3 +248,45 @@ async def test_memory_accuracy_large_bank(
     # утечка не зависит от порога); продакшн-эмбеддинги разделяют шум и сигнал, и там
     # честность держит абсолютная отсечка _HYBRID_SEMANTIC_MIN_SCORE.
     assert report["lexical_noise_honesty"] == 1.0, f"большой банк: лексическая рука фантазирует: {report}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(600, func_only=True)
+async def test_memory_accuracy_budgets_compared_on_one_bank(
+    crm_client: AsyncClient,
+    eval_isolated_headers: dict[str, str],
+    unique_id: str,
+) -> None:
+    """Бюджеты памяти (экономная/стандартная/глубокая — то, что разработчик крутит
+    в ноде) обязаны измеримо влиять на выдачу: широкая сеть ловит не меньше узкой,
+    а честность на шум держится при любом бюджете. Один банк — три замера, чтобы
+    разница была чисто бюджетной, без разброса сидинга."""
+    namespace = f"acc-budget-{unique_id}"
+    size = 40
+    await _ensure_memory_namespace(crm_client, eval_isolated_headers, namespace)
+    theme_to_id = await _seed_bank(
+        crm_client, eval_isolated_headers, namespace=namespace, size=size, unique_id=unique_id
+    )
+    reports: dict[str, dict[str, float]] = {}
+    for budget in ("narrow", "standard", "wide"):
+        reports[budget] = await _measure_seeded_bank(
+            crm_client,
+            eval_isolated_headers,
+            namespace=namespace,
+            size=size,
+            theme_to_id=theme_to_id,
+            budget=budget,
+        )
+    # широкая сеть обязана ловить не меньше узкой — иначе бюджетная ручка врёт пользователю
+    assert reports["wide"]["recall_at_5"] >= reports["narrow"]["recall_at_5"], (
+        f"wide recall@5 ниже narrow — бюджет работает вопреки обещанию UI: {reports}"
+    )
+    # экономная глубина остаётся рабочей: recall@5 узкого бюджета не обязан проваливаться в ноль
+    assert reports["narrow"]["recall_at_5"] >= 0.4, (
+        f"narrow бюджет почти ничего не находит — экономный режим бесполезен: {reports}"
+    )
+    # лексическая честность — при любом бюджете: ширина сети не лицензия на фантазии
+    for budget, report in reports.items():
+        assert report["lexical_noise_honesty"] == 1.0, (
+            f"бюджет {budget}: лексическая рука фантазирует на шум: {report}"
+        )

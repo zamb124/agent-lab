@@ -36,7 +36,13 @@ async def test_cron_dispatch_runs_once_for_duplicate_logical_tick(
         flow_id=flow_id,
         name="Cron Dispatch Agent",
         entry="main",
-        nodes={"main": {"node_type": "llm_node", "prompt": "Answer: {{content}}"}},
+        nodes={
+            "main": {
+                "node_type": "llm_node",
+                "prompt": "Answer: {{content}}",
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
+            }
+        },
         triggers={trigger_id: trigger},
     )
     await persist_owned_flow(di, flow_config)
