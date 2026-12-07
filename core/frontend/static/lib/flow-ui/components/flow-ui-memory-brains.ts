@@ -43,6 +43,7 @@ export class FlowUiMemoryBrains extends LitElement {
     static override properties = {
         banks: { attribute: false },
         events: { attribute: false },
+        active: { type: Boolean },
         locale: { attribute: true },
         networkleHref: { attribute: false },
         _open: { state: true },
@@ -52,6 +53,7 @@ export class FlowUiMemoryBrains extends LitElement {
 
     declare banks: MemoryBankInfo[];
     declare events: MemoryActivityEvent[];
+    declare active: boolean;
     declare locale: string;
     /** Ссылка в NetWorkle на граф банка — только там, где у пользователя есть CRM (internal). */
     declare networkleHref: ((namespace: string) => string) | null;
@@ -63,6 +65,7 @@ export class FlowUiMemoryBrains extends LitElement {
         super();
         this.banks = [];
         this.events = [];
+        this.active = false;
         this.locale = 'ru';
         this.networkleHref = null;
         this._open = false;
@@ -179,9 +182,10 @@ export class FlowUiMemoryBrains extends LitElement {
 
     /** Свежая активность (последние секунды стрима) — мозг пульсирует. */
     private _activeNamespaces(): Set<string> {
-        // события приходят по мере работы агента; пульс — пока идёт задача, т.е.
-        // последние события считаются свежими, если их немного и они в хвосте потока
+        // Пульс — только пока задача бежит: мозг честно показывает «память работает
+        // прямо сейчас», а не светится вечно после завершения хода.
         const active = new Set<string>();
+        if (!this.active) return active;
         const tail = this.events.slice(-3);
         for (const event of tail) active.add(event.namespace);
         return active;

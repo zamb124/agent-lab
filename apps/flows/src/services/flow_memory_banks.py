@@ -29,7 +29,7 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
         refs.extend(_as_references(_node_resources(node)))
     branch = config.branches.get(branch_id)
     if branch is not None:
-        for node in branch.nodes.values():
+        for node in (branch.nodes or {}).values():
             refs.extend(_as_references(_node_resources(node)))
     banks: dict[str, FlowInterfaceMemoryBank] = {}
     for ref in refs:

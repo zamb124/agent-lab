@@ -27,6 +27,7 @@ INTERFACE_KEYS = {
     "look",
     "capabilities",
     "flow_identity",
+    "memory_banks",
 }
 
 
@@ -488,3 +489,43 @@ async def test_flow_ui_schema_and_templates(flows_client: AsyncClient, embed_tes
     assert len(template_ids) == len(set(template_ids))
     for item in page["items"]:
         _ = FlowUIDocument.model_validate(item["document"])
+@pytest.mark.asyncio
+async def test_flow_interface_memory_banks_from_node_resources(
+    flows_client: AsyncClient, embed_test_auth, unique_id: str
+):
+    """Банки памяти едут в interface из ресурсов нод базового графа — мозг чата."""
+    from apps.flows.src.models import FlowConfig
+
+    auth_headers, flow_id, company_id, user_id = embed_test_auth
+    set_context(
+        Context(
+            user=User(user_id=user_id, name="Test"),
+            active_company=Company(company_id=company_id, name="Test Company"),
+            session_id="test",
+            channel="test",
+        )
+    )
+    try:
+        config = await FlowConfig.current_for_flow(flow_id)
+        assert config is not None
+        nodes = dict(config.nodes)
+        nodes["main"]["resources"] = {
+            "mem_visible": {"resource_type": "agent_memory", "config": {"namespace": f"bb_vis_{unique_id}"}},
+            "mem_hidden": {
+                "resource_type": "agent_memory",
+                "config": {"namespace": f"bb_hid_{unique_id}", "show_in_chat": False},
+            },
+        }
+        config.nodes = nodes
+        await FlowConfig.create_version(config)
+    finally:
+        clear_context()
+
+    response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    banks = payload.get("memory_banks")
+    assert banks is not None, f"memory_banks missing: {sorted(payload)}"
+    namespaces = {bank["namespace"] for bank in banks}
+    assert f"bb_vis_{unique_id}" in namespaces
+    assert f"bb_hid_{unique_id}" not in namespaces, "show_in_chat=false не показывается"
