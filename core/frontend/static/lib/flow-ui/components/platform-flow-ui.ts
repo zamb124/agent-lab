@@ -29,6 +29,8 @@ import { storageGetJson, storageRemove, storageSetJson } from '../../utils/platf
 import { platformStorageKey } from '../../utils/storage-keys.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { sessionFiles } from '../runtime/conversation.js';
+import './flow-ui-memory-brains.js';
+import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import type { ClientToolsHandler, FlowUiModelOption, FlowUiSendInput } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { FlowUIClient } from '../runtime/flow-ui-client.js';
@@ -668,13 +670,22 @@ export class PlatformFlowUI extends LitElement {
         return getPlatformBrandBootstrap()?.platformName ?? 'AI';
     }
 
+    /** Ссылка на полный граф банка в NetWorkle — только internal-профиль, у гостя embed CRM нет. */
+    private _memoryNetworkleHref(): ((namespace: string) => string) | null {
+        if (this.profile !== 'spa') return null;
+        return (namespace: string) => `/crm/graph?ns=${encodeURIComponent(namespace)}`;
+    }
+
     private _topActions(chromeMode: string, locale: string) {
         if (chromeMode === 'none') return nothing;
         const settings = this.store.conversationSettings();
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
         const viewer = flowRecord(this.interface === null ? undefined : this.interface.viewer);
         const share = html`<flow-ui-share-menu .host=${this} locale=${locale} ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`;
+        const memoryBanks = memoryBanksOfInterface(this.interface);
+        const memoryEvents = memoryActivityOfTasks(this.store.orderedTasks());
         return html`<div class="top-actions">
+            ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
             ${files.length > 0 ? html`<flow-ui-files-panel .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
             <flow-ui-task-controls .active=${this.store.taskRunning} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.cancelActiveTask()}></flow-ui-task-controls>

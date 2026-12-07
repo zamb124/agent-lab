@@ -1,0 +1,123 @@
+/**
+ * Мозг памяти в шапке чата: кластер банков, сливание и разворачивание, пульс активности,
+ * панель с живым графом использованной памяти и лентой событий. Всё самодостаточно
+ * из memory_banks + A2A-событий — работает во всех вариантах чата.
+ */
+
+import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
+import '@platform/lib/flow-ui/components/flow-ui-memory-brains.js';
+import type { FlowUiMemoryBrains } from '@platform/lib/flow-ui/components/flow-ui-memory-brains.js';
+
+const BANKS = [
+    { namespace: 'agent-memory', name: 'Память агента' },
+    { namespace: 'client-memory', name: 'Память клиента' },
+];
+
+const EVENTS = [
+    {
+        id: 'e1', kind: 'recall' as const, namespace: 'agent-memory', hitCount: 2, writtenCount: 0,
+        entities: [
+            { name: 'Решение по закупке', entityType: 'fact' },
+            { name: 'Поставщик Луч', entityType: 'company' },
+        ],
+        channels: ['text'],
+    },
+    {
+        id: 'e2', kind: 'retain' as const, namespace: 'agent-memory', hitCount: 0, writtenCount: 1,
+        entities: [], channels: [],
+    },
+    {
+        id: 'e3', kind: 'recall' as const, namespace: 'client-memory', hitCount: 1, writtenCount: 0,
+        entities: [{ name: 'Клиент Иван', entityType: 'person' }],
+        channels: ['semantic'],
+    },
+];
+
+async function brainsFixture(banks = BANKS, events = EVENTS): Promise<FlowUiMemoryBrains> {
+    const el = await fixture<FlowUiMemoryBrains>(html`<flow-ui-memory-brains .banks=${banks} .events=${events} locale="ru"></flow-ui-memory-brains>`);
+    await elementUpdated(el);
+    return el;
+}
+
+describe('flow-ui-memory-brains', () => {
+    afterEach(() => fixtureCleanup());
+
+    it('пустые банки — ничего не рендерится', async () => {
+        const el = await brainsFixture([], []);
+        expect(el.shadowRoot!.querySelector('.brain-btn')).to.equal(null);
+    });
+
+    it('каждый банк — свой мозг в кластере', async () => {
+        const el = await brainsFixture();
+        const buttons = el.shadowRoot!.querySelectorAll('.brain-btn');
+        expect(buttons).to.have.length(2);
+        expect(buttons[0]!.getAttribute('title')).to.equal('Память агента');
+        expect(buttons[1]!.getAttribute('title')).to.equal('Память клиента');
+    });
+
+    it('бейдж счётчика событий на активном банке', async () => {
+        const el = await brainsFixture();
+        const buttons = el.shadowRoot!.querySelectorAll('.brain-btn');
+        const badge0 = buttons[0]!.querySelector('.badge');
+        const badge1 = buttons[1]!.querySelector('.badge');
+        expect(badge0?.textContent).to.equal('2');
+        expect(badge1?.textContent).to.equal('1');
+    });
+
+    it('клик по мозгу открывает панель с графом использованных записей', async () => {
+        const el = await brainsFixture();
+        const button = el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!;
+        button.click();
+        await elementUpdated(el);
+        const panel = el.shadowRoot!.querySelector('.panel');
+        expect(panel, 'панель видна').to.not.equal(null);
+        expect(panel!.textContent).to.contain('Память агента');
+        // граф: использованные сущности светятся пузырями с именами
+        const svgText = panel!.querySelector('.graph-svg')?.textContent ?? '';
+        expect(svgText).to.contain('Решение по закупке');
+        expect(svgText).to.contain('Поставщик Луч');
+        // лента активности
+        const feed = panel!.querySelector('.feed');
+        expect(feed?.textContent).to.contain('Активность памяти');
+    });
+
+    it('клик по второму мозгу переключает панель на его банк', async () => {
+        const el = await brainsFixture();
+        const buttons = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.brain-btn');
+        buttons[1]!.click();
+        await elementUpdated(el);
+        const panel = el.shadowRoot!.querySelector('.panel');
+        expect(panel!.textContent).to.contain('Память клиента');
+        const svgText = panel!.querySelector('.graph-svg')?.textContent ?? '';
+        expect(svgText).to.contain('Клиент Иван');
+        expect(svgText).to.not.contain('Решение по закупке');
+    });
+
+    it('повторный клик по тому же мозгу закрывает панель', async () => {
+        const el = await brainsFixture();
+        const button = el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!;
+        button.click();
+        await elementUpdated(el);
+        button.click();
+        await elementUpdated(el);
+        expect(el.shadowRoot!.querySelector('.panel')).to.equal(null);
+    });
+
+    it('банк без событий — панель с честным пустым состоянием', async () => {
+        const el = await brainsFixture([{ namespace: 'fresh', name: 'Свежий банк' }], []);
+        el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!.click();
+        await elementUpdated(el);
+        const empty = el.shadowRoot!.querySelector('.empty-graph');
+        expect(empty, 'пустое состояние').to.not.equal(null);
+        expect(empty!.textContent).to.contain('не использовалась');
+    });
+
+    it('networkle-ссылка только когда профиль её передал', async () => {
+        const el = await brainsFixture();
+        el.networkleHref = (ns: string) => `/crm/graph?ns=${ns}`;
+        el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!.click();
+        await elementUpdated(el);
+        const link = el.shadowRoot!.querySelector<HTMLAnchorElement>('.networkle-link');
+        expect(link?.href).to.contain('/crm/graph?ns=agent-memory');
+    });
+});

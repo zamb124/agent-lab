@@ -230,6 +230,48 @@ export const blockStyles = css`
     }
     .fu-chip[data-kind='memory'] .detail { white-space: pre-line; max-width: 320px; }
     .fu-chip .brain-icon { flex: none; color: #7c3aed; display: inline-flex; }
+    details.fu-memory-chip { position: relative; cursor: pointer; user-select: none; }
+    details.fu-memory-chip summary { display: inline-flex; align-items: center; gap: 7px; list-style: none; outline: none; }
+    details.fu-memory-chip summary::-webkit-details-marker { display: none; }
+    details.fu-memory-chip summary::after {
+        content: '';
+        width: 5px; height: 5px;
+        border-right: 1.6px solid #7c3aed; border-bottom: 1.6px solid #7c3aed;
+        transform: rotate(45deg);
+        margin-left: 2px;
+        transition: transform .22s ease;
+    }
+    details.fu-memory-chip[open] summary::after { transform: rotate(225deg); }
+    details.fu-memory-chip[open] {
+        background: color-mix(in srgb, #7c3aed 15%, var(--flow-ui-card));
+        border-color: color-mix(in srgb, #7c3aed 60%, var(--flow-ui-border));
+    }
+    .fu-memory-chip .memory-detail {
+        position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+        min-width: 250px; max-width: 330px;
+        padding: 10px 12px;
+        border-radius: var(--flow-ui-radius-lg, 14px);
+        background: linear-gradient(155deg, color-mix(in srgb, #7c3aed 12%, var(--flow-ui-card)), var(--flow-ui-card));
+        border: 1px solid color-mix(in srgb, #7c3aed 42%, var(--flow-ui-border));
+        box-shadow: 0 10px 34px color-mix(in srgb, #7c3aed 22%, transparent), 0 2px 8px rgba(0,0,0,.08);
+        backdrop-filter: blur(10px);
+        cursor: default;
+        animation: memory-detail-in .2s cubic-bezier(.32,.72,.35,1);
+    }
+    @keyframes memory-detail-in { from { opacity: 0; transform: translateY(-5px) scale(.97); } to { opacity: 1; transform: none; } }
+    .memory-entities { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+    .memory-entity { display: flex; align-items: center; gap: 7px; font-size: var(--flow-ui-font-size-xs); }
+    .memory-entity .entity-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #c084fc; box-shadow: 0 0 6px currentColor; }
+    .memory-entity .entity-dot[data-type='fact'] { background: #38bdf8; }
+    .memory-entity .entity-dot[data-type='note'] { background: #a78bfa; }
+    .memory-entity .entity-dot[data-type='company'] { background: #fbbf24; }
+    .memory-entity .entity-dot[data-type='person'] { background: #34d399; }
+    .memory-entity .entity-name { font-weight: 600; color: var(--flow-ui-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+    .memory-entity .entity-score { flex: 1; height: 4px; border-radius: 99px; background: color-mix(in srgb, #7c3aed 14%, transparent); overflow: hidden; min-width: 40px; }
+    .memory-entity .score-bar { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a78bfa, #7c3aed); }
+    .memory-entity .entity-type { color: var(--flow-ui-muted); font-size: 10px; flex: none; }
+    .memory-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: var(--flow-ui-muted); border-top: 1px solid color-mix(in srgb, #7c3aed 18%, transparent); padding-top: 7px; }
+    .memory-meta .meta-ns { font-family: var(--flow-ui-font-mono, monospace); opacity: .75; }
     @keyframes fu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
     .fu-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .fu-prompts button { padding: 9px 16px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: var(--flow-ui-transition); }

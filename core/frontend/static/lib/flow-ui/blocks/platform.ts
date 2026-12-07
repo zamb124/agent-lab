@@ -47,6 +47,28 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale: stri
         const title = isLocal
             ? `${flowUIText(locale, 'local_tool_hint')}${item.detail !== '' ? `\n${item.detail}` : ''}`
             : item.detail;
+        if (isMemory && item.memory) {
+            const memory = item.memory;
+            return html`<details class="fu-chip fu-memory-chip" data-status=${item.status} data-kind=${item.kind}>
+                <summary title=${title}>${MEMORY_BRAIN_ICON}${item.label}</summary>
+                <div class="memory-detail">
+                    ${memory.entities.length > 0 ? html`<div class="memory-entities">
+                        ${memory.entities.map((entity) => html`<div class="memory-entity">
+                            <span class="entity-dot" data-type=${entity.entityType}></span>
+                            <span class="entity-name">${entity.name}</span>
+                            ${entity.score > 0 ? html`<span class="entity-score"><span class="score-bar" style="width:${Math.round(Math.min(entity.score, 1) * 100)}%"></span></span>` : nothing}
+                            ${entity.entityType !== '' ? html`<span class="entity-type">${flowUIText(locale, `memory_entity_type_${entity.entityType}`)}</span>` : nothing}
+                        </div>`)}
+                    </div>` : nothing}
+                    <div class="memory-meta">
+                        ${memory.channels.length > 0 ? html`<span class="meta-row">${memory.channels.map((c) => flowUIText(locale, `memory_channel_${c}`)).join(' · ')}</span>` : nothing}
+                        ${memory.durationMs > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_duration')}: ${memory.durationMs} ${flowUIText(locale, 'memory_detail_ms')}</span>` : nothing}
+                        ${memory.writtenCount > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_written')}: ${memory.writtenCount}</span>` : nothing}
+                        ${memory.namespace !== '' ? html`<span class="meta-row meta-ns">${memory.namespace}</span>` : nothing}
+                    </div>
+                </div>
+            </details>`;
+        }
         return html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${title}>
         ${isLocal ? LOCAL_DEVICE_ICON : ''}${isMemory ? MEMORY_BRAIN_ICON : ''}${item.label}${item.detail !== '' && !isLocal ? html`<span class="detail">${item.detail}</span>` : ''}
     </span>`;

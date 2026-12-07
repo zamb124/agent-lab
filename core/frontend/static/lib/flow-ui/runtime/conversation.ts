@@ -44,12 +44,23 @@ export interface FlowUiStoreLike {
     activeTaskId: string | null;
 }
 
+export interface FlowUiMemoryDetail {
+    kind: 'recall' | 'retain';
+    namespace: string;
+    hitCount: number;
+    writtenCount: number;
+    durationMs: number;
+    channels: string[];
+    entities: Array<{ name: string; entityType: string; score: number }>;
+}
+
 export interface FlowUiActivityItem {
     id: unknown;
     kind: string;
     status: string;
     label: string;
     detail: string;
+    memory?: FlowUiMemoryDetail;
 }
 
 export interface ConversationLogEntry {
@@ -236,23 +247,49 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             const label = hits > 0
                 ? flowUIText(locale, 'memory_recall_hits').replace('{count}', String(hits))
                 : flowUIText(locale, 'memory_recall_empty');
+            const entities = topItems
+                .filter((t) => isPlainRecord(t) && typeof t.name === 'string' && t.name !== '')
+                .map((t) => ({
+                    name: String(t.name),
+                    entityType: typeof t.entity_type === 'string' ? t.entity_type : '',
+                    score: typeof t.score === 'number' ? t.score : 0,
+                }));
             byId.set(String(artifact.artifactId), {
                 id: artifact.artifactId,
                 kind: 'memory',
                 label,
                 detail: [names.join(' · '), channelLabels].filter((s) => s !== '').join('\n'),
                 status: 'done',
+                memory: {
+                    kind: 'recall',
+                    namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
+                    hitCount: hits,
+                    writtenCount: 0,
+                    durationMs: typeof payload.duration_ms === 'number' ? payload.duration_ms : 0,
+                    channels,
+                    entities,
+                },
             });
             continue;
         }
         if (name.startsWith('memory:retain:')) {
             if (settings.show_activity === false) continue;
+            const written = typeof payload.written_count === 'number' ? payload.written_count : 0;
             byId.set(String(artifact.artifactId), {
                 id: artifact.artifactId,
                 kind: 'memory_retain',
                 label: flowUIText(locale, 'memory_retain_written'),
                 detail: '',
                 status: 'done',
+                memory: {
+                    kind: 'retain',
+                    namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
+                    hitCount: 0,
+                    writtenCount: written,
+                    durationMs: 0,
+                    channels: [],
+                    entities: [],
+                },
             });
             continue;
         }

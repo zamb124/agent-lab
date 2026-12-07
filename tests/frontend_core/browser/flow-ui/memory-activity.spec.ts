@@ -36,7 +36,7 @@ describe('flow-ui memory activity', () => {
         })]);
         const items = taskActivity(task as never, {} as never, 'ru');
         expect(items).to.have.length(1);
-        const item = items[0];
+        const item = items[0]!;
         expect(item.kind).to.equal('memory');
         expect(item.status).to.equal('done');
         expect(item.label).to.contain('3');
@@ -53,7 +53,7 @@ describe('flow-ui memory activity', () => {
         })]);
         const items = taskActivity(task as never, {} as never, 'ru');
         expect(items).to.have.length(1);
-        expect(items[0].label).to.contain('не нашёл');
+        expect(items[0]!.label).to.contain('не нашёл');
     });
 
     it('retain artifact становится чипом «Запомнил новое»', () => {
@@ -62,8 +62,8 @@ describe('flow-ui memory activity', () => {
         })]);
         const items = taskActivity(task as never, {} as never, 'ru');
         expect(items).to.have.length(1);
-        expect(items[0].kind).to.equal('memory_retain');
-        expect(items[0].label).to.contain('Запомнил');
+        expect(items[0]!.kind).to.equal('memory_retain');
+        expect(items[0]!.label).to.contain('Запомнил');
     });
 
     it('en-локаль рендерит человеческие подписи', () => {
@@ -71,8 +71,8 @@ describe('flow-ui memory activity', () => {
             kind: 'recall', namespace: 'agent-memory', hit_count: 2, channels: { graph: 1 }, top: [], duration_ms: 5,
         })]);
         const items = taskActivity(task as never, {} as never, 'en');
-        expect(items[0].label).to.contain('Recalled 2');
-        expect(items[0].detail).to.contain('graph');
+        expect(items[0]!.label).to.contain('Recalled 2');
+        expect(items[0]!.detail).to.contain('graph');
     });
 
     it('show_activity=false скрывает memory-чипы', () => {
@@ -90,5 +90,52 @@ describe('flow-ui memory activity', () => {
         expect(html).to.contain('data-kind="memory"');
         expect(html).to.contain('brain-icon');
         expect(html).to.contain('Вспомнил 2 из памяти');
+    });
+it('recall чип несёт структурную деталь для раскрывающейся карточки', () => {
+        const task = taskWith([recallArtifact('d1', {
+            kind: 'recall',
+            namespace: 'agent-memory',
+            hit_count: 2,
+            channels: { text: 1, graph: 1 },
+            top: [
+                { name: 'Решение по закупке', entity_type: 'fact', score: 0.9 },
+                { name: 'Поставщик Луч', entity_type: 'company', score: 0.6 },
+            ],
+            duration_ms: 42,
+        })]);
+        const items = taskActivity(task as never, {} as never, 'ru');
+        const memory = items[0]!.memory!;
+        expect(memory.kind).to.equal('recall');
+        expect(memory.namespace).to.equal('agent-memory');
+        expect(memory.hitCount).to.equal(2);
+        expect(memory.durationMs).to.equal(42);
+        expect(memory.channels).to.deep.equal(['text', 'graph']);
+        expect(memory.entities).to.have.length(2);
+        expect(memory.entities[0]!.name).to.equal('Решение по закупке');
+        expect(memory.entities[0]!.entityType).to.equal('fact');
+    });
+
+    it('memory-бадж раскрывается карточкой с сущностями, скорами и метаданными', async () => {
+        const html = await renderActivityChips([{
+            id: 'x', kind: 'memory', status: 'done', label: 'Вспомнил 2 из памяти', detail: '',
+            memory: {
+                kind: 'recall', namespace: 'agent-memory', hitCount: 2, writtenCount: 0,
+                durationMs: 42, channels: ['text', 'semantic'],
+                entities: [
+                    { name: 'Решение по закупке', entityType: 'fact', score: 0.9 },
+                    { name: 'Поставщик Луч', entityType: 'company', score: 0.6 },
+                ],
+            },
+        }], 'ru');
+        expect(html).to.contain('fu-memory-chip');
+        expect(html).to.contain('<details');
+        expect(html).to.contain('memory-detail');
+        expect(html).to.contain('Решение по закупке');
+        expect(html).to.contain('Поставщик Луч');
+        expect(html).to.contain('data-type="fact"');
+        expect(html).to.contain('data-type="company"');
+        expect(html).to.contain('score-bar');
+        expect(html).to.contain('42');
+        expect(html).to.contain('agent-memory');
     });
 });

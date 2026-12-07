@@ -4,7 +4,7 @@ import { render } from 'lit';
 import { activityChips } from '@platform/lib/flow-ui/blocks/platform.js';
 
 export async function renderActivityChips(
-    items: ReadonlyArray<{ id: unknown; kind: string; status: string; label: string; detail: string }>,
+    items: ReadonlyArray<Record<string, unknown>>,
     locale: string,
 ): Promise<string> {
     const host = document.createElement('div');
