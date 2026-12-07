@@ -8,33 +8,12 @@ time match в four_arms и drops_superseded. Здесь — оставшиеся
 import pytest
 from httpx2 import AsyncClient
 
-from tests.crm.test_agent_memory_retain_recall import (
-    _create_entity,
-    _ensure_memory_namespace,
-    _json,
+from tests.crm.memory_test_helpers import (
+    create_memory_entity,
+    ensure_memory_namespace,
+    link_memory_entities,
+    memory_json_items,
 )
-
-
-async def _link(
-    crm_client: AsyncClient,
-    headers: dict[str, str],
-    *,
-    source: str,
-    target: str,
-    rel_type: str,
-    namespace: str,
-) -> None:
-    response = await crm_client.post(
-        "/crm/api/v1/relationships",
-        json={
-            "source_entity_id": source,
-            "target_entity_id": target,
-            "relationship_type": rel_type,
-            "namespace": namespace,
-        },
-        headers=headers,
-    )
-    assert response.status_code == 200, response.text
 
 
 async def _recall_ids(
@@ -50,14 +29,17 @@ async def _recall_ids(
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    payload = _json(response)
-    items = payload.get("items")
-    assert isinstance(items, list)
+    items = memory_json_items(response)
     result: dict[str, str] = {}
     for item in items:
-        if isinstance(item, dict) and isinstance(item.get("entity_id"), str):
-            match_types = item.get("match_types")
-            result[item["entity_id"]] = ",".join(match_types) if isinstance(match_types, list) else ""
+        entity_id = item.get("entity_id")
+        if not isinstance(entity_id, str):
+            continue
+        match_types = item.get("match_types")
+        if isinstance(match_types, list):
+            result[entity_id] = ",".join(match_type for match_type in match_types if isinstance(match_type, str))
+        else:
+            result[entity_id] = ""
     return result
 
 
@@ -69,9 +51,9 @@ async def test_eval_bar_two_hop_graph_question(
 ) -> None:
     """Вопрос на два хопа: сущность второго хопа всплывает через графовую руку."""
     namespace = f"mem-eval2hop-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
 
-    anchor = await _create_entity(
+    anchor = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -80,7 +62,7 @@ async def test_eval_bar_two_hop_graph_question(
         description=f"Переговоры с клиентом прошли в четверг marker-{unique_id}",
         attributes={"kind": "world"},
     )
-    middle = await _create_entity(
+    middle = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -89,7 +71,7 @@ async def test_eval_bar_two_hop_graph_question(
         description="zqk xvwg jjjj hhhf",
         attributes={"kind": "world"},
     )
-    leaf = await _create_entity(
+    leaf = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -98,8 +80,8 @@ async def test_eval_bar_two_hop_graph_question(
         description="pqrz mmmv kkkx wwzw",
         attributes={"kind": "world"},
     )
-    await _link(crm_client, auth_headers_system, source=anchor, target=middle, rel_type="related_to", namespace=namespace)
-    await _link(crm_client, auth_headers_system, source=middle, target=leaf, rel_type="related_to", namespace=namespace)
+    await link_memory_entities(crm_client, auth_headers_system, namespace=namespace, source_id=anchor, target_id=middle, relationship_type="related_to")
+    await link_memory_entities(crm_client, auth_headers_system, namespace=namespace, source_id=middle, target_id=leaf, relationship_type="related_to")
 
     ids = await _recall_ids(
         crm_client,
@@ -120,9 +102,9 @@ async def test_eval_bar_proper_name_and_experience(
 ) -> None:
     """Имя собственное всплывает по тексту; вопрос «что я сам сделал» — experience-факт."""
     namespace = f"mem-evalexp-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
 
-    person_fact = await _create_entity(
+    person_fact = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -131,7 +113,7 @@ async def test_eval_bar_proper_name_and_experience(
         description=f"Иван Тарасюкmarker{unique_id} предпочитает короткие письма",
         attributes={"kind": "world"},
     )
-    experience_fact = await _create_entity(
+    experience_fact = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,

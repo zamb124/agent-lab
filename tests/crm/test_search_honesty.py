@@ -9,10 +9,11 @@ RRF-фьюжн rank-based: без отсечки по абсолютному с�
 import pytest
 from httpx2 import AsyncClient
 
-from tests.crm.test_agent_memory_retain_recall import (
-    _create_entity,
-    _ensure_memory_namespace,
-    _json,
+from core.types import JsonObject
+from tests.crm.memory_test_helpers import (
+    create_memory_entity,
+    ensure_memory_namespace,
+    memory_json_items,
 )
 
 
@@ -23,7 +24,7 @@ async def _query(
     namespace: str,
     query: str,
     mode: str,
-) -> list[dict]:
+) -> list[JsonObject]:
     response = await crm_client.post(
         "/crm/api/v1/entities/query",
         json={
@@ -36,9 +37,7 @@ async def _query(
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    items = _json(response).get("items")
-    assert isinstance(items, list)
-    return [item for item in items if isinstance(item, dict)]
+    return memory_json_items(response)
 
 
 @pytest.mark.asyncio
@@ -49,8 +48,8 @@ async def test_hybrid_search_drops_unrelated_noise(
 ) -> None:
     """Мусорный запрос в hybrid-режиме — пусто; связный по смыслу — находит."""
     namespace = f"honest-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
-    await _create_entity(
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    _ = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -80,8 +79,8 @@ async def test_text_mode_is_honest_baseline(
 ) -> None:
     """Текстовый режим — эталон честности: нет слов — нет ответа."""
     namespace = f"honest-txt-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
-    await _create_entity(
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    _ = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,

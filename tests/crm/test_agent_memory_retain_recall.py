@@ -2,53 +2,16 @@
 """Retain и recall памяти агентов: один op_*, обязательный namespace, четыре руки."""
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
-from core.types import JsonObject, parse_json_value, require_json_object
-
-
-def _json(response: Response) -> JsonObject:
-    return require_json_object(parse_json_value(response.text, "crm api response"), "crm api response")
-
-
-async def _ensure_memory_namespace(crm_client: AsyncClient, headers: dict[str, str], name: str) -> None:
-    response = await crm_client.post(
-        "/crm/api/v1/namespaces/ensure",
-        json={"name": name, "template_id": "agent_memory"},
-        headers=headers,
-    )
-    assert response.status_code == 200, response.text
-
-
-async def _create_entity(
-    crm_client: AsyncClient,
-    headers: dict[str, str],
-    *,
-    namespace: str,
-    entity_type: str,
-    name: str,
-    description: str,
-    attributes: JsonObject | None = None,
-    occurred_start: str | None = None,
-    occurred_end: str | None = None,
-) -> str:
-    body: JsonObject = {
-        "entity_type": entity_type,
-        "namespace": namespace,
-        "name": name,
-        "description": description,
-    }
-    if attributes:
-        body["attributes"] = attributes
-    if occurred_start:
-        body["occurred_start"] = occurred_start
-    if occurred_end:
-        body["occurred_end"] = occurred_end
-    response = await crm_client.post("/crm/api/v1/entities", json=body, headers=headers)
-    assert response.status_code == 200, response.text
-    entity_id = _json(response).get("entity_id")
-    assert isinstance(entity_id, str) and entity_id
-    return entity_id
+from core.types import JsonObject
+from tests.crm.memory_test_helpers import (
+    create_memory_entity,
+    ensure_memory_namespace,
+    link_memory_entities,
+    memory_json,
+    memory_json_items,
+)
 
 
 @pytest.mark.asyncio
@@ -58,7 +21,7 @@ async def test_memory_retain_idempotent_and_requires_bank(
     unique_id: str,
 ) -> None:
     namespace = f"mem-retain-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
 
     body = {
         "namespace": namespace,
@@ -68,7 +31,7 @@ async def test_memory_retain_idempotent_and_requires_bank(
     }
     first = await crm_client.post("/crm/api/v1/memory/retain", json=body, headers=auth_headers_system)
     assert first.status_code == 202, first.text
-    first_payload = _json(first)
+    first_payload = memory_json(first)
     note_id = first_payload.get("note_id")
     task_id = first_payload.get("task_id")
     assert isinstance(note_id, str) and note_id
@@ -77,7 +40,7 @@ async def test_memory_retain_idempotent_and_requires_bank(
 
     second = await crm_client.post("/crm/api/v1/memory/retain", json=body, headers=auth_headers_system)
     assert second.status_code == 202, second.text
-    second_payload = _json(second)
+    second_payload = memory_json(second)
     assert second_payload.get("note_id") == note_id
     assert second_payload.get("created") is False
 
@@ -117,9 +80,9 @@ async def test_memory_recall_four_arms_and_shape(
     unique_id: str,
 ) -> None:
     namespace = f"mem-recall-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
 
-    note_id = await _create_entity(
+    note_id = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -127,7 +90,7 @@ async def test_memory_recall_four_arms_and_shape(
         name=f"note-{unique_id}",
         description=f"Исходная заметка про тарифы и скидки marker-{unique_id}",
     )
-    fact_id = await _create_entity(
+    fact_id = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -138,7 +101,7 @@ async def test_memory_recall_four_arms_and_shape(
         occurred_start="2026-01-10T10:00:00+00:00",
         occurred_end="2026-01-10T11:00:00+00:00",
     )
-    await _create_entity(
+    _ = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -160,20 +123,29 @@ async def test_memory_recall_four_arms_and_shape(
         headers=auth_headers_system,
     )
     assert recall.status_code == 200, recall.text
-    payload = _json(recall)
+    payload = memory_json(recall)
     assert payload.get("namespace") == namespace
     assert isinstance(payload.get("recall_mission"), str) and payload["recall_mission"]
-    assert namespace in payload.get("namespaces", [])
-    items = payload.get("items")
-    assert isinstance(items, list) and items
+    namespaces = payload.get("namespaces")
+    assert isinstance(namespaces, list)
+    assert namespace in namespaces
+    items = memory_json_items(recall)
+    assert items
 
-    by_id = {item.get("entity_id"): item for item in items if isinstance(item, dict)}
+    by_id: dict[str, JsonObject] = {}
+    for item in items:
+        entity_id = item.get("entity_id")
+        if isinstance(entity_id, str):
+            by_id[entity_id] = item
     assert fact_id in by_id, items
     fact_item = by_id[fact_id]
     assert fact_item.get("entity_type") == "fact"
-    assert isinstance(fact_item.get("match_types"), list) and fact_item["match_types"]
-    assert "time" in fact_item["match_types"]
-    assert fact_item.get("occurred_start", "").startswith("2026-01-10T10:00:00")
+    match_types = fact_item.get("match_types")
+    assert isinstance(match_types, list) and match_types
+    assert "time" in match_types
+    occurred_start = fact_item.get("occurred_start")
+    assert isinstance(occurred_start, str)
+    assert occurred_start.startswith("2026-01-10T10:00:00")
     assert fact_item.get("source_note_id") == note_id
     excerpt = fact_item.get("source_excerpt")
     assert isinstance(excerpt, str) and f"marker-{unique_id}" in excerpt
@@ -202,7 +174,7 @@ async def test_memory_recall_rejects_inverted_window(
     unique_id: str,
 ) -> None:
     namespace = f"mem-window-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
     inverted = await crm_client.post(
         "/crm/api/v1/memory/recall",
         json={
@@ -224,10 +196,10 @@ async def test_memory_recall_drops_superseded_observations(
 ) -> None:
     """Вытесненное наблюдение уходит из recall; текущая формулировка остаётся."""
     namespace = f"mem-supersede-{unique_id}"
-    await _ensure_memory_namespace(crm_client, auth_headers_system, namespace)
+    await ensure_memory_namespace(crm_client, auth_headers_system, namespace)
     marker = f"prefers-brevity-{unique_id}"
 
-    superseded_obs = await _create_entity(
+    superseded_obs = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -235,7 +207,7 @@ async def test_memory_recall_drops_superseded_observations(
         name=f"Ivan prefers short reports {marker}",
         description="Старая формулировка наблюдения о лаконичности.",
     )
-    superseding_obs = await _create_entity(
+    superseding_obs = await create_memory_entity(
         crm_client,
         auth_headers_system,
         namespace=namespace,
@@ -243,17 +215,14 @@ async def test_memory_recall_drops_superseded_observations(
         name=f"Ivan prefers short reports on Fridays {marker}",
         description="Новая формулировка: лаконичность по пятницам.",
     )
-    edge = await crm_client.post(
-        "/crm/api/v1/relationships",
-        json={
-            "source_entity_id": superseding_obs,
-            "target_entity_id": superseded_obs,
-            "relationship_type": "supersedes",
-            "namespace": namespace,
-        },
-        headers=auth_headers_system,
+    await link_memory_entities(
+        crm_client,
+        auth_headers_system,
+        namespace=namespace,
+        source_id=superseding_obs,
+        target_id=superseded_obs,
+        relationship_type="supersedes",
     )
-    assert edge.status_code == 200, edge.text
 
     recall = await crm_client.post(
         "/crm/api/v1/memory/recall",
@@ -261,8 +230,11 @@ async def test_memory_recall_drops_superseded_observations(
         headers=auth_headers_system,
     )
     assert recall.status_code == 200, recall.text
-    items = _json(recall).get("items")
-    assert isinstance(items, list)
-    ids = {item.get("entity_id") for item in items if isinstance(item, dict)}
+    items = memory_json_items(recall)
+    ids = {
+        entity_id
+        for item in items
+        if isinstance((entity_id := item.get("entity_id")), str)
+    }
     assert superseding_obs in ids, f"current observation missing: {items}"
     assert superseded_obs not in ids, f"superseded observation leaked: {items}"
