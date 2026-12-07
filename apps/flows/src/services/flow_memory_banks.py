@@ -22,10 +22,15 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
     refs: list[ResourceReference] = []
     flow_level = getattr(config, "resources", None) or {}
     refs.extend(_as_references(flow_level))
+    # Базовый граф живёт в top-level nodes — именно там ресурсы нод в обычном случае;
+    # branches — варианты-переопределения поверх, их ноды тоже сканируются.
+    # Ноды на этом уровне — сырые конфиги (dict), а не типизированные модели.
+    for node in (getattr(config, "nodes", None) or {}).values():
+        refs.extend(_as_references(_node_resources(node)))
     branch = config.branches.get(branch_id)
     if branch is not None:
         for node in branch.nodes.values():
-            refs.extend(_as_references(getattr(node, "resources", None) or {}))
+            refs.extend(_as_references(_node_resources(node)))
     banks: dict[str, FlowInterfaceMemoryBank] = {}
     for ref in refs:
         memory = await _resolve_memory_config(ref)
@@ -36,6 +41,15 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
         display = ref.name.strip() if isinstance(ref.name, str) and ref.name.strip() else memory.namespace
         banks[memory.namespace] = FlowInterfaceMemoryBank(namespace=memory.namespace, name=display)
     return list(banks.values())
+
+
+
+def _node_resources(node: object) -> dict:
+    if isinstance(node, dict):
+        raw = node.get("resources")
+        return raw if isinstance(raw, dict) else {}
+    raw = getattr(node, "resources", None)
+    return raw if isinstance(raw, dict) else {}
 
 
 def _as_references(resources: object) -> list[ResourceReference]:
