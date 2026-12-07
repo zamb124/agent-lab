@@ -358,29 +358,29 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 align-items: baseline;
                 gap: 6px;
                 padding: 6px 10px;
-                border-radius: 8px;
-                background: var(--color-surface-secondary, rgba(127, 127, 127, 0.08));
+                border-radius: var(--radius-md);
+                background: var(--glass-solid-subtle);
                 font-size: 12px;
                 line-height: 1.4;
             }
             .examples-input-name {
                 font-family: var(--font-mono);
                 font-weight: 600;
-                color: var(--color-accent, #6c5ce7);
+                color: var(--accent);
             }
             .examples-input-type {
                 font-size: 10px;
                 padding: 1px 6px;
-                border-radius: 999px;
-                background: var(--color-accent-soft, rgba(108, 92, 231, 0.14));
-                color: var(--color-accent, #6c5ce7);
+                border-radius: var(--radius-full);
+                background: var(--accent-subtle);
+                color: var(--accent);
             }
             .examples-input-title {
                 font-weight: 500;
             }
             .examples-input-description {
                 flex-basis: 100%;
-                color: var(--color-text-secondary, rgba(127, 127, 127, 0.9));
+                color: var(--text-secondary);
             }
             .examples-detail-code {
                 flex: 1;

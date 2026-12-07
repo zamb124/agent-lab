@@ -40,6 +40,7 @@ import type {
     OpController,
     ResourceController,
 } from '@platform/lib/base/use-resource.js';
+import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 import { cssVar } from '@platform/lib/utils/css-var.js';
@@ -421,6 +422,7 @@ export class CRMMiniGraph extends PlatformElement {
     ];
 
     private _graphOp: OpController;
+    private _hasGraphRoute: SelectController<boolean>;
     private _entityTypes: ResourceController;
     private _relationshipTypes: ResourceController;
     private _graphInstance: ForceGraphInstance | null;
@@ -445,6 +447,8 @@ export class CRMMiniGraph extends PlatformElement {
         this._graphInstance = null;
         this._resizeObserver = null;
         this._graphOp = this.useOp('crm/influence_graph');
+        this._hasGraphRoute = this.select((state) => Array.isArray(state.router.routes)
+            && state.router.routes.some((route) => isPlainRecord(route) && route.key === 'graph'));
         this._entityTypes = this.useResource('crm/entity_types', { autoload: false });
         this._relationshipTypes = this.useResource('crm/relationship_types', { autoload: true });
         /** Ответ GET influence-graph только для текущего экземпляра (общий slice lastResult перетирается чужими запросами). */
@@ -636,9 +640,7 @@ export class CRMMiniGraph extends PlatformElement {
         // Встраивание в чужой сервис: если приложение-хозяин не знает маршрут graph
         // (mini-граф живёт вне CRM — flows и другие), SPA-навигации нет — уходим
         // полным переходом по канонической ссылке workspace, кнопка живая везде
-        const routes = this.bus.getState().router.routes;
-        const ownRoute = Array.isArray(routes) && routes.some((r) => r.key === 'graph');
-        if (ownRoute) {
+        if (this._hasGraphRoute.value === true) {
             this.navigate('graph', {}, { search });
         } else {
             window.location.href = `/crm/graph${search}`;

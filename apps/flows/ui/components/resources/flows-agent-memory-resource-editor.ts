@@ -8,6 +8,7 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
 import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
@@ -44,17 +45,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         .probe { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
         .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
         .probe-row { display: flex; gap: var(--space-2); }
-        .probe-input {
-            flex: 1; min-width: 0; padding: var(--space-2) var(--space-3);
-            border: 1px solid var(--border); border-radius: var(--radius-md);
-            font-size: var(--text-sm); background: var(--bg-primary); color: var(--text-primary);
-        }
-        .probe-button {
-            padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-md);
-            background: var(--accent); color: var(--text-on-accent, #fff);
-            font-size: var(--text-sm); cursor: pointer; white-space: nowrap;
-        }
-        .probe-button:disabled { opacity: 0.5; cursor: default; }
+        .probe-field { flex: 1; min-width: 0; }
+        .probe-run { flex: 0 0 auto; margin-top: var(--space-1); }
         .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
         .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
         .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
@@ -65,8 +57,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         .probe-item-content { font-size: var(--text-sm); color: var(--text-primary); margin-top: var(--space-1); white-space: pre-wrap; }
         .probe-item-channels { display: flex; gap: var(--space-1); margin-top: var(--space-1); flex-wrap: wrap; }
         .probe-channel {
-            font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full, 999px);
-            background: var(--accent-soft, rgba(99,102,241,0.12)); color: var(--accent);
+            font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full);
+            background: var(--accent-subtle); color: var(--accent);
         }
         .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
         .memory-pulse-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
@@ -80,30 +72,12 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         .memory-item-time { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
         .memory-item-content { font-size: var(--text-sm); color: var(--text-primary); margin-top: var(--space-1); white-space: pre-wrap; }
         .memory-item-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
-        .memory-action {
-            font-size: var(--text-xs); padding: 2px var(--space-2); border: 1px solid var(--border);
-            border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); cursor: pointer;
-        }
-        .memory-action:hover { color: var(--text-primary); border-color: var(--text-secondary); }
-        .memory-save { color: var(--accent); border-color: var(--accent); }
-        .memory-icon-button {
-            width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
-            border-radius: var(--radius-full, 999px); position: relative;
-        }
         .memory-icon-button platform-icon { display: inline-flex; }
         .memory-action-label {
             position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
             overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
         }
-        .memory-delete:hover { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); background: var(--danger-soft, rgba(220,38,38,0.08)); }
-        .memory-delete-confirm { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); background: var(--danger-soft, rgba(220,38,38,0.10)); font-weight: 600; }
-        .memory-edit-name, .memory-edit-description {
-            width: 100%; box-sizing: border-box; padding: var(--space-2) var(--space-3);
-            border: 1px solid var(--border); border-radius: var(--radius-md);
-            font-size: var(--text-sm); background: var(--bg-primary); color: var(--text-primary);
-            font-family: inherit;
-        }
-        .memory-edit-description { margin-top: var(--space-1); resize: vertical; }
+        .memory-edit-fields { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
         .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
         .memory-graph-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
         .memory-graph-empty { font-size: var(--text-sm); color: var(--text-secondary); }
@@ -413,21 +387,31 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         <div class="memory-item" data-entity-id=${entityId}>
                             ${editing
                                 ? html`
-                                    <input
-                                        class="memory-edit-name"
-                                        type="text"
-                                        .value=${this._editName}
-                                        @input=${(e: InputEvent) => { this._editName = (e.target as HTMLInputElement).value; }}
-                                    />
-                                    <textarea
-                                        class="memory-edit-description"
-                                        rows="3"
-                                        .value=${this._editDescription}
-                                        @input=${(e: InputEvent) => { this._editDescription = (e.target as HTMLTextAreaElement).value; }}
-                                    ></textarea>
+                                    <div class="memory-edit-fields">
+                                        <platform-field
+                                            class="memory-edit-name"
+                                            type="string"
+                                            mode="edit"
+                                            .label=${this.t('agent_memory_resource_editor.edit_name')}
+                                            .value=${this._editName}
+                                            @change=${(e: CustomEvent) => {
+                                                this._editName = typeof e.detail?.value === 'string' ? e.detail.value : '';
+                                            }}
+                                        ></platform-field>
+                                        <platform-field
+                                            class="memory-edit-description"
+                                            type="text"
+                                            mode="edit"
+                                            .label=${this.t('agent_memory_resource_editor.edit_description')}
+                                            .value=${this._editDescription}
+                                            @change=${(e: CustomEvent) => {
+                                                this._editDescription = typeof e.detail?.value === 'string' ? e.detail.value : '';
+                                            }}
+                                        ></platform-field>
+                                    </div>
                                     <div class="memory-item-actions">
-                                        <button class="memory-action memory-save" @click=${() => void this._saveEdit()}>${this.t('agent_memory_resource_editor.edit_save')}</button>
-                                        <button class="memory-action" @click=${() => { this._editingId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</button>
+                                        <platform-button class="memory-save" density="compact" @click=${() => void this._saveEdit()}>${this.t('agent_memory_resource_editor.edit_save')}</platform-button>
+                                        <platform-button density="compact" variant="ghost" @click=${() => { this._editingId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</platform-button>
                                     </div>
                                 `
                                 : html`
@@ -440,34 +424,41 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                     <div class="memory-item-actions">
                                         ${confirming
                                             ? html`
-                                                <button
-                                                    class="memory-action memory-icon-button memory-delete-confirm"
-                                                    title=${this.t('agent_memory_resource_editor.delete_confirm')}
+                                                <platform-button
+                                                    class="memory-icon-button memory-delete-confirm"
+                                                    icon-only
+                                                    danger
+                                                    density="dense"
                                                     aria-label=${this.t('agent_memory_resource_editor.delete_confirm')}
                                                     @click=${() => void this._deleteItem(entityId)}
                                                 >
                                                     <platform-icon name="trash" size="14"></platform-icon>
                                                     <span class="memory-action-label">${this.t('agent_memory_resource_editor.delete_confirm')}</span>
-                                                </button>
-                                                <button
-                                                    class="memory-action memory-icon-button"
-                                                    title=${this.t('agent_memory_resource_editor.edit_cancel')}
+                                                </platform-button>
+                                                <platform-button
+                                                    class="memory-icon-button"
+                                                    icon-only
+                                                    variant="ghost"
+                                                    density="dense"
                                                     aria-label=${this.t('agent_memory_resource_editor.edit_cancel')}
                                                     @click=${() => { this._confirmDeleteId = null; }}
                                                 >
                                                     <platform-icon name="close" size="14"></platform-icon>
                                                     <span class="memory-action-label">${this.t('agent_memory_resource_editor.edit_cancel')}</span>
-                                                </button>
+                                                </platform-button>
                                             `
-                                            : html`<button
-                                                class="memory-action memory-icon-button memory-delete"
-                                                title=${this.t('agent_memory_resource_editor.delete')}
+                                            : html`<platform-button
+                                                class="memory-icon-button memory-delete"
+                                                icon-only
+                                                danger
+                                                variant="ghost"
+                                                density="dense"
                                                 aria-label=${this.t('agent_memory_resource_editor.delete')}
                                                 @click=${(e: Event) => { e.stopPropagation(); this._confirmDeleteId = entityId; }}
                                             >
                                                 <platform-icon name="trash" size="14"></platform-icon>
                                                 <span class="memory-action-label">${this.t('agent_memory_resource_editor.delete')}</span>
-                                            </button>`}
+                                            </platform-button>`}
                                     </div>
                                 `}
                         </div>
@@ -527,25 +518,28 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             <div class="probe">
                 <div class="probe-title">${this.t('agent_memory_resource_editor.probe_title')}</div>
                 <div class="probe-row">
-                    <input
-                        class="probe-input"
-                        type="text"
+                    <platform-field
+                        class="probe-field probe-input"
+                        type="string"
+                        mode="edit"
+                        .label=${this.t('agent_memory_resource_editor.probe_query_label')}
                         .placeholder=${this.t('agent_memory_resource_editor.probe_placeholder')}
                         .value=${this._probeQuery}
-                        @input=${(e: InputEvent) => {
-                            this._probeQuery = (e.target as HTMLInputElement).value;
+                        @change=${(e: CustomEvent) => {
+                            this._probeQuery = typeof e.detail?.value === 'string' ? e.detail.value : '';
                         }}
                         @keydown=${(e: KeyboardEvent) => {
                             if (e.key === 'Enter') {
                                 void this._runProbe(config);
                             }
                         }}
-                    />
-                    <button
-                        class="probe-button"
-                        ?disabled=${running || this._probeQuery.trim().length === 0}
+                    ></platform-field>
+                    <platform-button
+                        class="probe-run probe-button"
+                        density="compact"
+                        .disabled=${running || this._probeQuery.trim().length === 0}
                         @click=${() => void this._runProbe(config)}
-                    >${this.t('agent_memory_resource_editor.probe_run')}</button>
+                    >${this.t('agent_memory_resource_editor.probe_run')}</platform-button>
                 </div>
                 ${this._probeError
                     ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_error')}</div>`

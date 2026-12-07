@@ -424,12 +424,14 @@ describe('flows agent-memory resource — привязка памяти имен
         }, 'probe section rendered', { timeout: 6000 });
 
         // Разработчик вводит тестовый запрос и запускает проверку
-        const probeInput = deepQuery(editor().shadowRoot!, '.probe-input');
+        const probeField = deepQuery(editor().shadowRoot!, '.probe-input');
+        if (!(probeField instanceof HTMLElement) || probeField.shadowRoot === null) throw new Error('probe field required');
+        const probeInput = deepQuery(probeField.shadowRoot, 'input');
         if (!(probeInput instanceof HTMLInputElement)) throw new Error('probe input required');
         probeInput.value = 'what did Ivan say about deadlines?';
         probeInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         const probeButton = deepQuery(editor().shadowRoot!, '.probe-button');
-        if (!(probeButton instanceof HTMLButtonElement)) throw new Error('probe button required');
+        if (!(probeButton instanceof HTMLElement)) throw new Error('probe button required');
         // Backend отвечает recall-выдачей с каналами находки — каноничный мок:
         // подписка на REQUESTED, succeeded с causation_id in-flight команды
         let probeAnswer: Record<string, unknown> = {
@@ -477,11 +479,11 @@ describe('flows agent-memory resource — привязка памяти имен
         // lit re-render после input — микротаска: ждём, пока кнопка разблокируется,
         // иначе клик прилетает в ещё disabled кнопку пустого запроса и браузер глушит его
         await waitUntil(() => {
-            const btn = deepQuery(editor().shadowRoot!, '.probe-button');
-            return btn instanceof HTMLButtonElement && btn.disabled === false;
+            const btn = deepQuery(editor().shadowRoot!, '.probe-button') as (HTMLElement & { disabled?: boolean }) | null;
+            return btn !== null && btn.disabled === false;
         }, 'probe button enabled', { timeout: 6000 });
         const freshButton = deepQuery(editor().shadowRoot!, '.probe-button');
-        if (!(freshButton instanceof HTMLButtonElement)) throw new Error('probe button required');
+        if (!(freshButton instanceof HTMLElement)) throw new Error('probe button required');
         freshButton.click();
 
         // Отладчик показывает находки с человеческими метками каналов — не сырыми ключами
@@ -501,7 +503,7 @@ describe('flows agent-memory resource — привязка памяти имен
 
         // Честное молчание: пустая выдача — понятное объяснение, а не пустой экран
         const probeButton2 = deepQuery(editor().shadowRoot!, '.probe-button');
-        if (!(probeButton2 instanceof HTMLButtonElement)) throw new Error('probe button required');
+        if (!(probeButton2 instanceof HTMLElement)) throw new Error('probe button required');
         probeAnswer = { namespace: 'agent-brain', namespaces: ['agent-brain'], recall_mission: null, items: [] };
         probeButton2.click();
         await waitUntil(() => {
@@ -629,7 +631,9 @@ describe('flows agent-memory resource — привязка памяти имен
         head.click();
         await waitUntil(() => deepQuery(editor().shadowRoot!, '.memory-edit-name') !== null, 'edit inputs rendered', { timeout: 6000 });
 
-        const nameInput = deepQuery(editor().shadowRoot!, '.memory-edit-name');
+        const nameField = deepQuery(editor().shadowRoot!, '.memory-edit-name');
+        if (!(nameField instanceof HTMLElement) || nameField.shadowRoot === null) throw new Error('edit name field required');
+        const nameInput = deepQuery(nameField.shadowRoot, 'input');
         if (!(nameInput instanceof HTMLInputElement)) throw new Error('edit name input required');
         nameInput.value = 'Deadline preference — updated';
         nameInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -649,7 +653,7 @@ describe('flows agent-memory resource — привязка памяти имен
             });
         });
         const saveButton = deepQuery(editor().shadowRoot!, '.memory-save');
-        if (!(saveButton instanceof HTMLButtonElement)) throw new Error('save button required');
+        if (!(saveButton instanceof HTMLElement)) throw new Error('save button required');
         saveButton.click();
 
         await waitUntil(() => updatePayloads.length > 0, 'entity update dispatched', { timeout: 6000 });
@@ -673,7 +677,7 @@ describe('flows agent-memory resource — привязка памяти имен
 
         // Первый клик — не удаляет, а спрашивает честно: случайное удаление памяти недопустимо
         const deleteButton = deepQuery(editor().shadowRoot!, '.memory-delete');
-        if (!(deleteButton instanceof HTMLButtonElement)) throw new Error('delete button required');
+        if (!(deleteButton instanceof HTMLElement)) throw new Error('delete button required');
         deleteButton.click();
         await waitUntil(() => {
             seedCopy();
@@ -694,7 +698,7 @@ describe('flows agent-memory resource — привязка памяти имен
             });
         });
         const confirmButton = deepQuery(editor().shadowRoot!, '.memory-delete-confirm');
-        if (!(confirmButton instanceof HTMLButtonElement)) throw new Error('confirm button required');
+        if (!(confirmButton instanceof HTMLElement)) throw new Error('confirm button required');
         confirmButton.click();
 
         await waitUntil(() => removePayloads.length > 0, 'entity remove dispatched', { timeout: 6000 });

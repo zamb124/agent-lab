@@ -94,10 +94,12 @@ function platformFace(root: Toolbar, label: string): HTMLButtonElement {
 }
 
 function templateItem(root: Toolbar, name: string): HTMLButtonElement {
-    const found = [...shadow(root).querySelectorAll('button.template-item')].find((node) => {
-        return node instanceof HTMLButtonElement && node.textContent !== null && node.textContent.includes(name);
+    const host = [...shadow(root).querySelectorAll('platform-button.template-item')].find((node) => {
+        return node instanceof HTMLElement && node.textContent !== null && node.textContent.includes(name);
     });
-    if (!(found instanceof HTMLButtonElement)) throw new Error(`template ${name} required`);
+    if (!(host instanceof HTMLElement) || host.shadowRoot === null) throw new Error(`template ${name} required`);
+    const found = host.shadowRoot.querySelector('button');
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`template face ${name} required`);
     return found;
 }
 
@@ -207,7 +209,7 @@ describe('evaluation template disabled opacity', function () {
         const leak = templateItem(bar, 'Без утечки данных');
         expect(price.disabled).to.equal(false);
         expect(getComputedStyle(price).opacity).to.equal('1');
-        expect(shadow(bar).querySelectorAll('button.template-item').length).to.equal(2);
+        expect(shadow(bar).querySelectorAll('platform-button.template-item').length).to.equal(2);
         expect(shadow(bar).textContent).not.to.contain('Скрытый шаблон');
         const menu = shadow(bar).querySelector('.template-menu');
         if (!(menu instanceof HTMLElement)) throw new Error('template menu required');

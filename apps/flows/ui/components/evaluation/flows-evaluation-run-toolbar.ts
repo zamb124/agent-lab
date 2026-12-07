@@ -288,11 +288,9 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
 
             .template-item {
                 width: 100%;
-                justify-content: flex-start;
                 min-height: 48px;
-                padding: var(--space-2);
-                border-color: transparent;
-                border-radius: var(--radius-lg);
+                --btn-padding: var(--space-2);
+                --btn-radius: var(--radius-lg);
                 text-align: left;
             }
 
@@ -316,12 +314,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 line-height: 1.35;
-            }
-
-            .template-item:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
-                box-shadow: none;
             }
 
             .status-pill {
@@ -601,9 +593,10 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
 
     _renderTemplateItem(template: EvaluationTemplate) {
         return html`
-            <button
-                type="button"
+            <platform-button
                 class="template-item"
+                variant="ghost"
+                block
                 ?disabled=${this.busy}
                 @click=${() => this._createFromTemplate(template.id)}
             >
@@ -612,7 +605,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     <span class="template-name">${template.name}</span>
                     <span class="template-description">${template.description}</span>
                 </span>
-            </button>
+            </platform-button>
         `;
     }
 
