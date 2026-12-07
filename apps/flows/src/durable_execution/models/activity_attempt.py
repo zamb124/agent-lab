@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
+from pydantic import field_validator
 
 from apps.flows.src.durable_execution.models.contracts import (
     ActivityStatus,
@@ -44,6 +45,14 @@ class ActivityAttempt(PlatformModel):
     lease_until: datetime | None = DbField(default=None)
     started_at: datetime | None = DbField(default=None)
     completed_at: datetime | None = DbField(default=None)
+
+    @field_validator("scheduled_at", "lease_until", "started_at", "completed_at", mode="after")
+    @classmethod
+    def _bind_utc(cls, value: datetime | None) -> datetime | None:
+        """Timestamp-колонки хранят UTC; при чтении из базы naive означает UTC."""
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=timezone.utc)
 
     @classmethod
     async def latest_by_attempt_desc(cls, activity_id: str, *, for_update: bool) -> Self | None:

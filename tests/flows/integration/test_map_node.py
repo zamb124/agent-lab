@@ -7,9 +7,10 @@ completed item execution. Отчёты пишутся в artifacts/flows-map/.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
 
@@ -17,7 +18,9 @@ import pytest
 from fastapi import FastAPI
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.durable_execution.models.activity_attempt import ActivityAttempt
 from apps.flows.src.durable_execution.models.activity_task import ActivityTask
+from apps.flows.src.durable_execution.models.contracts import ActivityStatus
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
@@ -104,6 +107,14 @@ async def _map_activity_rows(session_id: str) -> list[ActivityTask]:
         session_id=session_id,
         activity_type="map_item",
     ).all()
+
+
+async def _completed_map_attempt_count(session_id: str) -> int:
+    rows = await ActivityAttempt.objects.filter(
+        session_id=session_id,
+        status=ActivityStatus.completed,
+    ).all()
+    return len([row for row in rows if ":map_item:" in row.activity_id])
 
 
 @pytest.mark.asyncio
@@ -314,4 +325,134 @@ async def run(args, state):
         },
         unique_id=unique_id,
         label="partial",
+    )
+
+
+@pytest.mark.asyncio
+async def test_map_cancel_restart_rehydrates_ledger_and_does_not_duplicate_completed_items(
+    app: FastAPI,
+    sandbox_services: dict[str, str],
+    unique_id: str,
+) -> None:
+    """Crash-style cancel между items + холодный restart из persisted workflow head.
+
+    Первый item завершается, runner отменяется во втором item. После этого тест
+    выбрасывает in-memory state/flow, перечитывает workflow head из durable ledger
+    и запускает новый Flow object. Fingerprint завершённого до crash item должен
+    совпасть после resume, а activity rows не должны вырасти — это доказывает
+    durable replay без duplicate execution.
+    """
+    _ = sandbox_services
+    code = """
+import asyncio
+import uuid
+
+async def run(args, state):
+    if args["index"] == 1:
+        await asyncio.sleep(1)
+    return {"fingerprint": uuid.uuid4().hex, "index": args["index"]}
+"""
+    di = _flows_di(app)
+    flow_id = f"map_restart_{unique_id}"
+    config = _map_flow_config(flow_id=flow_id, code=code, max_concurrency=1)
+    flow = await Flow.from_config(
+        config,
+        node_constructor=di.node_constructor,
+        tool_registry=di.tool_registry,
+        flow_factory=di.flow_factory,
+    )
+    state = workflow_state(
+        flow_id=flow_id,
+        unique_id=f"{unique_id}-restart",
+        content="run map",
+        items=[7, 8],
+    )
+
+    runner = asyncio.create_task(run_flow(di=di, flow=flow, state=state))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if await _completed_map_attempt_count(state.session_id) == 1:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        runner.cancel()
+        raise AssertionError("first map item did not complete before crash injection")
+
+    runner.cancel()
+    try:
+        await runner
+    except asyncio.CancelledError:
+        pass
+
+    rows_mid = await _map_activity_rows(state.session_id)
+    completed_mid = await _completed_map_attempt_count(state.session_id)
+    assert completed_mid == 1
+    assert len(rows_mid) >= 1
+    completed_attempts = await ActivityAttempt.objects.filter(
+        session_id=state.session_id,
+        status=ActivityStatus.completed,
+    ).all()
+    completed_zero = [row for row in completed_attempts if ":map_item:0:" in row.activity_id]
+    assert len(completed_zero) == 1
+    completed_payload = completed_zero[0].result_json
+    assert isinstance(completed_payload, dict)
+    completed_envelope = completed_payload.get("result")
+    assert isinstance(completed_envelope, dict)
+    completed_item_result = completed_envelope.get("result")
+    assert isinstance(completed_item_result, dict)
+    first_fingerprint_before_restart = completed_item_result.get("fingerprint")
+    assert isinstance(first_fingerprint_before_restart, str)
+
+    # Worker не вернул lease: crash recovery сработал после истечения lease timeout.
+    # В тесте время сдвигается детерминированно через сам durable lease record,
+    # а не через ожидание реального таймаута.
+    _ = await ActivityAttempt.objects.filter(
+        session_id=state.session_id,
+        status=ActivityStatus.started,
+    ).update(
+        returning=False,
+        using="flows",
+        lease_until=datetime.now(timezone.utc) - timedelta(seconds=1),
+    )
+
+    restarted_flow = await Flow.from_config(
+        config,
+        node_constructor=di.node_constructor,
+        tool_registry=di.tool_registry,
+        flow_factory=di.flow_factory,
+    )
+    persisted = await di.workflow_runtime.get_state(state.session_id)
+    assert persisted is not None
+    assert persisted.session_id == state.session_id
+
+    resumed = await run_flow(di=di, flow=restarted_flow, state=persisted)
+    rows_after = await _map_activity_rows(state.session_id)
+    assert resumed["item_count"] == 2
+    assert resumed["completed_count"] == 2
+    assert resumed["error_count"] == 0
+    assert len(resumed["results"]) == 2
+    assert [item["index"] for item in resumed["results"]] == [0, 1]
+    assert len(rows_after) == 2
+    assert len({row.activity_id for row in rows_after}) == 2
+
+    first_fingerprint = resumed["results"][0]["fingerprint"]
+    second_fingerprint = resumed["results"][1]["fingerprint"]
+    assert first_fingerprint == first_fingerprint_before_restart
+    assert isinstance(second_fingerprint, str) and second_fingerprint
+    rows_final = await _map_activity_rows(state.session_id)
+    assert len(rows_final) == 2
+
+    _write_map_report(
+        {
+            "scenario": "cancel_restart_resume",
+            "item_count": 2,
+            "completed_before_restart": completed_mid,
+            "activity_count_mid": len(rows_mid),
+            "activity_count_after_resume": len(rows_after),
+            "activity_count_after_cold_replay": len(rows_final),
+            "completed_item_fingerprint_replayed_exactly": first_fingerprint == first_fingerprint_before_restart,
+            "duplicate_completed_items": len(rows_final) != 2,
+        },
+        unique_id=unique_id,
+        label="restart",
     )
