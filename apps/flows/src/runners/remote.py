@@ -68,7 +68,6 @@ from core.types import JsonObject, JsonValue
 CAPABILITY_MANIFEST_PATH = "/sandbox/api/v1/capabilities/manifest"
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 _GATEWAY_MANIFEST_TTL_SECONDS = 60.0
-_TOOLS_MANIFEST_TTL_SECONDS = 5.0
 
 logger = get_logger(__name__)
 
@@ -84,9 +83,6 @@ class _CachedManifest:
 
 _gateway_manifest: _CachedManifest | None = None
 _gateway_manifest_lock = asyncio.Lock()
-_tools_manifests: dict[tuple[str, str], _CachedManifest] = {}
-_tools_manifest_locks: dict[tuple[str, str], asyncio.Lock] = {}
-_tools_manifest_locks_guard = asyncio.Lock()
 
 
 def _sandbox_wall_time_limit_seconds() -> int:
@@ -100,15 +96,9 @@ def _sandbox_cpu_time_limit_seconds(wall_time_limit_seconds: int) -> int:
     return min(CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS, wall_time_limit_seconds)
 
 
-def _tools_manifest_cache_key() -> tuple[str, str] | None:
-    context = get_context()
-    if context is None or context.active_company is None:
-        return None
-    namespace = (context.active_namespace or "").strip()
-    return (context.active_company.company_id, namespace)
-
-
-def _fresh_manifest(cached: _CachedManifest | None, ttl_seconds: float) -> CapabilityManifest | None:
+def _fresh_manifest(
+    cached: _CachedManifest | None, ttl_seconds: float
+) -> CapabilityManifest | None:
     if cached is None:
         return None
     if time.monotonic() - cached.stored_at >= ttl_seconds:
@@ -179,34 +169,9 @@ async def _load_gateway_manifest(client: ServiceClient, timeout: float) -> Capab
         return manifest.model_copy(deep=True)
 
 
-async def _tools_manifest_lock(cache_key: tuple[str, str]) -> asyncio.Lock:
-    async with _tools_manifest_locks_guard:
-        lock = _tools_manifest_locks.get(cache_key)
-        if lock is None:
-            lock = asyncio.Lock()
-            _tools_manifest_locks[cache_key] = lock
-        return lock
-
-
 async def _load_tools_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
-    cache_key = _tools_manifest_cache_key()
-    if cache_key is not None:
-        cached = _fresh_manifest(_tools_manifests.get(cache_key), _TOOLS_MANIFEST_TTL_SECONDS)
-        if cached is not None:
-            return cached
-        lock = await _tools_manifest_lock(cache_key)
-        async with lock:
-            cached = _fresh_manifest(_tools_manifests.get(cache_key), _TOOLS_MANIFEST_TTL_SECONDS)
-            if cached is not None:
-                return cached
-            raw_tools = await client.get(
-                "flows",
-                TOOL_RUNTIME_MANIFEST_PATH,
-                timeout=timeout,
-            )
-            manifest = CapabilityManifest.model_validate(raw_tools)
-            _tools_manifests[cache_key] = _CachedManifest(manifest, time.monotonic())
-            return manifest.model_copy(deep=True)
+    # Tools-манифест не кэшируется: tool create/update/delete должен быть виден
+    # sandbox-исполнению немедленно — иначе свежесозданный tool невидим внутри TTL.
     raw_tools = await client.get(
         "flows",
         TOOL_RUNTIME_MANIFEST_PATH,
@@ -248,16 +213,16 @@ def apply_runner_returned_state(
     """Мержит response.state code-runner'а в ExecutionState с проверкой frozen-полей."""
     returned_keys = frozenset(response_state.keys())
     returned_state = ExecutionState.model_validate(response_state)
-    snapshot = (
-        frozen_snapshot if frozen_snapshot is not None else snapshot_frozen_fields(state)
-    )
+    snapshot = frozen_snapshot if frozen_snapshot is not None else snapshot_frozen_fields(state)
     changed_frozen = _frozen_fields_differ(
         returned_state,
         snapshot,
         returned_keys=returned_keys,
     )
     forbidden_changes = [
-        field_name for field_name in changed_frozen if field_name in USER_RETURN_FORBIDDEN_FROZEN_FIELDS
+        field_name
+        for field_name in changed_frozen
+        if field_name in USER_RETURN_FORBIDDEN_FROZEN_FIELDS
     ]
     if forbidden_changes:
         raise FrozenStateFieldError(
@@ -488,9 +453,15 @@ class RemoteSandboxRunner(BaseSandboxRunner):
         settings = get_flows_settings()
         log_context = get_log_context()
         request_id = log_context.get("request_id")
-        request_id_value = request_id if isinstance(request_id, str) and request_id.strip() else None
-        flow_id_value = flow_id.strip() if isinstance(flow_id, str) and flow_id.strip() else "code-validation"
-        branch_id_value = branch_id.strip() if isinstance(branch_id, str) and branch_id.strip() else "default"
+        request_id_value = (
+            request_id if isinstance(request_id, str) and request_id.strip() else None
+        )
+        flow_id_value = (
+            flow_id.strip() if isinstance(flow_id, str) and flow_id.strip() else "code-validation"
+        )
+        branch_id_value = (
+            branch_id.strip() if isinstance(branch_id, str) and branch_id.strip() else "default"
+        )
         context_id = str(uuid.uuid4())
         task_id = str(uuid.uuid4())
         session_id = f"{flow_id_value}:validation:{context_id}"
