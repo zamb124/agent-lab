@@ -3100,7 +3100,7 @@ async def test_stock_tsd_task_switch(
     await scenario.step(
         "Вторая строка открыта — работа переключена",
         page,
-        focus=tea_card,
+        focus=expected,
         screenshot_name="tsd-switch-other-line",
         label_en="Second line opened — work switched",
         details=(

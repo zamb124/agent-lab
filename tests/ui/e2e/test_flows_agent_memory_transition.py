@@ -21,12 +21,14 @@ from tests.ui.e2e.crm_activity_tasks_helpers import (
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
+    flows_drop_resource_type,
     flows_llm_payload,
     flows_open_editor,
+    flows_open_node_editor,
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
 from tests.ui.e2e_worker import ui_e2e_scope_headers
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -142,25 +144,36 @@ async def test_flows_agent_memory_transition(
     )
 
     # Перетаскиваем ресурс памяти из палитры на канву — как это делает пользователь.
-    canvas = page.locator("flows-flow-canvas").first
-    await expect(canvas).to_be_visible(timeout=30_000)
-    await canvas.evaluate(
-        """
-        (el) => {
-            if (!el || typeof el._applyPaletteDrop !== 'function') {
-                throw new Error('flows-flow-canvas._applyPaletteDrop is unavailable');
-            }
-            el._applyPaletteDrop({
-                local: { x: 640, y: 360 },
-                nodeType: '',
-                resourceType: 'agent_memory',
-                htmlTargetNodeId: null,
-            });
-        }
-        """
+    # Каноничный хелпер: ждёт branchData, кладёт wrapper-ноду ресурса и выделяет её.
+    memory_node_id = await flows_drop_resource_type(page, "agent_memory", x=640, y=420, config={"namespace": ""})
+    # Открываем карточку ресурса — как пользователь, кликнувший по ноде памяти.
+    await flows_open_node_editor(page, memory_node_id)
+    # Диагностика состояния редактора в файл — бесценна при флейках инфраструктуры.
+    diag = await page.evaluate(
+        """() => {
+            const canvas = document.querySelector('flows-flow-canvas');
+            const data = canvas && typeof canvas._branchData === 'function' ? canvas._branchData() : null;
+            const panels = Array.from(document.querySelectorAll('flows-floating-panel')).map((p) => ({
+                panelId: p.getAttribute('panel-id'),
+                visible: p.offsetParent !== null,
+                hasResourceNodeEditor: p.querySelector('flows-resource-node-editor') !== null,
+                hasMemoryEditor: p.querySelector('flows-agent-memory-resource-editor') !== null,
+                innerTags: Array.from(p.querySelectorAll('flows-resource-node-editor *')).slice(0, 12).map((t) => t.tagName),
+            }));
+            const propPanel = document.querySelector('flows-resource-property-panel');
+            return {
+                nodes: data ? Object.keys(data.nodes || {}) : null,
+                resources: data ? data.resources : null,
+                panels,
+                propPanelExists: propPanel !== null,
+                propPanelHtml: propPanel ? propPanel.innerHTML.slice(0, 400) : null,
+            };
+        }"""
     )
-    # После drop ресурс выделяется — справа открывается его карточка.
-    memory_editor = page.locator("flows-agent-memory-resource-editor").first
+    import json as _json
+    with open("/tmp/transition_diag.json", "w") as _f:
+        _json.dump(diag, _f, ensure_ascii=False, indent=1)
+    memory_editor = page.locator("flows-agent-memory-resource-editor:visible").last
     await expect(memory_editor).to_be_visible(timeout=30_000)
 
     await scenario.step(
@@ -185,12 +198,7 @@ async def test_flows_agent_memory_transition(
 
     # Вводим имя существующего банка в поле — как делает пользователь.
     field = memory_editor.locator("platform-field").first
-    await expect(field).to_be_visible(timeout=10_000)
-    input_el = field.locator("input").first
-    await expect(input_el).to_be_visible(timeout=10_000)
-    await input_el.click()
-    await input_el.fill(bank)
-    await input_el.dispatch_event("input")
+    await ui_set_platform_field(field, bank)
     await asyncio.sleep(0.6)
 
     open_link = memory_editor.locator("a.open-memory").first
