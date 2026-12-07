@@ -72,7 +72,13 @@ async def test_recall_chain_resolution_compile_crm_artifact(
                 "memory": {
                     "resource_type": "agent_memory",
                     "config": {"namespace": namespace},
-                }
+                },
+                # второй recall-only банк — мультибанк в живой форме: два источника
+                # обязаны coexist в одном реестре без конфликта имён
+                "memory_aux": {
+                    "resource_type": "agent_memory",
+                    "config": {"namespace": f"{namespace}-aux", "capture_enabled": False},
+                },
             },
         )
         state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content="расскажи про регламент отчётности")
@@ -133,8 +139,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
                 f"mem_ns={runner.memory_namespace}"
             )
         assert registry is not None
-        memory_sources = [s for s in registry.sources if s.name == "memory"]
-        assert len(memory_sources) == 1, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
+        memory_sources = [s for s in registry.sources if s.name.startswith("memory.")]
+        assert len(memory_sources) == 2, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
 
         # Перехват recall на уровне реального CRM-клиента — доказательство, что recall дошёл
         recall_calls: list[dict] = []
@@ -144,7 +150,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             recall_calls.append(payload)
             return await original_recall(payload)
 
-        memory_sources[0]._crm_client.recall_memory = spy_recall  # type: ignore[attr-defined]
+        primary = next(s for s in memory_sources if s.name.endswith(namespace.split("-")[-1]) or namespace in s.name)
+        primary._crm_client.recall_memory = spy_recall  # type: ignore[attr-defined]
 
         superstep_event = await di.workflow_runtime.record_state_event(
             state.session_id,

@@ -97,7 +97,10 @@ class CRMContextMemorySource:
 
     @property
     def name(self) -> str:
-        return "memory"
+        # Мультибанк: источник на банк, имена обязаны быть уникальны в реестре —
+        # namespace в имени заодно честно маркирует provenance блоков памяти
+        slug = "".join(ch if ch.isalnum() or ch in ("_", "-", ".") else "-" for ch in self._namespace)
+        return f"memory.{slug}"
 
     async def collect(self, request: LLMContextSourceRequest) -> list[LLMContextBlock]:
         query = request.query
