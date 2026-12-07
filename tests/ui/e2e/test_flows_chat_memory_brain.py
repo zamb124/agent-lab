@@ -38,10 +38,14 @@ def flows_chat_browser_stack_ready(flows_service, taskiq_worker):
 
 def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
     payload = flows_llm_payload(flow_id, name="Помощник с памятью", prompt="Отвечай кратко и по делу.")
-    # Два банка памяти на ноде агента — в шапке чата сливаются два мозга.
+    # Runtime-граница памяти ноды — один namespace (два разных банка на ноде —
+    # ошибка resolution). Банк агента на ноде; банк клиента — flow-level,
+    # чтобы мозгов в шапке было два, а исполнение честно работало с одним.
     payload["nodes"]["agent"]["resources"] = {
         "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
-        "mem_client": {"resource_type": "agent_memory", "config": {"namespace": bank_b}},
+    }
+    payload["resources"] = {
+        "mem_client": {"resource_type": "agent_memory", "config": {"namespace": bank_b, "show_in_chat": True}},
     }
     return payload
 

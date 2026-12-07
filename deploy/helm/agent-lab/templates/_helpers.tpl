@@ -102,8 +102,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
   value: $(OPENFGA_API_TOKEN)
 - name: DATABASE__REDIS_URL
   value: redis://{{ .Values.appCommonEnv.redisService }}:{{ .Values.appCommonEnv.redisPort }}/0
-- name: DATABASE__AUTO_MIGRATE
-  value: "false"
 - name: TASKS__BROKER_URL
   value: redis://{{ .Values.appCommonEnv.redisService }}:{{ .Values.appCommonEnv.redisPort }}/1
 - name: SERVER__DEBUG
