@@ -12,11 +12,7 @@ import '@platform/lib/components/platform-icon.js';
 import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
 import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import './flows-base-resource-editor.js';
-import '../../../../crm/ui/components/mindmap-canvas.js';
-import {
-    buildEntityTypeColorMapFromItems,
-    buildEntityTypeIconMapFromItems,
-} from '../../../../crm/ui/_helpers/crm-entity-type-visuals.js';
+import '../../../../crm/ui/components/crm-mini-graph.js';
 
 export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -31,8 +27,6 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         _feedItems: { type: Array, state: true },
         _editingId: { type: String, state: true },
         _confirmDeleteId: { type: String, state: true },
-        _graphNodes: { type: Array, state: true },
-        _graphEdges: { type: Array, state: true },
     };
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
@@ -92,7 +86,17 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         }
         .memory-action:hover { color: var(--text-primary); border-color: var(--text-secondary); }
         .memory-save { color: var(--accent); border-color: var(--accent); }
-        .memory-delete-confirm { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); font-weight: 600; }
+        .memory-icon-button {
+            width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+            border-radius: var(--radius-full, 999px); position: relative;
+        }
+        .memory-icon-button platform-icon { display: inline-flex; }
+        .memory-action-label {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+        }
+        .memory-delete:hover { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); background: var(--danger-soft, rgba(220,38,38,0.08)); }
+        .memory-delete-confirm { color: var(--danger, #dc2626); border-color: var(--danger, #dc2626); background: var(--danger-soft, rgba(220,38,38,0.10)); font-weight: 600; }
         .memory-edit-name, .memory-edit-description {
             width: 100%; box-sizing: border-box; padding: var(--space-2) var(--space-3);
             border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -122,10 +126,6 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     private _searchOp: OpController;
     private _updateOp: OpController;
     private _entitiesRemove: ResourceController;
-    private _graphOp: OpController;
-    private _entityTypes: ResourceController;
-    private declare _graphNodes: Array<Record<string, unknown>>;
-    private declare _graphEdges: Array<Record<string, unknown>>;
     private _loadedFor: string;
     private _editName: string;
     private _editDescription: string;
@@ -147,10 +147,6 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._searchOp = this.useOp('crm/entity_search');
         this._updateOp = this.useOp('crm/entity_update');
         this._entitiesRemove = this.useResource('crm/entities');
-        this._graphOp = this.useOp('crm/overview_graph');
-        this._entityTypes = this.useResource('crm/entity_types', { autoload: false });
-        this._graphNodes = [];
-        this._graphEdges = [];
         this._pulse = null;
         this._feedItems = [];
         this._editingId = null;
@@ -280,39 +276,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 ? (page as Record<string, unknown>).items as Array<Record<string, unknown>>
                 : [];
             this._feedItems = items.slice(0, 8);
-            await this._loadMemoryGraph(namespace, items);
         } catch (err) {
             this._feedItems = [];
-            this._graphNodes = [];
-            this._graphEdges = [];
-        }
-    }
-
-    /** Мини-граф памяти — обычный overview_graph NetWorkle по supports/supersedes:
-     *  разработчик видит, как память связана и вытесняет себя, — структуру, а не список. */
-    private async _loadMemoryGraph(namespace: string, items: Array<Record<string, unknown>>): Promise<void> {
-        const entityIds = items
-            .map((item) => item.entity_id)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0);
-        if (entityIds.length === 0) {
-            this._graphNodes = [];
-            this._graphEdges = [];
-            return;
-        }
-        this._entityTypes.load({ namespace });
-        try {
-            const graph = await this._graphOp.run({
-                entity_ids: entityIds,
-                namespace,
-                max_depth: 2,
-                relationship_types: ['supports', 'supersedes'],
-            });
-            const record = graph !== null && typeof graph === 'object' ? graph as Record<string, unknown> : {};
-            this._graphNodes = Array.isArray(record.nodes) ? record.nodes as Array<Record<string, unknown>> : [];
-            this._graphEdges = Array.isArray(record.edges) ? record.edges as Array<Record<string, unknown>> : [];
-        } catch (err) {
-            this._graphNodes = [];
-            this._graphEdges = [];
         }
     }
 
@@ -475,10 +440,34 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                     <div class="memory-item-actions">
                                         ${confirming
                                             ? html`
-                                                <button class="memory-action memory-delete-confirm" @click=${() => void this._deleteItem(entityId)}>${this.t('agent_memory_resource_editor.delete_confirm')}</button>
-                                                <button class="memory-action" @click=${() => { this._confirmDeleteId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</button>
+                                                <button
+                                                    class="memory-action memory-icon-button memory-delete-confirm"
+                                                    title=${this.t('agent_memory_resource_editor.delete_confirm')}
+                                                    aria-label=${this.t('agent_memory_resource_editor.delete_confirm')}
+                                                    @click=${() => void this._deleteItem(entityId)}
+                                                >
+                                                    <platform-icon name="trash" size="14"></platform-icon>
+                                                    <span class="memory-action-label">${this.t('agent_memory_resource_editor.delete_confirm')}</span>
+                                                </button>
+                                                <button
+                                                    class="memory-action memory-icon-button"
+                                                    title=${this.t('agent_memory_resource_editor.edit_cancel')}
+                                                    aria-label=${this.t('agent_memory_resource_editor.edit_cancel')}
+                                                    @click=${() => { this._confirmDeleteId = null; }}
+                                                >
+                                                    <platform-icon name="close" size="14"></platform-icon>
+                                                    <span class="memory-action-label">${this.t('agent_memory_resource_editor.edit_cancel')}</span>
+                                                </button>
                                             `
-                                            : html`<button class="memory-action memory-delete" @click=${(e: Event) => { e.stopPropagation(); this._confirmDeleteId = entityId; }}>${this.t('agent_memory_resource_editor.delete')}</button>`}
+                                            : html`<button
+                                                class="memory-action memory-icon-button memory-delete"
+                                                title=${this.t('agent_memory_resource_editor.delete')}
+                                                aria-label=${this.t('agent_memory_resource_editor.delete')}
+                                                @click=${(e: Event) => { e.stopPropagation(); this._confirmDeleteId = entityId; }}
+                                            >
+                                                <platform-icon name="trash" size="14"></platform-icon>
+                                                <span class="memory-action-label">${this.t('agent_memory_resource_editor.delete')}</span>
+                                            </button>`}
                                     </div>
                                 `}
                         </div>
@@ -488,41 +477,37 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         `;
     }
 
-    /** Мини-граф памяти: картина связей supports/supersedes прямо в ноде —
-     *  то, ради чего Hindsight-подобные системы зовут в отдельные консоли. */
+    /** Мини-граф памяти — тот самый crm-mini-graph NetWorkle в режиме объёмных шаров:
+     *  разработчик видит структуру памяти живой, переключает вид и уходит в полный граф. */
     private _renderMemoryGraphSection(namespace: string): TemplateResult | string {
-        if (namespace.length === 0 || this._graphNodes.length === 0) {
+        if (namespace.length === 0 || this._feedItems.length === 0) {
             return '';
         }
-        if (this._graphEdges.length === 0) {
-            return html`
-                <div class="memory-graph">
-                    <div class="memory-graph-title">${this.t('agent_memory_resource_editor.graph_title')}</div>
-                    <div class="memory-graph-empty">${this.t('agent_memory_resource_editor.graph_empty')}</div>
-                </div>
-            `;
+        // Корень — новейшая запись памяти: supersedes-цепи растут от новых наблюдений
+        // к старым, поэтому свежий корень покрывает максимум структуры банка
+        const first = this._feedItems[0];
+        const rootId = typeof first?.entity_id === 'string' ? first.entity_id : '';
+        if (rootId.length === 0) {
+            return '';
         }
-        const colorMap = buildEntityTypeColorMapFromItems(this._entityTypes.items);
-        const iconMap = buildEntityTypeIconMapFromItems(this._entityTypes.items);
-        const rootNode = this._graphNodes[0];
-        const rootId = typeof rootNode?.entity_id === 'string'
-            ? rootNode.entity_id
-            : typeof rootNode?.id === 'string' ? rootNode.id as string : '';
         return html`
             <div class="memory-graph">
                 <div class="memory-graph-title">${this.t('agent_memory_resource_editor.graph_title')}</div>
-                <div class="memory-graph-canvas">
-                    <crm-mindmap-canvas
-                        compact
-                        .graphNodes=${this._graphNodes}
-                        .graphEdges=${this._graphEdges}
-                        .rootEntityId=${rootId}
-                        .entityTypeColors=${Object.fromEntries(colorMap)}
-                        .entityTypeIcons=${Object.fromEntries(iconMap)}
-                        .fitNonce=${1}
-                        .compactZoom=${1}
-                    ></crm-mindmap-canvas>
-                </div>
+                <crm-mini-graph
+                    embed-chrome
+                    show-view-mode-toggle
+                    viewMode="3d"
+                    .entityId=${rootId}
+                    .namespace=${namespace}
+                    height="240px"
+                    @view-mode-request=${(e: CustomEvent) => {
+                        const mode = e.detail?.viewMode;
+                        const graph = e.target as HTMLElement & { viewMode: string };
+                        if (typeof mode === 'string') {
+                            graph.viewMode = mode;
+                        }
+                    }}
+                ></crm-mini-graph>
             </div>
         `;
     }

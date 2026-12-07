@@ -39,8 +39,9 @@ import {
     entityAggregateOp,
     entityUpdateOp,
 } from '../../../crm/ui/events/resources/entities.resource.js';
-import { overviewGraphOp } from '../../../crm/ui/events/resources/graph.resource.js';
+import { overviewGraphOp, influenceGraphOp } from '../../../crm/ui/events/resources/graph.resource.js';
 import { entityTypesResource as crmEntityTypesResource } from '../../../crm/ui/events/resources/entity-types.resource.js';
+import { relationshipTypesResource as crmRelationshipTypesResource } from '../../../crm/ui/events/resources/relationship-types.resource.js';
 import { mcpServersResource, mcpServersListOp, mcpServerSyncOp, mcpServerTestOp, mcpServerResetCatalogDefaultsOp, mcpBrandingLoadOp, mcpBrandingSlugSuggestOp, mcpBrandingUpsertOp, mcpBrandingRemoveOp, mcpCatalogStoreLoadOp, mcpCatalogInstallOp, mcpCatalogUninstallOp } from '../events/resources/mcp.resource.js';
 import {
     datasourcesResource,
@@ -276,7 +277,9 @@ export class FlowsApp extends PlatformApp {
         entityAggregateOp,
         entityUpdateOp,
         overviewGraphOp,
+        influenceGraphOp,
         crmEntityTypesResource,
+        crmRelationshipTypesResource,
         toolTagGroupsOp,
         workQueuesResource,
         agentSkillsResource,

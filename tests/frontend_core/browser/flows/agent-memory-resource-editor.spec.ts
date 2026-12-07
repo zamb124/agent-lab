@@ -26,8 +26,10 @@ import {
     entityAggregateOp,
     entityUpdateOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
-import { overviewGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
+import { influenceGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
+import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
+import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -36,7 +38,7 @@ function seedCopy(): void {
     const previous = bus.getState().i18n.translations.en;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, flows: flowsEn, platform: platformEn } },
+        { locale: 'en', bundle: { ...previous, flows: flowsEn, platform: platformEn, crm: crmEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -89,7 +91,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp, overviewGraphOp, entityTypesResource] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp, influenceGraphOp, entityTypesResource, relationshipTypesResource] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -695,17 +697,19 @@ describe('flows agent-memory resource — привязка памяти имен
 
         await waitUntil(() => removePayloads.length > 0, 'entity remove dispatched', { timeout: 6000 });
     });
-    it('мини-граф памяти в ноде: связи supports/supersedes обычным overview_graph NetWorkle — структура, а не список', async function () {
+    it('мини-граф памяти в ноде — тот самый crm-mini-graph NetWorkle в режиме шаров: корень новейшей памяти, переключатель вида, полный экран', async function () {
         this.timeout(15_000);
         await ensureTokensLoaded();
         mockMemoryBank({ counts: { fact: 2 }, items: FEED_ITEMS });
-        // Графовый мок: две сущности связаны supersedes — наблюдение вытеснило факт
+        // Мини-граф сам спрашивает influence_graph — обычный графовый op NetWorkle
         const bus = getPlatformBus();
-        bus.subscribeType(overviewGraphOp.events.REQUESTED, (event) => {
+        const seen: Array<Record<string, unknown>> = [];
+        bus.subscribeType(influenceGraphOp.events.REQUESTED, (event) => {
             const payload = event.payload as Record<string, unknown>;
+            seen.push(payload);
             queueMicrotask(() => {
                 bus.dispatch(
-                    overviewGraphOp.events.SUCCEEDED,
+                    influenceGraphOp.events.SUCCEEDED,
                     {
                         result: {
                             nodes: [
@@ -725,8 +729,6 @@ describe('flows agent-memory resource — привязка памяти имен
                     { causation_id: event.id, source: 'http' },
                 );
             });
-            // граф запрошен с обычными memory-связями — не memory-only типами
-            expect(payload.relationship_types).to.deep.equal(['supports', 'supersedes']);
         });
         await fixtureWithBank();
 
@@ -736,37 +738,44 @@ describe('flows agent-memory resource — привязка памяти имен
             return deepText(editor().shadowRoot!).includes('How memory is connected');
         }, 'graph section rendered', { timeout: 6000 });
 
-        // Встроен тот самый mindmap-canvas NetWorkle с живыми узлами и рёбрами банка
+        // Встроен тот самый crm-mini-graph NetWorkle: шарики по умолчанию, embed-хром с переключателем вида
         await waitUntil(() => {
-            const canvas = deepQuery(editor().shadowRoot!, 'crm-mindmap-canvas');
-            return canvas !== null && Array.isArray((canvas as unknown as Record<string, unknown>).graphNodes)
-                && ((canvas as unknown as Record<string, unknown>).graphNodes as Array<unknown>).length === 2;
-        }, 'mindmap canvas received memory graph', { timeout: 6000 });
-        const canvas = deepQuery(editor().shadowRoot!, 'crm-mindmap-canvas');
-        if (canvas === null) throw new Error('mindmap canvas required');
-        const edges = (canvas as unknown as Record<string, unknown>).graphEdges as Array<Record<string, unknown>>;
-        expect(edges.length).to.equal(1);
+            const graph = deepQuery(editor().shadowRoot!, 'crm-mini-graph');
+            return graph !== null && (graph as unknown as Record<string, unknown>).entityId === 'feed-fact-1';
+        }, 'mini graph received newest memory root', { timeout: 6000 });
+        const graph = deepQuery(editor().shadowRoot!, 'crm-mini-graph');
+        if (graph === null) throw new Error('crm-mini-graph required');
+        const rec = graph as unknown as Record<string, unknown>;
+        expect(rec.namespace).to.equal('agent-brain');
+        expect(rec.viewMode).to.equal('3d');
+        expect(graph.hasAttribute('embed-chrome')).to.equal(true);
+        expect(graph.hasAttribute('show-view-mode-toggle')).to.equal(true);
+
+        // Граф запрошен у обычного influence op NetWorkle — корнем новейшая запись памяти
+        expect(seen.length).to.be.greaterThan(0);
+        const firstSeen = seen[0] as Record<string, unknown> | undefined;
+        if (firstSeen === undefined) throw new Error('influence graph request required');
+        expect(firstSeen.entity_id).to.equal('feed-fact-1');
+        expect(firstSeen.namespace).to.equal('agent-brain');
+
+        // Полноэкранный уход — встроенная кнопка embed-хрома mini-графа: единая, без дублей,
+        // после кросс-апп починки NetWorkle живая и вне CRM (полный переход по ссылке workspace)
     });
 
-    it('банк без связей: честное объяснение вместо пустого холста — память ещё не вытесняла себя', async function () {
+    it('пустой банк без памяти: секция графа честно скрыта — нечего показывать', async function () {
         this.timeout(15_000);
         await ensureTokensLoaded();
-        mockMemoryBank({ counts: { fact: 1 }, items: FEED_ITEMS.slice(0, 1) });
-        const bus = getPlatformBus();
-        bus.subscribeType(overviewGraphOp.events.REQUESTED, (event) => {
-            queueMicrotask(() => {
-                bus.dispatch(
-                    overviewGraphOp.events.SUCCEEDED,
-                    { result: { nodes: [{ entity_id: 'feed-fact-1', entity_type: 'fact', name: 'Deadline preference', level: 0 }], edges: [] } },
-                    { causation_id: event.id, source: 'http' },
-                );
-            });
-        });
+        mockMemoryBank({ counts: {}, items: [] });
         await fixtureWithBank();
-
+        // Якорь settle: честный пульс пустого банка — загрузка завершена точно
         await waitUntil(() => {
             seedCopy();
-            return deepText(editor().shadowRoot!).includes('No connections yet');
-        }, 'honest graph empty rendered', { timeout: 6000 });
+            return deepText(editor().shadowRoot!).includes('Memory is empty for now');
+        }, 'empty pulse rendered', { timeout: 6000 });
+
+        // Ни графа, ни фальшивого холста: памяти нет — структуры нет, честно и без декораций
+        const graph = deepQuery(editor().shadowRoot!, 'crm-mini-graph');
+        expect(graph).to.equal(null);
+        expect(deepText(editor().shadowRoot!)).to.not.include('How memory is connected');
     });
 });

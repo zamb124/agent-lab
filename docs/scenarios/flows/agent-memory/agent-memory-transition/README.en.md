@@ -30,14 +30,20 @@ You do not need to go anywhere to see what the agent remembered: the card shows 
 
 ![Memory visible right in the node](agent-memory-transition--04-memory-feed-in-node.png)
 
-## Step 5. Check what the agent recalls
+## Step 5. See how memory is connected
+
+Memory is not a flat list but a living graph: new observations supersede outdated ones, visible right in the agent card. The same graph powers NetWorkle — agent memory is not a separate store but part of the company unified knowledge graph.
+
+![See how memory is connected](agent-memory-transition--05-memory-graph-in-node.png)
+
+## Step 6. Check what the agent recalls
 
 Before running the agent, check its memory right here: type a question and see exactly what the agent will recall, with match channels (text, semantics, graph relations) and a confidence score. If memory is silent, you see it honestly now — not mid-conversation.
 
-![Check what the agent recalls](agent-memory-transition--05-memory-probe-recall.png)
+![Check what the agent recalls](agent-memory-transition--06-memory-probe-recall.png)
 
-## Step 6. Agent memory opened in NetWorkle
+## Step 7. Agent memory opened in NetWorkle
 
 You have landed in the memory feed — ordinary NetWorkle graph records. Everything the agent remembered is here: facts about people, agreements, preferences. If the bank did not exist yet, it was created automatically at the moment of the click. Any record can be found with the search above.
 
-![Agent memory opened in NetWorkle](agent-memory-transition--06-memory-feed-opened.png)
+![Agent memory opened in NetWorkle](agent-memory-transition--07-memory-feed-opened.png)

@@ -84,6 +84,51 @@ async def _seed_memory_fact(origin: str, auth_token: str, *, namespace: str, nam
         )
 
 
+async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) -> None:
+    """Пара наблюдений с ребром supersedes — мини-граф памяти в ноде показывает живую связь."""
+    async with httpx2.AsyncClient(
+        base_url=crm_api_origin(origin),
+        cookies={"auth_token": auth_token},
+        headers=ui_e2e_scope_headers(),
+        timeout=60.0,
+    ) as client:
+        old_obs = await client.post(
+            f"{CRM_API_PREFIX}/entities",
+            json={
+                "entity_type": "observation",
+                "namespace": namespace,
+                "name": "Первое впечатление о темпе Ивана",
+                "description": "Иван казался спокойным к срокам — впечатление первой недели.",
+                "attributes": {"kind": "world"},
+            },
+        )
+        if old_obs.status_code != 200:
+            raise AssertionError(f"seed old observation failed: {old_obs.status_code} {old_obs.text}")
+        new_obs = await client.post(
+            f"{CRM_API_PREFIX}/entities",
+            json={
+                "entity_type": "observation",
+                "namespace": namespace,
+                "name": "Уточнение: Иван жёстко держит дедлайны",
+                "description": "Новое наблюдение вытесняет первое: Иван всегда привязывает работу к жёстким датам.",
+                "attributes": {"kind": "world"},
+            },
+        )
+        if new_obs.status_code != 200:
+            raise AssertionError(f"seed new observation failed: {new_obs.status_code} {new_obs.text}")
+        edge = await client.post(
+            f"{CRM_API_PREFIX}/relationships",
+            json={
+                "source_entity_id": new_obs.json()["entity_id"],
+                "target_entity_id": old_obs.json()["entity_id"],
+                "relationship_type": "supersedes",
+                "namespace": namespace,
+            },
+        )
+        if edge.status_code != 200:
+            raise AssertionError(f"seed supersedes edge failed: {edge.status_code} {edge.text}")
+
+
 async def _namespace_exists(origin: str, auth_token: str, *, namespace: str) -> bool:
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
@@ -159,6 +204,8 @@ async def test_flows_agent_memory_transition(
         name="Срок отчёта для Ивана",
         description="Иван сказал, что отчёт нужен строго до полудня пятницы, иначе он не успеет к планёрке.",
     )
+    # Пара наблюдений с вытеснением — мини-граф памяти показывает живую supersedes-связь.
+    await _seed_memory_chain(crm_ui.origin, auth_token_system, namespace=bank)
 
     await flows_open_editor(page, flows_ui, flow_id, layout="canvas")
     await page.set_viewport_size(_DESKTOP)
@@ -338,13 +385,44 @@ async def test_flows_agent_memory_transition(
     )
 
     # Inline-правка прямо в ноде: запись раскрывается, редактируется и сохраняется.
-    await feed_item.locator(".memory-item-head").first.click()
+    # Целимся в факт по имени — лента отсортирована по новизне, первый item не обязан быть фактом.
+    fact_head = memory_editor.locator(".memory-item", has_text="Срок отчёта для Ивана").locator(".memory-item-head").first
+    await fact_head.click()
     edit_name = memory_editor.locator(".memory-edit-name").first
     await expect(edit_name).to_be_visible(timeout=5_000)
     await edit_name.fill("Срок отчёта для Ивана — уточнено")
     await memory_editor.locator(".memory-save").first.click()
     await expect(edit_name).not_to_be_visible(timeout=10_000)
-    await expect(memory_editor.locator(".memory-item-name").first).to_contain_text("уточнено", timeout=10_000)
+    await expect(memory_editor.locator(".memory-item-name", has_text="уточнено").first).to_be_visible(timeout=10_000)
+
+    # Мини-граф памяти — тот самый crm-mini-graph NetWorkle в режиме объёмных шаров:
+    # supersedes-цепочка видна структурой, а не списком; есть переключатель вида и полный экран.
+    graph_widget = memory_editor.locator("crm-mini-graph").first
+    await expect(graph_widget).to_be_visible(timeout=15_000)
+    await graph_widget.scroll_into_view_if_needed(timeout=5_000)
+    # 3d-force раскручивает симуляцию — даём шарам разойтись по местам
+    await asyncio.sleep(4)
+
+    await scenario.step(
+        "Видно, как память связана",
+        page,
+        screenshot_name="memory-graph-in-node",
+        label_en="See how memory is connected",
+        details=(
+            "Память — не плоский список, а живой граф: новые наблюдения вытесняют "
+            "устаревшие, и это видно прямо в карточке агента — объёмными шарами, "
+            "как в NetWorkle. Вид можно переключить на схему, а кнопка полного "
+            "экрана открывает граф на всю страницу. Память агента — не отдельное "
+            "хранилище, а часть единого графа знаний компании."
+        ),
+        details_en=(
+            "Memory is not a flat list but a living graph: new observations "
+            "supersede outdated ones, visible right in the agent card. The same "
+            "graph powers NetWorkle — agent memory is not a separate store but "
+            "part of the company unified knowledge graph."
+        ),
+        focus=None,
+    )
 
     # Recall-отладчик: проверяем, что агент вспомнит, — до всякого запуска.
     probe_input = memory_editor.locator(".probe-input").first

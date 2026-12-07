@@ -633,7 +633,16 @@ export class CRMMiniGraph extends PlatformElement {
             depth: null,
             query: '',
         });
-        this.navigate('graph', {}, { search });
+        // Встраивание в чужой сервис: если приложение-хозяин не знает маршрут graph
+        // (mini-граф живёт вне CRM — flows и другие), SPA-навигации нет — уходим
+        // полным переходом по канонической ссылке workspace, кнопка живая везде
+        const routes = this.bus.getState().router.routes;
+        const ownRoute = Array.isArray(routes) && routes.some((r) => r.key === 'graph');
+        if (ownRoute) {
+            this.navigate('graph', {}, { search });
+        } else {
+            window.location.href = `/crm/graph${search}`;
+        }
     }
 
     _requestViewMode(next: string) {
@@ -685,9 +694,14 @@ export class CRMMiniGraph extends PlatformElement {
             return;
         }
         this._destroyGraphState();
+        // Wire-контракт команды — snake_case как в graph workspace: entity_id + max_depth
+        // верхним уровнем; namespace пробрасываем — иначе обход идёт вслепую по всем
+        // пространствам компании, а embed банка памяти обязан жить внутри своего банка
+        const ns = typeof this.namespace === 'string' ? this.namespace.trim() : '';
         const graphResult = await this._graphOp.run({
-            entityId: id,
-            params: { max_depth: this._getFetchDepth() },
+            entity_id: id,
+            max_depth: this._getFetchDepth(),
+            namespace: ns.length > 0 ? ns : null,
         });
         const current = this._trimEntityId();
         if (current !== id) {
