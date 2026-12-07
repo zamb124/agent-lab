@@ -3356,6 +3356,15 @@
         "field_capture_enabled": "Remember conversations",
         "hint_capture_enabled": "The agent automatically stores memory from finished parts of the dialogue into the bank.",
         "field_include_sources": "Show sources",
-        "hint_include_sources": "Together with memory the agent receives citations of the source records — answers are more precise and verifiable."
+        "hint_include_sources": "Together with memory the agent receives citations of the source records — answers are more precise and verifiable.",
+        "probe_title": "Check what the agent recalls",
+        "probe_placeholder": "Test query, e.g. what did Ivan say about deadlines?",
+        "probe_run": "Check",
+        "probe_empty": "Memory is silent for this query — the agent will honestly say it does not know.",
+        "probe_error": "Check failed — please try again.",
+        "channel_text": "Text",
+        "channel_semantic": "Semantic",
+        "channel_graph": "Graph",
+        "channel_time": "Time"
     }
 }

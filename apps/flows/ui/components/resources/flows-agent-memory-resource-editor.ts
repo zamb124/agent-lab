@@ -19,6 +19,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         resourceId: { type: String },
         resource: { type: Object },
         compactHeader: { type: Boolean, reflect: true, attribute: 'compact-header' },
+        _probeQuery: { type: String, state: true },
+        _probeResult: { type: Object, state: true },
+        _probeError: { type: Boolean, state: true },
     };
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
@@ -33,12 +36,43 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             text-decoration: none; cursor: pointer;
         }
         .open-memory:hover { text-decoration: underline; }
+        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
+        .probe-row { display: flex; gap: var(--space-2); }
+        .probe-input {
+            flex: 1; min-width: 0; padding: var(--space-2) var(--space-3);
+            border: 1px solid var(--border); border-radius: var(--radius-md);
+            font-size: var(--text-sm); background: var(--bg-primary); color: var(--text-primary);
+        }
+        .probe-button {
+            padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-md);
+            background: var(--accent); color: var(--text-on-accent, #fff);
+            font-size: var(--text-sm); cursor: pointer; white-space: nowrap;
+        }
+        .probe-button:disabled { opacity: 0.5; cursor: default; }
+        .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
+        .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
+        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .probe-item-head { display: flex; gap: var(--space-2); align-items: baseline; }
+        .probe-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; }
+        .probe-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
+        .probe-item-score { font-size: var(--text-xs); color: var(--text-secondary); }
+        .probe-item-content { font-size: var(--text-sm); color: var(--text-primary); margin-top: var(--space-1); white-space: pre-wrap; }
+        .probe-item-channels { display: flex; gap: var(--space-1); margin-top: var(--space-1); flex-wrap: wrap; }
+        .probe-channel {
+            font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full, 999px);
+            background: var(--accent-soft, rgba(99,102,241,0.12)); color: var(--accent);
+        }
     `];
 
     private _companyId: SelectController<string | null>;
     private _namespaceEnsure: OpController;
+    private _recallOp: OpController;
     private _namespaces: ResourceController;
     private _namespacesLoaded: boolean;
+    private _probeQuery: string;
+    private _probeResult: Record<string, unknown> | null;
+    private _probeError: boolean;
 
     constructor() {
         super();
@@ -47,6 +81,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this.compactHeader = false;
         this._companyId = this.select((state) => state.auth.activeCompanyId);
         this._namespaceEnsure = this.useOp('crm/namespace_ensure');
+        this._recallOp = this.useOp('crm/recall_memory');
+        this._probeQuery = '';
+        this._probeResult = null;
+        this._probeError = false;
         this._namespaces = this.useResource('crm/namespaces');
         this._namespacesLoaded = false;
     }
@@ -105,6 +143,120 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 : {};
         map[companyId.trim()] = namespace;
         storageSetJson(LAST_NAMESPACE_STORAGE_KEY, map);
+    }
+
+
+    /** Recall-отладчик: тот же op crm/recall_memory с конфигом ноды — разработчик
+     *  видит ровно то, что агент вспомнит, ДО запуска. Ни у кого из memory-решений
+     *  такого нет: проверка памяти — часть редактора агента, а не отдельная система. */
+    private async _runProbe(config: Record<string, unknown>): Promise<void> {
+        const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
+        const query = this._probeQuery.trim();
+        if (namespace.length === 0 || query.length === 0) {
+            return;
+        }
+        const request: Record<string, unknown> = {
+            namespace,
+            query,
+            budget: typeof config.recall_budget === 'string' ? config.recall_budget : 'standard',
+            max_tokens: typeof config.max_tokens === 'number' ? config.max_tokens : 2048,
+            include_source: config.include_sources !== false,
+        };
+        if (typeof config.freshness_days === 'number' && config.freshness_days >= 1) {
+            const now = new Date();
+            const start = new Date(now.getTime() - config.freshness_days * 86400000);
+            request.occurred_start = start.toISOString();
+            request.occurred_end = now.toISOString();
+        }
+        this._probeError = false;
+        this._probeResult = null;
+        try {
+            const response = await this._recallOp.run(request);
+            this._probeResult = response && typeof response === 'object'
+                ? response as Record<string, unknown>
+                : { items: [] };
+        } catch (err) {
+            this._probeError = true;
+            this._probeResult = null;
+        }
+    }
+
+    private _matchTypeLabel(raw: unknown): string {
+        const key = typeof raw === 'string' ? raw : '';
+        const map: Record<string, string> = {
+            text: this.t('agent_memory_resource_editor.channel_text'),
+            semantic: this.t('agent_memory_resource_editor.channel_semantic'),
+            graph: this.t('agent_memory_resource_editor.channel_graph'),
+            time: this.t('agent_memory_resource_editor.channel_time'),
+        };
+        const label = key in map ? map[key] : undefined;
+        return typeof label === 'string' ? label : key;
+    }
+
+    private _renderProbeSection(config: Record<string, unknown>, namespace: string): TemplateResult | string {
+        if (namespace.length === 0) {
+            return '';
+        }
+        const items = this._probeResult !== null && Array.isArray(this._probeResult.items)
+            ? this._probeResult.items as Array<Record<string, unknown>>
+            : [];
+        const mission = this._probeResult !== null && typeof this._probeResult.recall_mission === 'string'
+            ? this._probeResult.recall_mission
+            : '';
+        const running = this._recallOp.busy === true;
+        return html`
+            <div slot="settings" class="probe">
+                <div class="probe-title">${this.t('agent_memory_resource_editor.probe_title')}</div>
+                <div class="probe-row">
+                    <input
+                        class="probe-input"
+                        type="text"
+                        .placeholder=${this.t('agent_memory_resource_editor.probe_placeholder')}
+                        .value=${this._probeQuery}
+                        @input=${(e: InputEvent) => {
+                            this._probeQuery = (e.target as HTMLInputElement).value;
+                        }}
+                        @keydown=${(e: KeyboardEvent) => {
+                            if (e.key === 'Enter') {
+                                void this._runProbe(config);
+                            }
+                        }}
+                    />
+                    <button
+                        class="probe-button"
+                        ?disabled=${running || this._probeQuery.trim().length === 0}
+                        @click=${() => void this._runProbe(config)}
+                    >${this.t('agent_memory_resource_editor.probe_run')}</button>
+                </div>
+                ${this._probeError
+                    ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_error')}</div>`
+                    : ''}
+                ${this._probeResult !== null
+                    ? html`
+                        ${mission.length > 0
+                            ? html`<div class="probe-mission">${mission}</div>`
+                            : ''}
+                        ${items.length === 0
+                            ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_empty')}</div>`
+                            : items.map((item) => html`
+                                <div class="probe-item">
+                                    <div class="probe-item-head">
+                                        <span class="probe-item-type">${String(item.entity_type ?? '')}</span>
+                                        <span class="probe-item-name">${String(item.name ?? '')}</span>
+                                        <span class="probe-item-score">${typeof item.score === 'number' ? item.score.toFixed(2) : ''}</span>
+                                    </div>
+                                    <div class="probe-item-content">${String(item.content ?? '')}</div>
+                                    <div class="probe-item-channels">
+                                        ${Array.isArray(item.match_types)
+                                            ? item.match_types.map((mt) => html`<span class="probe-channel">${this._matchTypeLabel(mt)}</span>`)
+                                            : ''}
+                                    </div>
+                                </div>
+                            `)}
+                    `
+                    : ''}
+            </div>
+        `;
     }
 
     override render(): TemplateResult {
@@ -223,6 +375,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+                ${this._renderProbeSection(config, namespace)}
                 ${namespace.length > 0
                     ? html`
                         <a

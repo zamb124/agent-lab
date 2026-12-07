@@ -32,6 +32,7 @@ import {
 } from '../events/resources/agent-skills.resource.js';
 import { resourcesBundleResource } from '../events/resources/resources-bundle.resource.js';
 import { namespaceEnsureOp, namespacesResource as crmNamespacesResource } from '../../../crm/ui/events/resources/namespaces.resource.js';
+import { memoryRecallOp } from '../../../crm/ui/events/resources/memory.resource.js';
 import { mcpServersResource, mcpServersListOp, mcpServerSyncOp, mcpServerTestOp, mcpServerResetCatalogDefaultsOp, mcpBrandingLoadOp, mcpBrandingSlugSuggestOp, mcpBrandingUpsertOp, mcpBrandingRemoveOp, mcpCatalogStoreLoadOp, mcpCatalogInstallOp, mcpCatalogUninstallOp } from '../events/resources/mcp.resource.js';
 import {
     datasourcesResource,
@@ -260,6 +261,7 @@ export class FlowsApp extends PlatformApp {
         toolsResource,
         toolsAllOp,
         namespaceEnsureOp,
+        memoryRecallOp,
         crmNamespacesResource,
         toolTagGroupsOp,
         workQueuesResource,

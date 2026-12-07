@@ -386,6 +386,7 @@ describe('flows agent-memory resource — привязка памяти имен
 
         // Патчи несут только обычный config ресурса — никаких memory-only полей вне config
         const lastChange = changes[changes.length - 1];
+        if (lastChange === undefined) throw new Error('change detail required');
         const patch = lastChange.patch as Record<string, unknown>;
         expect(Object.keys(patch)).to.deep.equal(['config']);
     });
