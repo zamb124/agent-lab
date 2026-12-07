@@ -92,8 +92,6 @@ async def test_office_share_catalog_and_document(
         "button", name=re.compile("Обновить ссылку|Rotate link")
     ).first
     await expect(rotate_btn).to_be_visible(timeout=15000)
-    await access_modal.get_by_role("button", name=re.compile("Сохранить|Save")).click()
-    await expect(access_modal).to_be_hidden(timeout=45000)
     await scenario.step(
         "Публичная ссылка включена",
         ui_page_system,
@@ -101,8 +99,10 @@ async def test_office_share_catalog_and_document(
         screenshot_name="public-link-enabled",
         details="Публичная ссылка активна — документ теперь доступен любому, у кого есть ссылка, даже без аккаунта. Удобно отправить файл клиенту или партнёру.",
         details_en="The public link is active — the document is now available to anyone with the link, even without an account. Convenient for sending a file to a client or partner.",
-        focus=access_modal,
+        focus=link_switch,
     )
+    await access_modal.get_by_role("button", name=re.compile("Сохранить|Save")).click()
+    await expect(access_modal).to_be_hidden(timeout=45000)
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "Доступ", "Access")
     access_modal = ui_page_system.locator("office-access-modal")
     await expect(access_modal).to_be_visible(timeout=30000)
@@ -152,8 +152,6 @@ async def test_office_share_catalog_and_document(
         .first
     )
     await link_switch.get_by_role("switch").click()
-    await access_modal.get_by_role("button", name=re.compile("Сохранить|Save")).click()
-    await expect(access_modal).to_be_hidden(timeout=45000)
     await scenario.step(
         "Публичная ссылка отключена",
         ui_page_system,
@@ -161,8 +159,10 @@ async def test_office_share_catalog_and_document(
         screenshot_name="public-link-disabled",
         details="Публичная ссылка отключена — внешний доступ закрыт, документ снова виден только участникам. Старые ссылки перестают работать мгновенно.",
         details_en="The public link is off — external access closed, the document is again visible only to members. Old links stop working instantly.",
-        focus=access_modal,
+        focus=link_switch,
     )
+    await access_modal.get_by_role("button", name=re.compile("Сохранить|Save")).click()
+    await expect(access_modal).to_be_hidden(timeout=45000)
     row = ui_page_system.locator("platform-file-row").filter(has_text=doc_title).first
     await row.locator("office-file-actions-menu button.trigger").click()
     await ui_page_system.locator("office-file-actions-menu .item").filter(has_text="Доступ").click()

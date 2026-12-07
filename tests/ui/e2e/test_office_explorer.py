@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.async_api import Page, expect
 
@@ -121,7 +123,7 @@ async def test_office_explorer_search_and_organize(
         details_en="The details panel on the right shows everything about the selected file: size, author, dates, who has access. Actions are performed from here too — rename, share, delete.",
         focus=details,
     )
-    star_btn = details.get_by_role("button", name="В избранное")
+    star_btn = details.get_by_role("button", name=re.compile(r"избранн", re.I))
     await star_btn.click()
     await scenario.step(
         "Документ добавлен в избранное",

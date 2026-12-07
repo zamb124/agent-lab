@@ -7,6 +7,7 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_catalog_context_action,
+    office_e2e_catalog_row,
     office_e2e_click_modal_button,
     office_e2e_create_catalog_ui,
     office_e2e_create_subcatalog_ui,
@@ -77,6 +78,8 @@ async def test_office_workspace_and_catalogs(
     await edit_modal.locator("input.field-pill-input").first.fill(renamed_title)
     await office_e2e_click_modal_button(edit_modal, "Сохранить", "Save")
     await expect(edit_modal).to_be_hidden(timeout=45000)
+    renamed_row = office_e2e_catalog_row(ui_page_system, renamed_title)
+    await expect(renamed_row).to_be_visible(timeout=30000)
     await scenario.step(
         "Каталог переименован",
         ui_page_system,
@@ -84,7 +87,7 @@ async def test_office_workspace_and_catalogs(
         screenshot_name="catalog-renamed",
         details="Каталог получил новое название — оно сразу обновилось в дереве и в списке. Все документы внутри остались на месте, переименование ничего не перемещает.",
         details_en="The catalog got a new name — it updated immediately in the tree and in the list. All documents inside stayed in place, renaming moves nothing.",
-        focus=edit_modal,
+        focus=renamed_row,
     )
     await office_e2e_select_catalog(ui_page_system, renamed_title)
     crumbs = ui_page_system.locator("office-file-toolbar .crumb")

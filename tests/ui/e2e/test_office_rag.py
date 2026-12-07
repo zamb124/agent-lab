@@ -89,6 +89,10 @@ async def test_office_catalog_rag_and_semantic_search(
     await expect(rag_modal).to_be_hidden(timeout=30000)
     await ui_page_system.reload(wait_until="domcontentloaded")
     await office_e2e_select_catalog(ui_page_system, catalog_title)
+    rag_badge = ui_page_system.locator("office-explorer-tree .item-main").filter(
+        has_text=catalog_title
+    ).locator(".rag-badge").first
+    await expect(rag_badge).to_be_visible(timeout=30000)
     await scenario.step(
         "Индексация каталога включена",
         ui_page_system,
@@ -96,7 +100,7 @@ async def test_office_catalog_rag_and_semantic_search(
         screenshot_name="catalog-indexing-enabled",
         details="Индексация включена — документы каталога попали в семантический поиск. Теперь их находит и обычный запрос, и формулировка своими словами.",
         details_en="Indexing is on — the catalog's documents entered semantic search. Now they are found both by exact query and by phrasing in your own words.",
-        focus=rag_modal,
+        focus=rag_badge,
     )
     semantic_btn = office_e2e_toolbar(ui_page_system).get_by_role("button", name="Семантика")
     await semantic_btn.click()

@@ -55,7 +55,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
         timeout=30000
     )
     await expect(page.locator("dashboard-service-card[svc-id='crm']")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='rag']")).to_be_visible(timeout=30000)
+    await expect(page.locator("dashboard-service-card[svc-id='documents']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='sync']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='litserve']")).to_have_count(0)
     await expect(page.locator("dashboard-service-card[svc-id='grafana']")).to_have_count(0)
@@ -104,13 +104,13 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await expect(services_modal.locator("[data-service-id='flows']")).to_be_visible(timeout=30000)
     await expect(services_modal.locator("[data-service-id='litserve']")).to_have_count(0)
     await scenario.step(
-        "Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, RAG, Sync или Documents.",
+        "Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.",
         page,
-        label_en="Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, RAG, Sync, or Documents.",
-        screenshot_name="apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows-networkle-rag-sync-or-documents",
+        label_en="Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, Documents, Sync, or Wiki.",
+        screenshot_name="apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows-networkle-documents-sync-or-wiki",
         details="Пункт Apps открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.",
         details_en="The Apps item opens the showcase of all platform services. One click — and you are in the tool you need: documents, chat, knowledge base or automations.",
-        focus=services_modal.locator("[data-service-id='litserve']"),
+        focus=services_modal.locator("[data-service-id='flows']"),
     )
     await _close_modal(page, "platform-services-modal")
     menu = await _open_user_menu(page)

@@ -85,8 +85,8 @@ async def test_office_catalog_access_and_members(
     candidate = members_modal.locator(".candidate-row").first
     await expect(candidate).to_be_visible(timeout=30000)
     await candidate.click()
-    await office_e2e_click_modal_button(members_modal, "Закрыть", "Close")
-    await expect(members_modal).to_be_hidden(timeout=30000)
+    member_row = members_modal.locator(".member-row").filter(has_text="System User 2").first
+    await expect(member_row).to_be_visible(timeout=30000)
     await scenario.step(
         "Участник добавлен в каталог",
         ui_page_system,
@@ -94,14 +94,14 @@ async def test_office_catalog_access_and_members(
         screenshot_name="member-added-to-catalog",
         details="Участник появился в списке доступа — теперь каталог виден и ему. Права можно изменить или отозвать в любой момент этим же окном.",
         details_en="The member appeared in the access list — the catalog is now visible to them. Rights can be changed or revoked anytime in this same window.",
-        focus=members_modal,
+        focus=member_row,
     )
+    await office_e2e_click_modal_button(members_modal, "Закрыть", "Close")
+    await expect(members_modal).to_be_hidden(timeout=30000)
     await office_e2e_catalog_context_action(ui_page_system, catalog_title, "Редактировать", "Edit")
     edit_modal = ui_page_system.locator("office-catalog-edit-modal")
     public_switch = edit_modal.locator("platform-switch").first
     await public_switch.click()
-    await office_e2e_click_modal_button(edit_modal, "Сохранить", "Save")
-    await expect(edit_modal).to_be_hidden(timeout=45000)
     await scenario.step(
         "Каталог сделан общим для компании",
         ui_page_system,
@@ -109,8 +109,10 @@ async def test_office_catalog_access_and_members(
         screenshot_name="catalog-made-company-visible",
         details="Каталог стал общим: его видят все сотрудники компании без индивидуальных приглашений. Подходит для регламентов, шаблонов и общих архивов.",
         details_en="The catalog became shared: every company employee sees it without individual invitations. Suitable for regulations, templates and shared archives.",
-        focus=edit_modal,
+        focus=public_switch,
     )
+    await office_e2e_click_modal_button(edit_modal, "Сохранить", "Save")
+    await expect(edit_modal).to_be_hidden(timeout=45000)
     await office_e2e_open_with_namespace(
         office_ui, ui_page_system_member, unique_id, suffix="acc", di=frontend_di
     )
