@@ -290,3 +290,89 @@ async def test_memory_accuracy_budgets_compared_on_one_bank(
         assert report["lexical_noise_honesty"] == 1.0, (
             f"бюджет {budget}: лексическая рука фантазирует на шум: {report}"
         )
+
+async def _link(
+    crm_client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    namespace: str,
+    source_id: str,
+    target_id: str,
+) -> None:
+    response = await crm_client.post(
+        "/crm/api/v1/relationships",
+        json={
+            "source_entity_id": source_id,
+            "target_entity_id": target_id,
+            "relationship_type": "supports",
+            "namespace": namespace,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(300, func_only=True)
+async def test_memory_accuracy_budget_depth_turns_graph_reach(
+    crm_client: AsyncClient,
+    eval_isolated_headers: dict[str, str],
+    unique_id: str,
+) -> None:
+    """Бюджетная ручка обязана поворачивать результат измеримо — не быть декорацией.
+
+    Цепочка фактов A —supports→ X —supports→ B: запрос лексически бьёт только в A.
+    Экономная глубина (1 хоп) достаёт X, но не B; стандартная и глубокая (2 хопа)
+    достают и B. Если завтра графовая рука сломается или бюджет перестанут пробрасывать
+    в recall — этот тест упадёт, а не тихо соврёт пользователю ноды памяти."""
+    namespace = f"acc-depth-{unique_id}"
+    await _ensure_memory_namespace(crm_client, eval_isolated_headers, namespace)
+    marker = unique_id[:8]
+    fact_a = await _create_entity(
+        crm_client,
+        eval_isolated_headers,
+        namespace=namespace,
+        entity_type="fact",
+        name=f"anchor-{marker}",
+        description=f"Скидка на годовой тариф пятнадцать процентов marker-{marker}",
+        attributes={"kind": "world"},
+    )
+    fact_x = await _create_entity(
+        crm_client,
+        eval_isolated_headers,
+        namespace=namespace,
+        entity_type="fact",
+        name=f"middle-{marker}",
+        description="Промежуточное знание о порядке согласования документов",
+        attributes={"kind": "world"},
+    )
+    fact_b = await _create_entity(
+        crm_client,
+        eval_isolated_headers,
+        namespace=namespace,
+        entity_type="fact",
+        name=f"chain-end-{marker}",
+        description="Конечное знание: финансовый директор подписывает в последний четверг",
+        attributes={"kind": "world"},
+    )
+    await _link(crm_client, eval_isolated_headers, namespace=namespace, source_id=fact_a, target_id=fact_x)
+    await _link(crm_client, eval_isolated_headers, namespace=namespace, source_id=fact_x, target_id=fact_b)
+
+    query = f"скидка тариф marker-{marker}"
+    narrow_items = await _recall_items(crm_client, eval_isolated_headers, namespace=namespace, query=query, budget="narrow")
+    wide_items = await _recall_items(crm_client, eval_isolated_headers, namespace=namespace, query=query, budget="wide")
+    narrow_ids = {item.get("entity_id") for item in narrow_items}
+    wide_ids = {item.get("entity_id") for item in wide_items}
+
+    # обе глубины находят якорь и первый хоп — графовая рука жива в принципе
+    assert fact_a in narrow_ids and fact_a in wide_ids, f"anchor lost: narrow={narrow_ids} wide={wide_ids}"
+    assert fact_x in narrow_ids, f"depth-1 neighbor must be reachable even in narrow: {narrow_ids}"
+    # измеримая разница бюджетов: конец цепи достаёт только двуххоповая глубина
+    assert fact_b not in narrow_ids, f"narrow depth leaked the 2-hop chain end — budget not applied: {narrow_ids}"
+    assert fact_b in wide_ids, f"wide depth must reach the 2-hop chain end: {wide_ids}"
+    graph_hit = next((item for item in wide_items if item.get("entity_id") == fact_b), {})
+    print(
+        f"EVAL budget-depth narrow_reaches_b=False wide_reaches_b=True "
+        f"b_match_types={graph_hit.get('match_types')} b_score={graph_hit.get('score')}"
+    )
+
