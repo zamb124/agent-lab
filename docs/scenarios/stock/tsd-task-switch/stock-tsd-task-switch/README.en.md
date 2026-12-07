@@ -17,17 +17,3 @@ The first line is claimed by the operator: while they are in the run, colleagues
 Exiting the run released the claim ahead of any GC timers: the coffee line is back in the shared queue — a colleague can see it too. The operator taps the tea card for the nearest work.
 
 ![Close — the line is free for everyone instantly](stock-tsd-task-switch--02-tsd-switch-released.png)
-
-## Step 3. Second line opened — work switched
-
-Tapping the card claimed the tea line and opened the run — no menus, no extra confirmations. Physically the operator picks whatever is closest.
-
-![Second line opened — work switched](stock-tsd-task-switch--03-tsd-switch-other-line.png)
-
-## Step 4. Order closed in the operator's own order
-
-**Result demonstration.** The tea was posted first — physically closer; the coffee was finished after returning via «give me work». Stock matched: bin B 6 → 2, bin A 5 → 2.
-
-**Summary.** Closing a run is a clean switch: the claim returns to the queue instantly, and the walk order is the operator's call.
-
-![Order closed in the operator's own order](stock-tsd-task-switch--04-tsd-switch-done.png)
