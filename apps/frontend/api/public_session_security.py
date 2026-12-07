@@ -18,6 +18,10 @@ PUBLIC_SESSION_CLIENT_HOURLY_LIMIT = 20
 PUBLIC_SESSION_CLIENT_DAILY_LIMIT = 80
 PUBLIC_SESSION_SCOPE_DAILY_LIMIT = 1000
 
+PUBLIC_SEARCH_FAVICON_CLIENT_HOURLY_LIMIT = 240
+PUBLIC_SEARCH_FAVICON_CLIENT_DAILY_LIMIT = 800
+PUBLIC_SEARCH_FAVICON_SCOPE_DAILY_LIMIT = 20000
+
 PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT = 20
 PUBLIC_SEARCH_QUOTA_REDIS_PREFIX = "public_search:quota:client_day"
 PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL = "search_quota_exhausted"
@@ -76,6 +80,9 @@ async def enforce_public_session_issue_rate_limit(
     redis_client: RedisClient,
     request: Request,
     scope: str,
+    client_hourly_limit: int = PUBLIC_SESSION_CLIENT_HOURLY_LIMIT,
+    client_daily_limit: int = PUBLIC_SESSION_CLIENT_DAILY_LIMIT,
+    scope_daily_limit: int = PUBLIC_SESSION_SCOPE_DAILY_LIMIT,
 ) -> None:
     scope_key = _key_part(scope.strip() or "public")
     client_key = _key_part(_client_identity(request))
@@ -90,11 +97,11 @@ async def enforce_public_session_issue_rate_limit(
             len(keys),
             *keys,
             "3600",
-            str(PUBLIC_SESSION_CLIENT_HOURLY_LIMIT),
+            str(client_hourly_limit),
             "86400",
-            str(PUBLIC_SESSION_CLIENT_DAILY_LIMIT),
+            str(client_daily_limit),
             "86400",
-            str(PUBLIC_SESSION_SCOPE_DAILY_LIMIT),
+            str(scope_daily_limit),
         )
     except Exception:
         logger.exception("public_session_rate_limit_unavailable", scope=scope)

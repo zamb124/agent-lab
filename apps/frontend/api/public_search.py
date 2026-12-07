@@ -13,6 +13,9 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.api.public_session_security import (
+    PUBLIC_SEARCH_FAVICON_CLIENT_DAILY_LIMIT,
+    PUBLIC_SEARCH_FAVICON_CLIENT_HOURLY_LIMIT,
+    PUBLIC_SEARCH_FAVICON_SCOPE_DAILY_LIMIT,
     PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
     enforce_public_search_run_quota,
     enforce_public_session_issue_rate_limit,
@@ -25,7 +28,6 @@ from apps.frontend.services.public_search_bootstrap import (
 )
 from core.clients.service_client import ServiceClient
 from core.context import get_context
-from core.http import get_httpx_client
 from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
 from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.logging import get_logger
@@ -351,25 +353,32 @@ async def public_search_favicon(
         host = host[4:]
     if not _DOMAIN_RE.match(host):
         raise WsCommandError("ws_invalid_payload", "invalid domain", error_code="ws_invalid_payload")
-    await enforce_public_session_issue_rate_limit(
-        redis_client=di.redis_client,
-        request=request,
-        scope="public_search_favicon",
-    )
-    favicon_url = f"https://{host}/favicon.ico"
-    async with get_httpx_client(timeout=5.0, follow_redirects=True) as http_client:
-        response = await http_client.get(favicon_url)
-        if response.status_code >= 400:
-            raise WsCommandError("not_found", "favicon not found", error_code="not_found")
-        content_type = "image/x-icon"
-        for header_name, header_value in response.headers.multi_items():
-            if header_name.lower() == "content-type" and header_value.strip():
-                content_type = header_value.strip()
-                break
-        if not content_type.startswith("image/"):
-            raise WsCommandError("not_found", "favicon is not an image", error_code="not_found")
-        return Response(
-            content=response.content,
-            media_type=content_type,
-            headers={"Cache-Control": "public, max-age=86400"},
+    service = di.public_search_favicon_service
+    entry = await service.read_cached(host)
+    if entry is None:
+        await enforce_public_session_issue_rate_limit(
+            redis_client=di.redis_client,
+            request=request,
+            scope="public_search_favicon",
+            client_hourly_limit=PUBLIC_SEARCH_FAVICON_CLIENT_HOURLY_LIMIT,
+            client_daily_limit=PUBLIC_SEARCH_FAVICON_CLIENT_DAILY_LIMIT,
+            scope_daily_limit=PUBLIC_SEARCH_FAVICON_SCOPE_DAILY_LIMIT,
         )
+        entry = await service.load(host)
+    if entry.status != "hit" or entry.content == b"" or entry.media_type == "":
+        return Response(
+            content=(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" '
+                b'viewBox="0 0 16 16"></svg>'
+            ),
+            media_type="image/svg+xml",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Favicon-Status": "missing",
+            },
+        )
+    return Response(
+        content=entry.content,
+        media_type=entry.media_type,
+        headers={"Cache-Control": "public, max-age=86400, immutable", "X-Favicon-Status": "hit"},
+    )

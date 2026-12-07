@@ -807,6 +807,22 @@ export class PublicSearchPage extends PlatformPage {
                 position: relative;
             }
 
+            .answer-collapse.is-streaming {
+                height: 300px;
+                overflow-x: hidden;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                scrollbar-gutter: stable;
+            }
+
+            .answer-collapse.is-streaming .answer-placeholder {
+                min-height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+            }
+
             .answer-collapse.is-collapsed {
                 max-height: 300px;
                 overflow: hidden;
@@ -848,6 +864,14 @@ export class PublicSearchPage extends PlatformPage {
                 transform: translateY(-1px);
             }
 
+            .answer-toggle-inline {
+                margin: 0 0 0 auto;
+                min-height: 24px;
+                padding: 0 9px;
+                font-size: 11px;
+                flex-shrink: 0;
+            }
+
             .answer-citation {
                 display: inline-flex;
                 align-items: center;
@@ -885,6 +909,7 @@ export class PublicSearchPage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: 8px;
+                min-height: 24px;
                 margin: 0 0 10px;
                 color: var(--text-tertiary);
                 font-size: 12px;
@@ -2017,6 +2042,14 @@ export class PublicSearchPage extends PlatformPage {
                     margin-bottom: 8px;
                 }
 
+                .answer-collapse.is-streaming {
+                    height: 220px;
+                }
+
+                .answer-collapse.is-collapsed {
+                    max-height: 220px;
+                }
+
                 .answer-text {
                     font-size: 16px;
                     line-height: 1.5;
@@ -2319,6 +2352,7 @@ export class PublicSearchPage extends PlatformPage {
         if (stream.answer !== this._measuredAnswer) {
             this._measuredAnswer = stream.answer;
             this._measureAnswerOverflow();
+            this._scrollStreamingAnswerToEnd(stream);
         }
     }
 
@@ -2371,6 +2405,16 @@ export class PublicSearchPage extends PlatformPage {
                 ],
                 { duration: 340, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' },
             );
+        }
+    }
+
+    _scrollStreamingAnswerToEnd(stream: PublicSearchStream) {
+        if (stream.completed) {
+            return;
+        }
+        const el = this.renderRoot.querySelector('.answer-collapse.is-streaming');
+        if (el instanceof HTMLElement) {
+            el.scrollTop = el.scrollHeight;
         }
     }
 
@@ -2913,16 +2957,23 @@ export class PublicSearchPage extends PlatformPage {
             return this._renderSearchError();
         }
         const hasAnswer = stream.answer.trim() !== '';
-        const collapsible = this._answerOverflow && !this._answerExpanded;
+        const streaming = !stream.completed;
+        const collapsible = !streaming && this._answerOverflow && !this._answerExpanded;
         return html`
             <section class="answer-panel">
                 <p class="panel-label">
                     ${stream.completed ? html`<platform-icon name="sparkle" size="14"></platform-icon>` : html`<span class="stream-dot"></span>`}
                     <span>${this.t('search_page.ai_overview_label')}</span>
+                    ${!streaming && this._answerOverflow ? html`
+                        <button class="answer-toggle answer-toggle-inline" type="button" @click=${this._toggleAnswerExpand}>
+                            <span>${this._answerExpanded ? this.t('search_page.answer_show_less') : this.t('search_page.answer_show_full')}</span>
+                            <platform-icon name=${this._answerExpanded ? 'chevron-up' : 'chevron-down'} size="14"></platform-icon>
+                        </button>
+                    ` : nothing}
                 </p>
-                ${hasAnswer
-                    ? html`
-                        <div class="answer-collapse ${collapsible ? 'is-collapsed' : ''}">
+                <div class="answer-collapse ${streaming ? 'is-streaming' : ''} ${collapsible ? 'is-collapsed' : ''}">
+                    ${hasAnswer
+                        ? html`
                             <div
                                 class="answer-text"
                                 data-role="answer-text"
@@ -2930,15 +2981,9 @@ export class PublicSearchPage extends PlatformPage {
                                 @pointerover=${this._onAnswerPointer}
                                 @pointerleave=${this._onAnswerPointerLeave}
                             >${this._answerTemplate(stream)}</div>
-                        </div>
-                        ${this._answerOverflow ? html`
-                            <button class="answer-toggle" type="button" @click=${this._toggleAnswerExpand}>
-                                <span>${this._answerExpanded ? this.t('search_page.answer_show_less') : this.t('search_page.answer_show_full')}</span>
-                                <platform-icon name=${this._answerExpanded ? 'chevron-up' : 'chevron-down'} size="15"></platform-icon>
-                            </button>
-                        ` : nothing}
-                    `
-                    : html`<div class="answer-placeholder">${this.t('search_page.answer_pending')}</div>`}
+                        `
+                        : html`<div class="answer-placeholder">${this.t('search_page.answer_pending')}</div>`}
+                </div>
             </section>
         `;
     }

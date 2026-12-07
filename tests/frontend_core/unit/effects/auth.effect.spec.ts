@@ -83,7 +83,8 @@ describe('authEffect: USER_LOAD_REQUESTED', () => {
 });
 
 describe('authEffect: USER_SILENT_PROBE_REQUESTED', () => {
-    it('200 → AUTH_USER_LOADED (апгрейд до authenticated на публичной странице)', async () => {
+    it('probe authenticated=true + me 200 → AUTH_USER_LOADED', async () => {
+        fetchMock.respondJson('GET', '/svc/api/auth/probe', { authenticated: true });
         fetchMock.respondJson('GET', '/svc/api/auth/me', {
             user_id: 'u1',
             name: 'Alice',
@@ -105,8 +106,8 @@ describe('authEffect: USER_SILENT_PROBE_REQUESTED', () => {
         });
     });
 
-    it('401 → AUTH_ASSUMED_ANONYMOUS (не AUTH_UNAUTHORIZED — аноним остаётся анонимом)', async () => {
-        fetchMock.respondStatus('GET', '/svc/api/auth/me', 401);
+    it('probe authenticated=false → AUTH_ASSUMED_ANONYMOUS без запроса /me', async () => {
+        fetchMock.respondJson('GET', '/svc/api/auth/probe', { authenticated: false });
         const dispatched: DispatchedRecord[] = [];
         await createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED), buildCtx(() => ({}), dispatched));
         const assumed = dispatched.find((d) => d.type === CoreEvents.AUTH_ASSUMED_ANONYMOUS);
@@ -115,8 +116,16 @@ describe('authEffect: USER_SILENT_PROBE_REQUESTED', () => {
         expect(unauthorized).toBeFalsy();
     });
 
-    it('500 → ошибка эффекта без смены auth-состояния', async () => {
-        fetchMock.respondStatus('GET', '/svc/api/auth/me', 500);
+    it('probe authenticated=true + me 401 → AUTH_ASSUMED_ANONYMOUS', async () => {
+        fetchMock.respondJson('GET', '/svc/api/auth/probe', { authenticated: true });
+        fetchMock.respondStatus('GET', '/svc/api/auth/me', 401);
+        const dispatched: DispatchedRecord[] = [];
+        await createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED), buildCtx(() => ({}), dispatched));
+        expect(dispatched.find((d) => d.type === CoreEvents.AUTH_ASSUMED_ANONYMOUS)).toBeTruthy();
+    });
+
+    it('probe 500 → ошибка эффекта без смены auth-состояния', async () => {
+        fetchMock.respondStatus('GET', '/svc/api/auth/probe', 500);
         const dispatched: DispatchedRecord[] = [];
         await expect(
             createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED), buildCtx(() => ({}), dispatched)),

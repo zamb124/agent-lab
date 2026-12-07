@@ -3,7 +3,7 @@
  *
  * Слушает (полный набор):
  *   auth/user/load_requested              → GET  /api/auth/me                     → AUTH_USER_LOADED|_FAILED
- *   auth/user/silent_probe_requested      → GET  /api/auth/me                     → AUTH_USER_LOADED (сессия валидна) | AUTH_ASSUMED_ANONYMOUS (401/сбой)
+ *   auth/user/silent_probe_requested      → GET  /api/auth/probe (+ /me при сессии)  → AUTH_USER_LOADED | AUTH_ASSUMED_ANONYMOUS
  *   auth/session/logout_requested         → POST /api/auth/logout                 → AUTH_LOGGED_OUT → редирект на корень платформы (apex)
  *   auth/company/switch_requested         → POST /api/auth/switch-company         → AUTH_COMPANY_SWITCHED
  *   auth/oauth/start_requested            → GET  /api/auth/login/<provider>       → AUTH_OAUTH_REDIRECTED
@@ -126,6 +126,14 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
         };
     }
 
+    async function probeHasSession(): Promise<boolean> {
+        const data = await httpRequest({ method: 'GET', url: `${base}/api/auth/probe` });
+        if (!isPlainRecord(data) || typeof data.authenticated !== 'boolean') {
+            throw new Error('auth/probe: authenticated must be a boolean');
+        }
+        return data.authenticated;
+    }
+
     return async function authEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
         switch (event.type) {
             case CoreAuthEvents.USER_LOAD_REQUESTED: {
@@ -147,6 +155,10 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 // Фоновая проба апгрейдит auth до authenticated, когда сессия валидна,
                 // чтобы залогиненный пользователь видел «Dashboard» в шапке лендинга.
                 try {
+                    if (!(await probeHasSession())) {
+                        ctx.dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { causation_id: event.id, source: 'http' });
+                        return;
+                    }
                     const user = await fetchCurrentUser();
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {

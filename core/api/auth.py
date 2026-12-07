@@ -476,6 +476,13 @@ async def logout(
     return response
 
 
+@router.get("/probe")
+async def probe_current_session(request: Request):
+    """Проверка валидной session cookie без 401: публичные страницы probing'ом не шумят console."""
+    token_data = _request_token_data(request)
+    return {"authenticated": token_data is not None}
+
+
 @router.get("/me")
 async def get_current_user(request: Request, di: Di):
     """
