@@ -22,6 +22,8 @@ def _check_base_version(current_version: str, base_version: str | None) -> None:
     if base_version is None or base_version == "":
         return
     if base_version != current_version:
+        import sys
+        print(f"VERSION-CONFLICT-DEBUG base={base_version} current={current_version}", file=sys.stderr, flush=True)
         raise PlatformConflictError(
             "flow version conflict",
             error_code="flow_version_conflict",
