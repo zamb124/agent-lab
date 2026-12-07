@@ -165,6 +165,10 @@ class AgentMemoryResourceConfig(StrictBaseModel):
         default=True,
         description="Автоматически запоминать закрытые окна диалога в банк (retain)",
     )
+    show_in_chat: bool = Field(
+        default=True,
+        description="Показывать банк памяти иконкой мозга в шапке чата во всех вариантах (включая внешние)",
+    )
 
 
 ResourceConfigUnion: TypeAlias = (

@@ -3386,6 +3386,8 @@
         "delete": "Delete",
         "delete_confirm": "Really delete?",
         "graph_title": "How memory is connected",
-        "graph_empty": "No connections yet — they will appear as memory starts updating and superseding the outdated"
+        "graph_empty": "No connections yet — they will appear as memory starts updating and superseding the outdated",
+        "field_show_in_chat": "Show memory in chat",
+        "hint_show_in_chat": "A brain icon appears in the chat header — one click opens the living memory graph. Works in every chat variant, including external links"
     }
 }

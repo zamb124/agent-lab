@@ -358,7 +358,7 @@ describe('flows agent-memory resource — привязка памяти имен
         const types = fields.map((f) => f.getAttribute('type'));
         expect(types).to.include('enum');
         expect(types.filter((t) => t === 'number').length).to.equal(2);
-        expect(types.filter((t) => t === 'boolean').length).to.equal(2);
+        expect(types.filter((t) => t === 'boolean').length).to.equal(3);
 
         // Подписи человеческие — разработчик читает смысл, а не ключи конфига
         const allText = deepText(editor().shadowRoot!);
@@ -367,6 +367,8 @@ describe('flows agent-memory resource — привязка памяти имен
         expect(allText).to.include('Forget older than');
         expect(allText).to.include('Remember conversations');
         expect(allText).to.include('Show sources');
+        // Закон видимости: банк по умолчанию представлен в чате — тумблер человеческий и рядом с остальными
+        expect(allText).to.include('Show memory in chat');
 
         // Разработчик меняет размер памяти в контексте — уходит patch config.max_tokens
         const numberFields = fields.filter((f) => f.getAttribute('type') === 'number');

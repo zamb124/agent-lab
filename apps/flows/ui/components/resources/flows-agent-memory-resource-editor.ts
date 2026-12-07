@@ -684,6 +684,20 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     slot="settings"
                     type="boolean"
                     mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_show_in_chat')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_show_in_chat')}
+                    .value=${config.show_in_chat !== false}
+                    @change=${(e: CustomEvent) => {
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, show_in_chat: e.detail?.value === true } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
+                    type="boolean"
+                    mode="edit"
                     .label=${this.t('agent_memory_resource_editor.field_include_sources')}
                     .hint=${this.t('agent_memory_resource_editor.hint_include_sources')}
                     .value=${config.include_sources !== false}
