@@ -1454,13 +1454,15 @@ class LlmNode(BaseNode):
             state.branch_id,
             state.flow_config_version,
         )
-        memory_settings = await resolve_agent_memory_settings_for_runtime(
+        memory_banks = await resolve_agent_memory_settings_for_runtime(
             flow_resources=flow_resources or {},
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
         )
-        self._memory_namespace = memory_settings.namespace if memory_settings is not None else None
-        self._memory_capture_enabled = memory_settings.capture_enabled if memory_settings is not None else True
+        # Автоматический retain — в единственный capture-банк; recall — веером во все.
+        capture_bank = next((b for b in (memory_banks or []) if b.capture_enabled), None)
+        self._memory_namespace = capture_bank.namespace if capture_bank is not None else None
+        self._memory_capture_enabled = capture_bank is not None
 
         sources: list[LLMContextSource] = []
 
@@ -1470,14 +1472,15 @@ class LlmNode(BaseNode):
             emitter = await self.emitter_factory.create(state)
             await emitter.emit_memory_recall(**kwargs)
 
-        memory_source = resolve_memory_context_source_for_runtime(
-            crm_client=self.crm_client,
-            settings=memory_settings,
-            state=state,
-            on_recall=_emit_memory_recall,
-        )
-        if memory_source is not None:
-            sources.append(memory_source)
+        for bank in memory_banks or []:
+            memory_source = resolve_memory_context_source_for_runtime(
+                crm_client=self.crm_client,
+                settings=bank,
+                state=state,
+                on_recall=_emit_memory_recall,
+            )
+            if memory_source is not None:
+                sources.append(memory_source)
 
         if policy.retrieval.mode != "off":
             rag_registry = await resolve_rag_context_source_registry_for_runtime(

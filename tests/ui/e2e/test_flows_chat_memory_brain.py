@@ -45,7 +45,10 @@ def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
         "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
     }
     payload["resources"] = {
-        "mem_client": {"resource_type": "agent_memory", "config": {"namespace": bank_b, "show_in_chat": True}},
+        "mem_client": {
+            "resource_type": "agent_memory",
+            "config": {"namespace": bank_b, "show_in_chat": True, "capture_enabled": False},
+        },
     }
     return payload
 
