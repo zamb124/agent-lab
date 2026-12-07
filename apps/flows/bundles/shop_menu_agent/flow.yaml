@@ -16,7 +16,7 @@ employee:
 entry: chat_prepare
 nodes:
   chat_prepare:
-    type: code
+    node_type: code
     name: Prepare menu files
     language: python
     entrypoint: run
@@ -68,7 +68,7 @@ nodes:
               state["file_route"] = "empty"
           return state
   extract_menu:
-    type: code
+    node_type: code
     name: Extract menu via read_file summarization
     incoming_policy: any
     language: python
@@ -480,7 +480,7 @@ nodes:
               state["extract_route"] = "fail"
           return state
   materialize_dish_photos:
-    type: code
+    node_type: code
     name: Crop dish photos (images.edit)
     incoming_policy: any
     language: python
@@ -624,7 +624,7 @@ nodes:
           )
           return state
   format_failure:
-    type: code
+    node_type: code
     name: Format import failure
     incoming_policy: any
     language: python
