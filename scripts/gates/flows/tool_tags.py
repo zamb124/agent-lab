@@ -25,6 +25,7 @@ TOOL_TAG_WHITELIST: frozenset[str] = frozenset(
         "tables",
         "datasources",
         "flows",
+        "flows_editor",
         "images",
         "text",
         "stock",

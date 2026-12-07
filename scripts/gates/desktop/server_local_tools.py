@@ -1,7 +1,7 @@
 """Сервер не исполняет `local_*`: инструмент тега `workspace` только паркует волну клиенту.
 
 Каждый `@tool` в `apps/flows/tools/workspace/local_tools.py` называется как функция, носит
-`local_`-имя и тег `WORKSPACE_TAG`, а тело — `_ = state` и `_raise_client_tool_interrupt(...)`.
+`local_`-имя и тег `WORKSPACE_TAG`, а тело — `_ = state` и `raise_client_tool_interrupt(...)`.
 `local_`-инструмент вне этого модуля запрещён.
 """
 
@@ -14,7 +14,7 @@ from scripts.gates.kit import REPO_ROOT, report
 
 LOCAL_TOOLS = REPO_ROOT / "apps" / "flows" / "tools" / "workspace" / "local_tools.py"
 FLOWS = REPO_ROOT / "apps" / "flows"
-INTERRUPT_HELPER = "_raise_client_tool_interrupt"
+INTERRUPT_HELPER = "raise_client_tool_interrupt"
 
 
 def _tool_decorator(function: ast.AsyncFunctionDef | ast.FunctionDef) -> ast.Call | None:
