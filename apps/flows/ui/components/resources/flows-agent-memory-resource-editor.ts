@@ -12,6 +12,11 @@ import '@platform/lib/components/platform-icon.js';
 import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
 import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import './flows-base-resource-editor.js';
+import '../../../../crm/ui/components/mindmap-canvas.js';
+import {
+    buildEntityTypeColorMapFromItems,
+    buildEntityTypeIconMapFromItems,
+} from '../../../../crm/ui/_helpers/crm-entity-type-visuals.js';
 
 export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -26,6 +31,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         _feedItems: { type: Array, state: true },
         _editingId: { type: String, state: true },
         _confirmDeleteId: { type: String, state: true },
+        _graphNodes: { type: Array, state: true },
+        _graphEdges: { type: Array, state: true },
     };
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
@@ -93,6 +100,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             font-family: inherit;
         }
         .memory-edit-description { margin-top: var(--space-1); resize: vertical; }
+        .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-graph-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
+        .memory-graph-empty { font-size: var(--text-sm); color: var(--text-secondary); }
+        .memory-graph-canvas { height: 220px; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
     `];
 
     private _companyId: SelectController<string | null>;
@@ -111,6 +122,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     private _searchOp: OpController;
     private _updateOp: OpController;
     private _entitiesRemove: ResourceController;
+    private _graphOp: OpController;
+    private _entityTypes: ResourceController;
+    private declare _graphNodes: Array<Record<string, unknown>>;
+    private declare _graphEdges: Array<Record<string, unknown>>;
     private _loadedFor: string;
     private _editName: string;
     private _editDescription: string;
@@ -132,6 +147,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._searchOp = this.useOp('crm/entity_search');
         this._updateOp = this.useOp('crm/entity_update');
         this._entitiesRemove = this.useResource('crm/entities');
+        this._graphOp = this.useOp('crm/overview_graph');
+        this._entityTypes = this.useResource('crm/entity_types', { autoload: false });
+        this._graphNodes = [];
+        this._graphEdges = [];
         this._pulse = null;
         this._feedItems = [];
         this._editingId = null;
@@ -255,13 +274,45 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             this._pulse = {};
         }
         try {
-            const page = await this._searchOp.run({ namespace, limit: 8, filters: memoryTypesFilter });
+            // Один запрос на ленту и граф: лента показывает первые 8, граф — структуру связей до 30
+            const page = await this._searchOp.run({ namespace, limit: 30, filters: memoryTypesFilter });
             const items = page !== null && typeof page === 'object' && Array.isArray((page as Record<string, unknown>).items)
                 ? (page as Record<string, unknown>).items as Array<Record<string, unknown>>
                 : [];
-            this._feedItems = items;
+            this._feedItems = items.slice(0, 8);
+            await this._loadMemoryGraph(namespace, items);
         } catch (err) {
             this._feedItems = [];
+            this._graphNodes = [];
+            this._graphEdges = [];
+        }
+    }
+
+    /** Мини-граф памяти — обычный overview_graph NetWorkle по supports/supersedes:
+     *  разработчик видит, как память связана и вытесняет себя, — структуру, а не список. */
+    private async _loadMemoryGraph(namespace: string, items: Array<Record<string, unknown>>): Promise<void> {
+        const entityIds = items
+            .map((item) => item.entity_id)
+            .filter((id): id is string => typeof id === 'string' && id.length > 0);
+        if (entityIds.length === 0) {
+            this._graphNodes = [];
+            this._graphEdges = [];
+            return;
+        }
+        this._entityTypes.load({ namespace });
+        try {
+            const graph = await this._graphOp.run({
+                entity_ids: entityIds,
+                namespace,
+                max_depth: 2,
+                relationship_types: ['supports', 'supersedes'],
+            });
+            const record = graph !== null && typeof graph === 'object' ? graph as Record<string, unknown> : {};
+            this._graphNodes = Array.isArray(record.nodes) ? record.nodes as Array<Record<string, unknown>> : [];
+            this._graphEdges = Array.isArray(record.edges) ? record.edges as Array<Record<string, unknown>> : [];
+        } catch (err) {
+            this._graphNodes = [];
+            this._graphEdges = [];
         }
     }
 
@@ -433,6 +484,45 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         </div>
                     `;
                 })}
+            </div>
+        `;
+    }
+
+    /** Мини-граф памяти: картина связей supports/supersedes прямо в ноде —
+     *  то, ради чего Hindsight-подобные системы зовут в отдельные консоли. */
+    private _renderMemoryGraphSection(namespace: string): TemplateResult | string {
+        if (namespace.length === 0 || this._graphNodes.length === 0) {
+            return '';
+        }
+        if (this._graphEdges.length === 0) {
+            return html`
+                <div class="memory-graph">
+                    <div class="memory-graph-title">${this.t('agent_memory_resource_editor.graph_title')}</div>
+                    <div class="memory-graph-empty">${this.t('agent_memory_resource_editor.graph_empty')}</div>
+                </div>
+            `;
+        }
+        const colorMap = buildEntityTypeColorMapFromItems(this._entityTypes.items);
+        const iconMap = buildEntityTypeIconMapFromItems(this._entityTypes.items);
+        const rootNode = this._graphNodes[0];
+        const rootId = typeof rootNode?.entity_id === 'string'
+            ? rootNode.entity_id
+            : typeof rootNode?.id === 'string' ? rootNode.id as string : '';
+        return html`
+            <div class="memory-graph">
+                <div class="memory-graph-title">${this.t('agent_memory_resource_editor.graph_title')}</div>
+                <div class="memory-graph-canvas">
+                    <crm-mindmap-canvas
+                        compact
+                        .graphNodes=${this._graphNodes}
+                        .graphEdges=${this._graphEdges}
+                        .rootEntityId=${rootId}
+                        .entityTypeColors=${Object.fromEntries(colorMap)}
+                        .entityTypeIcons=${Object.fromEntries(iconMap)}
+                        .fitNonce=${1}
+                        .compactZoom=${1}
+                    ></crm-mindmap-canvas>
+                </div>
             </div>
         `;
     }
@@ -634,6 +724,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     : ''}
             </flows-base-resource-editor>
             ${this._renderMemorySection(namespace)}
+            ${this._renderMemoryGraphSection(namespace)}
             ${this._renderProbeSection(config, namespace)}
         `;
     }

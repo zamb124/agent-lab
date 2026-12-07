@@ -3384,6 +3384,8 @@
         "edit_save": "Save",
         "edit_cancel": "Cancel",
         "delete": "Delete",
-        "delete_confirm": "Really delete?"
+        "delete_confirm": "Really delete?",
+        "graph_title": "How memory is connected",
+        "graph_empty": "No connections yet — they will appear as memory starts updating and superseding the outdated"
     }
 }

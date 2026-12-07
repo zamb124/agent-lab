@@ -26,6 +26,8 @@ import {
     entityAggregateOp,
     entityUpdateOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import { overviewGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
+import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -87,7 +89,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp, overviewGraphOp, entityTypesResource] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -692,5 +694,79 @@ describe('flows agent-memory resource — привязка памяти имен
         confirmButton.click();
 
         await waitUntil(() => removePayloads.length > 0, 'entity remove dispatched', { timeout: 6000 });
+    });
+    it('мини-граф памяти в ноде: связи supports/supersedes обычным overview_graph NetWorkle — структура, а не список', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        mockMemoryBank({ counts: { fact: 2 }, items: FEED_ITEMS });
+        // Графовый мок: две сущности связаны supersedes — наблюдение вытеснило факт
+        const bus = getPlatformBus();
+        bus.subscribeType(overviewGraphOp.events.REQUESTED, (event) => {
+            const payload = event.payload as Record<string, unknown>;
+            queueMicrotask(() => {
+                bus.dispatch(
+                    overviewGraphOp.events.SUCCEEDED,
+                    {
+                        result: {
+                            nodes: [
+                                { entity_id: 'feed-fact-1', entity_type: 'fact', name: 'Deadline preference', level: 0 },
+                                { entity_id: 'feed-obs-1', entity_type: 'observation', name: 'Ivan is deadline-driven', level: 1 },
+                            ],
+                            edges: [
+                                {
+                                    source_entity_id: 'feed-obs-1',
+                                    target_entity_id: 'feed-fact-1',
+                                    relationship_type: 'supersedes',
+                                    weight: 1,
+                                },
+                            ],
+                        },
+                    },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+            // граф запрошен с обычными memory-связями — не memory-only типами
+            expect(payload.relationship_types).to.deep.equal(['supports', 'supersedes']);
+        });
+        await fixtureWithBank();
+
+        // Секция графа отрендерилась с человеческим заголовком — разработчик видит структуру памяти
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('How memory is connected');
+        }, 'graph section rendered', { timeout: 6000 });
+
+        // Встроен тот самый mindmap-canvas NetWorkle с живыми узлами и рёбрами банка
+        await waitUntil(() => {
+            const canvas = deepQuery(editor().shadowRoot!, 'crm-mindmap-canvas');
+            return canvas !== null && Array.isArray((canvas as unknown as Record<string, unknown>).graphNodes)
+                && ((canvas as unknown as Record<string, unknown>).graphNodes as Array<unknown>).length === 2;
+        }, 'mindmap canvas received memory graph', { timeout: 6000 });
+        const canvas = deepQuery(editor().shadowRoot!, 'crm-mindmap-canvas');
+        if (canvas === null) throw new Error('mindmap canvas required');
+        const edges = (canvas as unknown as Record<string, unknown>).graphEdges as Array<Record<string, unknown>>;
+        expect(edges.length).to.equal(1);
+    });
+
+    it('банк без связей: честное объяснение вместо пустого холста — память ещё не вытесняла себя', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        mockMemoryBank({ counts: { fact: 1 }, items: FEED_ITEMS.slice(0, 1) });
+        const bus = getPlatformBus();
+        bus.subscribeType(overviewGraphOp.events.REQUESTED, (event) => {
+            queueMicrotask(() => {
+                bus.dispatch(
+                    overviewGraphOp.events.SUCCEEDED,
+                    { result: { nodes: [{ entity_id: 'feed-fact-1', entity_type: 'fact', name: 'Deadline preference', level: 0 }], edges: [] } },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+        await fixtureWithBank();
+
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('No connections yet');
+        }, 'honest graph empty rendered', { timeout: 6000 });
     });
 });
