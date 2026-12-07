@@ -19,6 +19,7 @@ import platformEn from '../../../../core/i18n/translations/en/platform.json' wit
 import '@platform/lib/components/fields/platform-field.js';
 import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
 import { namespaceEnsureOp, namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
+import { memoryRecallOp } from '../../../../apps/crm/ui/events/resources/memory.resource.js';
 
 const SHOT = '/tmp/flows-agent-memory-resource-editor.png';
 
@@ -80,7 +81,7 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
@@ -389,5 +390,128 @@ describe('flows agent-memory resource — привязка памяти имен
         if (lastChange === undefined) throw new Error('change detail required');
         const patch = lastChange.patch as Record<string, unknown>;
         expect(Object.keys(patch)).to.deep.equal(['config']);
+    });
+
+    it('recall-отладчик: разработчик проверяет, что вспомнит агент, — с каналами находки и честным молчанием', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:24px;max-width:640px;">
+                <flows-agent-memory-resource-editor
+                    resourceId="res-memory-1"
+                    .resource=${{ ...MEMORY_RESOURCE, config: { namespace: 'agent-brain' } }}
+                ></flows-agent-memory-resource-editor>
+            </div>
+        `);
+        void stage;
+
+        // Секция отладчика отрендерилась с человеческим заголовком
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Check what the agent recalls');
+        }, 'probe section rendered', { timeout: 6000 });
+
+        // Разработчик вводит тестовый запрос и запускает проверку
+        const probeInput = deepQuery(editor().shadowRoot!, '.probe-input');
+        if (!(probeInput instanceof HTMLInputElement)) throw new Error('probe input required');
+        probeInput.value = 'what did Ivan say about deadlines?';
+        probeInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        const probeButton = deepQuery(editor().shadowRoot!, '.probe-button');
+        if (!(probeButton instanceof HTMLButtonElement)) throw new Error('probe button required');
+        // Backend отвечает recall-выдачей с каналами находки — каноничный мок:
+        // подписка на REQUESTED, succeeded с causation_id in-flight команды
+        let probeAnswer: Record<string, unknown> = {
+            namespace: 'agent-brain',
+            namespaces: ['agent-brain'],
+            recall_mission: 'Return only facts that help answer precisely.',
+            items: [
+                {
+                    entity_id: 'e1',
+                    namespace: 'agent-brain',
+                    entity_type: 'fact',
+                    name: 'Deadline preference',
+                    content: 'Ivan wants the report before Friday noon.',
+                    score: 0.87,
+                    match_types: ['text', 'semantic'],
+                    evidence_entity_ids: [],
+                    source_note_id: null,
+                    source_excerpt: null,
+                },
+                {
+                    entity_id: 'e2',
+                    namespace: 'agent-brain',
+                    entity_type: 'observation',
+                    name: 'Ivan is deadline-driven',
+                    content: 'Ivan consistently anchors work to hard deadlines.',
+                    score: 0.61,
+                    match_types: ['graph'],
+                    evidence_entity_ids: ['e1'],
+                    source_note_id: null,
+                    source_excerpt: null,
+                },
+            ],
+        };
+        const bus = getPlatformBus();
+        bus.subscribeType(memoryRecallOp.events.REQUESTED, (event) => {
+            queueMicrotask(() => {
+                bus.dispatch(
+                    memoryRecallOp.events.SUCCEEDED,
+                    { result: probeAnswer },
+                    { causation_id: event.id, source: 'http' },
+                );
+            });
+        });
+
+        // свежая ссылка: ввод запроса — reactive state, lit перерендерил секцию,
+        // захваченный ранее узел мог быть заменён
+        const freshButton = deepQuery(editor().shadowRoot!, '.probe-button');
+        if (!(freshButton instanceof HTMLButtonElement)) throw new Error('probe button required');
+        freshButton.click();
+
+        let sawSucceeded = false;
+        bus.subscribeType(memoryRecallOp.events.SUCCEEDED, () => { sawSucceeded = true; });
+        await new Promise((r) => setTimeout(r, 1500));
+        const el = editor() as any;
+        const btnNow = deepQuery(editor().shadowRoot!, '.probe-button');
+        console.log('PROBE-DIAG2 connected=' + String(btnNow?.isConnected) + ' inDoc=' + String(btnNow?.getRootNode() instanceof ShadowRoot) + ' parentSlots=' + String((btnNow?.parentElement?.className ?? 'none')) + ' succeeded=' + String(sawSucceeded)
+            + ' probeResult=' + JSON.stringify(el._probeResult).slice(0, 120)
+            + ' probeError=' + String(el._probeError)
+            + ' busy=' + String(el._recallOp?.busy));
+
+        // Отладчик показывает находки с человеческими метками каналов — не сырыми ключами
+        await waitUntil(() => {
+            seedCopy();
+            const text = deepText(editor().shadowRoot!);
+            return text.includes('Ivan wants the report before Friday noon.');
+        }, 'probe result rendered', { timeout: 6000 });
+        const resultText = deepText(editor().shadowRoot!);
+        expect(resultText).to.include('Deadline preference');
+        expect(resultText).to.include('Ivan consistently anchors work to hard deadlines.');
+        expect(resultText).to.include('Text');
+        expect(resultText).to.include('Semantic');
+        expect(resultText).to.include('Graph');
+        expect(resultText).to.include('0.87');
+        expect(resultText).to.include('Return only facts that help answer precisely.');
+
+        // Честное молчание: пустая выдача — понятное объяснение, а не пустой экран
+        const probeButton2 = deepQuery(editor().shadowRoot!, '.probe-button');
+        if (!(probeButton2 instanceof HTMLButtonElement)) throw new Error('probe button required');
+        probeAnswer = { namespace: 'agent-brain', namespaces: ['agent-brain'], recall_mission: null, items: [] };
+        probeButton2.click();
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(editor().shadowRoot!).includes('Memory is silent');
+        }, 'honest empty probe rendered', { timeout: 6000 });
+        expect(deepText(editor().shadowRoot!)).to.include('honestly say it does not know');
+
+        // Кадр отладчика с честным молчанием — витрина инженерии настройки памяти
+        const box = editor().getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-agent-memory-probe.png',
+            x: Math.max(0, box.x - 16),
+            y: Math.max(0, box.y - 16),
+            width: Math.min(box.width + 32, 900),
+            height: Math.min(box.height + 32, 900),
+        });
     });
 });

@@ -27,10 +27,7 @@ from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 from apps.flows.config import FlowSettings, get_settings  # noqa: E402
 from apps.flows.di import FlowsDi, bind_browser_preview_sessions  # noqa: E402
 from apps.flows.realtime.command_router import FLOWS_OPERATIONS  # noqa: E402
-from apps.flows.src.api import (  # noqa: E402
-    a2a_router,
-    websocket_router,
-)
+from apps.flows.src.api import a2a_router  # noqa: E402
 from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
 from apps.flows.src.api.v1.llm_proxy import router as llm_proxy_router  # noqa: E402
 from apps.flows.src.llm_proxy import proxy as llm_proxy  # noqa: E402
@@ -195,7 +192,6 @@ app = create_service_app(
     services_spa_index=_UI_STATIC_PATH / "index.html",
     routers=[
         api_v1_router,
-        websocket_router,
         a2a_router,
         llm_proxy_router,
     ],

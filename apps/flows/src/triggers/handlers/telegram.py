@@ -64,10 +64,16 @@ class TelegramTriggerHandler(BaseTriggerHandler):
 
     trigger_type: TriggerType = TriggerType.TELEGRAM
 
-    def __init__(self, base_url: str, *, flow_factory: FlowFactoryProtocol) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        flow_factory: FlowFactoryProtocol,
+        trigger_executor: TriggerExecutor,
+    ) -> None:
         super().__init__(base_url)
         self.flow_factory: FlowFactoryProtocol = flow_factory
-        self._executor: TriggerExecutor = TriggerExecutor()
+        self._executor: TriggerExecutor = trigger_executor
 
     @override
     async def register(

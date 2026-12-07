@@ -70,9 +70,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     private _recallOp: OpController;
     private _namespaces: ResourceController;
     private _namespacesLoaded: boolean;
-    private _probeQuery: string;
-    private _probeResult: Record<string, unknown> | null;
-    private _probeError: boolean;
+    private declare _probeQuery: string;
+    private declare _probeResult: Record<string, unknown> | null;
+    private declare _probeError: boolean;
 
     constructor() {
         super();
@@ -150,9 +150,11 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
      *  видит ровно то, что агент вспомнит, ДО запуска. Ни у кого из memory-решений
      *  такого нет: проверка памяти — часть редактора агента, а не отдельная система. */
     private async _runProbe(config: Record<string, unknown>): Promise<void> {
+        console.log('PROBE-COMP entered, q=' + this._probeQuery);
         const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
         const query = this._probeQuery.trim();
         if (namespace.length === 0 || query.length === 0) {
+            console.log('PROBE-COMP early-return ns=' + namespace + ' q=' + query);
             return;
         }
         const request: Record<string, unknown> = {
@@ -171,11 +173,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._probeError = false;
         this._probeResult = null;
         try {
+            console.log('PROBE-COMP calling run');
             const response = await this._recallOp.run(request);
+            console.log('PROBE-COMP run resolved ' + JSON.stringify(response).slice(0, 80));
             this._probeResult = response && typeof response === 'object'
                 ? response as Record<string, unknown>
                 : { items: [] };
         } catch (err) {
+            console.log('PROBE-COMP run error: ' + String(err));
             this._probeError = true;
             this._probeResult = null;
         }
@@ -194,6 +199,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     }
 
     private _renderProbeSection(config: Record<string, unknown>, namespace: string): TemplateResult | string {
+        console.log('PROBE-RENDER section, ns=' + namespace);
         if (namespace.length === 0) {
             return '';
         }
@@ -203,7 +209,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         const mission = this._probeResult !== null && typeof this._probeResult.recall_mission === 'string'
             ? this._probeResult.recall_mission
             : '';
-        const running = this._recallOp.busy === true;
+        let busyRaw: unknown = 'thrown';
+        try { busyRaw = this._recallOp.busy; } catch (e) { console.log('PROBE-BUSY throws: ' + String(e)); }
+        const running = busyRaw === true;
         return html`
             <div slot="settings" class="probe">
                 <div class="probe-title">${this.t('agent_memory_resource_editor.probe_title')}</div>
@@ -225,7 +233,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     <button
                         class="probe-button"
                         ?disabled=${running || this._probeQuery.trim().length === 0}
-                        @click=${() => void this._runProbe(config)}
+                        @click=${() => { console.log('PROBE-CLICK fired'); void this._runProbe(config); }}
                     >${this.t('agent_memory_resource_editor.probe_run')}</button>
                 </div>
                 ${this._probeError
@@ -260,6 +268,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        console.log('PROBE-RENDER main');
         const config = this.resource && typeof this.resource.config === 'object' && this.resource.config !== null
             ? this.resource.config as Record<string, unknown>
             : {};

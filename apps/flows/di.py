@@ -27,6 +27,7 @@ from apps.flows.src.services.code_lsp_service import CodeLspService
 from apps.flows.src.services.datasources.executors import build_datasource_executors
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_factory import FlowFactory
+from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from apps.flows.src.services.flow_ui_assist_service import FlowUIAssistService
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.flow_write_service import FlowWriteService
@@ -41,6 +42,7 @@ from apps.flows.src.services.tool_approval import ToolApprovalRedisClient, ToolA
 from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.flows.src.tools.builtin_dependencies import builtin_tool_clients
 from apps.flows.src.tools.registry import ToolRegistry
+from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.email import EmailTriggerHandler
 from apps.flows.src.triggers.handlers.platform_event import PlatformEventTriggerHandler
 from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
@@ -175,20 +177,28 @@ def trigger_registry(
     flow_factory: FlowFactory,
     redis_client: RedisClient,
     mail_service: MailService,
+    trigger_executor: TriggerExecutor,
 ) -> TriggerRegistry:
     base_url = server.get_flows_webhook_public_base_url()
     registry = TriggerRegistry(base_url=base_url)
     registry.register_handler(
-        TriggerType.TELEGRAM, TelegramTriggerHandler(base_url, flow_factory=flow_factory)
+        TriggerType.TELEGRAM, TelegramTriggerHandler(base_url, flow_factory=flow_factory, trigger_executor=trigger_executor)
     )
     registry.register_handler(
         TriggerType.EMAIL,
-        EmailTriggerHandler(base_url, redis_client=redis_client, mail_service=mail_service),
+        EmailTriggerHandler(
+            base_url,
+            redis_client=redis_client,
+            mail_service=mail_service,
+            trigger_executor=trigger_executor,
+        ),
     )
     registry.register_handler(
-        TriggerType.PLATFORM_EVENT, PlatformEventTriggerHandler(base_url, redis_client=redis_client)
+        TriggerType.PLATFORM_EVENT, PlatformEventTriggerHandler(
+            base_url, redis_client=redis_client, trigger_executor=trigger_executor
+        )
     )
-    registry.register_handler(TriggerType.WEBHOOK, WebhookTriggerHandler(base_url))
+    registry.register_handler(TriggerType.WEBHOOK, WebhookTriggerHandler(base_url, trigger_executor=trigger_executor))
     return registry
 
 
@@ -236,6 +246,7 @@ class FlowsDi(
     client_tool_dispatch_service: ClientToolDispatchService
     workflow_runtime: DurableWorkflowRuntime
     flow_factory: FlowFactory
+    flow_ingress_service: FlowIngressService
     flow_access_service: FlowAccessService
     flow_write_service: FlowWriteService
     agent_memory_provisioner: AgentMemoryNamespaceProvisioner
@@ -256,6 +267,7 @@ class FlowsDi(
     short_link_service: ShortLinkService
     tempo_client: TempoClient
     trigger_registry: TriggerRegistry
+    trigger_executor: TriggerExecutor
 
 
 Di = Annotated[FlowsDi, http_di(FlowsDi), task_di(FlowsDi)]

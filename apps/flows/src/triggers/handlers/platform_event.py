@@ -23,7 +23,6 @@ from apps.flows.src.models import (
     TriggerType,
 )
 from apps.flows.src.models.flow_config import FlowConfig
-from apps.flows.src.services.execution_identity import resolve_execution_context
 from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.base import (
     BaseTriggerHandler,
@@ -177,10 +176,16 @@ class PlatformEventTriggerHandler(BaseTriggerHandler):
 
     trigger_type: TriggerType = TriggerType.PLATFORM_EVENT
 
-    def __init__(self, base_url: str, *, redis_client: RedisClient) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        redis_client: RedisClient,
+        trigger_executor: TriggerExecutor,
+    ) -> None:
         super().__init__(base_url)
         self.redis_client: RedisClient = redis_client
-        self._executor: TriggerExecutor = TriggerExecutor()
+        self._executor: TriggerExecutor = trigger_executor
 
     @override
     async def register(
@@ -294,6 +299,7 @@ async def dispatch_platform_event_triggers(
     redis_client: RedisClient,
     workflow_runtime: DurableWorkflowRuntime,
     authz_service: AuthzService,
+    trigger_executor: TriggerExecutor,
     event: PlatformEvent,
 ) -> int:
     """
@@ -397,16 +403,12 @@ async def dispatch_platform_event_triggers(
                     channel="trigger:platform_event",
                 )
                 initiator_context.flow_id = flow_id
-                execution = await resolve_execution_context(
-                    flow_config=flow_config,
-                    initiator_context=initiator_context,
-                )
-                _ = set_context(execution.context)
-                _ = await TriggerExecutor().execute(
+                _ = set_context(initiator_context)
+                _ = await trigger_executor.execute(
                     flow_id=flow_id,
                     trigger=trigger,
                     payload=event_payload,
-                    user_id=execution.context.user.user_id,
+                    user_id=initiator.user_id,
                     metadata={
                         "platform_event_id": event.event_id,
                         "platform_event_type": event.type,

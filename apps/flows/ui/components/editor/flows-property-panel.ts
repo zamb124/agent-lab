@@ -158,7 +158,7 @@ export class FlowsPropertyPanel extends PlatformElement {
                 y: asNumber(copy.position.y) + 40,
             };
         }
-        if (copy.type === 'code_agent') {
+        if (copy.node_type === 'code_agent') {
             const fromCatalogId = typeof copy.catalog_id === 'string' ? copy.catalog_id : '';
             delete copy.catalog_id;
             if (fromCatalogId.length > 0 && this.flowId) {

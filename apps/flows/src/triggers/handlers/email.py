@@ -66,11 +66,18 @@ class EmailTriggerHandler(BaseTriggerHandler):
 
     trigger_type: TriggerType = TriggerType.EMAIL
 
-    def __init__(self, base_url: str, *, redis_client: RedisClient, mail_service: MailService) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        redis_client: RedisClient,
+        mail_service: MailService,
+        trigger_executor: TriggerExecutor,
+    ) -> None:
         super().__init__(base_url)
         self.redis_client: RedisClient = redis_client
         self.mail_service: MailService = mail_service
-        self._executor: TriggerExecutor = TriggerExecutor()
+        self._executor: TriggerExecutor = trigger_executor
 
     @override
     async def register(
@@ -232,6 +239,7 @@ class EmailTriggerHandler(BaseTriggerHandler):
 async def dispatch_email_triggers_for_messages(
     *,
     redis_client: RedisClient,
+    trigger_executor: TriggerExecutor,
     binding: MailboxBinding,
     messages: list[InboundMailMessage],
     dedup_ttl_seconds: int,
@@ -329,9 +337,8 @@ async def dispatch_email_triggers_for_messages(
                     trigger_id=trigger_id,
                     mail_uid=message.uid,
                 )
-                executor = TriggerExecutor()
                 try:
-                    _ = await executor.execute(
+                    _ = await trigger_executor.execute(
                         flow_id=flow_id,
                         trigger=trigger,
                         payload=payload,

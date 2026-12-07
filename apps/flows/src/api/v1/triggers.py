@@ -257,6 +257,7 @@ async def telegram_webhook(
     telegram_handler = TelegramTriggerHandler(
         base_url="",
         flow_factory=runtime.flow_factory,
+        trigger_executor=runtime.trigger_executor,
     )
 
     if not trigger.config.get("_secret_token"):
@@ -407,7 +408,7 @@ async def generic_webhook(
         top_keys=body_keys,
     )
 
-    webhook_handler = WebhookTriggerHandler(base_url="")
+    webhook_handler = WebhookTriggerHandler(base_url="", trigger_executor=di.trigger_executor)
     try:
         result = await webhook_handler.handle(flow_id, trigger_id, payload)
     except Exception as e:

@@ -30,9 +30,9 @@ class WebhookTriggerHandler(BaseTriggerHandler):
 
     trigger_type: TriggerType = TriggerType.WEBHOOK
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, *, trigger_executor: TriggerExecutor) -> None:
         super().__init__(base_url)
-        self._executor: TriggerExecutor = TriggerExecutor()
+        self._executor: TriggerExecutor = trigger_executor
 
     @override
     async def register(

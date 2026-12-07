@@ -1,7 +1,7 @@
 /**
  * Agent Focus Mode — eligibility и preference layout редактора.
  *
- * Eligible: ровно одна нода и type === 'llm_node'.
+ * Eligible: ровно одна нода и node_type === 'llm_node'.
  * Preference: localStorage `platform:flows:editor_layout.<flowId>` → 'agent' | 'canvas'.
  * Default при первом визите: 'agent'.
  */
@@ -36,7 +36,7 @@ export function isAgentFocusEligible(branchData: any) {
         throw new Error('isAgentFocusEligible: node id missing');
     }
     const sole = nodes[soleId];
-    return isPlainObject(sole) && sole.type === 'llm_node';
+    return isPlainObject(sole) && sole.node_type === 'llm_node';
 }
 
 /**

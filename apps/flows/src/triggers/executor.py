@@ -1,38 +1,24 @@
-"""
-TriggerExecutor - запуск агента при срабатывании триггера.
-
-Получает данные из триггера, применяет output_mapping,
-и запускает агента через process_flow_task.
-
-"""
-
-import uuid
+"""Нормализация входа триггера и запуск flow через canonical ingress."""
 
 from apps.flows.src.models import TriggerConfig
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
+from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from apps.flows.src.triggers.input_mapper import InputMapper
 from core.context import get_context
 from core.logging import get_logger
 from core.models.context_models import Context
-from core.models.identity_models import User
-from core.tasks import enqueue
+from core.models.i18n_models import Language
+from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 
 logger = get_logger(__name__)
 
 
 class TriggerExecutor:
-    """
-    Выполняет агента при срабатывании триггера.
+    """Преобразует trigger payload в user-like запуск canonical channel path."""
 
-    Workflow:
-    1. Загружает конфиг триггера
-    2. Применяет output_mapping к payload
-    3. Формирует context и initial state
-    4. Запускает process_flow_task
-    """
-
-    def __init__(self) -> None:
+    def __init__(self, flow_ingress_service: FlowIngressService) -> None:
+        self._flow_ingress_service: FlowIngressService = flow_ingress_service
         self._input_mapper: InputMapper = InputMapper()
 
     async def execute(
@@ -45,21 +31,7 @@ class TriggerExecutor:
         task_id: str | None = None,
         context_id: str | None = None,
     ) -> JsonObject:
-        """
-        Запускает агента с данными из триггера.
-
-        Аргументы:
-            flow_id: ID агента
-            trigger: Конфигурация триггера
-            payload: Входящие данные триггера
-            user_id: ID пользователя (опционально)
-            metadata: Дополнительные метаданные
-            task_id/context_id: детерминированные id (идемпотентность
-                at-least-once доставки шины); None — новые UUID
-
-        Возвращает:
-            Результат выполнения агента
-        """
+        """Применяет output_mapping и ставит execution через canonical channel preparation."""
         trigger_id = trigger.trigger_id
         trigger_type = trigger.type.value
 
@@ -71,84 +43,108 @@ class TriggerExecutor:
         )
 
         mapped_data = self._input_mapper.map(trigger_id, payload, dict(trigger.output_mapping))
-
         content_raw = mapped_data["content"]
         if not isinstance(content_raw, str):
             raise TypeError("Trigger mapped content must be a string")
-        content = content_raw
         triggers_data = require_json_object(mapped_data["triggers"], "trigger mapped data")
 
-        # Формируем IDs (детерминированные — для идемпотентности шины событий)
-        if task_id is None:
-            task_id = str(uuid.uuid4())
-        if context_id is None:
-            context_id = str(uuid.uuid4())
-        session_id = f"{flow_id}:{context_id}"
-
-        # user_id из payload или дефолтный
         effective_user_id = user_id or self._extract_user_id(trigger_type, payload)
-
-        # Получаем существующий context или создаем минимальный
-        existing_context = get_context()
-        existing_user = existing_context.user if existing_context and existing_context.user else None
-        existing_company = existing_context.active_company if existing_context else None
-        existing_metadata = existing_context.metadata if existing_context else {}
-
-        # Используем данные из существующего context
-        context = Context(
-            user=existing_user or User(
-                user_id=effective_user_id,
-                name=f"Trigger:{trigger_type}"
-            ),
-            active_company=existing_company,
-            session_id=session_id,
+        inbound_context = await self._inbound_context(
             flow_id=flow_id,
-            channel=f"trigger:{trigger_type}",
-            metadata={
-                **(existing_metadata or {}),
-                "trigger_id": trigger_id,
-                "trigger_type": trigger_type,
-                **(metadata or {}),
-            },
+            trigger_type=trigger_type,
+            effective_user_id=effective_user_id,
         )
 
         final_metadata: JsonObject = {
             "trigger_id": trigger_id,
             "trigger_type": trigger_type,
             "triggers": triggers_data,
-            **(metadata or {}),
         }
+        for key, value in (metadata or {}).items():
+            if key in {"branch", "trigger_id", "trigger_type", "triggers"}:
+                raise ValueError(f"metadata key {key!r} is reserved for trigger ingress")
+            final_metadata[key] = value
 
-        _ = await enqueue(
-            TASK_PROCESS_FLOW,
+        channel_name = "telegram" if trigger_type == "telegram" else "a2a"
+        params = await self._flow_ingress_service.start_text(
             flow_id=flow_id,
-            session_id=session_id,
-            user_id=effective_user_id,
-            content=content,
-            branch_id=trigger.branch_id,
-            channel=("telegram" if trigger_type == "telegram" else "a2a"),
-            task_id=task_id,
+            context=inbound_context,
+            content=content_raw,
             context_id=context_id,
+            task_id=task_id,
+            branch_id=trigger.branch_id,
             metadata=final_metadata,
-            is_resume=False,
-            files=None,
-            context_data=context.to_dict(),
-            trace_context=None,
-            background_kind="trigger",
+            channel_name=channel_name,
         )
 
-        logger.info("flows.trigger.started", task_id=task_id)
-
+        logger.info("flows.trigger.started", task_id=params.task_id)
         return {
-            "task_id": task_id,
-            "session_id": session_id,
-            "context_id": context_id,
+            "task_id": params.task_id,
+            "session_id": params.session_id,
+            "context_id": params.context_id,
             "status": "started",
         }
 
+    async def _inbound_context(
+        self,
+        *,
+        flow_id: str,
+        trigger_type: str,
+        effective_user_id: str,
+    ) -> Context:
+        existing_context = get_context()
+        if existing_context is not None and existing_context.active_company is not None:
+            return Context(
+                user=existing_context.user,
+                host=existing_context.host,
+                session_id=existing_context.session_id,
+                flow_id=flow_id,
+                channel=f"trigger:{trigger_type}",
+                language=existing_context.language,
+                active_company=existing_context.active_company,
+                user_companies=existing_context.user_companies,
+                trace_id=existing_context.trace_id,
+                auth_token=existing_context.auth_token,
+                metadata=dict(existing_context.metadata or {}),
+            )
+
+        flow_row = await FlowConfig.current_unscoped(flow_id)
+        if flow_row is None:
+            raise ValueError(f"Flow not found: {flow_id}")
+        _flow_config, company_identifier = flow_row
+        company = await Company.get(company_identifier)
+        if company is None:
+            company = await Company.by_subdomain(company_identifier)
+        if company is None:
+            raise ValueError(f"Company not found for trigger flow storage: {company_identifier}")
+
+        user = await User.get(effective_user_id)
+        if user is None:
+            user = User(
+                user_id=effective_user_id,
+                name=f"Trigger:{trigger_type}",
+                companies={company.company_id: ["member"]},
+                active_company_id=company.company_id,
+            )
+        return Context(
+            user=user,
+            host=existing_context.host if existing_context is not None else "",
+            session_id=(
+                existing_context.session_id
+                if existing_context is not None and existing_context.session_id
+                else f"trigger:{trigger_type}"
+            ),
+            flow_id=flow_id,
+            channel=f"trigger:{trigger_type}",
+            language=existing_context.language if existing_context is not None else Language.RU,
+            active_company=company,
+            user_companies=[company],
+            trace_id=existing_context.trace_id if existing_context is not None else None,
+            metadata=dict(existing_context.metadata or {}) if existing_context is not None else {},
+        )
 
     def _extract_user_id(self, trigger_type: str, payload: JsonObject) -> str:
-        """Извлекает user_id из payload в зависимости от типа триггера."""
+        """Извлекает внешний user id из payload, если surface его предоставляет."""
         if trigger_type == "telegram":
             cq = payload.get("callback_query")
             if cq is not None:
@@ -173,7 +169,6 @@ class TriggerExecutor:
                 return f"tg:{user_id}"
 
         if trigger_type == "email":
-            # Email: адрес отправителя
             from_addr = payload.get("from")
             if isinstance(from_addr, str) and from_addr:
                 return f"email:{from_addr}"

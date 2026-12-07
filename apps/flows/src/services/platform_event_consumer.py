@@ -21,6 +21,7 @@ from apps.flows.src.durable_execution import DurableWorkflowRuntime
 from apps.flows.src.events import FLOWS_HITL_TURN_APPENDED
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
+from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.platform_event import (
     dispatch_platform_event_triggers,
 )
@@ -131,12 +132,14 @@ class PlatformEventConsumerService:
         authz_service: AuthzService,
         hitl_work_item_service: HitlWorkItemService,
         employee_inbox_service: EmployeeInboxService,
+        trigger_executor: TriggerExecutor,
     ) -> None:
         self._redis_client: RedisClient = redis_client
         self._workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self._authz_service: AuthzService = authz_service
         self._hitl_work_item_service: HitlWorkItemService = hitl_work_item_service
         self._employee_inbox: EmployeeInboxService = employee_inbox_service
+        self._trigger_executor: TriggerExecutor = trigger_executor
 
     def build_group_consumer(self, *, consumer_name: str) -> PlatformEventGroupConsumer:
         return PlatformEventGroupConsumer(
@@ -156,6 +159,7 @@ class PlatformEventConsumerService:
             redis_client=self._redis_client,
             workflow_runtime=self._workflow_runtime,
             authz_service=self._authz_service,
+            trigger_executor=self._trigger_executor,
             event=event,
         )
         if fired:

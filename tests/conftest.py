@@ -972,7 +972,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     import apps.crm.tasks.namespace_integration_tasks as crm_namespace_integration_tasks
     import apps.crm.tasks.note_markdown_tasks as crm_note_markdown_tasks
     import apps.flows.realtime.company_operations as flows_company_module
-    import apps.flows.src.api.v1.tasks as flows_tasks_api_module
     import apps.flows.src.channels.a2a as flows_a2a_channel_module
     import apps.flows.src.channels.base as flows_base_channel_module
     import apps.flows.src.services.employee_inbox_service as flows_employee_inbox_module
@@ -1250,7 +1249,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         flows_hitl_work_item_module,
         flows_employee_inbox_module,
         flows_trigger_executor_module,
-        flows_tasks_api_module,
         flows_company_module,
         crm_task_service_module,
         crm_entity_service_module,

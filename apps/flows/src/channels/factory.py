@@ -58,7 +58,6 @@ class ChannelClass(Protocol):
 _CHANNEL_REGISTRY: dict[str, str] = {
     "a2a": "apps.flows.src.channels.a2a:A2AChannel",
     "telegram": "apps.flows.src.channels.trigger_telegram_channel:TelegramInboundChannel",
-    "websocket": "apps.flows.src.channels.websocket:WebSocketChannel",
 }
 
 

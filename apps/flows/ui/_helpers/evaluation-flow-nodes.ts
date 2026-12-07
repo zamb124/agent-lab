@@ -142,7 +142,7 @@ export function listEffectiveLlmNodes(flow: unknown, branchId: unknown) {
         if (!isPlainObject(raw)) {
             continue;
         }
-        if (asString(raw.type) !== 'llm_node') {
+        if (asString(raw.node_type) !== 'llm_node') {
             continue;
         }
         const name = asString(raw.name);
