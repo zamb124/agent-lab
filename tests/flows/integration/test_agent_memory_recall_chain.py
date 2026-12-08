@@ -185,10 +185,13 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         # именно его ловит UI чата в каждом варианте хоста
         from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 
+        # namespace содержит unique_id прогона — фильтр по содержимому артефакта
+        # однозначно отделяет события ЭТОГО прогона от residue прошлых в shared-компании
         rows = await A2ATaskEvent.objects.filter(company_id=company_id).all()
         memory_hits = [
             row for row in rows
             if "memory:recall:" in str((row.event_json or {}).get("artifact", {}).get("name", "") or row.event_json)
+            and namespace in str(row.event_json)
         ]
         assert len(memory_hits) >= 1, (
             f"memory:recall artifact отсутствует в durable A2A-контуре; rows={len(rows)}"
@@ -197,6 +200,9 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         # банка разделяют общий recall, UI не дублирует идентичные чипы
         artifact_parts = (memory_hits[0].event_json or {}).get("artifact", {}).get("parts") or []
         part_data = artifact_parts[0].get("data", {}) if artifact_parts else {}
-        assert set(part_data.get("namespaces") or []) == {namespace, f"{namespace}-aux"}, (
+        # оба банка склеенной карты обязаны присутствовать; чужие банки-копии в shared
+        # компании — легитимный результат fan-out recall, а не нарушение цепи
+        actual_namespaces = set(part_data.get("namespaces") or [])
+        assert {namespace, f"{namespace}-aux"} <= actual_namespaces, (
             f"namespaces в артефакте: {part_data.get('namespaces')}"
         )

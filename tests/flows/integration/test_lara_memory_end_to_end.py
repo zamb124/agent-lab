@@ -175,7 +175,7 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
         clear_context()
 
     # experience-факт записан именно в банк lara-memory компании
-    rows = await CRMEntity.objects.filter(namespace="lara-memory", entity_type="fact").all()
+    rows = await CRMEntity.objects.filter(namespace="lara-memory", entity_type="fact", company_id=company_id).all()
     items = [row.model_dump(mode="json") for row in rows]
     experience = [
         item
