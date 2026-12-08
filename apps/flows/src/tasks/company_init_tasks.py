@@ -145,6 +145,7 @@ async def init_company_resources(
             registry_path=registry_path,
             flow_access_service=di.flow_access_service,
             files_service=di.files_service,
+            agent_memory_provisioner=di.agent_memory_provisioner,
         )
 
         # Универсальный метод - работает и для system и для company

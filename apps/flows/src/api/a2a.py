@@ -634,6 +634,7 @@ async def _materialize_public_bundle(di: Di, flow_id: str) -> FlowConfig | None:
         registry_path=registry_path,
         flow_access_service=di.flow_access_service,
         files_service=di.files_service,
+        agent_memory_provisioner=di.agent_memory_provisioner,
     )
     try:
         _ = await loader.reload_flow_bundle(flow_id)

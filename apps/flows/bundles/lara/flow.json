@@ -727,5 +727,17 @@
         }
       ]
     }
+  },
+  "resources": {
+    "memory": {
+      "resource_type": "agent_memory",
+      "config": {
+        "namespace": "lara-memory",
+        "capture_enabled": true,
+        "reflect_enabled": true,
+        "recall_budget": "standard",
+        "show_in_chat": true
+      }
+    }
   }
 }

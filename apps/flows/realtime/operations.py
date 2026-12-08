@@ -506,6 +506,7 @@ async def get_bundle_update_flags(
         registry_path=flows_root / "registry.yaml",
         flow_access_service=di.flow_access_service,
         files_service=di.files_service,
+        agent_memory_provisioner=di.agent_memory_provisioner,
     )
     loader.load_registry_yaml()
     for flow_cfg in file_flows:
@@ -1037,6 +1038,7 @@ async def op_flows_reload_from_bundle(
         registry_path=flows_root / "registry.yaml",
         flow_access_service=di.flow_access_service,
         files_service=di.files_service,
+        agent_memory_provisioner=di.agent_memory_provisioner,
     )
     try:
         loaded_id = await loader.reload_flow_bundle(

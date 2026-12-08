@@ -27,6 +27,7 @@ from apps.flows.src.models import (
 )
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.models.node_config import NodeLLMConfig
+from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
@@ -111,10 +112,12 @@ class FlowsLoader:
         registry_path: Path | None = None,
         flow_access_service: FlowAccessService | None = None,
         files_service: FilesService | None = None,
+        agent_memory_provisioner: AgentMemoryNamespaceProvisioner | None = None,
     ):
         self.bundles_dir: Path = bundles_dir
         self.flow_access_service: FlowAccessService | None = flow_access_service
         self.files_service: FilesService | None = files_service
+        self.agent_memory_provisioner: AgentMemoryNamespaceProvisioner | None = agent_memory_provisioner
         self.registry_path: Path = registry_path or (bundles_dir / "registry.yaml")
         self._registry: JsonObject = {}
         self._bundle_registry: FlowBundleRegistry = FlowBundleRegistry()
@@ -368,6 +371,16 @@ class FlowsLoader:
         if overrides:
             flow_config = flow_config.model_copy(update=overrides)
 
+        if self.agent_memory_provisioner is not None:
+            # Provisioning банков памяти — та же гарантия, что API write-path:
+            # bundle copy при init компании обязан материализовать namespace,
+            # иначе recall/retain упадут на отсутствующем пространстве в runtime
+            await self.agent_memory_provisioner.ensure_flow_shape(
+                resources=flow_config.resources,
+                branches=flow_config.branches,
+                nodes=flow_config.nodes,
+            )
+
         previous = await FlowConfig.current_for_flow(flow_config.flow_id)
         _ = await FlowConfig.create_version(flow_config)
         try:
@@ -462,6 +475,7 @@ class FlowsLoader:
                 "nodes": nodes,
                 "edges": edges,
                 "variables": raw_config.get("variables", {}),
+                "resources": raw_config.get("resources", {}),
                 "branches": branches,
                 "triggers": triggers,
                 "source": "file",

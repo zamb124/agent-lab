@@ -125,3 +125,105 @@ async def test_agent_memory_resource_empty_namespace_is_invalid(
         },
     )
     assert response.status_code == 400, response.text
+
+
+async def test_loader_path_provisions_memory_namespaces_on_bundle_copy(
+    tmp_path,
+    di,
+    crm_di,
+    unique_id: str,
+) -> None:
+    """Loader-path (bundle copy при init компании) обязан provision'ить банки памяти.
+
+    Раньше ensure_flow_shape вызывался только в API write-path — бандлы,
+    копируемые в компанию при init, получали memory resources без namespace,
+    и recall/retain падали бы в runtime на отсутствующем пространстве.
+    """
+    import json as jsonlib
+
+    from apps.flows.src.services.flows_loader import FlowsLoader
+    from core.context import set_context
+    from core.models.context_models import Context
+    from core.models.identity_models import Company, User
+
+    namespace = f"loader-mem-{unique_id}"
+    bundle_id = f"membundle{unique_id}"
+    bundle_dir = tmp_path / bundle_id
+    bundle_dir.mkdir()
+    flow_json = {
+        "flow_id": f"memload{unique_id}",
+        "name": f"Loader memory {unique_id}",
+        "version": "1.0.0",
+        "entry": "main",
+        "nodes": {
+            "main": {
+                "node_type": "code",
+                "language": "python",
+                "code": "async def run(args, state):\n    return state\n",
+            }
+        },
+        "edges": [{"from_node": "main", "to_node": None}],
+        "branches": {},
+        "resources": {
+            "memory": {
+                "resource_type": "agent_memory",
+                "config": {"namespace": namespace},
+            }
+        },
+    }
+    (bundle_dir / "flow.json").write_text(jsonlib.dumps(flow_json), encoding="utf-8")
+
+    company_id = "system"
+    test_context = Context(
+        user=User(user_id="test_user", name="Test User"),
+        active_company=Company(company_id=company_id, name="System", subdomain=""),
+        session_id=f"loader_mem_{unique_id}",
+        channel="test",
+    )
+    set_context(test_context)
+
+    loader = FlowsLoader(
+        bundles_dir=tmp_path,
+        registry_path=tmp_path / "registry.yaml",
+        flow_access_service=di.flow_access_service,
+        files_service=di.files_service,
+        agent_memory_provisioner=di.agent_memory_provisioner,
+    )
+    flow_id = await loader._load_flow_bundle(bundle_id)
+    assert flow_id == f"memload{unique_id}"
+
+    # strict: namespace обязан существовать в CRM как банк памяти — не после
+    # первого runtime-запроса, а в момент копирования бандла в компанию
+    from core.models.identity_models import Namespace
+
+    ns = await Namespace.by_name(namespace)
+    assert ns is not None, f"namespace {namespace} не создан loader-path provisioning"
+    assert ns.company_id == company_id
+    settings = ns.crm_settings
+    assert settings is not None
+    assert settings.agent_memory_bank is True, "namespace не является agent_memory bank"
+
+    # типы памяти на месте — банк пригоден для retain/recall сразу
+    from apps.crm.models.entity_type import EntityType
+
+    types = await EntityType.objects.filter(namespace=namespace).all()
+    type_ids = {t.type_id for t in types}
+    assert {"fact", "observation", "mental_model"} <= type_ids, f"memory types missing: {type_ids}"
+
+    # контроль: loader БЕЗ provisioner банк не создаёт — геп доказан регрессией
+    namespace2 = f"loader-noprov-{unique_id}"
+    bundle2 = tmp_path / f"membundle2{unique_id}"
+    bundle2.mkdir()
+    flow_json2 = dict(flow_json)
+    flow_json2["flow_id"] = f"memload2{unique_id}"
+    flow_json2["resources"] = {"memory": {"resource_type": "agent_memory", "config": {"namespace": namespace2}}}
+    (bundle2 / "flow.json").write_text(jsonlib.dumps(flow_json2), encoding="utf-8")
+    loader_bare = FlowsLoader(
+        bundles_dir=tmp_path,
+        registry_path=tmp_path / "registry.yaml",
+        flow_access_service=di.flow_access_service,
+        files_service=di.files_service,
+    )
+    _ = await loader_bare._load_flow_bundle(f"membundle2{unique_id}")
+    ns2 = await Namespace.by_name(namespace2)
+    assert ns2 is None, "loader без provisioner не должен создавать банк — контрольный эксперимент сломан"
