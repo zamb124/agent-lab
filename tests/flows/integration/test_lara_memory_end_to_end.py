@@ -194,3 +194,58 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
         assert len(response.items) >= 1, f"user2 не видит память user1 — sharing сломан: {names}"
     finally:
         clear_context()
+async def test_lara_interface_exposes_memory_bank_for_chat_brain(
+    unique_id: str,
+    di,
+    crm_di,
+) -> None:
+    """Банк lara-memory виден в interface-ответе — мозг в шапке чата с первого экрана.
+
+    scan_flow_memory_banks — честный скан конфига копии lara: flow-level ресурс
+    с show_in_chat=true обязан давать мозг до первого обращения к памяти.
+    """
+    from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
+
+    company_id = f"ifco-{unique_id}"
+    owner_id = f"ifow-{unique_id}"
+    company = Company(
+        company_id=company_id,
+        name=f"Company {company_id}",
+        subdomain=f"if-{unique_id}",
+        owner_user_id=owner_id,
+        members={},
+    )
+    _ = await Company.set(company)
+    owner = User(user_id=owner_id, name=f"User {owner_id}")
+    _ = await User.set(owner)
+    _ = await set_company_member_roles(
+        authz=di.authz_service, company=company, user=owner, roles=["owner"]
+    )
+
+    set_context(_ctx(company_id, owner_id, f"if_{unique_id}"))
+    try:
+        _ = await crm_di.company_init_service.initialize_company(company_id)
+        from apps.flows.src.services.flows_loader import load_tools_to_db
+
+        _ = await load_tools_to_db(
+            flow_access_service=di.flow_access_service,
+            company_id=company_id,
+        )
+        loader = FlowsLoader(
+            bundles_dir=Path("apps/flows/bundles"),
+            registry_path=Path("apps/flows/registry.yaml"),
+            flow_access_service=di.flow_access_service,
+            files_service=di.files_service,
+            agent_memory_provisioner=di.agent_memory_provisioner,
+        )
+        _ = await loader._load_flow_bundle("lara")
+
+        flow = await FlowConfig.current_for_flow("lara")
+        assert flow is not None
+        banks = await scan_flow_memory_banks(flow, "console")
+        namespaces = [bank.namespace for bank in banks]
+        assert "lara-memory" in namespaces, (
+            f"мозг lara-memory не виден в interface — банки: {namespaces}"
+        )
+    finally:
+        clear_context()
