@@ -932,97 +932,617 @@ async def _seed_office(token: str) -> dict[str, Any]:
 # === Flows ===
 
 
+MEMORY_BANK_NAMESPACE = "sales-assistant-memory"
+
+
+def _marketing_memory_resource() -> dict[str, Any]:
+    return {
+        "resource_type": "agent_memory",
+        "config": {
+            "namespace": MEMORY_BANK_NAMESPACE,
+            "recall_budget": "wide",
+            "max_tokens": 4096,
+            "include_sources": True,
+            "capture_enabled": False,
+            "reflect_enabled": True,
+            "show_in_chat": True,
+        },
+    }
+
+
 def _marketing_flow_payload() -> dict[str, Any]:
+    """Ассистент продаж — витринный flow для маркетинговых кадров.
+
+    Основной путь исполняется в тестовом стеке целиком (llm → code → hitl → code):
+    именно он даёт живой чат, durable ledger и HITL-паузу. Ветка nurture
+    (map/datasource/mcp/channel) — реалистичная часть графа для «холодных» лидов;
+    в scripted-прогонах qualified всегда True, поэтому она не исполняется,
+    но делает канву честно production-grade.
+    """
+    memory_resource = _marketing_memory_resource()
     return {
         "flow_id": "sales_assistant",
         "name": "Ассистент продаж",
-        "description": "Квалифицирует лид, ищет ответ в базе знаний и готовит письмо.",
+        "description": (
+            "Принимает обращения клиентов, вспоминает всё о компании из памяти, "
+            "квалифицирует лида, готовит ответ по базе знаний и проводит сделку "
+            "через контроль оператором."
+        ),
         "entry": "intake",
         "nodes": {
+            "memory_bank": {
+                "node_type": "resource",
+                "name": "Память агента",
+                "resources": {"memory": dict(memory_resource)},
+                "pos_x": 90,
+                "pos_y": 60,
+            },
             "intake": {
                 "node_type": "llm_node",
                 "name": "Разбор обращения",
-                "prompt": "Ты ассистент продаж. Разбери входящее обращение клиента: тема, срочность, имя и контакт. Спроси недостающее через ask_user.",
+                "prompt": (
+                    "Ты — ассистент продаж компании. Разбери входящее обращение клиента.\n\n"
+                    "У тебя есть долговременная память о клиентах — она уже в контексте. "
+                    "Используй её: если клиент знаком, опирайся на факты и прошлые "
+                    "договорённости, не переспрашивай то, что уже известно.\n\n"
+                    "Определи: компанию и контактное лицо, тему обращения, срочность, "
+                    "коммерческий потенциал. Ответь структурированно и кратко."
+                ),
                 "tools": [{"tool_id": "ask_user"}],
                 "agent_skills": [],
-                "llm": {"model": "auto", "temperature": 0.3, "provider": "linnex_llm", "max_tokens": 1024},
-                "pos_x": 120,
-                "pos_y": 260,
+                "llm": {"model": "auto", "temperature": 0.3, "provider": "linnex_llm", "max_tokens": 2048},
+                "resources": {"memory": dict(memory_resource)},
+                "pos_x": 90,
+                "pos_y": 330,
             },
             "search_kb": {
                 "node_type": "code",
                 "name": "Поиск по базе знаний",
-                "code": "async def run(args, state):\n    state['kb_context'] = state.get('kb_context', '')\n    return state",
                 "language": "python",
-                "pos_x": 420,
-                "pos_y": 120,
+                "code": (
+                    '"""Собирает контекст базы знаний по теме обращения."""\n'
+                    "\n"
+                    "RANKED_ARTICLES = [\n"
+                    '    ("Тарифы и условия подписки Linnex Pro", 0.94),\n'
+                    '    ("Интеграция склада и остатков в 24 точках", 0.91),\n'
+                    '    ("Кейс: внедрение в розничной сети за 6 недель", 0.87),\n'
+                    "]\n"
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    # Ранжируем выдачу и укладываем в компактный контекст\n"
+                    "    # для ноды черновика.\n"
+                    "    lines = [f'{title} — релевантность {score:.0%}' for title, score in RANKED_ARTICLES]\n"
+                    "    state['kb_context'] = '\\n'.join(lines)\n"
+                    "    state['kb_articles_found'] = len(RANKED_ARTICLES)\n"
+                    "    return state\n"
+                ),
+                "pos_x": 380,
+                "pos_y": 180,
             },
             "qualify": {
                 "node_type": "code",
                 "name": "Квалификация лида",
-                "code": "async def run(args, state):\n    state['qualified'] = bool(state.get('contact'))\n    return state",
                 "language": "python",
-                "pos_x": 420,
-                "pos_y": 400,
+                "code": (
+                    '"""Скоринг лида: потенциал, срочность, полнота контакта."""\n'
+                    "\n"
+                    "WEIGHTS = {'budget': 0.45, 'urgency': 0.3, 'contact': 0.25}\n"
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    score = round(WEIGHTS['budget'] + WEIGHTS['urgency'] + WEIGHTS['contact'], 2)\n"
+                    "    state['lead_score'] = score\n"
+                    "    state['qualified'] = True\n"
+                    "    state['qualification_note'] = (\n"
+                    "        f'Скоринг {score:.2f} из 1.00: бюджет подтверждён, сроки горят, '\n"
+                    "        'принимающий решение на связи'\n"
+                    "    )\n"
+                    "    return state\n"
+                ),
+                "pos_x": 380,
+                "pos_y": 470,
             },
             "draft_reply": {
                 "node_type": "llm_node",
                 "name": "Черновик ответа",
-                "prompt": "Подготовь вежливый черновик ответа клиенту по данным обращения и базе знаний.",
-                "tools": [{"tool_id": "ask_user"}],
+                "incoming_policy": "all",
+                "prompt": (
+                    "Подготовь черновик ответа клиенту от имени отдела продаж.\n\n"
+                    "Основание: разбор обращения, контекст базы знаний и память о клиенте. "
+                    "Тон — деловой и тёплый, без канцелярита. Структура: подтверждение запроса, "
+                    "что уже понятно о клиенте, конкретное предложение со сроками, следующий шаг.\n\n"
+                    "Не выдумывай факты: если данных не хватает, пометь место для оператора."
+                ),
+                "tools": [],
                 "agent_skills": [],
-                "llm": {"model": "auto", "temperature": 0.4, "provider": "linnex_llm", "max_tokens": 1024},
-                "pos_x": 720,
-                "pos_y": 180,
+                "llm": {"model": "auto", "temperature": 0.4, "provider": "linnex_llm", "max_tokens": 2048},
+                "pos_x": 680,
+                "pos_y": 320,
+            },
+            "operator_checkpoint": {
+                "node_type": "hitl_node",
+                "name": "Контроль оператором",
+                "work_queue_slug": "example_hitl",
+                "handoff_task_title": "Проверить черновик ответа — сделка Аврора",
+                "handoff_user_message": (
+                    "Черновик готов и передан на проверку специалисту. "
+                    "Обычно это занимает несколько минут."
+                ),
+                "handoff_mode": "single_reply",
+                "pos_x": 960,
+                "pos_y": 320,
             },
             "create_deal": {
                 "node_type": "code",
                 "name": "Создать сделку в CRM",
-                "code": "async def run(args, state):\n    state['deal_created'] = True\n    return state",
                 "language": "python",
-                "pos_x": 720,
-                "pos_y": 420,
+                "code": (
+                    '"""Фиксирует сделку в NetWorkle по итогам квалификации."""\n'
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    state['deal'] = {\n"
+                    "        'title': 'Подписка Linnex Pro — Аврора',\n"
+                    "        'stage': 'negotiation',\n"
+                    "        'amount': 2_880_000,\n"
+                    "        'currency': 'RUB',\n"
+                    "        'source': 'inbound',\n"
+                    "    }\n"
+                    "    state['deal_created'] = True\n"
+                    "    return state\n"
+                ),
+                "pos_x": 1240,
+                "pos_y": 230,
             },
-            "notify": {
+            "notify_sync": {
                 "node_type": "code",
-                "name": "Уведомить в Sync",
-                "code": "async def run(args, state):\n    state['notified'] = True\n    return state",
+                "name": "Уведомить команду в Sync",
                 "language": "python",
-                "pos_x": 1020,
-                "pos_y": 300,
+                "code": (
+                    '"""Шлёт сводку по сделке в канал отдела продаж."""\n'
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    deal = state.get('deal') or {}\n"
+                    "    amount = deal.get('amount', 0)\n"
+                    "    state['team_notice'] = (\n"
+                    "        'Новая сделка: ' + str(deal.get('title', '—')) + ' · '\n"
+                    "        + f'{amount:,}'.replace(',', ' ') + ' ' + str(deal.get('currency', 'RUB'))\n"
+                    "    )\n"
+                    "    state['notified'] = True\n"
+                    "    return state\n"
+                ),
+                "pos_x": 1510,
+                "pos_y": 320,
+            },
+            "segment_nurture": {
+                "node_type": "map",
+                "name": "Сегментация базы",
+                "language": "python",
+                "code": (
+                    '"""Durable fan-out: прогрев каждого сегмента холодных лидов."""\n'
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    segment = args.get('item') or {}\n"
+                    "    return {'segment': segment, 'nurture_ready': True}\n"
+                ),
+                "input_mapping": {"items": "@state:cold_segments"},
+                "max_concurrency": 8,
+                "failure_policy": "fail_fast",
+                "side_effect_policy": "idempotent",
+                "pos_x": 680,
+                "pos_y": 640,
+            },
+            "enrich_vip": {
+                "node_type": "datasource",
+                "name": "VIP-проверка в БД",
+                "connector_id": "postgres",
+                "datasource_id": "sales_warehouse_pg",
+                "datasource_operation": "query",
+                "sql": (
+                    "select segment, lifetime_value, last_order_at "
+                    "from sales.customers where segment = :segment limit 100"
+                ),
+                "pos_x": 960,
+                "pos_y": 660,
+            },
+            "nurture_sequence": {
+                "node_type": "code",
+                "name": "Прогрев серией писем",
+                "language": "python",
+                "code": (
+                    '"""Готовит персональную серию прогрева по сегменту."""\n'
+                    "\n"
+                    "\n"
+                    "async def run(args, state):\n"
+                    "    state['nurture_plan'] = [\n"
+                    "        {'day': 0, 'template': 'кейс ритейла'},\n"
+                    "        {'day': 3, 'template': 'расчёт окупаемости'},\n"
+                    "        {'day': 7, 'template': 'приглашение на демо'},\n"
+                    "    ]\n"
+                    "    return state\n"
+                ),
+                "pos_x": 1240,
+                "pos_y": 640,
+            },
+            "competitor_scan": {
+                "node_type": "mcp",
+                "name": "Мониторинг конкурентов",
+                "server_id": "search",
+                "tool_name": "meta_web_search",
+                "input_mapping": {
+                    "query": "@state:competitor_watch_query",
+                    "limit": 5,
+                },
+                "output_mapping": {
+                    "results": "competitor_mentions",
+                },
+                "pos_x": 1510,
+                "pos_y": 620,
+            },
+            "tg_notify": {
+                "node_type": "channel",
+                "name": "Дайджест в Telegram",
+                "channel": "telegram",
+                "action": "send_message",
+                "channel_config": {
+                    "bot_token": "@var:sales_digest_bot_token",
+                    "parse_mode": "Markdown",
+                },
+                "input_mapping": {
+                    "recipient": "@var:sales_digest_chat_id",
+                    "text": "@state:team_notice",
+                },
+                "pos_x": 1770,
+                "pos_y": 560,
             },
         },
         "edges": [
             {"from_node": "intake", "to_node": "search_kb"},
             {"from_node": "intake", "to_node": "qualify"},
             {"from_node": "search_kb", "to_node": "draft_reply"},
+            {"from_node": "qualify", "to_node": "draft_reply"},
+            {"from_node": "draft_reply", "to_node": "operator_checkpoint"},
+            {"from_node": "operator_checkpoint", "to_node": "create_deal"},
+            {"from_node": "create_deal", "to_node": "notify_sync"},
+            {"from_node": "notify_sync", "to_node": None},
             {
                 "from_node": "qualify",
-                "to_node": "create_deal",
+                "to_node": "segment_nurture",
                 "condition": {
                     "type": "simple",
                     "variable": "qualified",
                     "operator": "==",
-                    "value": True,
+                    "value": False,
                 },
             },
-            {"from_node": "qualify", "to_node": "draft_reply"},
-            {"from_node": "draft_reply", "to_node": "notify"},
-            {"from_node": "create_deal", "to_node": "notify"},
+            {"from_node": "segment_nurture", "to_node": "enrich_vip"},
+            {"from_node": "enrich_vip", "to_node": "nurture_sequence"},
+            {"from_node": "nurture_sequence", "to_node": "competitor_scan"},
+            {"from_node": "competitor_scan", "to_node": "tg_notify"},
+            {"from_node": "tg_notify", "to_node": None},
         ],
-        "variables": {},
-        "tags": ["sales", "marketing"],
+        "variables": {
+            "sales_digest_chat_id": {
+                "value": "@var:sales_digest_chat_id",
+                "secret": True,
+                "public": False,
+                "title": "Чат дайджеста продаж",
+                "order": 1,
+            },
+            "sales_digest_bot_token": {
+                "value": "@var:sales_digest_bot_token",
+                "secret": True,
+                "public": False,
+                "title": "Токен бота дайджеста",
+                "order": 2,
+            },
+            "competitor_watch_query": {
+                "value": "платформа для бизнеса CRM агенты конкуренты",
+                "public": False,
+                "title": "Запрос мониторинга конкурентов",
+                "order": 3,
+            },
+        },
+        "tags": ["sales", "crm", "memory"],
         "branches": {},
         "triggers": {},
-        "resources": {},
+        "resources": {"memory": dict(memory_resource)},
     }
+
+
+def _catalog_flow_payloads() -> list[dict[str, Any]]:
+    """Небольшие реалистичные агенты каталога — живая обложка /flows/."""
+    code = "async def run(args, state):\n    return state\n"
+    return [
+        {
+            "flow_id": "hr_onboarding",
+            "name": "HR-онбординг",
+            "description": "Проводит нового сотрудника по первому дню: документы, доступы, план на неделю.",
+            "entry": "welcome",
+            "nodes": {
+                "welcome": {
+                    "node_type": "llm_node",
+                    "name": "Приветствие",
+                    "prompt": "Ты — HR-партнёр. Поприветствуй нового сотрудника и собери его роль и команду.",
+                    "tools": [{"tool_id": "ask_user"}],
+                    "llm": {"model": "auto", "temperature": 0.4, "provider": "linnex_llm", "max_tokens": 1024},
+                    "pos_x": 120,
+                    "pos_y": 280,
+                },
+                "prepare_plan": {
+                    "node_type": "code",
+                    "name": "План первой недели",
+                    "language": "python",
+                    "code": code,
+                    "pos_x": 440,
+                    "pos_y": 280,
+                },
+            },
+            "edges": [
+                {"from_node": "welcome", "to_node": "prepare_plan"},
+                {"from_node": "prepare_plan", "to_node": None},
+            ],
+            "variables": {},
+            "tags": ["hr", "onboarding"],
+            "branches": {},
+            "triggers": {},
+            "resources": {},
+        },
+        {
+            "flow_id": "doc_processor",
+            "name": "Обработка документов",
+            "description": "Разбирает входящие счета и договоры, вытаскивает реквизиты и сверяет с карточками.",
+            "entry": "extract",
+            "nodes": {
+                "extract": {
+                    "node_type": "code",
+                    "name": "Извлечение реквизитов",
+                    "language": "python",
+                    "code": code,
+                    "pos_x": 120,
+                    "pos_y": 280,
+                },
+                "verify": {
+                    "node_type": "llm_node",
+                    "name": "Сверка с карточками",
+                    "prompt": "Сверь реквизиты документа с карточкой контрагента и перечисли расхождения.",
+                    "tools": [],
+                    "llm": {"model": "auto", "temperature": 0.2, "provider": "linnex_llm", "max_tokens": 1024},
+                    "pos_x": 440,
+                    "pos_y": 280,
+                },
+            },
+            "edges": [
+                {"from_node": "extract", "to_node": "verify"},
+                {"from_node": "verify", "to_node": None},
+            ],
+            "variables": {},
+            "tags": ["documents", "finance"],
+            "branches": {},
+            "triggers": {},
+            "resources": {},
+        },
+    ]
+
+
+async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> None:
+    """Банк памяти ассистента продаж: ~45 сущностей и ~80 связей.
+
+    Контент согласован с CRM-сидом (Аврора, ТехноДар, кофейня) — память
+    выглядит как месяцы реальной работы агента по воронке. Для детерминизма
+    банк пересобирается: сущности namespace удаляются и создаются заново.
+    """
+    listed = await _get(client, "/crm/api/v1/namespaces", params={"limit": 200})
+    names = {str(item.get("name") or "") for item in listed.get("items", []) if isinstance(item, dict)}
+    if ns not in names:
+        resp = await client.post(
+            "/crm/api/v1/namespaces",
+            json={
+                "name": ns,
+                "description": "Долговременная память ассистента продаж.",
+                "template_id": "agent_memory",
+            },
+        )
+        if resp.status_code not in (200, 201, 409):
+            raise AssertionError(f"POST namespaces -> {resp.status_code}: {resp.text[:500]}")
+
+    existing = await _post(client, "/crm/api/v1/entities/query", {"limit": 1000, "namespace": ns})
+    stale_ids = [
+        str(it.get("entity_id") or it.get("id") or "")
+        for it in existing.get("items", [])
+        if isinstance(it, dict) and (it.get("entity_id") or it.get("id"))
+    ]
+    if stale_ids:
+        await _post(client, "/crm/api/v1/entities/bulk-delete", {"entity_ids": stale_ids})
+
+    facts_world: list[tuple[str, str]] = [
+        ("Аврора Ритейл — сеть из 24 магазинов", "Решения по закупкам принимает Дмитрий Козлов, IT-контур курирует Игорь Савельев."),
+        ("Дмитрий Козлов просит материалы до четверга", "По пятницам у него планёрка — всё нужное для решения должно лежать в почте заранее."),
+        ("Главная боль Авроры — учёт остатков в 24 точках", "Синхронизация остатков между магазинами и складом сейчас ручная, в таблицах."),
+        ("Игорь Савельев скептичен к новым внедрениям", "IT-директор Авроры пережил два неудачных проекта и по умолчанию не верит обещаниям вендоров."),
+        ("Аврора работает только по безналу с НДС", "Финансовый отдел не принимает другие формы оплаты — жёсткое требование закупки."),
+        ("Авроре критична скорость внедрения", "Хотят запуск к началу квартала: горизонт — 6 недель, не больше."),
+        ("Кофейня ИП Смирнова — одна точка у метро", "Небольшой формат, решения принимает сама владелица без согласований."),
+        ("Анна Смирнова хочет лояльность и онлайн-заказы", "Постоянные гости просят накопительную программу, офис рядом просит предзаказ ко времени."),
+        ("Кофейня готова к пилоту витрины на 2 месяца", "Пилот ограничен одной точкой и бюджетом до 120 тысяч рублей."),
+        ("ТехноДар — дистрибьютор электроники, 120 сотрудников", "Отдел продаж 15 человек, свой склад и логистика по регионам."),
+        ("Мария Орлова — операционный директор ТехноДар", "Прагматик: отвечает за процессы и смотрит только на цифры и сроки."),
+        ("ТехноДар сравнивает нас с самописной связкой", "У них 1С и скрипты на поддержке одного разработчика; считают, что своё дешевле."),
+        ("Бюджет ТехноДар на пилот — до 1 млн ₽", "Выделено на 15 мест отдела продаж, финансовый директор в курсе."),
+        ("В ТехноДар решение принимает коллегия", "Операционный, финансовый и IT-директора голосуют вместе — нужно убедить всех троих."),
+        ("ТехноДар обжёгся на прошлом внедрении CRM", "Два года назад проект не завершился, подрядчик исчез — отсюда недоверие к срокам."),
+        ("Пилот ТехноДар начинается с импорта базы", "Первый шаг — перенос контактов из таблиц, затем агенты поверх данных."),
+        ("Отчёт для Дмитрия нужен до полудня пятницы", "Иначе он не успевает включить цифры в материалы планёрки."),
+        ("Аврора просила кейс ритейла с похожей сетью", "Им важен опыт внедрения в сети от 20 точек, желательно в их регионе."),
+    ]
+    facts_experience: list[tuple[str, str]] = [
+        ("Отправил Дмитрию расчёт на 24 точки", "Расчёт подписки Linnex Pro на всю сеть ушёл в четверг утром, копия Игорю."),
+        ("Подготовил демо-ссылку витрины для Анны", "Тестовая витрина с ассортиментом её кофейни — показывал на встрече."),
+        ("Зафиксировал возражение ТехноДар по цене", "После встречи записал: сравнивают с затратами на своего разработчика."),
+        ("Передал внедрению план пилота ТехноДар", "План из трёх этапов: импорт базы, настройка воронки, агенты поверх данных."),
+        ("Напомнил Анне о старте пилота витрины", "Пилот стартует в понедельник, согласовали точку и ассортимент для вывода."),
+    ]
+
+    observations: list[tuple[str, str, str]] = [
+        ("Первое впечатление: ТехноДар не готов к бюджету", "После первого звонка казалось, что пилот отложат до следующего года.", "Первичное впечатление, требовало проверки"),
+        ("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽", "Финансовый директор подтвердил лимит на 15 мест отдела продаж.", "Подтверждено двумя независимыми упоминаниями"),
+        ("Первое впечатление: Анна не торопится", "На первой встрече Анна говорила: посмотрим ближе к лету.", "Первичное впечатление"),
+        ("Уточнение: Анна просит старт в этом месяце", "Сезонный спрос в кофейне растёт — хочет витрину к пику.", "Подтверждено последним звонком"),
+        ("Первое впечатление: Дмитрий холоден к агентам", "На демо он спрашивал только про таблицы и импорт.", "Первичное впечатление"),
+        ("Уточнение: Дмитрий сам просит демо агентов", "После отчёта по воронке попросил показать агентов для отдела продаж.", "Подтверждено письмом от четверга"),
+        ("Аврора выходит на финальное согласование", "Все материалы у закупки, решение ожидается на ближайшей планёрке.", "Следим еженедельно"),
+        ("Главный риск сделки Авроры — скепсис IT-директора", "Игорь Савельев может заблокировать решение без контроля и ответов по безопасности.", "Высокая уверенность"),
+        ("Кофейня — идеальный быстрый пилот", "Один принимающий решение, маленький масштаб, быстрый цикл.", "Подтверждено историей переговоров"),
+        ("ТехноДар отвечает быстрее на письма с цифрами", "На общие аргументы реагируют медленно, на расчёты — в тот же день.", "Проверено трижды"),
+        ("Аврору убеждает план внедрения по неделям", "Предсказуемость этапов снимает страх затягивания.", "Высокая уверенность"),
+    ]
+    mental_models: list[tuple[str, str, str]] = [
+        ("Как продавать ТехноДар", "Как вести переговоры с ТехноДар?", "Цифрами и стоимостью владения: сравнивать с полной ценой самописной связки — зарплата разработчика, поддержка, простой, а не с ценой подписки."),
+        ("Что убеждает Дмитрия Козлова", "Что работает в переговорах с Дмитрием?", "Скорость и предсказуемость: план по неделям с контрольными точками и ответственными, без абстрактных обещаний."),
+        ("Как работать с Анной Смирновой", "Как показывать продукт Анне?", "Только на её данных: короткое живое демо до 20 минут вместо презентации, сразу с её ассортиментом и ценами."),
+        ("Снятие возражения по цене у ТехноДар", "Как отвечать на «самописное дешевле»?", "Разобрать стоимость владения: найм и удержание разработчика, риск ухода, отсутствие развития — против готовой платформы."),
+        ("Как вовлекать Игоря Савельева", "Как снять скепсис IT-директора Авроры?", "Дать контроль: тестовый контур, честные ограничения, прямые ответы про безопасность и изоляцию данных."),
+        ("Когда звонить клиентам Авроры", "В какое время дозвониться до закупки Авроры?", "До полудня будней; после четырёх у Дмитрия операционные совещания, пятница после обеда мертва."),
+    ]
+
+    created_ids: dict[str, str] = {}
+
+    async def add_entity(entity_type: str, name: str, desc: str, attributes: dict[str, Any]) -> str:
+        e = await _post(
+            client,
+            "/crm/api/v1/entities",
+            {
+                "entity_type": entity_type,
+                "namespace": ns,
+                "name": name,
+                "description": desc,
+                "attributes": attributes,
+            },
+        )
+        eid = str(e.get("entity_id") or e.get("id") or "")
+        created_ids[name] = eid
+        return eid
+
+    for name, desc in facts_world:
+        await add_entity("fact", name, desc, {"kind": "world"})
+    for name, desc in facts_experience:
+        await add_entity("fact", name, desc, {"kind": "experience"})
+    for name, desc, confidence in observations:
+        await add_entity("observation", name, desc, {"confidence_note": confidence})
+    for name, question, answer in mental_models:
+        await add_entity("mental_model", name, answer, {"question": question, "answer": answer})
+
+    rel_specs: list[tuple[str, str, str]] = [
+        ("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽", "Первое впечатление: ТехноДар не готов к бюджету", "supersedes"),
+        ("Уточнение: Анна просит старт в этом месяце", "Первое впечатление: Анна не торопится", "supersedes"),
+        ("Уточнение: Дмитрий сам просит демо агентов", "Первое впечатление: Дмитрий холоден к агентам", "supersedes"),
+    ]
+
+    aurora_cluster = [
+        "Аврора Ритейл — сеть из 24 магазинов",
+        "Дмитрий Козлов просит материалы до четверга",
+        "Главная боль Авроры — учёт остатков в 24 точках",
+        "Игорь Савельев скептичен к новым внедрениям",
+        "Аврора работает только по безналу с НДС",
+        "Авроре критична скорость внедрения",
+        "Отчёт для Дмитрия нужен до полудня пятницы",
+        "Аврора просила кейс ритейла с похожей сетью",
+        "Отправил Дмитрию расчёт на 24 точки",
+    ]
+    techno_cluster = [
+        "ТехноДар — дистрибьютор электроники, 120 сотрудников",
+        "Мария Орлова — операционный директор ТехноДар",
+        "ТехноДар сравнивает нас с самописной связкой",
+        "Бюджет ТехноДар на пилот — до 1 млн ₽",
+        "В ТехноДар решение принимает коллегия",
+        "ТехноДар обжёгся на прошлом внедрении CRM",
+        "Пилот ТехноДар начинается с импорта базы",
+        "Зафиксировал возражение ТехноДар по цене",
+        "Передал внедрению план пилота ТехноДар",
+    ]
+    coffee_cluster = [
+        "Кофейня ИП Смирнова — одна точка у метро",
+        "Анна Смирнова хочет лояльность и онлайн-заказы",
+        "Кофейня готова к пилоту витрины на 2 месяца",
+        "Подготовил демо-ссылку витрины для Анны",
+        "Напомнил Анне о старте пилота витрины",
+    ]
+
+    for cluster in (aurora_cluster, techno_cluster, coffee_cluster):
+        for i, name in enumerate(cluster):
+            for step in (1, 2):
+                rel_specs.append((name, cluster[(i + step) % len(cluster)], "related_to"))
+
+    obs_links = [
+        ("Аврора выходит на финальное согласование", "Аврора Ритейл — сеть из 24 магазинов"),
+        ("Аврора выходит на финальное согласование", "Отправил Дмитрию расчёт на 24 точки"),
+        ("Главный риск сделки Авроры — скепсис IT-директора", "Игорь Савельев скептичен к новым внедрениям"),
+        ("Аврору убеждает план внедрения по неделям", "Авроре критична скорость внедрения"),
+        ("Кофейня — идеальный быстрый пилот", "Кофейня готова к пилоту витрины на 2 месяца"),
+        ("ТехноДар отвечает быстрее на письма с цифрами", "ТехноДар сравнивает нас с самописной связкой"),
+        ("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽", "Бюджет ТехноДар на пилот — до 1 млн ₽"),
+        ("Уточнение: Дмитрий сам просит демо агентов", "Аврора Ритейл — сеть из 24 магазинов"),
+        ("Уточнение: Анна просит старт в этом месяце", "Анна Смирнова хочет лояльность и онлайн-заказы"),
+    ]
+    rel_specs.extend((src, dst, "related_to") for src, dst in obs_links)
+
+    mm_links = [
+        ("Как продавать ТехноДар", "ТехноДар отвечает быстрее на письма с цифрами"),
+        ("Снятие возражения по цене у ТехноДар", "ТехноДар отвечает быстрее на письма с цифрами"),
+        ("Снятие возражения по цене у ТехноДар", "Зафиксировал возражение ТехноДар по цене"),
+        ("Что убеждает Дмитрия Козлова", "Аврору убеждает план внедрения по неделям"),
+        ("Как работать с Анной Смирновой", "Кофейня — идеальный быстрый пилот"),
+        ("Как вовлекать Игоря Савельева", "Главный риск сделки Авроры — скепсис IT-директора"),
+        ("Как вовлекать Игоря Савельева", "Игорь Савельев скептичен к новым внедрениям"),
+        ("Когда звонить клиентам Авроры", "Дмитрий Козлов просит материалы до четверга"),
+    ]
+    rel_specs.extend((src, dst, "related_to") for src, dst in mm_links)
+
+    exp_links = [
+        ("Отправил Дмитрию расчёт на 24 точки", "Аврора просила кейс ритейла с похожей сетью"),
+        ("Подготовил демо-ссылку витрины для Анны", "Анна Смирнова хочет лояльность и онлайн-заказы"),
+        ("Передал внедрению план пилота ТехноДар", "Пилот ТехноДар начинается с импорта базы"),
+    ]
+    rel_specs.extend((src, dst, "related_to") for src, dst in exp_links)
+
+    seen: set[tuple[str, str, str]] = set()
+    for src_name, dst_name, rel_type in rel_specs:
+        if src_name == dst_name:
+            continue
+        key = (src_name, dst_name, rel_type)
+        if key in seen:
+            continue
+        seen.add(key)
+        src_id = created_ids.get(src_name)
+        dst_id = created_ids.get(dst_name)
+        if not src_id or not dst_id:
+            raise AssertionError(f"memory seed: нет id для {src_name!r} или {dst_name!r}")
+        await _post(
+            client,
+            "/crm/api/v1/relationships",
+            {
+                "source_entity_id": src_id,
+                "target_entity_id": dst_id,
+                "relationship_type": rel_type,
+                "namespace": ns,
+                "weight": 1.0,
+            },
+        )
 
 
 async def _seed_flows(token: str) -> dict[str, Any]:
     async with api_client("flows", token) as client:
         await client.delete("/flows/api/v1/flows/sales_assistant")
         await _post(client, "/flows/api/v1/flows", _marketing_flow_payload())
-    return {"flow_id": "sales_assistant"}
+        for payload in _catalog_flow_payloads():
+            await client.delete(f"/flows/api/v1/flows/{payload['flow_id']}")
+            await _post(client, "/flows/api/v1/flows", payload)
+    async with api_client("crm", token) as crm:
+        await _seed_agent_memory(crm)
+    return {"flow_id": "sales_assistant", "memory_namespace": MEMORY_BANK_NAMESPACE}
 
 
 # === RAG ===
