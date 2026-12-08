@@ -644,7 +644,7 @@ export class PlatformFlowUI extends LitElement {
     /** Композер оператора, когда у интерфейса нет блока conversation. */
     private _hostComposer(locale: string, page: FlowUiPage | null) {
         if (this.profile !== 'operator_handoff' || this.effectiveReadonly || (page !== null && pageFillsViewport(page))) return nothing;
-        return html`<flow-ui-hitl-composer locale=${locale} hitl-mode=${this.hitlMode ?? ''}
+        return html`<flow-ui-hitl-composer locale=${locale} .hitlMode=${this.hitlMode}
             @hitl-composer-send=${(event: CustomEvent) => {
                 const detail = event.detail as { text: string; files: File[] };
                 void this.sendText(detail.text, detail.files);

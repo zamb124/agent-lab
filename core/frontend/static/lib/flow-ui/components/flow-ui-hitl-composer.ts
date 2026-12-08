@@ -17,7 +17,7 @@ export class FlowUIHitlComposer extends LitElement {
 
     static override properties = {
         locale: { type: String },
-        hitlMode: { type: String, attribute: 'hitl-mode' },
+        hitlMode: { type: String, attribute: false },
         _text: { state: true },
         _files: { state: true },
     };
