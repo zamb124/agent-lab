@@ -25,6 +25,7 @@ from apps.flows.tools.text.format_text_markdown import format_text_markdown
 from apps.flows.tools.text.summarize_text import summarize_text
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.context import get_context, set_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
@@ -37,7 +38,7 @@ from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
 
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"

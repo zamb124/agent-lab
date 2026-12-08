@@ -10,6 +10,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef
 from core.files.reader import ReadLane
@@ -19,7 +20,7 @@ from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
 
 
 _MOCK_VISION = "MOCK_VISION"

@@ -44,7 +44,7 @@ def runner(flow_config, di):
         tools=[],
         llm=None,
         prompt="",
-        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, rag_client=di.node_constructor.rag_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,  # pyright: ignore[reportArgumentType]
+        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,  # pyright: ignore[reportArgumentType]
     image_gen=get_settings().image_gen)
 
 

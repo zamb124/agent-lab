@@ -7,6 +7,7 @@ import pytest
 from apps.flows.tools.files.files import read_file
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.config import get_settings
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.extract_cache import (
     extract_cache_key,
@@ -28,7 +29,7 @@ from tests.core.files.corpus.read_helpers import (
 )
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
 
 
 _TEXT = "fake-text.txt"
