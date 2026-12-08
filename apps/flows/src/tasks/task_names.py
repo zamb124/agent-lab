@@ -26,6 +26,7 @@ TASK_INVOKE_LLM = declare_task("invoke_llm", queue="flows_worker")
 TASK_INIT_COMPANY_RESOURCES = declare_task(
     "init_company_resources", queue="flows_worker", retry=True, max_retries=3
 )
+TASK_LARA_MEMORY_BACKFILL = declare_task("lara_memory_backfill", queue="flows_worker")
 TASK_TOOL_TAG_GROUPS_DESCRIBE_TICK = declare_task(
     "tool_tag_groups_describe_tick", queue="flows_worker", scheduled=True
 )
