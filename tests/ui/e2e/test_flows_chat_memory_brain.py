@@ -168,6 +168,11 @@ async def test_flows_chat_memory_brain(
     await page.context.add_cookies([
         {"name": "language", "value": "ru", "url": flows_ui.origin},
     ])
+    # localStorage — каноничный сигнал платформенной локали, который auto-резолв
+    # flow-ui читает детерминированно с самого первого рендера, без гонки тайминга
+    # i18n-эффекта (chrome на русском грузится серверным профилем пользователя,
+    # а html lang появляется поздно — cookie в document.cookie JS не видит).
+    await page.context.add_init_script("localStorage.setItem('platform:core:locale', 'ru');")
     await flows_open_chat_page(page, flows_ui, flow_id)
     await flows_chat_wait_ready(page)
     await page.set_viewport_size(_DESKTOP)

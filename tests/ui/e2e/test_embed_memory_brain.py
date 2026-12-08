@@ -11,10 +11,6 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
-from apps.flows.src.models.flow_config import Edge, FlowConfig
-from core.context import clear_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
 from tests.ui.e2e.test_embed_autoload_browser import (
     _build_embed_page_html,
     _create_embed_config,
@@ -31,14 +27,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
 import httpx2
 
 from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
+from tests.ui.e2e.flows_e2e_helpers import flows_api_create_flow, flows_doc_flow_id, flows_llm_payload
+from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 
 
-async def _crm_post(origin: str, token: str, path: str, json: dict) -> None:
-    # Без scope-заголовков: компания резолвится из active_company_id самого
-    # токена — embed-компания теста, а не session-scope ui-gw0 харнесса.
+async def _crm_post(origin: str, token: str, path: str, json: dict[str, object]) -> None:
+    # Системная компания харнесса (ui-gw0) — инициализирована канонично, шаблоны
+    # на месте; scope-заголовки харнесса — тот же путь, что chat-сценарий памяти.
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
         cookies={"auth_token": token},
+        headers=ui_e2e_scope_headers(),
         timeout=60.0,
     ) as client:
         response = await client.post(f"{CRM_API_PREFIX}{path}", json=json)
@@ -75,15 +74,14 @@ async def test_embed_memory_brain(
     taskiq_worker,
     frontend_ui: AppUI,
     flows_ui: AppUI,
-    embed_test_auth,
+    auth_token_system: str,
     crm_ui: AppUI,
     unique_id: str,
-    di,
     page: Page,
     scenario: ScenarioRecorder,
 ) -> None:
     _ = embed_browser_http_stack_ready, taskiq_worker
-    auth_headers, _fixture_flow_id, company_id, user_id = embed_test_auth
+    auth_headers = {"Authorization": f"Bearer {auth_token_system}"}
     page.set_default_timeout(20_000)
 
     frontend_origin = _frontend_api_origin(frontend_ui).rstrip("/")
@@ -91,11 +89,10 @@ async def test_embed_memory_brain(
 
     bank_a = f"embed_mem_a_{unique_id}"
     bank_b = f"embed_mem_b_{unique_id}"
-    flow_id = f"embed_memory_agent_{unique_id}"
 
-    # Два банка памяти через каноничный CRM REST: capture-enabled на ноде (retain)
-    # и flow-level со show_in_chat — оба мозга в шапке виджета, recall один логический.
-    token = auth_headers["Authorization"].removeprefix("Bearer ")
+    # Два банка памяти через каноничный CRM REST системным токеном: capture-enabled
+    # на ноде (retain) и flow-level со show_in_chat — recall один логический.
+    token = auth_token_system
     await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_a, "description": "Память агента.", "template_id": "agent_memory"})
     await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_b, "description": "Память клиента.", "template_id": "agent_memory"})
     await _crm_post(crm_ui.origin, token, "/entities", {
@@ -111,42 +108,19 @@ async def test_embed_memory_brain(
         "attributes": {"kind": "world"},
     })
 
-    set_context(
-        Context(
-            user=User(user_id=user_id, name="Test"),
-            active_company=Company(company_id=company_id, name="Test Company"),
-            session_id="test",
-            channel="test",
-        )
-    )
-    agent = FlowConfig(
-        flow_id=flow_id,
-        name="Embed Memory Agent",
-        entry="agent",
-        nodes={
-            "agent": {
-                "node_type": "llm_node",
-                "name": "Agent",
-                "prompt": "Отвечай кратко и по делу.",
-                "tools": [],
-                "agent_skills": [],
-                "llm": {"provider": "linnex_llm", "model": "auto", "temperature": 0.2, "max_tokens": 1024},
-                "resources": {
-                    "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
-                },
-            },
+    flow_id = flows_doc_flow_id("embed_memory", unique_id)
+    payload = flows_llm_payload(flow_id, name="Embed Memory Agent", prompt="Отвечай кратко и по делу.")
+    payload["nodes"]["agent"]["resources"] = {
+        "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
+    }
+    payload["resources"] = {
+        "mem_client": {
+            "resource_type": "agent_memory",
+            "config": {"namespace": bank_b, "show_in_chat": True, "capture_enabled": False},
         },
-        edges=[Edge(from_node="agent", to_node=None)],
-        resources={
-            "mem_client": {
-                "resource_type": "agent_memory",
-                "config": {"namespace": bank_b, "show_in_chat": True, "capture_enabled": False},
-            },
-        },
-    )
-    await FlowConfig.create_version(agent)
-    await di.flow_access_service.sync_flow_saved(agent, company_id=company_id, owner_user_id=user_id)
-    clear_context()
+    }
+    await flows_api_create_flow(flows_ui.origin, auth_token_system, payload)
+    company_id = ui_e2e_company_id()
 
     script_src = f"{frontend_origin}/static/core/lib/embed-flow-ui/flow-ui-embed-autoload.js"
     flows_base = f"{flows_public_base}/flows"

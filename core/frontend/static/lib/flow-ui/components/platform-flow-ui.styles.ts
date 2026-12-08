@@ -202,8 +202,8 @@ export const platformFlowUIStyles = css`
             touch-action: none;
             pointer-events: auto;
         }
-        .brand { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 650; font-size: 14px; letter-spacing: -.01em; color: var(--flow-ui-heading); }
-        .brand-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; overflow: hidden; font-weight: 650; font-size: 14px; letter-spacing: -.01em; color: var(--flow-ui-heading); }
+        .brand-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
         .mark {
             width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
             display: grid; place-items: center;
@@ -222,7 +222,7 @@ export const platformFlowUIStyles = css`
         nav button:hover { color: var(--flow-ui-text); background: var(--flow-ui-surface-hover); }
         nav button[aria-current="page"] { color: var(--flow-ui-text); background: var(--flow-ui-accent-muted); }
         nav button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
-        .top-actions { display: flex; align-items: center; gap: 6px; }
+        .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
         .readonly-pill { padding: 4px 10px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-full); color: var(--flow-ui-muted); font-size: 11.5px; font-weight: 550; white-space: nowrap; }
         .viewport {
             min-height: 0;
