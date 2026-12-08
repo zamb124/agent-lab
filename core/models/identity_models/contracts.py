@@ -145,6 +145,28 @@ class SuggestsSettings(BaseModel):
     )
 
 
+class AgentMemoryDisposition(BaseModel):
+    """Характер рассуждения банка памяти: structured traits для reflect.
+
+    У Hindsight disposition — свободный текст; structured traits дают UI-контролы
+    и предсказуемое влияние на промпт.
+    """
+
+    skepticism: Literal["low", "medium", "high"] = Field(
+        default="medium",
+        title="Скептицизм",
+        description="При high reflect явно маркирует слабо подтверждённое",
+    )
+    citation_strictness: Literal["relaxed", "strict"] = Field(
+        default="strict",
+        title="Строгость цитат",
+    )
+    answer_verbosity: Literal["concise", "standard", "detailed"] = Field(
+        default="standard",
+        title="Форма ответа",
+    )
+
+
 class NamespaceCRMSettings(BaseModel):
     """Настройки CRM для namespace (заметки: голос, контекст, метаданные интеграций)."""
 
@@ -192,6 +214,11 @@ class NamespaceCRMSettings(BaseModel):
     agent_memory_observation_mission: str | None = Field(
         default=None,
         title="Миссия наблюдений памяти",
+    )
+    agent_memory_disposition: AgentMemoryDisposition | None = Field(
+        default=None,
+        title="Характер памяти",
+        description="Structured traits reflect: скептицизм, строгость цитат, форма ответа",
     )
 
     @model_validator(mode="after")

@@ -449,6 +449,7 @@
     "move_state_conflict": "Move cannot change state from its current state",
     "namespace_company_mismatch": "Workspace does not belong to the active company",
     "namespace_not_found": "Workspace «{namespace}» was not found in the active company",
+    "namespaces_reflect_namespace_not_found": "Namespace {namespace} not found.",
     "not_deliverable": "Code cannot be delivered to this number",
     "not_found": "Not found",
     "object_key_required": "Object key is required",

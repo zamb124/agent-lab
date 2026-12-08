@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "answer": { "type": "string", "minLength": 1 },
+    "citations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity_id": { "type": "string", "minLength": 1 },
+          "quote": { "type": "string", "minLength": 1 }
+        },
+        "required": ["entity_id", "quote"],
+        "additionalProperties": false
+      }
+    },
+    "confidence": { "type": "number" },
+    "insufficient_evidence": { "type": "boolean" }
+  },
+  "required": ["answer", "citations", "confidence", "insufficient_evidence"],
+  "additionalProperties": false
+}

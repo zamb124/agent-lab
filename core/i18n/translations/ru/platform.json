@@ -449,6 +449,7 @@
     "move_state_conflict": "Движение не может сменить состояние из текущего",
     "namespace_company_mismatch": "Пространство не принадлежит активной компании",
     "namespace_not_found": "Пространство «{namespace}» не найдено в активной компании",
+    "namespaces_reflect_namespace_not_found": "Пространство {namespace} не найдено.",
     "not_deliverable": "На этот номер нельзя отправить код",
     "not_found": "Не найдено",
     "object_key_required": "Нужен ключ объекта",

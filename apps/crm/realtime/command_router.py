@@ -18,6 +18,7 @@ from apps.crm.models.api import (
     MemoryRecallRequest,
     MemoryRetainRequest,
     NamespaceCreateRequest,
+    NamespacesReflectRequest,
     NamespaceTemplateCreateRequest,
     PeriodSummaryRequest,
     RelationshipCreate,
@@ -127,6 +128,7 @@ from apps.crm.realtime.operations import (
     op_namespaces_ensure,
     op_namespaces_lara_summary,
     op_namespaces_list,
+    op_namespaces_reflect,
     op_namespaces_update,
     op_notes_analysis_draft_discard,
     op_notes_analysis_draft_repair,
@@ -298,6 +300,9 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
     ),
     "crm/memory/recall_requested": Operation(
         payload_model=MemoryRecallRequest, fn=op_memory_recall
+    ),
+    "crm/namespaces/reflect_requested": Operation(
+        payload_model=NamespacesReflectRequest, fn=op_namespaces_reflect
     ),
     "crm/notes/analyze_requested": Operation(
         payload_model=StartNoteAnalyzeRequest, fn=op_notes_analyze

@@ -1019,6 +1019,46 @@ class MemoryRecallResponse(BaseModel):
     items: list[MemoryRecallItem] = Field(default_factory=list)
 
 
+NamespacesReflectBudget = Literal["narrow", "standard", "wide"]
+
+
+class NamespacesReflectRequest(BaseModel):
+    """Reflect: рассуждение над графом пространства с цитатами на сущности.
+
+    Универсальная операция любого namespace (досье по запросу); банк памяти
+    добавляет слои mental_model/observation/fact, миссию и disposition.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    namespace: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1)
+    budget: NamespacesReflectBudget = Field(default="standard")
+    max_tokens: int = Field(default=4096, ge=256)
+
+
+class NamespacesReflectCitation(BaseModel):
+    """Одна цитата reflect: живая сущность графа, подтверждающая часть ответа."""
+
+    entity_id: str
+    entity_name: str
+    entity_type: str
+    quote: str
+
+
+class NamespacesReflectResponse(BaseModel):
+    """Ответ reflect: текст, валидированные цитаты и честная телеметрия слоёв."""
+
+    namespace: str
+    answer: str
+    citations: list[NamespacesReflectCitation] = Field(default_factory=list)
+    confidence: float = 0.0
+    insufficient_evidence: bool = False
+    layers_used: list[str] = Field(default_factory=list)
+    retrieved_count: int = 0
+    evidence_token_budget_spent: int = 0
+
+
 class ActivityTaskCreateRequest(BaseModel):
     """Создание пары графовый узел task + WorkItem(crm_activity)."""
 

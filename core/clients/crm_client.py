@@ -221,6 +221,19 @@ class CrmClient:
         )
         return require_json_object(raw, "crm.retain_memory")
 
+    async def reflect_namespace(self, args: JsonObject) -> JsonObject:
+        """POST /namespaces/reflect. namespace обязателен; клиент ничего не подставляет."""
+        namespace = args.get("namespace")
+        if not isinstance(namespace, str) or namespace.strip() == "":
+            raise ValueError("reflect_namespace requires non-empty namespace")
+        raw = await self._http.post(
+            "crm",
+            f"{_API}/namespaces/reflect",
+            json=dict(args),
+            headers=self._ns_headers(namespace),
+        )
+        return require_json_object(raw, "crm.reflect_namespace")
+
     async def recall_memory(self, args: CrmMemoryRecallArgs | JsonObject) -> JsonObject:
         """POST /memory/recall. namespace обязателен; клиент ничего не подставляет."""
         body = (

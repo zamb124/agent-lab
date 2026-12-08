@@ -53,6 +53,9 @@ from apps.crm.models.api import (
     MemoryRecallItem,
     MemoryRecallRequest,
     MemoryRecallResponse,
+    NamespacesReflectCitation,
+    NamespacesReflectRequest,
+    NamespacesReflectResponse,
 )
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import (
@@ -195,6 +198,8 @@ _A2A_STRUCTURED_DATA_KEYS: frozenset[str] = frozenset(
         "structured_output",
         "is_duplicate",
         "decisions",
+        "citations",
+        "insufficient_evidence",
         "action",
         "patch_entities",
     }
@@ -2549,7 +2554,9 @@ class EntityService:
             [(e, score) for e, score in semantic_ranked if score >= self._HYBRID_SEMANTIC_MIN_SCORE]
         )[:width]
 
-        graph_ranked = await self._memory_recall_graph_arm(fts_ranked, semantic_ranked, depth=depth, width=width)
+        graph_ranked = await self._memory_recall_graph_arm(
+            fts_ranked, semantic_ranked, depth=depth, width=width, type_filter=self._MEMORY_ENTITY_TYPES
+        )
         time_ranked = await self._memory_recall_time_arm(request, namespaces, width)
 
         merged = self._memory_recall_rrf_merge(
@@ -2594,6 +2601,7 @@ class EntityService:
         *,
         depth: int,
         width: int,
+        type_filter: frozenset[str] | None = None,
     ) -> list[tuple[CRMEntity, float]]:
         """Расширение графа на один-два хопа от сущностей первых рук. confidence поднимает ребро, weight — цена пути."""
         seed_ids: list[str] = []
@@ -2640,7 +2648,7 @@ class EntityService:
         )
         ranked: list[tuple[CRMEntity, float]] = []
         for row in rows:
-            if row.entity_type not in self._MEMORY_ENTITY_TYPES:
+            if type_filter is not None and row.entity_type not in type_filter:
                 continue
             if row.namespace not in seed_namespaces:
                 continue
@@ -2901,6 +2909,222 @@ class EntityService:
         if note is None or not isinstance(note.description, str):
             return None
         return note.description.strip()[: self._SOURCE_EXCERPT_CHARS]
+
+    async def reflect_namespace(self, request: NamespacesReflectRequest) -> NamespacesReflectResponse:
+        """Reflect: рассуждение над графом пространства с цитатами на живые сущности.
+
+        Универсальная операция любого namespace — досье по запросу; банк памяти
+        добавляет слои mental_model/observation/fact, миссию и disposition.
+        Retrieval — те же руки, что recall; цитаты валидируются против реально
+        retrieved: галлюцинированные entity_id отбраковываются.
+        """
+        name = request.namespace.strip()
+        if name == "":
+            raise ValueError("namespace is required")
+        namespace = await self._namespace_service.get(name)
+        if namespace is None:
+            raise PlatformNotFoundError(
+                f"Reflect namespace not found: {name}",
+                error_code="namespaces_reflect_namespace_not_found",
+                error_params={"namespace": name},
+            )
+        crm_settings = namespace.crm_settings
+        is_memory_bank = crm_settings is not None and crm_settings.agent_memory_bank is True
+
+        ranked = await self._reflect_retrieve_ranked(request, namespace.name, is_memory_bank=is_memory_bank)
+        layers, layers_used, tokens_spent = self._reflect_build_evidence_layers(ranked, request.max_tokens)
+
+        mission = ""
+        disposition_json = "{}"
+        if crm_settings is not None and is_memory_bank:
+            mission = (crm_settings.agent_memory_recall_mission or "").strip()
+            if crm_settings.agent_memory_disposition is not None:
+                disposition_json = json.dumps(
+                    crm_settings.agent_memory_disposition.model_dump(mode="json"),
+                    ensure_ascii=False,
+                )
+
+        variables: JsonObject = {
+            **_crm_llm_interface_language_vars(),
+            "evidence_json": json.dumps(layers, ensure_ascii=False),
+            "mission": mission,
+            "disposition_json": disposition_json,
+        }
+        data = await self._call_crm_a2a_skill_blocking(
+            content=request.query,
+            branch_id="reflect",
+            variables=variables,
+            timeout_seconds=get_crm_settings().reflect_a2a_timeout_seconds,
+        )
+
+        retrieved_by_id = {entity.entity_id: entity for entity, _score, _mt in ranked}
+        citations: list[NamespacesReflectCitation] = []
+        dropped_citations = 0
+        raw_citations = data.get("citations")
+        if isinstance(raw_citations, list):
+            for raw in raw_citations:
+                if not isinstance(raw, dict):
+                    dropped_citations += 1
+                    continue
+                entity_id = raw.get("entity_id")
+                quote = raw.get("quote")
+                entity = retrieved_by_id.get(entity_id) if isinstance(entity_id, str) else None
+                if entity is None or not isinstance(quote, str) or quote.strip() == "":
+                    dropped_citations += 1
+                    continue
+                citations.append(
+                    NamespacesReflectCitation(
+                        entity_id=entity.entity_id,
+                        entity_name=entity.name,
+                        entity_type=entity.entity_type,
+                        quote=quote.strip(),
+                    )
+                )
+        if dropped_citations > 0:
+            logger.info(
+                "crm.reflect.citations_dropped",
+                namespace=namespace.name,
+                dropped=dropped_citations,
+            )
+
+        answer = data.get("answer")
+        confidence = data.get("confidence")
+        insufficient = data.get("insufficient_evidence")
+        return NamespacesReflectResponse(
+            namespace=namespace.name,
+            answer=answer if isinstance(answer, str) and answer.strip() else "",
+            citations=citations,
+            confidence=confidence if isinstance(confidence, (int, float)) else 0.0,
+            insufficient_evidence=insufficient is True,
+            layers_used=layers_used,
+            retrieved_count=len(ranked),
+            evidence_token_budget_spent=tokens_spent,
+        )
+
+    async def _reflect_retrieve_ranked(
+        self,
+        request: NamespacesReflectRequest,
+        namespace_name: str,
+        *,
+        is_memory_bank: bool,
+    ) -> list[tuple[CRMEntity, float, list[str]]]:
+        """Руки recall для reflect: банк — fan-out по workspaces и типы памяти,
+        обычное пространство — только оно само, все типы сущностей."""
+        width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
+        if is_memory_bank:
+            workspaces = await self._namespace_service.list_company_workspaces(limit=200)
+            ns_names = [ws.name for ws in workspaces]
+            namespaces = [namespace_name] + [n for n in ns_names if n != namespace_name]
+            type_filter: frozenset[str] | None = self._MEMORY_ENTITY_TYPES
+        else:
+            namespaces = [namespace_name]
+            type_filter = None
+
+        fts_ranked: list[tuple[CRMEntity, float]] = []
+        semantic_ranked: list[tuple[CRMEntity, float]] = []
+        for ns in namespaces:
+            fts_ranked.extend(await self.text_search(request.query, namespace=ns, limit=width))
+            semantic_ranked.extend(await self.search_entities(request.query, namespace=ns, limit=width))
+
+        def _sorted(rows: list[tuple[CRMEntity, float]]) -> list[tuple[CRMEntity, float]]:
+            if type_filter is not None:
+                rows = [pair for pair in rows if pair[0].entity_type in type_filter]
+            rows.sort(key=lambda pair: pair[1], reverse=True)
+            return rows
+
+        fts_ranked = _sorted(fts_ranked)[:width]
+        semantic_ranked = _sorted(
+            [(e, score) for e, score in semantic_ranked if score >= self._HYBRID_SEMANTIC_MIN_SCORE]
+        )[:width]
+
+        graph_ranked = await self._memory_recall_graph_arm(
+            fts_ranked, semantic_ranked, depth=depth, width=width, type_filter=type_filter
+        )
+        merged = self._memory_recall_rrf_merge(
+            {"text": fts_ranked, "semantic": semantic_ranked, "graph": graph_ranked}
+        )
+        merged = self._memory_recall_dedupe_same_names(merged)
+        reranked = await self._memory_recall_rerank(merged, request.query, width * 2)
+        return await self._memory_recall_drop_superseded_observations(reranked)
+
+    @staticmethod
+    def _reflect_build_evidence_layers(
+        ranked: list[tuple[CRMEntity, float, list[str]]],
+        max_tokens: int,
+    ) -> tuple[JsonObject, list[str], int]:
+        """Слои evidence по приоритету обобщённости с обрезкой по токен-бюджету.
+
+        mental_models важнее всего, other — хвост. Элемент либо входит целиком,
+        либо слой обрезается по элементам — половинчатых сущностей нет.
+        """
+        counter = SimpleTokenCounter()
+        type_to_layer = {
+            "mental_model": "mental_models",
+            "observation": "observations",
+            "fact": "facts",
+        }
+        layer_order = ["mental_models", "observations", "facts", "other"]
+        buckets: dict[str, list[JsonObject]] = {key: [] for key in layer_order}
+        for entity, _score, _mt in ranked:
+            layer = type_to_layer.get(entity.entity_type, "other")
+            row: JsonObject = {
+                "entity_id": entity.entity_id,
+                "entity_type": entity.entity_type,
+                "name": entity.name,
+                "description": entity.description or "",
+                "layer": layer,
+            }
+            if entity.occurred_start is not None:
+                row["occurred_start"] = entity.occurred_start.isoformat()
+            if entity.occurred_end is not None:
+                row["occurred_end"] = entity.occurred_end.isoformat()
+            buckets[layer].append(row)
+
+        layers: JsonObject = {key: [] for key in layer_order}
+        layers_used: list[str] = []
+        used = 0
+        for layer in layer_order:
+            fitted: list[JsonObject] = []
+            for row in buckets[layer]:
+                row_name = row["name"] if isinstance(row["name"], str) else ""
+                row_description = row["description"] if isinstance(row["description"], str) else ""
+                cost = counter.count_text(row_name) + counter.count_text(row_description) + 24
+                if used + cost > max_tokens and (len(fitted) > 0 or len(layers_used) > 0):
+                    break
+                used += cost
+                fitted.append(row)
+            layers[layer] = fitted
+            if len(fitted) > 0:
+                layers_used.append(layer)
+        return layers, layers_used, used
+
+    async def _call_crm_a2a_skill_blocking(
+        self,
+        *,
+        content: str,
+        branch_id: str,
+        variables: JsonObject,
+        timeout_seconds: float,
+    ) -> JsonObject:
+        """Синхронный вызов CRM-ветки flows: blocking SendMessage — дефолт A2A 1.0.
+
+        Для read-only операций (reflect): результат приходит в HTTP-ответе,
+        durability не нужна — потеря означает лишь повтор вопроса. Pending+webhook
+        контур `_call_crm_a2a_skill` остаётся для durable write-операций TaskIQ.
+        """
+        settings = get_settings()
+        flows_base_url = settings.server.get_flows_service_url().rstrip("/")
+        metadata: JsonObject = {"variables": variables, "branch": branch_id}
+        result = await self._a2a_client.send_message(
+            f"{flows_base_url}/flows/api/v1/crm",
+            parts=[{"text": content}],
+            context_id=str(uuid.uuid4()),
+            task_id=str(uuid.uuid4()),
+            metadata=metadata,
+            timeout=timeout_seconds,
+            return_immediately=False,
+        )
+        return self._extract_data_from_a2a_response(result)
 
     async def aggregate_facets(
         self,

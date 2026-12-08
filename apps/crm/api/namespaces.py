@@ -17,6 +17,8 @@ from apps.crm.models.api import (
     NamespaceTemplateTypeUpsertRequest,
     NamespaceTemplateUpdateRequest,
     NamespaceUpdateRequest,
+    NamespacesReflectRequest,
+    NamespacesReflectResponse,
 )
 from apps.crm.realtime.operations import (
     CrmNamespaceNamePayload,
@@ -30,6 +32,7 @@ from apps.crm.realtime.operations import (
     op_namespaces_editability,
     op_namespaces_ensure,
     op_namespaces_list,
+    op_namespaces_reflect,
     op_namespaces_update,
     op_templates_create,
     op_templates_item,
@@ -242,3 +245,8 @@ async def update_namespace(
         user=require_context().user,
         di=di,
     )
+
+
+@router.post("/reflect", response_model=NamespacesReflectResponse)
+async def reflect_namespace(body: NamespacesReflectRequest, di: Di) -> NamespacesReflectResponse:
+    return await op_namespaces_reflect(body, user=require_context().user, di=di)

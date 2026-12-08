@@ -68,6 +68,12 @@ class CRMSettings(BaseSettings):
         le=600.0,
         description="HTTP-таймаут A2A при починке черновика AI (ветка draft_repair CRM flow), сек.",
     )
+    reflect_a2a_timeout_seconds: float = Field(
+        default=45.0,
+        ge=10.0,
+        le=55.0,
+        description="Бюджет blocking A2A reflect (ветка reflect CRM flow), сек. Потолок 55 < command deadline 60.",
+    )
     daily_summary_chunk_size: int = Field(
         default=5,
         ge=1,

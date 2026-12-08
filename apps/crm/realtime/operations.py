@@ -59,6 +59,8 @@ from apps.crm.models.api import (
     MemoryRecallResponse,
     MemoryRetainRequest,
     MemoryRetainResponse,
+    NamespacesReflectRequest,
+    NamespacesReflectResponse,
     NamespaceCreateRequest,
     NamespaceEditabilityResponse,
     NamespaceResponse,
@@ -3059,3 +3061,18 @@ async def op_memory_recall(
     """Recall четырёх рук по названному и читаемым пространствам компании."""
     _ = user
     return await di.entity_service.recall_memory(payload)
+
+
+async def op_namespaces_reflect(
+    payload: NamespacesReflectRequest,
+    *,
+    user: User,
+    di: Di,
+) -> NamespacesReflectResponse:
+    """Reflect над графом пространства: reasoning с цитатами на живые сущности.
+
+    Универсальная операция любого namespace; банк памяти добавляет слои,
+    миссию и disposition. Блокирующий A2A — ответ внутри команды.
+    """
+    _ = user
+    return await di.entity_service.reflect_namespace(payload)
