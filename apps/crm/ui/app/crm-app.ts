@@ -72,6 +72,7 @@ import {
     relationshipsResource,
     relationshipsListResource,
 } from '../events/resources/relationships.resource.js';
+import { namespacesReflectOp } from '../events/resources/reflect.resource.js';
 import {
     tasksResource,
     taskGetOp,
@@ -360,6 +361,7 @@ export class CRMApp extends PlatformApp {
         shortestPathOp,
         timelineBoundsOp,
         personEntitySelfOp,
+        namespacesReflectOp,
         laraSummaryOp,
         attachmentsListOp,
         attachmentUploadOp,

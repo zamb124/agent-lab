@@ -1302,5 +1302,19 @@
             "upsert_failed": "Upsert failed",
             "upserted": "Upserted"
         }
+    },
+    "reflect_ask": {
+        "title": "Спросить пространство",
+        "placeholder": "Вопрос к данным пространства…",
+        "submit": "Спросить",
+        "thinking": "Рассуждаю над графом пространства…",
+        "error": "Не удалось получить ответ. Попробуйте переформулировать вопрос.",
+        "insufficient": "Недостаточно данных в пространстве для точного ответа",
+        "confidence": "уверенность",
+        "retrieved": "сущностей",
+        "layer_mental_models": "модели",
+        "layer_observations": "наблюдения",
+        "layer_facts": "факты",
+        "layer_other": "прочее"
     }
 }

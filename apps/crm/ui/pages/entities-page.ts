@@ -42,6 +42,7 @@ import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js'
 import { openCrmLaraAssistant } from '../_helpers/open-crm-lara-assistant.js';
 import { readCrmListViewMode, writeCrmListViewMode } from '../_helpers/crm-list-view-mode-preference.js';
 import '../pages/entity-detail-page.js';
+import '../components/crm-reflect-ask.js';
 import type {
     CSSResultGroup,
     PropertyDeclarations,
@@ -2529,6 +2530,15 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 : nothing}
 
             ${listActive ? this._renderToolbar() : nothing}
+
+            ${listActive && this._currentNamespace() !== null
+                ? html`
+                    <crm-reflect-ask
+                        class="reflect-ask-panel"
+                        namespace=${this._currentNamespace() ?? ''}
+                    ></crm-reflect-ask>
+                `
+                : nothing}
 
             <div
                 class="layout ${this._isWideDesktopSplit ? 'layout--wide-split' : ''} ${this._isMobile && cardActive ? 'layout--mobile-entity-detail' : ''}"

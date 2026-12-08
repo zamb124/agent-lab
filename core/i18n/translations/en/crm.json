@@ -1302,5 +1302,19 @@
             "upsert_failed": "Upsert failed",
             "upserted": "Upserted"
         }
+    },
+    "reflect_ask": {
+        "title": "Ask the space",
+        "placeholder": "Question to the space data…",
+        "submit": "Ask",
+        "thinking": "Reasoning over the space graph…",
+        "error": "Could not get an answer. Try rephrasing the question.",
+        "insufficient": "Not enough data in the space for an accurate answer",
+        "confidence": "confidence",
+        "retrieved": "entities",
+        "layer_mental_models": "models",
+        "layer_observations": "observations",
+        "layer_facts": "facts",
+        "layer_other": "other"
     }
 }
