@@ -517,3 +517,21 @@ class CrmMemoryRecallArgs(BaseModel):
     )
     max_tokens: int = Field(2048, ge=128, description="Бюджет токенов ответа.")
     include_source: bool = Field(False, description="Вернуть кусок исходной заметки вместе с фактом.")
+
+
+class CrmMemoryReflectArgs(BaseModel):
+    """Args for POST /crm/api/v1/namespaces/reflect — рассуждение над памятью NetWorkle с цитатами."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    namespace: str = Field(
+        ...,
+        min_length=1,
+        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
+    )
+    query: str = Field(..., min_length=1, description="Вопрос, на который нужно ответить рассуждением над памятью.")
+    budget: str = Field(
+        "standard",
+        description="narrow | standard | wide — ширина evidence-выборки и глубина обхода графа.",
+    )
+    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов evidence для рассуждения.")

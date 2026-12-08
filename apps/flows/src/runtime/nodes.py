@@ -1228,6 +1228,7 @@ class LlmNode(BaseNode):
         if self._loaded_tools is not None:
             tools = await self._ensure_agent_skill_meta_tools(self._loaded_tools)
             tools = await self._ensure_data_table_tools(tools, state)
+            tools = await self._ensure_memory_reflect_tool(tools, state)
             self._loaded_tools = tools
             return tools
 
@@ -1239,6 +1240,7 @@ class LlmNode(BaseNode):
 
         tools = await self._ensure_agent_skill_meta_tools(tools)
         tools = await self._ensure_data_table_tools(tools, state)
+        tools = await self._ensure_memory_reflect_tool(tools, state)
         self._loaded_tools = tools
         return tools
 
@@ -1314,6 +1316,43 @@ class LlmNode(BaseNode):
             known.add(table_tool.name)
             merged.append(table_tool)
         return merged
+
+    async def _resolve_memory_reflect_enabled(self, state: ExecutionState | None) -> bool:
+        """reflect-tool есть, когда склеенная карта даёт agent_memory банк с reflect_enabled."""
+        node_resources = _config_resource_refs(self.config)
+        merged_node: dict[str, ResourceReferenceInput] = dict(node_resources)
+        if self._node_config is not None:
+            for key, ref in (self._node_config.resources or {}).items():
+                merged_node.setdefault(key, ref)
+        flow_resources: Mapping[str, ResourceReferenceInput] = {}
+        skill_resources: Mapping[str, ResourceReferenceInput] | None = None
+        if state is not None:
+            flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
+                state.session_flow_id,
+                state.branch_id,
+                state.flow_config_version,
+            )
+        banks = await resolve_agent_memory_settings_for_runtime(
+            flow_resources=flow_resources or {},
+            skill_resources=skill_resources,
+            node_resources_raw=merged_node,
+        )
+        return any(bank.reflect_enabled for bank in (banks or []))
+
+    async def _ensure_memory_reflect_tool(
+        self,
+        tools: list[BaseTool],
+        state: ExecutionState | None,
+    ) -> list[BaseTool]:
+        if not await self._resolve_memory_reflect_enabled(state):
+            return tools
+        known = {tool.name for tool in tools}
+        if "crm_memory_reflect" in known:
+            return tools
+        registered = self.tool_registry.get("crm_memory_reflect")
+        if registered is None:
+            raise RuntimeError("Builtin tool 'crm_memory_reflect' is not registered")
+        return [*tools, registered]
 
     async def set_tools(self, tools: list[BaseTool]) -> None:
         """Устанавливает tools."""

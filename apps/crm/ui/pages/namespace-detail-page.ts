@@ -53,6 +53,7 @@ import {
     buildSuggestsSettingsPayload,
     parseSuggestsSettingsFromCrmSettings,
 } from '../_helpers/namespace-crm-suggests.js';
+import { parseMemoryDispositionFromCrmSettings, buildMemoryDispositionPayload } from '../_helpers/namespace-crm-memory-disposition.js';
 import {
     buildDefaultSidebarNav,
     sidebarNavTreeToApiPayload,
@@ -187,6 +188,10 @@ export class CRMNamespaceDetailPage extends PlatformPage {
         _suggestsEnabled: { state: true },
         _suggestsCron: { state: true },
         _suggestsScheduleTaskId: { state: true },
+        _memorySkepticism: { state: true },
+        _memoryCitationStrictness: { state: true },
+        _memoryAnswerVerbosity: { state: true },
+        _memoryDispositionSaveBusy: { state: true },
         _suggestsSaveBusy: { state: true },
     };
     declare itemId: string;
@@ -204,6 +209,10 @@ export class CRMNamespaceDetailPage extends PlatformPage {
     declare _creatingType: boolean;
     declare _sidebarMenuBusy: boolean;
     declare _suggestsEnabled: boolean;
+    declare _memorySkepticism: 'low' | 'medium' | 'high';
+    declare _memoryCitationStrictness: 'relaxed' | 'strict';
+    declare _memoryAnswerVerbosity: 'concise' | 'standard' | 'detailed';
+    declare _memoryDispositionSaveBusy: boolean;
     declare _suggestsCron: string;
     declare _suggestsScheduleTaskId: string;
     declare _suggestsSaveBusy: boolean;
@@ -538,6 +547,10 @@ export class CRMNamespaceDetailPage extends PlatformPage {
         this._suggestsCron = DEFAULT_SUGGESTS_CRON;
         this._suggestsScheduleTaskId = '';
         this._suggestsSaveBusy = false;
+        this._memorySkepticism = 'medium';
+        this._memoryCitationStrictness = 'strict';
+        this._memoryAnswerVerbosity = 'standard';
+        this._memoryDispositionSaveBusy = false;
         this._lastRequestedId = '';
 
         this._namespaces = this.useResource('crm/namespaces');
@@ -591,6 +604,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             this._savingAllowed = false;
             this._sidebarMenuBusy = false;
             this._suggestsSaveBusy = false;
+            this._memoryDispositionSaveBusy = false;
             const result = eventRecord(event, 'result');
             if (result !== null && result.name === this.itemId) {
                 this._hydrateFromNamespace(result);
@@ -601,6 +615,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             this._savingAllowed = false;
             this._sidebarMenuBusy = false;
             this._suggestsSaveBusy = false;
+            this._memoryDispositionSaveBusy = false;
         });
         this.useEvent(this._entityTypeUpdateOp.op.events.SUCCEEDED, () => {
             this._savingType = false;
@@ -687,6 +702,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
         this._suggestsCron = DEFAULT_SUGGESTS_CRON;
         this._suggestsScheduleTaskId = '';
         this._suggestsSaveBusy = false;
+        this._memoryDispositionSaveBusy = false;
         this._namespaces.get(this.itemId);
         this._editabilityOp.run({ name: this.itemId });
         this._entityTypes.load({ namespace: this.itemId });
@@ -706,6 +722,10 @@ export class CRMNamespaceDetailPage extends PlatformPage {
         this._suggestsEnabled = suggests.enabled;
         this._suggestsCron = suggests.cron;
         this._suggestsScheduleTaskId = suggests.scheduleTaskId;
+        const disposition = parseMemoryDispositionFromCrmSettings(crmSettings);
+        this._memorySkepticism = disposition.skepticism;
+        this._memoryCitationStrictness = disposition.citationStrictness;
+        this._memoryAnswerVerbosity = disposition.answerVerbosity;
     }
 
     _onDescriptionChange(e: CustomEvent) {
@@ -1027,6 +1047,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                             ${this._renderLeftPanel(ns)}
                             ${this._renderSidebarMenuPanel(ns)}
                             ${this._renderSuggestsPanel()}
+                            ${this._renderMemoryDispositionPanel()}
                         </div>
                         ${this._renderRightPanel()}
                     </div>
@@ -1169,6 +1190,118 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                         @click=${this._onSidebarNavReset}
                     >
                         ${this.t('namespace_detail_page.sidebar_menu_reset')}
+                    </button>
+                </div>
+            </div>
+        `;
+    }
+
+    _onMemoryDispositionField(kind: string, e: CustomEvent) {
+        const d = e.detail;
+        if (d === null || typeof d !== 'object' || typeof d.value !== 'string') {
+            throw new Error('memory disposition field: expected detail.value (string)');
+        }
+        const v = d.value;
+        if (kind === 'skepticism' && (v === 'low' || v === 'medium' || v === 'high')) {
+            this._memorySkepticism = v;
+        } else if (kind === 'citation_strictness' && (v === 'relaxed' || v === 'strict')) {
+            this._memoryCitationStrictness = v;
+        } else if (kind === 'answer_verbosity' && (v === 'concise' || v === 'standard' || v === 'detailed')) {
+            this._memoryAnswerVerbosity = v;
+        } else {
+            throw new Error(`memory disposition field: unexpected ${kind}=${v}`);
+        }
+    }
+
+    _onSaveMemoryDisposition() {
+        this._memoryDispositionSaveBusy = true;
+        this._namespaceUpdateOp.run({
+            name: this.itemId,
+            crm_settings: {
+                agent_memory_disposition: buildMemoryDispositionPayload({
+                    skepticism: this._memorySkepticism,
+                    citationStrictness: this._memoryCitationStrictness,
+                    answerVerbosity: this._memoryAnswerVerbosity,
+                }),
+            },
+        });
+    }
+
+    _renderMemoryDispositionPanel(): TemplateResult {
+        const disabled = this._memoryDispositionSaveBusy
+            || this._suggestsSaveBusy
+            || this._savingMeta
+            || this._savingAllowed
+            || this._sidebarMenuBusy;
+        const enumOpts = (kind: string) => ['low', 'medium', 'high'].includes(kind)
+            ? [
+                { value: 'low', label: this.t('namespace_detail_page.memory_disposition_skepticism_low') },
+                { value: 'medium', label: this.t('namespace_detail_page.memory_disposition_skepticism_medium') },
+                { value: 'high', label: this.t('namespace_detail_page.memory_disposition_skepticism_high') },
+            ]
+            : kind === 'strictness'
+                ? [
+                    { value: 'relaxed', label: this.t('namespace_detail_page.memory_disposition_strictness_relaxed') },
+                    { value: 'strict', label: this.t('namespace_detail_page.memory_disposition_strictness_strict') },
+                ]
+                : [
+                    { value: 'concise', label: this.t('namespace_detail_page.memory_disposition_verbosity_concise') },
+                    { value: 'standard', label: this.t('namespace_detail_page.memory_disposition_verbosity_standard') },
+                    { value: 'detailed', label: this.t('namespace_detail_page.memory_disposition_verbosity_detailed') },
+                ];
+        return html`
+            <div class="panel">
+                <div class="panel-header">
+                    <span class="panel-title panel-title-row-hint">
+                        <platform-icon name="brain" size="18"></platform-icon>
+                        <span>${this.t('namespace_detail_page.memory_disposition_section')}</span>
+                        <platform-help-hint
+                            .text=${this.t('namespace_detail_page.memory_disposition_section_hint')}
+                            label=${this.t('templates_page.field_hint_button_aria')}
+                        ></platform-help-hint>
+                    </span>
+                </div>
+                <p class="hint">${this.t('namespace_detail_page.memory_disposition_hint')}</p>
+                <platform-field
+                    type="enum"
+                    mode="edit"
+                    label=${this.t('namespace_detail_page.memory_disposition_skepticism_label')}
+                    .value=${this._memorySkepticism}
+                    .config=${{ values: enumOpts('skepticism') }}
+                    pill-density="compact"
+                    ?disabled=${disabled}
+                    @change=${(e: CustomEvent) => this._onMemoryDispositionField('skepticism', e)}
+                ></platform-field>
+                <platform-field
+                    type="enum"
+                    mode="edit"
+                    label=${this.t('namespace_detail_page.memory_disposition_strictness_label')}
+                    .value=${this._memoryCitationStrictness}
+                    .config=${{ values: enumOpts('strictness') }}
+                    pill-density="compact"
+                    ?disabled=${disabled}
+                    @change=${(e: CustomEvent) => this._onMemoryDispositionField('citation_strictness', e)}
+                ></platform-field>
+                <platform-field
+                    type="enum"
+                    mode="edit"
+                    label=${this.t('namespace_detail_page.memory_disposition_verbosity_label')}
+                    .value=${this._memoryAnswerVerbosity}
+                    .config=${{ values: enumOpts('verbosity') }}
+                    pill-density="compact"
+                    ?disabled=${disabled}
+                    @change=${(e: CustomEvent) => this._onMemoryDispositionField('answer_verbosity', e)}
+                ></platform-field>
+                <div class="actions-row">
+                    <button
+                        class="btn btn-primary"
+                        type="button"
+                        ?disabled=${disabled}
+                        @click=${this._onSaveMemoryDisposition}
+                    >
+                        ${this._memoryDispositionSaveBusy
+                            ? this.t('namespace_detail_page.suggests_saving')
+                            : this.t('namespace_detail_page.memory_disposition_save')}
                     </button>
                 </div>
             </div>

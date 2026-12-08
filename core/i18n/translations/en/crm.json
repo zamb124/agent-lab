@@ -1033,7 +1033,22 @@
         "meta_stat_can_update_hint": "Whether the list of types attached to the namespace can be changed given policy and existing data.",
         "sidebar_menu_section_hint": "Controls NetWorkle left-rail items for this namespace: snapshot the current type-derived tree or revert to automatic layout.",
         "confirm_remove_from_namespace_title": "Remove type from this namespace?",
-        "confirm_remove_from_namespace_msg": "Type “{{type_id}}” will no longer be available in this namespace; the type definition row for this namespace will be removed. Templates and other namespaces are unchanged."
+        "confirm_remove_from_namespace_msg": "Type “{{type_id}}” will no longer be available in this namespace; the type definition row for this namespace will be removed. Templates and other namespaces are unchanged.",
+        "memory_disposition_section": "Memory disposition",
+        "memory_disposition_section_hint": "How the space reasons in reflect: skepticism towards contradictions, citation strictness, answer verbosity",
+        "memory_disposition_hint": "These settings shape 'Ask the space' answers and the agent memory tool.",
+        "memory_disposition_skepticism_label": "Skepticism",
+        "memory_disposition_skepticism_low": "low — trusts records",
+        "memory_disposition_skepticism_medium": "medium",
+        "memory_disposition_skepticism_high": "high — seeks contradictions",
+        "memory_disposition_strictness_label": "Citation strictness",
+        "memory_disposition_strictness_relaxed": "relaxed — citations preferred",
+        "memory_disposition_strictness_strict": "strict — every claim sourced",
+        "memory_disposition_verbosity_label": "Answer verbosity",
+        "memory_disposition_verbosity_concise": "concise",
+        "memory_disposition_verbosity_standard": "standard",
+        "memory_disposition_verbosity_detailed": "detailed",
+        "memory_disposition_save": "Save disposition"
     },
     "entity_type_create_mode_modal": {
         "title": "New entity type",

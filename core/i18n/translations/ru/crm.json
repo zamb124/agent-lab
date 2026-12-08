@@ -1033,7 +1033,22 @@
         "meta_stat_can_update_hint": "Разрешено ли изменять список типов, подключённых к пространству, с учётом политики и уже записанных данных.",
         "sidebar_menu_section_hint": "Управление пунктами левого меню NetWorkle для этого пространства: снимок текущего дерева из типов или возврат к автоматической сборке.",
         "confirm_remove_from_namespace_title": "Убрать тип из пространства?",
-        "confirm_remove_from_namespace_msg": "Тип «{{type_id}}» перестанет быть доступен в этом пространстве; запись типа для этого namespace будет удалена. Шаблоны и другие пространства не затрагиваются."
+        "confirm_remove_from_namespace_msg": "Тип «{{type_id}}» перестанет быть доступен в этом пространстве; запись типа для этого namespace будет удалена. Шаблоны и другие пространства не затрагиваются.",
+        "memory_disposition_section": "Характер памяти",
+        "memory_disposition_section_hint": "Как пространство рассуждает в reflect: насколько скептично к противоречиям, строго ли цитирует, насколько развёрнуто отвечает",
+        "memory_disposition_hint": "Настройки влияют на ответы «Спросить пространство» и tool памяти агента.",
+        "memory_disposition_skepticism_label": "Скептицизм",
+        "memory_disposition_skepticism_low": "низкий — доверяет записям",
+        "memory_disposition_skepticism_medium": "средний",
+        "memory_disposition_skepticism_high": "высокий — ищет противоречия",
+        "memory_disposition_strictness_label": "Строгость цитат",
+        "memory_disposition_strictness_relaxed": "мягкая — цитаты желательны",
+        "memory_disposition_strictness_strict": "строгая — каждый тезис с источником",
+        "memory_disposition_verbosity_label": "Форма ответа",
+        "memory_disposition_verbosity_concise": "краткая",
+        "memory_disposition_verbosity_standard": "стандартная",
+        "memory_disposition_verbosity_detailed": "развёрнутая",
+        "memory_disposition_save": "Сохранить характер"
     },
     "entity_type_create_mode_modal": {
         "title": "Новый тип сущности",

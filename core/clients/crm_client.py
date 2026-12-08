@@ -30,6 +30,7 @@ from core.clients.crm_models import (
     CrmListRelationshipTypesArgs,
     CrmListSuggestsArgs,
     CrmMemoryRecallArgs,
+    CrmMemoryReflectArgs,
     CrmMemoryRetainArgs,
     CrmMergeEntitiesArgs,
     CrmPeriodSummaryArgs,
@@ -221,8 +222,13 @@ class CrmClient:
         )
         return require_json_object(raw, "crm.retain_memory")
 
-    async def reflect_namespace(self, args: JsonObject) -> JsonObject:
+    async def reflect_namespace(self, args: CrmMemoryReflectArgs | JsonObject) -> JsonObject:
         """POST /namespaces/reflect. namespace обязателен; клиент ничего не подставляет."""
+        args = (
+            require_json_object(args.model_dump(mode="json", exclude_none=True), "crm.reflect.args")
+            if isinstance(args, CrmMemoryReflectArgs)
+            else args
+        )
         namespace = args.get("namespace")
         if not isinstance(namespace, str) or namespace.strip() == "":
             raise ValueError("reflect_namespace requires non-empty namespace")

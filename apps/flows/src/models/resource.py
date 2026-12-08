@@ -165,6 +165,10 @@ class AgentMemoryResourceConfig(StrictBaseModel):
         default=True,
         description="Автоматически запоминать закрытые окна диалога в банк (retain)",
     )
+    reflect_enabled: bool = Field(
+        default=True,
+        description="Дать агенту tool crm_memory_reflect — рассуждение над памятью с цитатами",
+    )
     show_in_chat: bool = Field(
         default=True,
         description="Показывать банк памяти иконкой мозга в шапке чата во всех вариантах (включая внешние)",

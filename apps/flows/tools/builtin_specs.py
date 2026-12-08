@@ -122,6 +122,7 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.crm.crm_ops_tools", "crm_list_suggests"),
     ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_retain"),
     ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_recall"),
+    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_reflect"),
     ("apps.flows.tools.crm.crm_ops_tools", "crm_resolve_suggest"),
     ("apps.flows.tools.flows.flows_editor_tools", "flows_read_context"),
     ("apps.flows.tools.flows.flows_editor_tools", "flows_get_node"),
