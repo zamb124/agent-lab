@@ -96,6 +96,16 @@ copy_image "dh-mirror.gitverse.ru/library/node:26-bookworm-slim" "${DEST_REGISTR
 copy_image "dh-mirror.gitverse.ru/library/python:3.14-slim" "${DEST_REGISTRY}/library/python:3.14-slim" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/pgvector/pgvector:0.8.7-pg18" "${DEST_REGISTRY}/pgvector/pgvector:0.8.7-pg18" || FAILED=1
 copy_image "dh-mirror.gitverse.ru/astral/uv:bookworm-slim" "${DEST_REGISTRY}/astral/uv:bookworm-slim" || FAILED=1
+# Базовые образы провайдеров code_agent: mirror-prefix задаёт sandbox_guest.base_image_registry.
+# dotnet (mcr.microsoft.com) зеркалом не покрывается: MCR недоступен через dh-mirror.
+copy_image "dh-mirror.gitverse.ru/library/debian:trixie-slim" "${DEST_REGISTRY}/library/debian:trixie-slim" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/golang:1.27-trixie" "${DEST_REGISTRY}/library/golang:1.27-trixie" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/rust:1-slim-trixie" "${DEST_REGISTRY}/library/rust:1-slim-trixie" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/ruby:3.4-slim" "${DEST_REGISTRY}/library/ruby:3.4-slim" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/php:8-cli" "${DEST_REGISTRY}/library/php:8-cli" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/composer:2" "${DEST_REGISTRY}/library/composer:2" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/maven:3-eclipse-temurin-21" "${DEST_REGISTRY}/library/maven:3-eclipse-temurin-21" || FAILED=1
+copy_image "dh-mirror.gitverse.ru/library/eclipse-temurin:21-jre" "${DEST_REGISTRY}/library/eclipse-temurin:21-jre" || FAILED=1
 if [ "${FAILED}" != "0" ]; then
   log_error "зеркало не собрано"
   exit 1

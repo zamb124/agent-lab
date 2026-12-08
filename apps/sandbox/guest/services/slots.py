@@ -7,10 +7,8 @@ import hashlib
 import os
 import shutil
 import socket
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import assert_never
 from urllib.parse import urlparse
 
 import httpx2
@@ -18,11 +16,27 @@ import httpx2
 from core.config.models import SandboxGuestConfig
 from core.logging import get_logger
 from core.sandbox.guest.models import GuestExecutorKind, GuestLanguage, GuestLease
+from core.sandbox.guest.providers.dockerfile import guest_dockerfile
+from core.sandbox.guest.providers.toml import parse_sandbox_toml
 from core.utils.tcp_port import listening_tcp_port
+
+from apps.sandbox.guest.services.shim_build import (
+    docker_target_goarch,
+    host_goarch,
+    host_goos,
+    resolve_shim_binary,
+)
+
+
+def apt_packages_for_tree(contents: dict[str, bytes]) -> list[str]:
+    """apt-пакеты из sandbox.toml дерева исходников; без манифеста — пусто."""
+    raw = contents.get("sandbox.toml")
+    if raw is None or len(raw) == 0:
+        return []
+    return list(parse_sandbox_toml(raw).build.apt)
 
 logger = get_logger(__name__)
 
-SHIM_SOURCE = Path(__file__).resolve().parents[1] / "shim" / "pid1.py"
 GUEST_DOCKER_NETWORK = "sandbox-guest"
 
 
@@ -167,8 +181,13 @@ def materialize_source_tree(root: Path, contents: dict[str, bytes]) -> None:
         target = root / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         _ = target.write_bytes(payload)
-    shim_target = root.parent / "pid1.py"
-    _ = shim_target.write_bytes(SHIM_SOURCE.read_bytes())
+
+
+def materialize_shim_binary(build_root: Path, shim_binary: Path) -> None:
+    """Статический Go-бинарь shim в корень build context: `COPY shim /guest/shim`."""
+    target = build_root / "shim"
+    _ = target.write_bytes(shim_binary.read_bytes())
+    target.chmod(0o755)
 
 
 def rewrite_loopback_url(url: str) -> str:
@@ -209,55 +228,15 @@ def extra_hosts_for_urls(urls: list[str]) -> list[tuple[str, str]]:
     return hosts
 
 
-def _root_file_names(contents: dict[str, bytes]) -> frozenset[str]:
-    names: set[str] = set()
-    for relative_path in contents:
-        if "/" in relative_path:
-            continue
-        if relative_path.strip() == "":
-            raise ValueError("code_agent source path must not be empty")
-        names.add(relative_path)
-    return frozenset(names)
-
-
-def docker_file(language: GuestLanguage, contents: dict[str, bytes]) -> str:
-    resolved = GuestLanguage(language)
-    names = _root_file_names(contents)
-    if resolved == GuestLanguage.PYTHON:
-        lines = [
-            "FROM python:3.14-slim",
-            "COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/",
-            "ENV UV_PYTHON_DOWNLOADS=0",
-            "COPY pid1.py /guest/pid1.py",
-            "COPY src /src",
-            "WORKDIR /src",
-        ]
-        if "pyproject.toml" in names and "uv.lock" in names:
-            lines.append("RUN uv sync --frozen --no-dev --no-cache")
-            lines.append('ENV PATH="/src/.venv/bin:$PATH"')
-        elif "pyproject.toml" in names:
-            lines.append("RUN uv sync --no-dev --no-cache")
-            lines.append('ENV PATH="/src/.venv/bin:$PATH"')
-        elif "requirements.txt" in names:
-            lines.append("RUN pip install --no-cache-dir -r requirements.txt")
-        lines.append('ENTRYPOINT ["python3", "/guest/pid1.py"]')
-        return "\n".join(lines) + "\n"
-    if resolved == GuestLanguage.NODE:
-        lines = [
-            "FROM python:3.14-slim",
-            "RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm "
-            + "&& rm -rf /var/lib/apt/lists/*",
-            "COPY pid1.py /guest/pid1.py",
-            "COPY src /src",
-            "WORKDIR /src",
-        ]
-        if "package.json" in names and "package-lock.json" in names:
-            lines.append("RUN npm ci --omit=dev")
-        elif "package.json" in names:
-            lines.append("RUN npm install --omit=dev")
-        lines.append('ENTRYPOINT ["python3", "/guest/pid1.py"]')
-        return "\n".join(lines) + "\n"
-    assert_never(resolved)
+def docker_file(
+    language: GuestLanguage,
+    contents: dict[str, bytes],
+    *,
+    apt: list[str] | None = None,
+    base_registry: str = "",
+) -> str:
+    """Dockerfile гостя через провайдер-генератор. `apt` — из sandbox.toml дерева."""
+    return guest_dockerfile(language, contents, apt=apt or [], base_registry=base_registry)
 
 
 async def start_inprocess_slot(
@@ -271,11 +250,10 @@ async def start_inprocess_slot(
     slot_root = data_dir / flow_id / node_id
     src_root = slot_root / "src"
     materialize_source_tree(src_root, contents)
+    shim_binary = await resolve_shim_binary(data_dir, goos=host_goos(), goarch=host_goarch())
     port = _bind_free_port()
-    shim_path = slot_root / "pid1.py"
     process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        str(shim_path),
+        str(shim_binary),
         "--port",
         str(port),
         cwd=str(src_root),
@@ -325,12 +303,19 @@ async def build_docker_image(
     flow_id: str,
     node_id: str,
     source_digest_hex: str,
+    base_registry: str = "",
 ) -> tuple[str, int]:
     await require_docker()
     build_root = data_dir / "docker-build" / flow_id / node_id
     src_root = build_root / "src"
     materialize_source_tree(src_root, contents)
-    dockerfile = docker_file(language, contents)
+    shim_binary = await resolve_shim_binary(
+        data_dir, goos="linux", goarch=docker_target_goarch()
+    )
+    materialize_shim_binary(build_root, shim_binary)
+    dockerfile = docker_file(
+        language, contents, apt=apt_packages_for_tree(contents), base_registry=base_registry
+    )
     _ = (build_root / "Dockerfile").write_text(dockerfile, encoding="utf-8")
     tag = docker_image_tag(source_digest_hex)
     code, output = await _run_docker("build", "-t", tag, str(build_root))
@@ -360,12 +345,16 @@ async def start_docker_slot(
     host_args: list[str] = ["--add-host", "host.docker.internal:host-gateway"]
     for hostname, ip in extra_host_pairs:
         host_args.extend(["--add-host", f"{hostname}:{ip}"])
+    runtime_args: list[str] = []
+    if farm.container_runtime.strip() != "":
+        runtime_args = ["--runtime", farm.container_runtime.strip()]
     run_args = [
         "run",
         "-d",
         "--rm",
         "--network",
         GUEST_DOCKER_NETWORK,
+        *runtime_args,
         "--cpus",
         docker_cpus(farm.guest_cpu),
         "--memory",

@@ -149,7 +149,15 @@ class ChunkedUploadService:
 
         file_id = f"file_{uuid.uuid4().hex[:12]}"
         upload_id = f"upl_{uuid.uuid4().hex}"
-        effective_name = original_name_with_extension(original_name, content_type)
+        keep_exact = (
+            spec.keep_exact_name
+            or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE
+        )
+        effective_name = (
+            original_name
+            if keep_exact
+            else original_name_with_extension(original_name, content_type)
+        )
         s3_key = object_key(company_id, file_id, uuid.uuid4().hex[:16], effective_name)
 
         metadata: JsonObject = dict(spec.metadata) if spec.metadata else {}

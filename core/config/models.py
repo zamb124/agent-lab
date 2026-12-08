@@ -2250,6 +2250,15 @@ class SandboxGuestConfig(BaseModel):
     data_dir: str = Field(default="/tmp/sandbox-guest")
     reaper_interval_seconds: int = Field(default=5, ge=1)
     log_lines_max: int = Field(default=2000, ge=1)
+    build_timeout_seconds: int = Field(default=900, ge=60, le=7200)
+    container_runtime: str = Field(
+        default="",
+        description="OCI runtime гостей dockerd (runsc для gVisor). Пусто — дефолтный runc.",
+    )
+    base_image_registry: str = Field(
+        default="",
+        description="Mirror-prefix библиотечных базовых образов (linnex.cr.cloud.ru/library). Пусто — канонический docker.io.",
+    )
 
     @model_validator(mode="after")
     def idle_within_lifetime(self) -> Self:

@@ -458,13 +458,17 @@ class GuestFarmService:
         )
         _ = await self._persist_runtime(building)
         try:
-            image_digest, image_bytes = await build_docker_image(
-                language=body.language,
-                contents=contents,
-                data_dir=Path(farm.data_dir),
-                flow_id=body.flow_id,
-                node_id=body.node_id,
-                source_digest_hex=digest_hex,
+            image_digest, image_bytes = await asyncio.wait_for(
+                build_docker_image(
+                    language=body.language,
+                    contents=contents,
+                    data_dir=Path(farm.data_dir),
+                    flow_id=body.flow_id,
+                    node_id=body.node_id,
+                    source_digest_hex=digest_hex,
+                    base_registry=farm.base_image_registry,
+                ),
+                timeout=farm.build_timeout_seconds,
             )
             if image_bytes > farm.max_image_bytes:
                 raise ValueError(

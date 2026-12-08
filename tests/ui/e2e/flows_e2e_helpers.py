@@ -1462,11 +1462,15 @@ async def flows_drop_node(
                         code: ctx.code || '',
                     };
                 } else if (ctx.nodeType === 'code_agent') {
+                    // Канон клиентской ноды — node_type (как _placeCodeAgentNode),
+                    // иначе dataflow inspect отклоняет граф как invalid.
                     node = {
                         ...base,
+                        node_type: 'code_agent',
                         language: 'python',
                         invoke_kind: 'cli',
                     };
+                    delete node.type;
                 }
                 const nodes = { ...(data.nodes || {}), [nodeId]: node };
                 const next = { ...data, nodes };

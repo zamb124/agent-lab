@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
@@ -19,6 +20,7 @@ from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.files.types import ext_to_mime
+from core.http.ssrf import request_outbound_http
 from core.sandbox.guest.git_url import (
     normalize_code_agent_git_remote,
     parse_ls_remote_head,
@@ -29,11 +31,13 @@ from core.sandbox.guest.models import (
     CodeAgentNodeStatusResponse,
     CodeAgentRebuildRequest,
     CodeAgentSourceFile,
+    DetectionResult,
     GuestBuildStatus,
     GuestRebuildRequest,
     GuestRebuildResponse,
     SandboxGuestLogsResponse,
 )
+from core.sandbox.guest.providers import detect_language
 from core.sandbox.guest.source_budget import (
     assert_code_agent_source_upload_fits,
     assert_source_bytes_within_cap,
@@ -41,6 +45,49 @@ from core.sandbox.guest.source_budget import (
 from core.sandbox.guest.source_tree import walk_code_agent_catalog
 from core.types import JsonObject, require_json_object
 from core.utils.process_env import child_process_env
+
+_DETECTION_ROOT_FILE_MAX_BYTES = 256 * 1024
+_DETECTION_ROOT_FILE_MAX_COUNT = 32
+_DETECTION_EXECUTABLE_MAX_BYTES = 16 * 1024
+_DETECTION_EXECUTABLE_MAX_COUNT = 8
+_ARCHIVE_URL_TIMEOUT_SECONDS = 30.0
+_ARCHIVE_URL_MAX_REDIRECTS = 3
+
+
+def _safe_zip_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    members: list[zipfile.ZipInfo] = []
+    for member in archive.infolist():
+        name = member.filename
+        parts = [part for part in name.replace("\\", "/").split("/") if part != ""]
+        if any(part in {".", ".."} for part in parts) or name.startswith("/"):
+            raise ValueError(f"archive member path is unsafe: {name}")
+        members.append(member)
+    return members
+
+
+def _extract_archive(payload: bytes, dest: Path) -> None:
+    if payload[:4] == b"PK\x03\x04":
+        archive_path = dest.parent / "source.zip"
+        _ = archive_path.write_bytes(payload)
+        with zipfile.ZipFile(archive_path) as archive:
+            for member in _safe_zip_members(archive):
+                _ = archive.extract(member, dest)
+        return
+    if payload[:2] == b"\x1f\x8b":
+        archive_path = dest.parent / "source.tar.gz"
+        _ = archive_path.write_bytes(payload)
+        with tarfile.open(archive_path) as archive:
+            archive.extractall(dest, filter="data")
+        return
+    raise ValueError("archive must be zip or tar.gz/tgz")
+
+
+def _strip_single_root_dir(root: Path) -> Path:
+    """GitHub/GitLab архивы распаковываются в `repo-branch/`: спускаемся в единственный корень."""
+    entries = [entry for entry in root.iterdir() if entry.name != "__MACOSX"]
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    return root
 
 
 class CodeAgentSourceService:
@@ -132,21 +179,26 @@ class CodeAgentSourceService:
         flow_id: str,
         node_id: str,
         branch_id: str,
-        file_id: str,
+        file_id: str | None = None,
+        url: str | None = None,
     ) -> CodeAgentNodeStatusResponse:
-        payload = await self._file_bytes.get_bytes(file_id)
-        dest = Path(tempfile.mkdtemp(prefix="code-agent-zip-"))
-        archive_path = dest / "source.zip"
+        if (file_id is None) == (url is None):
+            raise ValueError("exactly one of file_id or url is required")
+        if file_id is not None:
+            payload = await self._file_bytes.get_bytes(file_id)
+        else:
+            payload = await self._fetch_archive_url(url or "")
+        dest = Path(tempfile.mkdtemp(prefix="code-agent-archive-"))
         try:
-            _ = archive_path.write_bytes(payload)
-            with zipfile.ZipFile(archive_path) as archive:
-                archive.extractall(dest / "unpacked")
             unpacked = dest / "unpacked"
+            unpacked.mkdir()
+            _extract_archive(payload, unpacked)
+            root = _strip_single_root_dir(unpacked)
             await self._replace_tree_from_directory(
                 flow_id=flow_id,
                 node_id=node_id,
                 branch_id=branch_id,
-                root=unpacked,
+                root=root,
                 skip_names={"__MACOSX"},
             )
         finally:
@@ -154,6 +206,28 @@ class CodeAgentSourceService:
         return await self._source_status(
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
         )
+
+    async def _fetch_archive_url(self, url: str) -> bytes:
+        """Серверный fetch архива с SSRF-защитой: ревалидация редиректов, потолок дерева."""
+        if url.strip() == "":
+            raise ValueError("archive url required")
+        response = await request_outbound_http(
+            "GET",
+            url.strip(),
+            timeout_seconds=_ARCHIVE_URL_TIMEOUT_SECONDS,
+            max_redirects=_ARCHIVE_URL_MAX_REDIRECTS,
+        )
+        if response.status_code != 200:
+            raise ValueError(f"archive url responded {response.status_code}")
+        max_bytes = self._max_source_bytes
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in response.aiter_bytes(65536):
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"archive exceeds {max_bytes} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
 
     async def copy_tree(
         self,
@@ -224,7 +298,43 @@ class CodeAgentSourceService:
             build_status=GuestBuildStatus.NONE,
             build_error=None,
             files=files,
+            detection=await self._detect_for_files(files),
         )
+
+    async def _detect_for_files(
+        self, files: list[CodeAgentSourceFile]
+    ) -> DetectionResult | None:
+        """Детект по живому дереву: bytes корневых манифестов + presence вложенных путей."""
+        if not files:
+            return None
+        tree: dict[str, bytes] = {item.relative_path: b"" for item in files}
+        root_candidates = [
+            item
+            for item in files
+            if "/" not in item.relative_path and item.file_size <= _DETECTION_ROOT_FILE_MAX_BYTES
+        ][:_DETECTION_ROOT_FILE_MAX_COUNT]
+        # Исполняемые bin/<file>/exe/<file> — маленькие скрипты с shebang: ruby/php/dotnet
+        # конвенции кладут точку входа туда, а не в корень.
+        executable_candidates = [
+            item
+            for item in files
+            if item.relative_path.count("/") == 1
+            and item.relative_path.split("/", 1)[0] in {"bin", "exe"}
+            and item.file_size <= _DETECTION_EXECUTABLE_MAX_BYTES
+        ][:_DETECTION_EXECUTABLE_MAX_COUNT]
+        candidates = [*root_candidates, *executable_candidates]
+        if candidates:
+            downloaded = await asyncio.gather(
+                *(self._file_bytes.get_bytes(item.file_id) for item in candidates),
+                return_exceptions=True,
+            )
+            for item, payload in zip(candidates, downloaded, strict=True):
+                if isinstance(payload, bytes):
+                    tree[item.relative_path] = payload
+        try:
+            return detect_language(tree)
+        except ValueError:
+            return None
 
     async def rebuild(
         self,
@@ -356,6 +466,7 @@ class CodeAgentSourceService:
         data: bytes,
     ) -> None:
         spec = FileCreateSpec(
+            keep_exact_name=True,
             source_kind=FileSourceKind.CODE_AGENT_SOURCE,
             source_ref=FileSourceRef(
                 flow_id=flow_id,

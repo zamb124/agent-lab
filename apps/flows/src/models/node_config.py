@@ -43,6 +43,7 @@ from core.sandbox.guest.env import (
     validate_guest_env,
 )
 from core.sandbox.guest.git_url import is_code_agent_commit_sha
+from core.sandbox.guest.models import GuestLanguage
 from core.types import JsonObject, JsonValue
 
 from .enums import ChannelType, NodeToolCallType, NodeType
@@ -121,8 +122,8 @@ def _assert_code_agent_node_surface(
         raise ValueError("code_agent node: source_sha requires git_url")
     if sha and not is_code_agent_commit_sha(sha):
         raise ValueError("code_agent node: source_sha must be 40 hex chars")
-    if language not in {"python", "node"}:
-        raise ValueError("code_agent node: language must be python or node")
+    if language not in {item.value for item in GuestLanguage}:
+        raise ValueError("code_agent node: unknown language")
     if invoke_kind is not None and invoke_kind not in {"cli", "a2a"}:
         raise ValueError("code_agent node: invoke_kind must be cli or a2a")
 

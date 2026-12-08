@@ -1,8 +1,9 @@
-"""UI E2E: инспектор ноды code_agent."""
+"""UI E2E: инспектор ноды code_agent — импорт реального git-репо, детект, применение, сборка."""
 
 from __future__ import annotations
 
 import os
+from typing import cast
 
 import pytest
 from playwright.async_api import Page, Response, expect
@@ -17,11 +18,33 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_set_platform_field,
 )
 from tests.ui.harness import AppUI
+from tests.ui.scenario_doc import ScenarioRecorder
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _CHEETAH_GIT = "https://github.com/zub123123123/cheetah-agent"
 _CHEETAH_SHA = "70eb6c3c6909d1f975d9c7e6c723bae5db897478"
+
+
+async def _open_code_agent_editor(
+    page: Page,
+    flows_ui: AppUI,
+    auth_token: str,
+    flow_id: str,
+) -> str:
+    _ = await flows_api_create_flow(
+        flows_ui.origin,
+        auth_token,
+        flows_graph_payload(flow_id, name="Code agent inspector"),
+    )
+    await flows_open_editor(page, flows_ui, flow_id)
+    node_id = await flows_drop_node(page, "code_agent", x=520, y=320)
+    if not node_id:
+        raise AssertionError("code_agent node was not added to the canvas")
+    _ = await flows_open_node_editor(page, node_id)
+    editor = page.locator("flows-code-agent-editor").first
+    await expect(editor).to_be_visible(timeout=15_000)
+    return node_id
 
 
 @pytest.mark.asyncio
@@ -35,13 +58,9 @@ async def test_flows_code_agent_inspector(
     office_service: object,
     flows_service: object,
 ) -> None:
+    """Реальный сценарий: drop ноды → вставка git-ссылки → импорт → карточка детекта → применить."""
     _ = office_service, flows_service
     flow_id = flows_doc_flow_id("code_agent_inspector", unique_id)
-    await flows_api_create_flow(
-        flows_ui.origin,
-        auth_token_system,
-        flows_graph_payload(flow_id, name="Code agent inspector"),
-    )
     page = ui_page_system
     code_agent_404: list[str] = []
 
@@ -49,41 +68,219 @@ async def test_flows_code_agent_inspector(
         if "/code-agent" in response.url and response.status == 404:
             code_agent_404.append(f"{response.status} {response.url}")
 
-    page.on("response", _on_response)
-    await flows_open_editor(page, flows_ui, flow_id)
-    node_id = await flows_drop_node(page, "code_agent", x=520, y=320)
-    if not node_id:
-        raise AssertionError("code_agent node was not added to the canvas")
-    await flows_open_node_editor(page, node_id)
+    page_errors: list[str] = []
+
+    def _on_pageerror(err: object) -> None:
+        page_errors.append(str(err)[:500])
+
+    def _on_console(msg: object) -> None:
+        msg_type = getattr(msg, "type", "")
+        if msg_type == "error":
+            page_errors.append(f"console: {getattr(msg, 'text', '')[:400]}")
+
+    _ = page.on("response", _on_response)
+    _ = page.on("pageerror", _on_pageerror)
+    _ = page.on("console", _on_console)
+    inspect_payloads: list[str] = []
+
+    def _on_request(req: object) -> None:
+        url = getattr(req, "url", "")
+        if "dataflow/inspect" in url:
+            post_data = getattr(req, "post_data", None)
+            inspect_payloads.append(str(post_data)[:1500])
+
+    _ = page.on("request", _on_request)
+    try:
+        _ = await _open_code_agent_editor(page, flows_ui, auth_token_system, flow_id)
+    except AssertionError as exc:
+        raise AssertionError(f"editor open failed; page errors: {page_errors}; inspect payloads: {inspect_payloads}") from exc
     editor = page.locator("flows-code-agent-editor").first
-    await expect(editor).to_be_visible(timeout=15_000)
+
+    # Hero-зона импорта: единое поле ссылки + кнопка + dropzone.
+    await expect(page.get_by_test_id("code-agent-source-url")).to_be_visible()
+    await expect(page.get_by_test_id("code-agent-import-source")).to_be_visible()
+    await expect(page.get_by_test_id("code-agent-dropzone")).to_be_visible()
     await expect(page.get_by_test_id("code-agent-rebuild")).to_be_visible()
     await expect(page.get_by_test_id("code-agent-logs")).to_be_visible()
-    await expect(page.get_by_test_id("code-agent-import-git")).to_be_visible()
-    await expect(page.get_by_test_id("code-agent-dropzone")).to_be_visible()
+
+    # Команда запуска — человеческая строка, не JSON.
     argv_field = page.get_by_test_id("code-agent-argv")
     await expect(argv_field).to_be_visible()
-    argv_hint = await argv_field.evaluate("(el) => el.hint")
-    if not isinstance(argv_hint, str) or "python3" not in argv_hint:
-        raise AssertionError(f"code-agent argv hint must mention python3, got {argv_hint!r}")
-    argv_value = await argv_field.evaluate("(el) => el.value")
-    if argv_value not in ("", None):
-        raise AssertionError(f"code-agent argv must start empty, got {argv_value!r}")
+    argv_hint = cast("object", await argv_field.evaluate("(el) => el.hint"))
+    if not isinstance(argv_hint, str) or "python main.py" not in argv_hint:
+        raise AssertionError(f"argv hint must be human command style, got {argv_hint!r}")
+
+    # Дерево Documents и ссылка.
     await expect(editor.locator("a.open-docs")).to_be_visible(timeout=30_000)
     href = await editor.locator("a.open-docs").get_attribute("href")
-    if href is None or "catalog_id=" not in href:
-        raise AssertionError(f"Documents catalog_id missing in href: {href!r}")
-    if "namespace=" not in href:
-        raise AssertionError(f"Documents namespace missing in href: {href!r}")
+    if href is None or "catalog_id=" not in href or "namespace=" not in href:
+        raise AssertionError(f"Documents href incomplete: {href!r}")
     if code_agent_404:
         raise AssertionError(f"code-agent 404 after drop: {code_agent_404}")
 
-    url_field = page.get_by_test_id("code-agent-git-url")
-    await flows_set_platform_field(url_field, _CHEETAH_GIT)
-    sha_field = page.get_by_test_id("code-agent-source-sha")
-    await expect(sha_field).to_be_visible()
-    await flows_set_platform_field(sha_field, _CHEETAH_SHA)
-    await page.get_by_test_id("code-agent-import-git").click()
+    # Вставка git-ссылки и импорт реального репозитория.
+    url_field = page.get_by_test_id("code-agent-source-url")
+    await flows_set_platform_field(url_field, f"{_CHEETAH_GIT}/tree/main")
+    await page.get_by_test_id("code-agent-import-source").click()
     await expect(editor.locator(".tree")).to_contain_text("main.py", timeout=120_000)
     if code_agent_404:
         raise AssertionError(f"code-agent 404 after git import: {code_agent_404}")
+
+    # Карточка детекта: python + evidence + предложенная команда.
+    detection = page.get_by_test_id("code-agent-detection")
+    await expect(detection).to_be_visible(timeout=30_000)
+    await expect(detection).to_contain_text("main.py")
+    command = page.get_by_test_id("code-agent-detection-command")
+    await expect(command).to_be_visible()
+    command_text = await command.inner_text()
+    if "python" not in command_text or "main.py" not in command_text:
+        raise AssertionError(f"detection command must suggest python main.py, got {command_text!r}")
+
+    # Применить детект — команда и язык попадают в конфиг.
+    await page.get_by_test_id("code-agent-detection-apply").click()
+    await expect(page.get_by_test_id("code-agent-detection-applied")).to_be_visible(timeout=10_000)
+    argv_value = cast("object", await argv_field.evaluate("(el) => el.value"))
+    if not isinstance(argv_value, str) or "python" not in argv_value or "main.py" not in argv_value:
+        raise AssertionError(f"argv field must show human command after apply, got {argv_value!r}")
+
+    # Статус-панель видна, язык — полный enum.
+    await expect(page.get_by_test_id("code-agent-status-panel")).to_be_visible()
+    language_field = page.get_by_test_id("code-agent-language")
+    await expect(language_field).to_be_visible()
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(300)
+@pytest.mark.scenario(
+    service="flows",
+    tag="nodes",
+    title="Запуск своего кода в агенте",
+    title_en="Running your own code in an agent",
+    description=(
+        "Как принести код агента из GitHub или архива, подтвердить автоопределение "
+        "языка и собрать образ для запуска."
+    ),
+    description_en=(
+        "How to bring agent code from GitHub or an archive, confirm language "
+        "auto-detection, and build the runtime image."
+    ),
+)
+async def test_flows_code_agent_scenario(
+    flows_ui: AppUI,
+    ui_page_system: Page,
+    auth_token_system: str,
+    unique_id: str,
+    office_service: object,
+    flows_service: object,
+    scenario: ScenarioRecorder,
+) -> None:
+    """Аннотированная инструкция: git-ссылка → импорт → детект → применить → собрать."""
+    _ = office_service, flows_service
+    flow_id = flows_doc_flow_id("code_agent_scenario", unique_id)
+    page = ui_page_system
+    try:
+        _ = await _open_code_agent_editor(page, flows_ui, auth_token_system, flow_id)
+    except AssertionError as exc:
+        raise AssertionError(f"editor open failed; page errors: {page_errors}; inspect payloads: {inspect_payloads}") from exc
+    editor = page.locator("flows-code-agent-editor").first
+
+    await scenario.step(
+        "Вставьте ссылку на код",
+        page,
+        screenshot_name="source-url-empty",
+        label_en="Paste the code link",
+        details=(
+            "В поле «Ссылка на код» вставьте адрес GitHub-репозитория или прямую "
+            "ссылку на zip-архив. Подойдут также файлы или папка с компьютера — "
+            "их можно перетащить в пунктирную зону ниже."
+        ),
+        details_en=(
+            "Paste a GitHub repository URL or a direct zip archive link into the "
+            "code link field. You can also drag files or a folder into the dashed "
+            "zone below."
+        ),
+        focus=page.get_by_test_id("code-agent-source-url"),
+    )
+
+    url_field = page.get_by_test_id("code-agent-source-url")
+    await flows_set_platform_field(url_field, f"{_CHEETAH_GIT}/tree/main")
+    await scenario.step(
+        "Нажмите «Импортировать»",
+        page,
+        screenshot_name="import-click",
+        label_en="Click Import",
+        details=(
+            "Платформа скачает код и покажет его дерево файлов. Даже если вы "
+            "вставили ссылку на конкретную ветку или коммит — версия определится "
+            "автоматически."
+        ),
+        details_en=(
+            "The platform downloads the code and shows its file tree. Even if you "
+            "pasted a link to a branch or commit, the version is resolved "
+            "automatically."
+        ),
+        focus=page.get_by_test_id("code-agent-import-source"),
+    )
+    await page.get_by_test_id("code-agent-import-source").click()
+    await expect(editor.locator(".tree")).to_contain_text("main.py", timeout=120_000)
+
+    detection = page.get_by_test_id("code-agent-detection")
+    await expect(detection).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Проверьте автоопределение",
+        page,
+        screenshot_name="detection-card",
+        label_en="Review auto-detection",
+        details=(
+            "Платформа сама определила язык и команду запуска по файлам проекта. "
+            "Здесь видно, почему она так решила: какие файлы нашла. Если команда "
+            "не подходит — её можно изменить ниже вручную."
+        ),
+        details_en=(
+            "The platform detected the language and run command from project "
+            "files. You can see the evidence — which files it found. If the "
+            "command does not fit, you can edit it below."
+        ),
+        focus=detection,
+    )
+
+    await page.get_by_test_id("code-agent-detection-apply").click()
+    await expect(page.get_by_test_id("code-agent-detection-applied")).to_be_visible(timeout=10_000)
+    await scenario.step(
+        "Примените настройки",
+        page,
+        screenshot_name="detection-applied",
+        label_en="Apply the settings",
+        details=(
+            "Кнопка «Применить» переносит определённые язык и команду в настройки "
+            "ноды. Команда записывается обычным текстом, как в терминале — "
+            "например: python main.py."
+        ),
+        details_en=(
+            "The Apply button copies the detected language and command into the "
+            "node settings. The command is written as plain terminal text — for "
+            "example: python main.py."
+        ),
+        focus=page.get_by_test_id("code-agent-argv"),
+    )
+
+    await scenario.step(
+        "Соберите образ",
+        page,
+        screenshot_name="build-image",
+        label_en="Build the image",
+        details=(
+            "Нажмите «Собрать» — платформа упакует код со всеми зависимостями в "
+            "изолированный образ. Первая сборка занимает несколько минут, "
+            "повторные — секунды: зависимости кешируются. Статус сборки виден "
+            "в панели справа от кнопки."
+        ),
+        details_en=(
+            "Click Build — the platform packages the code with all dependencies "
+            "into an isolated image. The first build takes a few minutes, rebuilds "
+            "take seconds thanks to dependency caching. Build status is shown in "
+            "the panel."
+        ),
+        focus=page.get_by_test_id("code-agent-rebuild"),
+    )

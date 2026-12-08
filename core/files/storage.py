@@ -82,12 +82,17 @@ class FileStorage:
         existing_file_id: str | None = None,
         route_segment: str | None = None,
         source_kind: FileSourceKind,
+        keep_exact_name: bool = False,
     ) -> FileRecord:
         if len(data) == 0:
             raise ValueError("File is empty.")
 
         file_id = existing_file_id if existing_file_id else f"file_{uuid.uuid4().hex[:12]}"
-        effective_name = _original_name_with_extension(original_name, content_type)
+        effective_name = (
+            original_name
+            if keep_exact_name
+            else _original_name_with_extension(original_name, content_type)
+        )
 
         needs_ios, src_suffix = resolve_ios_transcode_source(content_type, effective_name, data)
         if needs_ios:

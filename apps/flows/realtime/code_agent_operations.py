@@ -130,6 +130,7 @@ async def op_flows_code_agent_import_archive(
             node_id=node_id,
             branch_id=branch_id,
             file_id=payload.file_id,
+            url=payload.url,
         )
     )
 

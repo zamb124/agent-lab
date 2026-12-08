@@ -21,6 +21,14 @@ _DEP_MANIFEST_NAMES: frozenset[str] = frozenset(
         "composer.lock",
         "gemfile.lock",
         "go.sum",
+        "go.mod",
+        "cargo.toml",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "gemfile",
+        "composer.json",
+        "sandbox.toml",
     }
 )
 

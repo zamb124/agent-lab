@@ -83,6 +83,7 @@ class FileCreateSpec(StrictBaseModel):
     post_create: FilePostCreate | None = None
     metadata: JsonObject | None = None
     tags: list[str] | None = None
+    keep_exact_name: bool = False
 
     @model_validator(mode="after")
     def _validate_source_ref(self) -> FileCreateSpec:

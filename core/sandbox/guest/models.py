@@ -29,6 +29,13 @@ class GuestInvokeKind(StrEnum):
 class GuestLanguage(StrEnum):
     PYTHON = "python"
     NODE = "node"
+    GO = "go"
+    RUST = "rust"
+    JAVA = "java"
+    RUBY = "ruby"
+    PHP = "php"
+    DOTNET = "dotnet"
+    GENERIC = "generic"
 
 
 class GuestBuildStatus(StrEnum):
@@ -41,6 +48,19 @@ class GuestBuildStatus(StrEnum):
 class GuestExecutorKind(StrEnum):
     DOCKER = "docker"
     INPROCESS = "inprocess"
+
+
+class DetectionResult(StrictBaseModel):
+    """Детерминированный разбор дерева исходников. Предложение, не решение: в конфиг
+    ноды значения попадают явно, после подтверждения в инспекторе."""
+
+    language: GuestLanguage
+    evidence: list[str] = Field(default_factory=list)
+    suggested_argv: list[str] = Field(default_factory=list)
+    suggested_kind: GuestInvokeKind = GuestInvokeKind.CLI
+    suggested_listen_port: int | None = None
+    apt: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class CodeAgentSourceFile(StrictBaseModel):
@@ -258,7 +278,8 @@ class CodeAgentImportGitRequest(CodeAgentNodeRefPayload):
 
 
 class CodeAgentImportArchiveRequest(CodeAgentNodeRefPayload):
-    file_id: str = Field(..., min_length=1)
+    file_id: str | None = None
+    url: str | None = None
 
 
 class CodeAgentCopyTreeRequest(CodeAgentNodeRefPayload):
@@ -294,10 +315,12 @@ class CodeAgentNodeStatusResponse(StrictBaseModel):
     build_status: GuestBuildStatus = GuestBuildStatus.NONE
     build_error: str | None = None
     files: list[CodeAgentSourceFile] = Field(default_factory=list)
+    detection: DetectionResult | None = None
 
 
 __all__ = [
     "CodeAgentCopyTreeRequest",
+    "DetectionResult",
     "CodeAgentDeletePayload",
     "CodeAgentEnsureSourceResponse",
     "CodeAgentImportArchiveRequest",

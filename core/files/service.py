@@ -106,6 +106,8 @@ class FilesService:
             content_sha256_hex=content_sha256_hex,
             route_segment=self._resolve_route_segment(route_segment),
             source_kind=FileSourceKind(spec.source_kind),
+            keep_exact_name=spec.keep_exact_name
+            or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE,
         )
 
         await self._run_post_create(file_record, spec, post_create)

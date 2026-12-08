@@ -26,7 +26,6 @@ OS_ENVIRON_FILES: frozenset[str] = frozenset(
         "core/config/loader.py",
         "core/config/testing.py",
         "core/utils/process_env.py",
-        "apps/sandbox/guest/shim/pid1.py",
     }
 )
 OS_ENVIRON_PREFIXES: tuple[str, ...] = (

@@ -1,5 +1,7 @@
 /**
- * flows-code-agent-editor — инспектор ноды code_agent (дерево Documents + rebuild).
+ * flows-code-agent-editor — инспектор ноды code_agent.
+ * Сценарий: вставил ссылку (git или архив) → Импорт → «Определено: язык» → Применить → Собрать.
+ * Детект — предложение с evidence; в конфиг значения пишутся явно по кнопке «Применить».
  */
 
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -17,6 +19,7 @@ import { getActivePlatformNamespaceName } from '@platform/lib/utils/platform-nam
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import { commitShaFromGitUrl } from '../../_helpers/code-agent-git.js';
 import { parseJsonStringList } from '../../_helpers/code-agent-json-list.js';
+import { splitCommandLine, joinArgv } from '../../_helpers/code-agent-command.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 import './flows-base-node-editor.js';
 import '../editors/flows-state-mapping-editor.js';
@@ -34,6 +37,16 @@ interface CodeAgentTreeDir {
 }
 
 type CodeAgentTreeNode = CodeAgentTreeFile | CodeAgentTreeDir;
+
+interface DetectionView {
+    language: string;
+    evidence: string[];
+    suggestedArgv: string[];
+    suggestedKind: string;
+    suggestedListenPort: number | null;
+    apt: string[];
+    warnings: string[];
+}
 
 function configRecord(value: unknown): Record<string, unknown> {
     if (!isPlainObject(value)) return {};
@@ -67,9 +80,50 @@ function elementRenderRoot(host: Element, label: string): ParentNode {
     throw new Error(`flows-code-agent-editor: ${label} render root required`);
 }
 
-/**
- * @typedef {{ kind: 'file', title: string } | { kind: 'dir', title: string, children: CodeAgentTreeNode[] }} CodeAgentTreeNode
- */
+function stringListOf(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+        if (typeof item === 'string') out.push(item);
+    }
+    return out;
+}
+
+function detectionFromStatus(status: Record<string, unknown> | null): DetectionView | null {
+    if (status === null) return null;
+    const raw = status.detection;
+    if (!isPlainObject(raw)) return null;
+    const language = typeof raw.language === 'string' ? raw.language : '';
+    if (language.length === 0) return null;
+    const kind = typeof raw.suggested_kind === 'string' ? raw.suggested_kind : 'cli';
+    const listenPort = typeof raw.suggested_listen_port === 'number' ? raw.suggested_listen_port : null;
+    return {
+        language,
+        evidence: stringListOf(raw.evidence),
+        suggestedArgv: stringListOf(raw.suggested_argv),
+        suggestedKind: kind,
+        suggestedListenPort: listenPort,
+        apt: stringListOf(raw.apt),
+        warnings: stringListOf(raw.warnings),
+    };
+}
+
+function countTreeFiles(nodes: readonly CodeAgentTreeNode[]): number {
+    let count = 0;
+    for (const node of nodes) {
+        if (node.kind === 'file') {
+            count += 1;
+        } else {
+            count += countTreeFiles(node.children);
+        }
+    }
+    return count;
+}
+
+function isArchiveUrl(text: string): boolean {
+    const lowered = text.trim().toLowerCase().split('?')[0] ?? '';
+    return lowered.endsWith('.zip') || lowered.endsWith('.tar.gz') || lowered.endsWith('.tgz');
+}
 
 export class FlowsCodeAgentEditor extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -87,9 +141,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         embedded: { type: Boolean, reflect: true },
         _tree: { state: true },
         _status: { state: true },
-        _draftGitUrl: { state: true },
+        _draftSourceUrl: { state: true },
         _draftSourceSha: { state: true },
-        _draftArgvText: { state: true },
+        _draftCommandText: { state: true },
         _draftEgressText: { state: true },
         _treeLoading: { state: true },
     }
@@ -105,9 +159,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     declare embedded: boolean;
     declare _tree: CodeAgentTreeNode[] | null;
     declare _status: Record<string, unknown> | null;
-    declare _draftGitUrl: string | null;
+    declare _draftSourceUrl: string | null;
     declare _draftSourceSha: string | null;
-    declare _draftArgvText: string | null;
+    declare _draftCommandText: string | null;
     declare _draftEgressText: string | null;
     declare _treeLoading: boolean;
 ;
@@ -135,20 +189,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 text-transform: uppercase;
                 color: var(--text-tertiary);
             }
-            .source-row,
-            .row-2 {
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-                gap: var(--space-2);
-                align-items: end;
-            }
-            .source-row {
-                grid-template-columns: minmax(0, 1fr) auto;
-            }
-            .source-row.has-sha {
-                grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 0.8fr);
-            }
-            .files-card {
+            .hero-card {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
@@ -156,14 +197,32 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 border: 1px solid var(--border-subtle);
                 border-radius: var(--radius-md);
                 background: var(--glass-solid-medium);
-                min-height: 12rem;
+            }
+            .hero-row {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                gap: var(--space-2);
+                align-items: end;
+            }
+            .or-line {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                color: var(--text-tertiary);
+                font-size: var(--text-xs);
+            }
+            .or-line::before,
+            .or-line::after {
+                content: '';
+                flex: 1;
+                border-top: 1px solid var(--border-subtle);
             }
             .dropzone {
                 display: flex;
                 flex-direction: column;
                 align-items: stretch;
                 gap: var(--space-2);
-                padding: var(--space-4);
+                padding: var(--space-3);
                 border: 1px dashed var(--border-subtle);
                 border-radius: var(--radius-md);
                 background: var(--bg-elevated);
@@ -174,12 +233,98 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 flex-wrap: wrap;
                 gap: var(--space-2);
             }
+            .detection-card {
+                display: flex;
+                flex-direction: column;
+                gap: var(--space-2);
+                padding: var(--space-3);
+                border: 1px solid var(--accent-border, var(--border-subtle));
+                border-radius: var(--radius-md);
+                background: var(--glass-solid-medium);
+            }
+            .detection-head {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                flex-wrap: wrap;
+            }
+            .detection-language {
+                font-size: var(--text-sm);
+                font-weight: var(--font-semibold);
+                color: var(--text-primary);
+            }
+            .detection-kind {
+                font-size: var(--text-xs);
+                color: var(--text-tertiary);
+            }
+            .detection-command {
+                font-family: var(--font-mono);
+                font-size: var(--text-sm);
+                padding: var(--space-1) var(--space-2);
+                border-radius: var(--radius-sm);
+                background: var(--bg-elevated);
+                color: var(--text-primary);
+                overflow-wrap: anywhere;
+            }
+            .evidence-list {
+                margin: 0;
+                padding-left: var(--space-4);
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+            }
+            .evidence-list li {
+                margin: var(--space-1) 0;
+            }
+            .warnings-list {
+                margin: 0;
+                padding-left: var(--space-4);
+                font-size: var(--text-xs);
+                color: var(--warning);
+            }
+            .apt-chips {
+                display: flex;
+                flex-wrap: wrap;
+                gap: var(--space-1);
+            }
+            .apt-chip {
+                font-family: var(--font-mono);
+                font-size: var(--text-xs);
+                padding: 0 var(--space-1);
+                border-radius: var(--radius-sm);
+                border: 1px solid var(--border-subtle);
+                color: var(--text-secondary);
+            }
+            .detection-actions {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+            }
+            .applied-mark {
+                font-size: var(--text-xs);
+                color: var(--success);
+            }
+            .argv-preview {
+                font-family: var(--font-mono);
+                font-size: var(--text-xs);
+                color: var(--text-tertiary);
+                overflow-wrap: anywhere;
+                margin: 0;
+            }
+            .tree-collapse summary {
+                cursor: pointer;
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+                user-select: none;
+            }
+            .tree-collapse summary:hover {
+                color: var(--text-primary);
+            }
             .tree {
                 margin: 0;
                 padding: 0;
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
-                max-height: 16rem;
+                max-height: 14rem;
                 overflow: auto;
             }
             .tree ul {
@@ -206,18 +351,56 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 font-size: var(--text-sm);
                 align-self: flex-start;
             }
-            .image-bar {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-            }
-            .image-meta {
+            .status-card {
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-1);
-                min-width: 0;
-                flex: 1;
+                gap: var(--space-2);
+                padding: var(--space-3);
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-md);
+                background: var(--glass-solid-medium);
+            }
+            .status-row {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                flex-wrap: wrap;
+            }
+            .status-dot {
+                width: 0.6rem;
+                height: 0.6rem;
+                border-radius: 50%;
+                background: var(--text-tertiary);
+                flex-shrink: 0;
+            }
+            .status-dot.ready {
+                background: var(--success);
+            }
+            .status-dot.building {
+                background: var(--warning);
+            }
+            .status-dot.failed {
+                background: var(--error);
+            }
+            .status-text {
+                font-size: var(--text-sm);
+                color: var(--text-primary);
+                font-weight: var(--font-semibold);
+            }
+            .build-error {
+                font-size: var(--text-xs);
+                color: var(--error);
+                overflow-wrap: anywhere;
+                white-space: pre-wrap;
+                margin: 0;
+                max-height: 8rem;
+                overflow-y: auto;
+            }
+            .row-2 {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                gap: var(--space-2);
+                align-items: end;
             }
             details.metadata-block {
                 padding: var(--space-2) var(--space-3);
@@ -236,8 +419,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 line-height: 1.35;
             }
             @media (max-width: 640px) {
-                .source-row,
-                .source-row.has-sha,
+                .hero-row,
                 .row-2 {
                     grid-template-columns: minmax(0, 1fr);
                 }
@@ -266,9 +448,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this.embedded = false;
         this._tree = null;
         this._status = null;
-        this._draftGitUrl = null;
+        this._draftSourceUrl = null;
         this._draftSourceSha = null;
-        this._draftArgvText = null;
+        this._draftCommandText = null;
         this._draftEgressText = null;
         this._treeLoading = false;
         this._importGitOp = this.useOp('flows/code_agent_import_git');
@@ -292,9 +474,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return raw;
     }
 
-    _liveGitUrl() {
-        if (this._draftGitUrl !== null) {
-            return this._draftGitUrl;
+    _liveSourceUrl() {
+        if (this._draftSourceUrl !== null) {
+            return this._draftSourceUrl;
         }
         return configText(configRecord(this.nodeConfig), 'git_url');
     }
@@ -306,11 +488,13 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return configText(configRecord(this.nodeConfig), 'source_sha');
     }
 
-    _liveArgvText() {
-        if (this._draftArgvText !== null) {
-            return this._draftArgvText;
+    _liveCommandText() {
+        if (this._draftCommandText !== null) {
+            return this._draftCommandText;
         }
-        return jsonListText(configRecord(this.nodeConfig).invoke_argv, true);
+        const argv = configRecord(this.nodeConfig).invoke_argv;
+        if (!Array.isArray(argv)) return '';
+        return joinArgv(argv);
     }
 
     _liveEgressText() {
@@ -340,9 +524,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         if (changed.has('flowId') || changed.has('nodeId')) {
-            this._draftGitUrl = null;
+            this._draftSourceUrl = null;
             this._draftSourceSha = null;
-            this._draftArgvText = null;
+            this._draftCommandText = null;
             this._draftEgressText = null;
             this._tree = null;
             this._status = null;
@@ -361,10 +545,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         }
     }
 
-    /**
-     * @param {string} catalogId
-     * @returns {Promise<CodeAgentTreeNode[]>}
-     */
     async _loadCatalogTree(catalogId: string): Promise<CodeAgentTreeNode[]> {
         const items = await this._catalogItemsOp.run({ catalog_id: catalogId });
         if (!isPlainObject(items)) {
@@ -435,12 +615,15 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._status = status;
     }
 
-    _onGitUrl(e: CustomEvent) {
+    _onSourceUrl(e: CustomEvent) {
         const d = e.detail;
         if (d === null || typeof d !== 'object' || !('value' in d) || typeof d.value !== 'string') {
-            throw new Error('flows-code-agent-editor: git_url string required');
+            throw new Error('flows-code-agent-editor: source url string required');
         }
-        this._draftGitUrl = d.value;
+        this._draftSourceUrl = d.value;
+        if (isArchiveUrl(d.value)) {
+            return;
+        }
         const fromUrl = commitShaFromGitUrl(d.value);
         if (fromUrl.length > 0) {
             this._draftSourceSha = fromUrl;
@@ -475,13 +658,13 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._emitPatch({ invoke_kind: d.value });
     }
 
-    _onInvokeArgv(e: CustomEvent) {
+    _onCommandText(e: CustomEvent) {
         const d = e.detail;
         if (d === null || typeof d !== 'object' || !('value' in d) || typeof d.value !== 'string') {
-            throw new Error('flows-code-agent-editor: invoke_argv string required');
+            throw new Error('flows-code-agent-editor: command string required');
         }
-        this._draftArgvText = d.value;
-        const parsed = parseJsonStringList(d.value);
+        this._draftCommandText = d.value;
+        const parsed = splitCommandLine(d.value);
         if (parsed.status !== 'ok') {
             return;
         }
@@ -626,24 +809,45 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return input.value;
     }
 
-    async _onImportGit() {
-        const fieldUrl = this._platformFieldInputValue('code-agent-git-url');
+    async _onImportSource() {
+        const fieldUrl = this._platformFieldInputValue('code-agent-source-url');
         if (typeof fieldUrl === 'string') {
-            this._draftGitUrl = fieldUrl;
+            this._draftSourceUrl = fieldUrl;
         }
+        const sourceUrl = this._liveSourceUrl().trim();
+        if (sourceUrl.length === 0) {
+            this.toast('code_agent_editor.toast_source_url_required', { type: 'error' });
+            return;
+        }
+        if (isArchiveUrl(sourceUrl)) {
+            await this._importArchiveUrl(sourceUrl);
+            return;
+        }
+        await this._importGit(sourceUrl);
+    }
+
+    async _importArchiveUrl(url: string) {
+        const imported = await this._importArchiveOp.run({
+            flow_id: this.flowId,
+            node_id: this.nodeId,
+            branch_id: this._apiBranchId(),
+            url,
+        });
+        if (imported === null) {
+            return;
+        }
+        await this._reloadAfterMutation();
+    }
+
+    async _importGit(gitUrl: string) {
         const fieldSha = this._platformFieldInputValue('code-agent-source-sha');
         if (typeof fieldSha === 'string') {
             this._draftSourceSha = fieldSha;
         }
-        const gitUrl = this._liveGitUrl().trim();
         const fromUrl = commitShaFromGitUrl(gitUrl);
         const sourceSha = (fromUrl.length > 0 ? fromUrl : this._liveSourceSha()).trim();
         if (fromUrl.length > 0) {
             this._draftSourceSha = fromUrl;
-        }
-        if (gitUrl.length === 0) {
-            this.toast('code_agent_editor.toast_git_url_required', { type: 'error' });
-            return;
         }
         const imported = await this._importGitOp.run({
             flow_id: this.flowId,
@@ -671,6 +875,42 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         await this._reloadStatus();
     }
 
+    _onApplyDetection() {
+        const detection = detectionFromStatus(isPlainObject(this._status) ? this._status : null);
+        if (detection === null) {
+            throw new Error('flows-code-agent-editor: detection required for apply');
+        }
+        if (detection.suggestedArgv.length === 0) {
+            this.toast('code_agent_editor.toast_invoke_argv_required', { type: 'error' });
+            return;
+        }
+        this._draftCommandText = joinArgv(detection.suggestedArgv);
+        const patch: Record<string, unknown> = {
+            language: detection.language,
+            invoke_argv: detection.suggestedArgv,
+            invoke_kind: detection.suggestedKind,
+        };
+        if (detection.suggestedListenPort !== null) {
+            patch.invoke_listen_port = detection.suggestedListenPort;
+        }
+        this._emitPatch(patch);
+        this.toast('code_agent_editor.toast_detection_applied', { type: 'success' });
+    }
+
+    _detectionApplied(detection: DetectionView): boolean {
+        const cfg = configRecord(this.nodeConfig);
+        const language = configText(cfg, 'language');
+        if (language !== detection.language) return false;
+        const argv = cfg.invoke_argv;
+        if (!Array.isArray(argv)) return false;
+        const current = stringListOf(argv);
+        if (current.length !== detection.suggestedArgv.length) return false;
+        for (let index = 0; index < current.length; index += 1) {
+            if (current[index] !== detection.suggestedArgv[index]) return false;
+        }
+        return true;
+    }
+
     async _onRebuild() {
         const catalogId = this._catalogId();
         if (catalogId.length === 0) {
@@ -686,7 +926,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         if (typeof invokeKind !== 'string' || invokeKind.length === 0) {
             throw new Error('flows-code-agent-editor: invoke_kind required for rebuild');
         }
-        const argvParsed = parseJsonStringList(this._liveArgvText());
+        const argvParsed = splitCommandLine(this._liveCommandText());
         if (argvParsed.status === 'empty') {
             this.toast('code_agent_editor.toast_invoke_argv_required', { type: 'error' });
             return;
@@ -723,7 +963,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             invoke_argv: invokeArgv,
             invoke_listen_port: typeof listenPort === 'number' ? listenPort : null,
             egress_hosts: resolvedEgress,
-            git_url: this._liveGitUrl(),
+            git_url: isArchiveUrl(this._liveSourceUrl()) ? '' : this._liveSourceUrl(),
             source_sha: this._liveSourceSha(),
         });
         if (rebuilt === null) {
@@ -769,8 +1009,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const list = Array.from(files);
         const first = list[0];
         if (first === undefined) throw new Error('flows-code-agent-editor: upload file required');
-        const onlyZip = list.length === 1 && first.name.toLowerCase().endsWith('.zip');
-        if (onlyZip) {
+        const onlyArchive = list.length === 1 && /\.(zip|tar\.gz|tgz)$/i.test(first.name);
+        if (onlyArchive) {
             const fileId = await this._uploadSourceFile(first, '');
             await this._importArchiveOp.run({
                 flow_id: this.flowId,
@@ -828,9 +1068,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return buildDocumentsCatalogEntryUrl(catalogId, getActivePlatformNamespaceName(companyId));
     }
 
-    /**
-     * @param {CodeAgentTreeNode[]} nodes
-     */
     _renderTreeNodes(nodes: readonly CodeAgentTreeNode[]): TemplateResult {
         return html`
             <ul>
@@ -844,26 +1081,151 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         `;
     }
 
+    _renderTreeCollapsible() {
+        const tree = Array.isArray(this._tree) ? this._tree : [];
+        if (tree.length === 0) {
+            return this._renderTree();
+        }
+        const count = countTreeFiles(tree);
+        return html`
+            <details class="tree-collapse" data-testid="code-agent-tree-details">
+                <summary class="tree-summary">${this.t('code_agent_editor.tree_summary', { count: String(count) })}</summary>
+                ${this._renderTree()}
+            </details>
+        `;
+    }
+
     _renderTree() {
         const tree = this._tree;
-        if (!Array.isArray(tree)) {
-            return html`<p class="status-line">${this.t('code_agent_editor.tree_empty')}</p>`;
-        }
-        if (tree.length === 0) {
+        if (!Array.isArray(tree) || tree.length === 0) {
             return html`<p class="status-line">${this.t('code_agent_editor.tree_empty')}</p>`;
         }
         return html`<div class="tree">${this._renderTreeNodes(tree)}</div>`;
     }
 
+    _languageLabel(language: string): string {
+        const key = `code_agent_editor.language_${language}`;
+        const translated = this.t(key);
+        if (translated === key) {
+            return language;
+        }
+        return translated;
+    }
+
+    _renderDetection() {
+        const detection = detectionFromStatus(isPlainObject(this._status) ? this._status : null);
+        if (detection === null) {
+            const files = Array.isArray(this._tree) ? this._tree : [];
+            if (files.length === 0) return nothing;
+            return html`
+                <div class="detection-card" data-testid="code-agent-detection-none">
+                    <p class="status-line">${this.t('code_agent_editor.detection_none')}</p>
+                </div>
+            `;
+        }
+        const applied = this._detectionApplied(detection);
+        return html`
+            <div class="detection-card" data-testid="code-agent-detection">
+                <div class="detection-head">
+                    <span class="detection-language">${this.t('code_agent_editor.detection_title', { language: this._languageLabel(detection.language) })}</span>
+                    ${detection.suggestedKind === 'a2a' ? html`
+                        <span class="detection-kind">${this.t('code_agent_editor.detection_kind_a2a')}</span>
+                    ` : nothing}
+                </div>
+                ${detection.suggestedArgv.length > 0 ? html`
+                    <div>
+                        <p class="status-line">${this.t('code_agent_editor.detection_command')}</p>
+                        <div class="detection-command" data-testid="code-agent-detection-command">${joinArgv(detection.suggestedArgv)}</div>
+                    </div>
+                ` : nothing}
+                ${detection.evidence.length > 0 ? html`
+                    <div>
+                        <p class="status-line">${this.t('code_agent_editor.detection_evidence_title')}</p>
+                        <ul class="evidence-list">
+                            ${detection.evidence.map((item) => html`<li>${item}</li>`)}
+                        </ul>
+                    </div>
+                ` : nothing}
+                ${detection.apt.length > 0 ? html`
+                    <div>
+                        <p class="status-line">${this.t('code_agent_editor.detection_apt')}</p>
+                        <div class="apt-chips">
+                            ${detection.apt.map((item) => html`<span class="apt-chip">${item}</span>`)}
+                        </div>
+                    </div>
+                ` : nothing}
+                ${detection.warnings.length > 0 ? html`
+                    <div>
+                        <p class="status-line">${this.t('code_agent_editor.detection_warnings_title')}</p>
+                        <ul class="warnings-list">
+                            ${detection.warnings.map((item) => html`<li>${item}</li>`)}
+                        </ul>
+                    </div>
+                ` : nothing}
+                <div class="detection-actions">
+                    ${applied ? html`
+                        <span class="applied-mark" data-testid="code-agent-detection-applied">${this.t('code_agent_editor.detection_applied')}</span>
+                    ` : html`
+                        <platform-button
+                            data-testid="code-agent-detection-apply"
+                            variant="primary"
+                            density="compact"
+                            ?disabled=${detection.suggestedArgv.length === 0}
+                            @click=${() => this._onApplyDetection()}
+                        >
+                            ${this.t('code_agent_editor.detection_apply')}
+                        </platform-button>
+                    `}
+                </div>
+            </div>
+        `;
+    }
+
+    _renderStatusPanel(buildStatus: string, digest: string, buildError: string) {
+        const statusKey = `code_agent_editor.build_status_${buildStatus}`;
+        const statusText = this.t(statusKey) === statusKey ? buildStatus : this.t(statusKey);
+        return html`
+            <div class="status-card" data-testid="code-agent-status-panel">
+                <div class="status-row">
+                    <span class="status-dot ${buildStatus}"></span>
+                    <span class="status-text">${this.t('code_agent_editor.build_status')}: ${statusText}</span>
+                    ${buildStatus === 'building' ? html`<platform-spinner size="xs"></platform-spinner>` : nothing}
+                </div>
+                ${buildStatus === 'ready' ? html`<p class="status-line">${this.t('code_agent_editor.status_ready_hint')}</p>` : nothing}
+                ${buildStatus === 'failed' ? html`<p class="status-line">${this.t('code_agent_editor.status_failed_hint')}</p>` : nothing}
+                ${digest.length > 0 ? html`<p class="status-line">${this.t('code_agent_editor.digest')}: ${digest}</p>` : nothing}
+                ${buildError.length > 0 ? html`<pre class="build-error" data-testid="code-agent-build-error">${buildError}</pre>` : nothing}
+                <div class="status-row">
+                    <platform-button
+                        data-testid="code-agent-rebuild"
+                        variant="primary"
+                        density="compact"
+                        .loading=${this._rebuildOp.busy}
+                        @click=${() => this._onRebuild()}
+                    >
+                        ${buildStatus === 'none' || buildStatus === '' ? this.t('code_agent_editor.build_now') : this.t('code_agent_editor.rebuild')}
+                    </platform-button>
+                    <platform-button
+                        data-testid="code-agent-logs"
+                        variant="secondary"
+                        density="compact"
+                        @click=${() => this._onOpenLogs()}
+                    >
+                        ${this.t('code_agent_editor.open_logs')}
+                    </platform-button>
+                </div>
+            </div>
+        `;
+    }
+
     override render(): TemplateResult {
         const cfg = configRecord(this.nodeConfig);
-        const gitUrl = this._liveGitUrl();
+        const sourceUrl = this._liveSourceUrl();
         const sourceSha = this._liveSourceSha();
-        const shaFromUrl = commitShaFromGitUrl(gitUrl);
-        const needsSha = shaFromUrl.length === 0;
         const language = configText(cfg, 'language');
         const invokeKind = configText(cfg, 'invoke_kind');
-        const argvText = this._liveArgvText();
+        const commandText = this._liveCommandText();
+        const commandParsed = splitCommandLine(commandText);
         const listenPort = configNumber(cfg, 'invoke_listen_port');
         const idleTtl = configNumber(cfg, 'idle_ttl_seconds');
         const egressText = this._liveEgressText();
@@ -891,50 +1253,33 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 ?embedded=${this.embedded}
             >
                 <div slot="settings" class="stack">
-                    <p class="status-line">${this.t('code_agent_editor.user_does_not_bring_docker')}</p>
                     <section class="section">
-                        <h3 class="section-title">${this.t('code_agent_editor.section_source')}</h3>
-                        <div class=${needsSha ? 'source-row has-sha' : 'source-row'}>
-                            <platform-field
-                                data-testid="code-agent-git-url"
-                                pill-density="compact"
-                                mode="edit"
-                                type="string"
-                                input-type="url"
-                                .label=${this.t('code_agent_editor.git_url')}
-                                .hint=${this.t('code_agent_editor.git_url_hint')}
-                                .placeholder=${this.t('code_agent_editor.git_url_placeholder')}
-                                .value=${gitUrl}
-                                @change=${this._onGitUrl}
-                            >
-                                <platform-button
-                                    slot="suffix"
-                                    data-testid="code-agent-import-git"
-                                    density="compact"
-                                    variant="primary"
-                                    .loading=${this._importGitOp.busy}
-                                    @click=${() => this._onImportGit()}
-                                >
-                                    ${this.t('code_agent_editor.import_git')}
-                                </platform-button>
-                            </platform-field>
-                            ${needsSha ? html`
+                        <h3 class="section-title">${this.t('code_agent_editor.hero_title')}</h3>
+                        <div class="hero-card">
+                            <div class="hero-row">
                                 <platform-field
-                                    data-testid="code-agent-source-sha"
+                                    data-testid="code-agent-source-url"
                                     pill-density="compact"
                                     mode="edit"
                                     type="string"
-                                    .label=${this.t('code_agent_editor.source_sha')}
-                                    .hint=${this.t('code_agent_editor.source_sha_hint')}
-                                    .value=${sourceSha}
-                                    @change=${this._onSourceSha}
+                                    input-type="url"
+                                    .label=${this.t('code_agent_editor.source_url')}
+                                    .hint=${this.t('code_agent_editor.source_url_hint')}
+                                    .placeholder=${this.t('code_agent_editor.source_url_placeholder')}
+                                    .value=${sourceUrl}
+                                    @change=${this._onSourceUrl}
                                 ></platform-field>
-                            ` : ''}
-                        </div>
-                    </section>
-                    <section class="section">
-                        <h3 class="section-title">${this.t('code_agent_editor.section_files')}</h3>
-                        <div class="files-card" data-testid="code-agent-files">
+                                <platform-button
+                                    data-testid="code-agent-import-source"
+                                    density="compact"
+                                    variant="primary"
+                                    .loading=${this._importGitOp.busy || this._importArchiveOp.busy}
+                                    @click=${() => this._onImportSource()}
+                                >
+                                    ${this.t('code_agent_editor.import_source')}
+                                </platform-button>
+                            </div>
+                            <div class="or-line">${this.t('code_agent_editor.or_drop')}</div>
                             <div
                                 class="dropzone"
                                 data-testid="code-agent-dropzone"
@@ -972,11 +1317,26 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                     <platform-spinner size="xs"></platform-spinner>
                                     ${this.t('code_agent_editor.tree_loading')}
                                 </div>
-                            ` : this._renderTree()}
+                            ` : this._renderTreeCollapsible()}
                         </div>
                     </section>
+                    ${this._renderDetection()}
                     <section class="section">
                         <h3 class="section-title">${this.t('code_agent_editor.section_run')}</h3>
+                        <platform-field
+                            data-testid="code-agent-argv"
+                            pill-density="compact"
+                            mode="edit"
+                            type="string"
+                            .label=${this.t('code_agent_editor.invoke_argv')}
+                            .hint=${this.t('code_agent_editor.invoke_argv_hint')}
+                            .placeholder=${this.t('code_agent_editor.invoke_argv_placeholder')}
+                            .value=${commandText}
+                            @change=${this._onCommandText}
+                        ></platform-field>
+                        ${commandParsed.status === 'ok' && commandParsed.items.length > 0 ? html`
+                            <p class="argv-preview" data-testid="code-agent-argv-preview">${this.t('code_agent_editor.invoke_argv_preview')}: [${commandParsed.items.map((item) => `"${item}"`).join(', ')}]</p>
+                        ` : nothing}
                         <div class="row-2">
                             <platform-field
                                 data-testid="code-agent-language"
@@ -988,14 +1348,23 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .config=${{ values: [
                                     { value: 'python', label: this.t('code_agent_editor.language_python') },
                                     { value: 'node', label: this.t('code_agent_editor.language_node') },
+                                    { value: 'go', label: this.t('code_agent_editor.language_go') },
+                                    { value: 'rust', label: this.t('code_agent_editor.language_rust') },
+                                    { value: 'java', label: this.t('code_agent_editor.language_java') },
+                                    { value: 'ruby', label: this.t('code_agent_editor.language_ruby') },
+                                    { value: 'php', label: this.t('code_agent_editor.language_php') },
+                                    { value: 'dotnet', label: this.t('code_agent_editor.language_dotnet') },
+                                    { value: 'generic', label: this.t('code_agent_editor.language_generic') },
                                 ] }}
                                 @change=${this._onLanguage}
                             ></platform-field>
                             <platform-field
+                                data-testid="code-agent-invoke-kind"
                                 pill-density="compact"
                                 mode="edit"
                                 type="enum"
                                 .label=${this.t('code_agent_editor.invoke_kind')}
+                                .hint=${this.t('code_agent_editor.invoke_kind_hint')}
                                 .value=${invokeKind}
                                 .config=${{ values: [
                                     { value: 'cli', label: this.t('code_agent_editor.invoke_kind_cli') },
@@ -1004,19 +1373,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 @change=${this._onInvokeKind}
                             ></platform-field>
                         </div>
-                        <platform-field
-                            data-testid="code-agent-argv"
-                            pill-density="compact"
-                            mode="edit"
-                            type="string"
-                            .label=${this.t('code_agent_editor.invoke_argv')}
-                            .hint=${this.t('code_agent_editor.invoke_argv_hint')}
-                            .placeholder=${this.t('code_agent_editor.invoke_argv_placeholder')}
-                            .value=${argvText}
-                            @change=${this._onInvokeArgv}
-                        ></platform-field>
-                        <div class="row-2">
+                        ${invokeKind === 'a2a' ? html`
                             <platform-field
+                                data-testid="code-agent-listen-port"
                                 pill-density="compact"
                                 mode="edit"
                                 type="integer"
@@ -1024,6 +1383,29 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .hint=${this.t('code_agent_editor.invoke_listen_port_hint')}
                                 .value=${listenPort}
                                 @change=${this._onListenPort}
+                            ></platform-field>
+                        ` : nothing}
+                        <details class="glass-subtle metadata-block" data-testid="code-agent-advanced">
+                            <summary>${this.t('code_agent_editor.advanced')}</summary>
+                            <platform-field
+                                data-testid="code-agent-source-sha"
+                                pill-density="compact"
+                                mode="edit"
+                                type="string"
+                                .label=${this.t('code_agent_editor.source_sha')}
+                                .hint=${this.t('code_agent_editor.source_sha_hint')}
+                                .value=${sourceSha}
+                                @change=${this._onSourceSha}
+                            ></platform-field>
+                            <platform-field
+                                data-testid="code-agent-egress"
+                                pill-density="compact"
+                                mode="edit"
+                                type="string"
+                                .label=${this.t('code_agent_editor.egress_hosts')}
+                                .hint=${this.t('code_agent_editor.egress_hosts_hint')}
+                                .value=${egressText}
+                                @change=${this._onEgressHosts}
                             ></platform-field>
                             <platform-field
                                 data-testid="code-agent-idle-ttl"
@@ -1035,92 +1417,59 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .value=${idleTtl}
                                 @change=${this._onIdleTtl}
                             ></platform-field>
-                        </div>
-                        <platform-field
-                            data-testid="code-agent-egress"
-                            pill-density="compact"
-                            mode="edit"
-                            type="string"
-                            .label=${this.t('code_agent_editor.egress_hosts')}
-                            .hint=${this.t('code_agent_editor.egress_hosts_hint')}
-                            .value=${egressText}
-                            @change=${this._onEgressHosts}
-                        ></platform-field>
-                        <details class="glass-subtle metadata-block" data-testid="code-agent-guest-env">
-                            <summary>${this.t('code_agent_editor.guest_env')}</summary>
-                            <p class="field-hint">${this.t('code_agent_editor.guest_env_hint')}</p>
-                            <flows-state-mapping-editor
-                                syncKey=${`${String(this.flowId)}--${String(this.nodeId)}--guest-env`}
-                                kind="input"
-                                .allowPlatform=${true}
-                                .title=${this.t('code_agent_editor.guest_env')}
-                                .mapping=${guestEnv}
-                                .stateSuggestions=${this._stateSuggestions()}
-                                .varSuggestions=${this._varSuggestions()}
-                                .platformSuggestions=${[
-                                    'OPENAI_API_KEY',
-                                    'OPENAI_BASE_URL',
-                                    'CAPABILITY_URL',
-                                    'PLATFORM_EXECUTION_TOKEN',
-                                    'PLATFORM_SESSION_ID',
-                                    'PLATFORM_TASK_ID',
-                                    'PLATFORM_CONTEXT_ID',
-                                    'PLATFORM_FLOW_ID',
-                                    'PLATFORM_NODE_ID',
-                                    'PLATFORM_COMPANY_ID',
-                                    'PLATFORM_USER_ID',
-                                    'PLATFORM_BRANCH_ID',
-                                    'PLATFORM_CHANNEL',
-                                    'PLATFORM_REQUEST_ID',
-                                    'PLATFORM_TRACE_ID',
-                                    'PLATFORM_NAMESPACE',
-                                    'PLATFORM_TEST_SCOPE',
-                                ]}
-                                @change=${this._onGuestEnvMapping}
-                            ></flows-state-mapping-editor>
-                        </details>
-                        <details class="glass-subtle metadata-block" data-testid="code-agent-metadata">
-                            <summary>${this.t('code_agent_editor.metadata')}</summary>
-                            <p class="field-hint">${this.t('code_agent_editor.metadata_hint')}</p>
-                            <platform-json-editor
-                                validate-json
-                                show-toolbar="false"
-                                .readonly=${false}
-                                .value=${metadataTemplateStr}
-                                @change=${(e: CustomEvent) => {
-                                    if (e.detail && 'parsed' in e.detail) {
-                                        this._onMetadataTemplate(e.detail.parsed);
-                                    }
-                                }}
-                            ></platform-json-editor>
+                            <details class="glass-subtle metadata-block" data-testid="code-agent-guest-env">
+                                <summary>${this.t('code_agent_editor.guest_env')}</summary>
+                                <p class="field-hint">${this.t('code_agent_editor.guest_env_hint')}</p>
+                                <flows-state-mapping-editor
+                                    syncKey=${`${String(this.flowId)}--${String(this.nodeId)}--guest-env`}
+                                    kind="input"
+                                    .allowPlatform=${true}
+                                    .title=${this.t('code_agent_editor.guest_env')}
+                                    .mapping=${guestEnv}
+                                    .stateSuggestions=${this._stateSuggestions()}
+                                    .varSuggestions=${this._varSuggestions()}
+                                    .platformSuggestions=${[
+                                        'OPENAI_API_KEY',
+                                        'OPENAI_BASE_URL',
+                                        'CAPABILITY_URL',
+                                        'PLATFORM_EXECUTION_TOKEN',
+                                        'PLATFORM_SESSION_ID',
+                                        'PLATFORM_TASK_ID',
+                                        'PLATFORM_CONTEXT_ID',
+                                        'PLATFORM_FLOW_ID',
+                                        'PLATFORM_NODE_ID',
+                                        'PLATFORM_COMPANY_ID',
+                                        'PLATFORM_USER_ID',
+                                        'PLATFORM_BRANCH_ID',
+                                        'PLATFORM_CHANNEL',
+                                        'PLATFORM_REQUEST_ID',
+                                        'PLATFORM_TRACE_ID',
+                                        'PLATFORM_NAMESPACE',
+                                        'PLATFORM_TEST_SCOPE',
+                                    ]}
+                                    @change=${this._onGuestEnvMapping}
+                                ></flows-state-mapping-editor>
+                            </details>
+                            <details class="glass-subtle metadata-block" data-testid="code-agent-metadata">
+                                <summary>${this.t('code_agent_editor.metadata')}</summary>
+                                <p class="field-hint">${this.t('code_agent_editor.metadata_hint')}</p>
+                                <platform-json-editor
+                                    validate-json
+                                    show-toolbar="false"
+                                    .readonly=${false}
+                                    .value=${metadataTemplateStr}
+                                    @change=${(e: CustomEvent) => {
+                                        if (e.detail && 'parsed' in e.detail) {
+                                            this._onMetadataTemplate(e.detail.parsed);
+                                        }
+                                    }}
+                                ></platform-json-editor>
+                            </details>
                         </details>
                     </section>
                     <section class="section">
                         <h3 class="section-title">${this.t('code_agent_editor.section_image')}</h3>
-                        <div class="image-bar">
-                            <platform-button
-                                data-testid="code-agent-rebuild"
-                                variant="primary"
-                                density="compact"
-                                .loading=${this._rebuildOp.busy}
-                                @click=${() => this._onRebuild()}
-                            >
-                                ${this.t('code_agent_editor.rebuild')}
-                            </platform-button>
-                            <platform-button
-                                data-testid="code-agent-logs"
-                                variant="secondary"
-                                density="compact"
-                                @click=${() => this._onOpenLogs()}
-                            >
-                                ${this.t('code_agent_editor.open_logs')}
-                            </platform-button>
-                            <div class="image-meta">
-                                <p class="status-line">${this.t('code_agent_editor.build_status')}: ${buildStatus}</p>
-                                ${digest.length > 0 ? html`<p class="status-line">${this.t('code_agent_editor.digest')}: ${digest}</p>` : ''}
-                                ${buildError.length > 0 ? html`<p class="status-line">${buildError}</p>` : ''}
-                            </div>
-                        </div>
+                        ${this._renderStatusPanel(buildStatus, digest, buildError)}
                     </section>
                 </div>
             </flows-base-node-editor>
