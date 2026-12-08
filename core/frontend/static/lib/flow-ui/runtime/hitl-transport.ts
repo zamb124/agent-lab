@@ -32,6 +32,20 @@ export interface FlowUIHitlTransportOptions {
     fetchImpl?: typeof fetch;
 }
 
+/**
+ * Валидация конфига operator_handoff на старте хоста: work-item-id и interactionPolicy
+ * с conversation обязаны, mode — takeover или single_reply.
+ */
+export function assertHitlHostConfig(workItemId: unknown, policy: { mode?: string; conversation?: HitlConversation } | null): void {
+    if (typeof workItemId !== 'string' || workItemId.trim() === '') throw new Error('platform-flow-ui: operator_handoff requires work-item-id');
+    if (!policy || typeof policy !== 'object') throw new Error('platform-flow-ui: operator_handoff requires interactionPolicy');
+    if (policy.mode !== 'takeover' && policy.mode !== 'single_reply') throw new Error(`platform-flow-ui: unsupported HITL mode ${JSON.stringify(policy.mode)}`);
+    if (!policy.conversation || typeof policy.conversation !== 'object') throw new Error('platform-flow-ui: interactionPolicy.conversation required');
+    for (const key of ['flow_id', 'context_id', 'session_id', 'a2a_task_id'] as const) {
+        if (typeof policy.conversation[key] !== 'string' || policy.conversation[key].trim() === '') throw new Error(`platform-flow-ui: conversation.${key} required`);
+    }
+}
+
 function isBrowserFile(file: unknown): file is File {
     return typeof File !== 'undefined' && file instanceof File;
 }

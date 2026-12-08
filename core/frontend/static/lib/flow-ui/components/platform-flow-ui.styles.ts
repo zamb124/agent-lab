@@ -250,58 +250,6 @@ export const platformFlowUIStyles = css`
         }
         .input-required-banner span { min-width: 0; }
         .input-required-banner .client-tools-waiting-icon { flex-shrink: 0; opacity: 0.85; }
-        .hitl-host-composer {
-            flex: 0 0 auto;
-            width: min(100% - 24px, var(--flow-ui-feed-width));
-            box-sizing: border-box;
-            display: grid;
-            gap: 8px;
-            margin: 8px auto 12px;
-            padding: 10px 12px 10px 14px;
-            border-radius: var(--flow-ui-radius-2xl);
-            border: 1px solid var(--flow-ui-border);
-            background: var(--flow-ui-composer-bg);
-            box-shadow: var(--flow-ui-composer-shadow);
-            transition: var(--flow-ui-transition);
-        }
-        .hitl-host-composer:focus-within { border-color: color-mix(in srgb, var(--flow-ui-accent) 55%, var(--flow-ui-border)); box-shadow: var(--flow-ui-composer-shadow), var(--flow-ui-focus-ring); }
-        .hitl-host-composer textarea {
-            width: 100%;
-            min-height: 44px;
-            resize: none;
-            box-sizing: border-box;
-            border: 0;
-            background: transparent;
-            color: var(--flow-ui-text);
-            padding: 6px 0;
-            font: inherit;
-            line-height: 1.5;
-            outline: none;
-        }
-        .hitl-host-composer textarea::placeholder { color: var(--flow-ui-muted); }
-        .hitl-host-composer-row {
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 8px;
-        }
-        .hitl-host-composer-row input[type='file'] { flex: 1 1 auto; min-width: 0; font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-muted); }
-        .hitl-host-send {
-            min-height: 34px;
-            padding: 0 16px;
-            border: 0;
-            border-radius: var(--flow-ui-radius-full);
-            background: var(--flow-ui-accent);
-            color: var(--flow-ui-on-accent, #fff);
-            font: inherit;
-            font-size: var(--flow-ui-font-size-sm);
-            font-weight: 600;
-            cursor: pointer;
-            transition: var(--flow-ui-transition);
-        }
-        .hitl-host-send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
-        .hitl-host-send:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
-        .hitl-host-send:disabled { opacity: .45; cursor: not-allowed; }
         .statusbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px var(--flow-ui-space-4); border-top: 1px solid var(--flow-ui-border); color: var(--flow-ui-muted); font-size: 11.5px; }
         .status { display: inline-flex; align-items: center; gap: 7px; }
         .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--flow-ui-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-success) 20%, transparent); }

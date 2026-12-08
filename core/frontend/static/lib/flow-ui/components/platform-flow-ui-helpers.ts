@@ -54,3 +54,20 @@ export function formControlValue(event: Event): string {
     }
     return target.value;
 }
+
+/** Заголовок ассистента в шапке: атрибут хоста → look.assistant_title → flow identity → title страницы → бренд. */
+export function resolveFlowUIBrandTitle(options: {
+    assistantTitle: unknown;
+    interfaceRecord: FlowUiRecord | null;
+    pageTitle: string | null;
+    platformName: string | undefined;
+}): string {
+    const override = typeof options.assistantTitle === 'string' ? options.assistantTitle.trim() : '';
+    if (override !== '') return override;
+    const look = flowRecord(options.interfaceRecord === null ? undefined : options.interfaceRecord.look);
+    if (look && typeof look.assistant_title === 'string' && look.assistant_title.trim() !== '') return look.assistant_title;
+    const identity = flowRecord(options.interfaceRecord === null ? undefined : options.interfaceRecord.flow_identity);
+    if (identity && typeof identity.title === 'string' && identity.title.trim() !== '') return identity.title;
+    if (options.pageTitle !== null && options.pageTitle !== '') return options.pageTitle;
+    return options.platformName ?? 'AI';
+}

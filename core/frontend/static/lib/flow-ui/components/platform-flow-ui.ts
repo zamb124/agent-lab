@@ -16,8 +16,6 @@
 
 import { isPlainRecord, recordField } from '../../events/payload.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
-import { buildFlowSessionFileCreateSpecJson } from '../../utils/file-create-spec.js';
-import { resolvePlatformFileRefs } from '../../utils/platform-file-upload.js';
 import { getPlatformBrandBootstrap } from '../../utils/platform-brand.js';
 import { stopStreamTtsPlayback } from '../../voice/stream-tts-registry.js';
 import type { VoiceAgentBridge } from '../../voice/voice-agent-bridge.js';
@@ -25,24 +23,24 @@ import type { VoiceMediaSession } from '../../voice/voice-media-session.js';
 import { normalizeFlowUIBranchId } from '../../a2a/a2a-codec.js';
 import { flowUIIsAbortError } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import { storageGetJson, storageRemove, storageSetJson } from '../../utils/platform-storage.js';
-import { platformStorageKey } from '../../utils/storage-keys.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
+import { persistLlmSelection, resolveLlmCatalogSelection } from '../runtime/llm-selection.js';
 import { sessionFiles } from '../runtime/conversation.js';
 import './flow-ui-memory-brains.js';
 import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import type { ClientToolsHandler, FlowUiModelOption, FlowUiSendInput } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
+import { uploadSessionFiles } from '../runtime/session-file-upload.js';
 import { FlowUIClient } from '../runtime/flow-ui-client.js';
 import type { FlowUiBlock, FlowUiDocument, FlowUiHostLike, FlowUiPage, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import { FlowUIStore } from '../runtime/flow-ui-store.js';
-import { FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
+import { assertHitlHostConfig, FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
 import { operatorHandoffFromTasks } from '../runtime/operator-handoff-from-task.js';
 import { resolvedText } from '../runtime/templating.js';
 import { deriveTurnToasts } from '../runtime/turn-activity.js';
 import { emitDrawerMoveStart } from '../shell/drawer-move.js';
 import { resolveFlowUITheme } from '../shell/resolve-theme.js';
-import { flowUIText, hitlComposerSendLabel, resolveFlowUILocale } from '../utils/text.js';
+import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 import { flowUIVoiceSessionReady, stopFlowUIVoiceSession, toggleFlowUIVoiceSession } from '../voice/coordinator.js';
 import { platformFlowUIStyles } from './platform-flow-ui.styles.js';
 import {
@@ -52,9 +50,11 @@ import {
     formControlValue,
     presentText,
     requireHitlConversation,
+    resolveFlowUIBrandTitle,
 } from './platform-flow-ui-helpers.js';
 import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
 import { pageFillsViewport } from './flow-ui-page.js';
+import { buildFlowUiBlockContext } from './platform-flow-ui-block-context.js';
 import './flow-ui-page.js';
 import './flow-ui-conversation.js';
 import './flow-ui-error-boundary.js';
@@ -64,19 +64,8 @@ import './flow-ui-task-controls.js';
 import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
 import './flow-ui-run-trace.js';
+import './flow-ui-hitl-composer.js';
 import '../../components/platform-agent-plan.js';
-
-/** Последняя модель, выбранная в композере: следующий чат начинается с неё. */
-const LLM_SELECTION_STORAGE_KEY = platformStorageKey('core', 'flow_ui.llm_selection');
-
-function storedLlmSelection(): LLMSelection | null {
-    const stored = storageGetJson(LLM_SELECTION_STORAGE_KEY);
-    if (stored === null) return null;
-    if (!isPlainRecord(stored) || typeof stored.provider !== 'string' || typeof stored.model !== 'string') {
-        throw new Error('platform-flow-ui: stored llm selection must be {provider, model}');
-    }
-    return { provider: stored.provider, model: stored.model };
-}
 
 /** HTTP-статус из A2aError (interface/open/shape), иначе undefined. */
 function flowUIInterfaceStatus(error: unknown): number | undefined {
@@ -118,8 +107,6 @@ export class PlatformFlowUI extends LitElement {
     declare voiceSessionActive: boolean;
     declare modelPicker: boolean;
     declare _status: FlowUiStatus;
-    declare _hostComposerText: string;
-    declare _hostComposerFiles: File[];
     declare _modelOptions: FlowUiModelOption[];
     declare _llmSelection: LLMSelection | null;
     store: FlowUIStore;
@@ -165,8 +152,6 @@ export class PlatformFlowUI extends LitElement {
         voiceSessionActive: { state: true },
         modelPicker: { type: Boolean, attribute: 'model-picker' },
         _status: { state: true },
-        _hostComposerText: { state: true },
-        _hostComposerFiles: { state: true },
         _modelOptions: { state: true },
         _llmSelection: { state: true },
     };
@@ -209,8 +194,6 @@ export class PlatformFlowUI extends LitElement {
         this.clientToolsHandler = null;
         this._status = 'idle';
         this._error = null;
-        this._hostComposerText = '';
-        this._hostComposerFiles = [];
         this._hitl = null;
         this._generation = 0;
         this._voiceMedia = null;
@@ -322,7 +305,7 @@ export class PlatformFlowUI extends LitElement {
         const hitl = this.profile === 'operator_handoff';
         try {
             if (hitl) {
-                this._assertHitlConfig();
+                assertHitlHostConfig(this.workItemId, this.interactionPolicy);
                 const conversation = requireHitlConversation(this.interactionPolicy);
                 this.flowId = conversation.flow_id;
                 this.contextId = conversation.context_id;
@@ -382,15 +365,10 @@ export class PlatformFlowUI extends LitElement {
         }
     }
 
-    /** Каталог моделей компании; сохранённый выбор, которого больше нет в каталоге, забывается. */
     private async _loadModelOptions(client: FlowUIClient) {
         const options = await client.listChatModels();
-        const stored = storedLlmSelection();
-        const known = stored !== null && options.some((option) =>
-            option.selection.provider === stored.provider && option.selection.model === stored.model);
-        if (stored !== null && !known) storageRemove(LLM_SELECTION_STORAGE_KEY);
         this._modelOptions = options;
-        this._llmSelection = known ? stored : null;
+        this._llmSelection = resolveLlmCatalogSelection(options);
     }
 
     get modelOptions(): FlowUiModelOption[] {
@@ -404,19 +382,7 @@ export class PlatformFlowUI extends LitElement {
     /** `null` — модель компании по умолчанию. */
     selectLlm(selection: LLMSelection | null) {
         this._llmSelection = selection;
-        if (selection === null) storageRemove(LLM_SELECTION_STORAGE_KEY);
-        else storageSetJson(LLM_SELECTION_STORAGE_KEY, selection);
-    }
-
-    private _assertHitlConfig() {
-        if (typeof this.workItemId !== 'string' || this.workItemId.trim() === '') throw new Error('platform-flow-ui: operator_handoff requires work-item-id');
-        const policy = this.interactionPolicy;
-        if (!policy || typeof policy !== 'object') throw new Error('platform-flow-ui: operator_handoff requires interactionPolicy');
-        if (policy.mode !== 'takeover' && policy.mode !== 'single_reply') throw new Error(`platform-flow-ui: unsupported HITL mode ${JSON.stringify(policy.mode)}`);
-        if (!policy.conversation || typeof policy.conversation !== 'object') throw new Error('platform-flow-ui: interactionPolicy.conversation required');
-        for (const key of ['flow_id', 'context_id', 'session_id', 'a2a_task_id'] as const) {
-            if (typeof policy.conversation[key] !== 'string' || policy.conversation[key].trim() === '') throw new Error(`platform-flow-ui: conversation.${key} required`);
-        }
+        persistLlmSelection(selection);
     }
 
     _onStoreChange() {
@@ -477,37 +443,7 @@ export class PlatformFlowUI extends LitElement {
 
     /** Контекст рендера блоков страницы и карточек ленты. */
     blockContext(): FlowUiRenderContext {
-        return {
-            host: this,
-            store: this.store,
-            state: this.store.state,
-            slots: this.store.slots,
-            locale: this.resolvedLocale,
-            readonly: this.effectiveReadonly,
-            editing: this.editing,
-            selectedBlockId: this.editing && this.selectedBlockId !== '' ? this.selectedBlockId : null,
-            platformUiOrigin: this.platformUiOrigin,
-            flowIdentity: isPlainRecord(this.interface?.flow_identity) ? this.interface.flow_identity : null,
-            pending: this.store.turnActive || this.store.streaming,
-            fieldErrors: this.store.fieldErrors,
-            uploading: this.store.uploading,
-            // Страница и лента перерисовываются по подписке на store, а не по requestUpdate хоста
-            requestUpdate: () => this.store.emitChange(),
-            fieldValue: (field: unknown) => this.store.fieldValue(presentText(field)),
-            onFieldChange: (field: unknown, value: unknown) => this.setFieldValue(presentText(field), value),
-            onAction: (block: FlowUiBlock, action: unknown) => {
-                const record = flowRecord(action);
-                if (record === undefined) {
-                    throw new Error('platform-flow-ui: action required');
-                }
-                void this.submitAction(block, record);
-            },
-            onNavigate: (pageId: unknown) => this.navigate(presentText(pageId)),
-            onOpenUrl: (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); },
-            onPrompt: (text: string) => { void this.sendText(text, []); },
-            onFilesSelected: (block: FlowUiBlock, files: unknown) => { void this.uploadFieldFiles(block, files); },
-            onHtmlBridgeEvent: null,
-        };
+        return buildFlowUiBlockContext(this);
     }
 
     setFieldValue(field: string, value: unknown) {
@@ -554,24 +490,16 @@ export class PlatformFlowUI extends LitElement {
     }
 
     private async _uploadFiles(files: unknown, field: string) {
-        const list = Array.isArray(files) ? files : [];
-        if (list.length === 0) return [];
         if (this.capabilities.files !== true) throw new Error('flow-ui: file upload is disabled for this interface');
         const flowId = this.interface?.flow_id;
         if (typeof flowId !== 'string' || flowId === '') throw new Error('flow-ui: interface flow_id is required for file upload');
-        const headers = typeof this.getRequestHeaders === 'function' ? await this.getRequestHeaders() : {};
-        return resolvePlatformFileRefs(list, {
+        return uploadSessionFiles(files, {
+            baseUrl: this.baseUrl,
             credentials: this.credentials === 'omit' ? 'omit' : 'include',
-            headers,
-            filesApiBase: `${this.baseUrl.replace(/\/+$/, '')}/api/v1/files`,
-            buildSpec: () => buildFlowSessionFileCreateSpecJson({ flowId, sessionId: `${flowId}:${this.client === null || this.client.contextId === null ? '' : this.client.contextId}` }),
-            onProgress: (progress) => {
-                const record = flowRecord(progress);
-                if (record === undefined) {
-                    throw new Error('platform-flow-ui: file progress required');
-                }
-                this._emit('flow-ui-file-progress', { ...record, field });
-            },
+            flowId,
+            contextId: this.client === null || this.client.contextId === null ? '' : this.client.contextId,
+            getHeaders: typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders : undefined,
+            onProgress: (record) => this._emit('flow-ui-file-progress', { ...record, field }),
         });
     }
 
@@ -659,15 +587,12 @@ export class PlatformFlowUI extends LitElement {
     }
 
     private _brandTitle(page: FlowUiPage) {
-        const override = typeof this.assistantTitle === 'string' ? this.assistantTitle.trim() : '';
-        if (override !== '') return override;
-        const look = flowRecord(this.interface === null ? undefined : this.interface.look);
-        if (look && typeof look.assistant_title === 'string' && look.assistant_title.trim() !== '') return look.assistant_title;
-        const identity = flowRecord(this.interface === null ? undefined : this.interface.flow_identity);
-        if (identity && typeof identity.title === 'string' && identity.title.trim() !== '') return identity.title;
-        const pageTitle = resolvedText(page.title, this.store.state);
-        if (pageTitle !== null && pageTitle !== '') return pageTitle;
-        return getPlatformBrandBootstrap()?.platformName ?? 'AI';
+        return resolveFlowUIBrandTitle({
+            assistantTitle: this.assistantTitle,
+            interfaceRecord: this.interface,
+            pageTitle: resolvedText(page.title, this.store.state),
+            platformName: getPlatformBrandBootstrap()?.platformName,
+        });
     }
 
     /** Ссылка на полный граф банка в NetWorkle — только internal-профиль, у гостя embed CRM нет. */
@@ -719,31 +644,11 @@ export class PlatformFlowUI extends LitElement {
     /** Композер оператора, когда у интерфейса нет блока conversation. */
     private _hostComposer(locale: string, page: FlowUiPage | null) {
         if (this.profile !== 'operator_handoff' || this.effectiveReadonly || (page !== null && pageFillsViewport(page))) return nothing;
-        const sendLabel = hitlComposerSendLabel(locale, this.hitlMode);
-        const canSend = this._hostComposerText.trim() !== '' || this._hostComposerFiles.length > 0;
-        return html`<div class="hitl-host-composer">
-            <textarea data-canon="composer" .value=${this._hostComposerText} placeholder=${flowUIText(locale, 'composer_placeholder')}
-                @input=${(event: Event) => { this._hostComposerText = formControlValue(event); }}></textarea>
-            <div class="hitl-host-composer-row">
-                <input type="file" multiple @change=${(event: Event) => {
-                    const input = event.target;
-                    if (!(input instanceof HTMLInputElement)) {
-                        throw new Error('platform-flow-ui: file input required');
-                    }
-                    const picked = input.files;
-                    this._hostComposerFiles = [...this._hostComposerFiles, ...(picked === null ? [] : Array.from(picked))];
-                    input.value = '';
-                }}>
-                <button type="button" class="hitl-host-send" ?disabled=${!canSend} aria-label=${sendLabel}
-                    @click=${async () => {
-                        const text = this._hostComposerText;
-                        const files = this._hostComposerFiles;
-                        this._hostComposerText = '';
-                        this._hostComposerFiles = [];
-                        await this.sendText(text, files);
-                    }}>${sendLabel}</button>
-            </div>
-        </div>`;
+        return html`<flow-ui-hitl-composer locale=${locale} hitl-mode=${this.hitlMode ?? ''}
+            @hitl-composer-send=${(event: CustomEvent) => {
+                const detail = event.detail as { text: string; files: File[] };
+                void this.sendText(detail.text, detail.files);
+            }}></flow-ui-hitl-composer>`;
     }
 
     override render() {
