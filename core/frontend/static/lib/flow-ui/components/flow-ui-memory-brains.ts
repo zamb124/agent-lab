@@ -8,11 +8,18 @@
  * поэтому работает во всех вариантах чата — internal, drawer, embed.
  */
 
-import { css, html, nothing, LitElement, type TemplateResult } from 'lit';
+import { css, html, nothing, svg, LitElement, type TemplateResult } from 'lit';
 import { flowUIText } from '../utils/text.js';
 import type { MemoryActivityEvent, MemoryBankInfo } from '../runtime/memory-activity.js';
 
 const BRAIN_SVG = html`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg">
+    <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="#ede9fe"/>
+    <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="#c4b5fd"/>
+    <path d="M8 8.2c.8-.6 1.9-.4 2.3.5M7.4 12.4c.9-.5 2-.1 2.4.8M16 8.2c-.8-.6-1.9-.4-2.3.5M16.6 12.4c-.9-.5-2-.1-2.4.8" stroke="#7c3aed" stroke-width="1.1" stroke-linecap="round" fill="none"/>
+</svg>`;
+
+/** Мозг для вставки ВНУТРЬ svg — lit svg-шаблон, иначе узлы создаются в HTML-namespace. */
+const BRAIN_SVG_INNER = svg`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg" width="24" height="24">
     <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="#ede9fe"/>
     <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="#c4b5fd"/>
     <path d="M8 8.2c.8-.6 1.9-.4 2.3.5M7.4 12.4c.9-.5 2-.1 2.4.8M16 8.2c-.8-.6-1.9-.4-2.3.5M16.6 12.4c-.9-.5-2-.1-2.4.8" stroke="#7c3aed" stroke-width="1.1" stroke-linecap="round" fill="none"/>
@@ -87,6 +94,8 @@ export class FlowUiMemoryBrains extends LitElement {
         }
         .brain-btn:first-child { margin-left: 0; }
         .cluster:hover .brain-btn, .cluster.expanded .brain-btn { margin-left: 5px; transform: scale(1.06); }
+        .cluster.panel-open:hover .brain-btn { margin-left: -7px; transform: none; }
+        .cluster.panel-open .brain-btn { opacity: .55; }
         .brain-btn:hover { transform: scale(1.14) !important; z-index: 3; box-shadow: 0 4px 18px color-mix(in srgb, #7c3aed 45%, transparent); }
         .brain-btn .brain-svg { width: 21px; height: 21px; filter: drop-shadow(0 1px 2px rgba(124,58,237,.4)); }
         .brain-btn[data-active='true']::after {
@@ -232,8 +241,8 @@ export class FlowUiMemoryBrains extends LitElement {
         // тем ярче и ближе к центру. Линии-связи градиентные, пузыри светятся.
         const cx = 200;
         const cy = 150;
-        const radiusX = 138;
-        const radiusY = 96;
+        const radiusX = 112;
+        const radiusY = 88;
         const count = bubbles.length;
         return html`<svg class="graph-svg" viewBox="0 0 400 300" role="img">
             <defs>
@@ -244,26 +253,28 @@ export class FlowUiMemoryBrains extends LitElement {
             </defs>
             <circle cx=${cx} cy=${cy} r="70" fill="url(#hub-glow)"/>
             ${bubbles.map((bubble, index) => {
-                const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
+                const angle = count === 1
+                    ? -Math.PI / 2
+                    : (index / count) * Math.PI * 2 - Math.PI / 2 + (count === 2 ? Math.PI / 2 : 0);
                 const spread = 1 - Math.min(bubble.uses - 1, 3) * 0.09;
                 const x = cx + Math.cos(angle) * radiusX * spread;
                 const y = cy + Math.sin(angle) * radiusY * spread;
                 const color = entityColor(bubble.entityType);
                 const glow = Math.min(0.35 + bubble.uses * 0.25, 1);
                 const r = 13 + Math.min(bubble.uses, 4) * 2;
-                return html`
+                return svg`
                     <line x1=${cx} y1=${cy} x2=${x} y2=${y}
-                        stroke=${color} stroke-opacity=${0.28 + glow * 0.4} stroke-width=${1 + bubble.uses * 0.5}
+                        stroke=${color} stroke-opacity=${0.45 + glow * 0.4} stroke-width=${1.4 + bubble.uses * 0.5}
                         stroke-dasharray="3 4" class="edge"/>
                     <g class="bubble" style="animation: bubble-float ${3.4 + (index % 4) * 0.7}s ease-in-out ${index * 0.3}s infinite">
                         <circle cx=${x} cy=${y} r=${r + 7} fill=${color} opacity=${0.12 + glow * 0.12}/>
                         <circle cx=${x} cy=${y} r=${r} fill=${color} opacity=${0.5 + glow * 0.5}
                             stroke="rgba(255,255,255,.65)" stroke-width="1.2"/>
-                        <text x=${x} y=${y + r + 13} class="bubble-label">${bubble.name.length > 22 ? bubble.name.slice(0, 21) + '…' : bubble.name}</text>
+                        <text x=${x} y=${y + r + 13} class="bubble-label">${bubble.name.length > 26 ? bubble.name.slice(0, 25) + '…' : bubble.name}</text>
                         ${bubble.uses > 1 ? html`<text x=${x} y=${y + 3.5} class="bubble-label-sub" fill="#fff" font-weight="800">×${bubble.uses}</text>` : nothing}
                     </g>`;
             })}
-            <g transform="translate(${cx - 17}, ${cy - 17}) scale(1.42)">${BRAIN_SVG}</g>
+            <g transform="translate(${cx - 17}, ${cy - 17}) scale(1.42)">${BRAIN_SVG_INNER}</g>
             <style>
                 .bubble { animation-timing-function: ease-in-out; }
                 @keyframes bubble-float {
@@ -323,7 +334,7 @@ export class FlowUiMemoryBrains extends LitElement {
         if (this.banks.length === 0) return nothing;
         const active = this._activeNamespaces();
         return html`
-            <span class="cluster ${this.banks.length > 1 ? 'expanded-hover' : ''}"
+            <span class="cluster ${this._open ? 'panel-open' : ''} ${this.banks.length > 1 ? 'expanded-hover' : ''}"
                 @mouseenter=${() => { this._hovered = true; }}
                 @mouseleave=${() => { this._hovered = false; }}>
                 ${this.banks.map((bank, index) => {

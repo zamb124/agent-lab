@@ -252,7 +252,7 @@ export function hitlComposerSendLabel(locale: string, mode?: string | null): str
 }
 
 export function flowUIText(locale: string, key: string, vars?: Record<string, string>): string {
-    const bundle: Record<string, string> = FLOW_UI_TEXT[locale === 'ru' ? 'ru' : 'en'];
+    const bundle: Record<string, string> = FLOW_UI_TEXT[locale.toLowerCase().startsWith('ru') ? 'ru' : 'en'];
     const template = bundle[key];
     if (typeof template !== 'string') throw new Error(`flow-ui: unknown text key ${key}`);
     if (!vars) return template;
