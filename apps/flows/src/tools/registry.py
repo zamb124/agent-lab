@@ -127,6 +127,22 @@ class ToolRegistry:
         return isinstance(prompt, str) and bool(prompt.strip())
 
     @staticmethod
+    def _node_config_from_tool_payload(payload: JsonObject) -> NodeConfig:
+        """ToolReference-shape → NodeConfig-shape на границе materialize.
+
+        В списке tools идентичность записи — ``tool_id``; идентичность NodeConfig — ``node_id``.
+        Это не алиас wire-модели, а явная проекция между двумя каноничными формами:
+        ``node_id`` побеждает, при его отсутствии берётся ``tool_id``.
+        """
+        data = dict(payload)
+        raw_node_id = data.get("node_id")
+        if raw_node_id is None:
+            raw_tool_id = data.get("tool_id")
+            if isinstance(raw_tool_id, str) and raw_tool_id.strip():
+                data["node_id"] = raw_tool_id
+        return NodeConfig.model_validate(data)
+
+    @staticmethod
     def _is_generated_platform_tool_template(config: ToolReference) -> bool:
         code = config.code
         if code is None:
@@ -168,7 +184,7 @@ class ToolRegistry:
             return await self._create_node_as_tool(tool_ref)
         if isinstance(tool_ref, FlowToolReference):
             return await self._create_node_as_tool(
-                NodeConfig.model_validate(tool_ref.model_dump(mode="python"))
+                self._node_config_from_tool_payload(tool_ref.model_dump(mode="python"))
             )
 
         if isinstance(tool_ref, dict):
@@ -178,10 +194,10 @@ class ToolRegistry:
             if tool_ref.get("node_type") == NodeType.FLOW.value:
                 flow_ref = FlowToolReference.model_validate(tool_ref)
                 return await self._create_node_as_tool(
-                    NodeConfig.model_validate(flow_ref.model_dump(mode="python"))
+                    self._node_config_from_tool_payload(flow_ref.model_dump(mode="python"))
                 )
             if self._is_node_as_tool_payload(tool_ref):
-                return await self._create_node_as_tool(NodeConfig.model_validate(tool_ref))
+                return await self._create_node_as_tool(self._node_config_from_tool_payload(tool_ref))
 
         ref = (
             tool_ref

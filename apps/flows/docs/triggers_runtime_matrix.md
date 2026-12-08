@@ -69,3 +69,20 @@ tests/flows/integration/test_taskiq_integration.py::TestTaskIQAPIIntegration::te
 ```
 
 Все три зелёные в одном прогоне: `/tasks/submit` и A2A endpoint доходят до completed через один и тот же worker execution substrate. Пользовательских прямых `enqueue(TASK_PROCESS_FLOW)` вне canonical ingress не найдено; оставшиеся прямые постановки являются внутренними continuation/resume шагами durable runtime и не создают второго входа в систему.
+
+## Channel parity matrix (Wave 1)
+
+Измеримая матрица паритета входов: `tests/flows/integration/test_channel_parity_matrix.py`.
+Каждый сценарий прогоняет один и тот же flow через разные входы и фиксирует measurable report
+в `artifacts/flows-map/parity-*.json` — счётчики message/dedupe/terminal-state, не глазами.
+
+| Сценарий | Что измеряет |
+|----------|--------------|
+| text message parity | A2A `SendMessage` и `/tasks/submit` завершаются одним terminal state на одном flow |
+| context resume parity | второй ход в том же context/session продолжает execution, а не создаёт новый |
+| terminal error envelope parity | падающий flow даёт одинаковый failed envelope на обоих входах |
+| cron dedupe | logical tick исполняется один раз — покрыто `test_cron_dispatch_runs_once_for_duplicate_logical_tick` |
+| email/platform_event dedupe | deterministic `task_id`/`context_id` из `(binding+flow+trigger+uid)` и `(event_id+trigger_id)` — покрыто `test_email_trigger_inbound` / `test_platform_event_filters_e2e` |
+
+Editor client tools e2e: `tests/frontend_core/browser/flows/editor-client-tools.spec.ts` —
+живой редактор, interrupt wave паркуется сервером, браузер исполняет и возвращает результат.
