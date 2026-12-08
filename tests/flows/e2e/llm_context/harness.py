@@ -10,6 +10,7 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models import Edge, FlowConfig, ResourceDefinition, ResourceType
 from apps.flows.src.resources.rag_resource import RAGResource
 from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
+from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.state import ExecutionState
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
@@ -249,6 +250,55 @@ async def _documents_matching(
 
 def call_text(call: dict[str, Any]) -> str:
     return "\n".join(str(message.get("text") or "") for message in call["messages"])
+
+
+async def wait_for_compacted_memory(
+    *,
+    di: FlowsDi,
+    flow_id: str,
+    session_id: str,
+    timeout_seconds: float = 10.0,
+) -> None:
+    """Ждёт, пока retain закрытого префикса окна станет виден в recall capture-банка.
+
+    Memory write — durable activity внутри хода, но видимость в recall зависит от
+    индексации субстрата NetWorkle: следующий ход обязан читать уже compacted память,
+    а не сырой префикс окна. Flow без capture-enabled agent_memory банка память не
+    пишет — громкая ошибка, а не молчаливый pass: либо тест обязан прикрепить ресурс,
+    либо ожидание бессмысленно.
+    """
+    config = await FlowConfig.current_for_flow(flow_id)
+    if config is None:
+        raise AssertionError(f"flow '{flow_id}' not found while waiting for compacted memory")
+    banks = await resolve_agent_memory_settings_for_runtime(
+        flow_resources=config.resources or {},
+        skill_resources=None,
+        node_resources_raw={},
+    )
+    capture = next((bank for bank in (banks or []) if bank.capture_enabled), None)
+    if capture is None:
+        raise AssertionError(
+            f"flow '{flow_id}' has no capture-enabled agent_memory bank: "
+            "memory writes do not happen — attach the resource or drop the wait"
+        )
+    client = di.node_constructor.crm_client
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        response = await client.recall_memory({
+            "namespace": capture.namespace,
+            "query": session_id,
+            "budget": "wide",
+            "max_tokens": 2048,
+            "include_source": True,
+        })
+        items = response.get("items")
+        if isinstance(items, list) and len(items) > 0:
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError(
+        f"timed out waiting for compacted memory in namespace '{capture.namespace}' "
+        f"for session '{session_id}'"
+    )
 
 
 async def cleanup_flow_context(
