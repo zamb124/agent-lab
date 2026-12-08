@@ -230,15 +230,34 @@ const FLOW_UI_TEXT = Object.freeze({
 });
 
 /** @returns {'ru' | 'en'} */
+import { PLATFORM_LOCALE_STORAGE_KEY } from '../../utils/i18n-initial-locale.js';
 export type FlowUILocale = 'ru' | 'en';
 
 export function resolveFlowUILocale(locale?: string | null, doc: Document | undefined = globalThis.document): FlowUILocale {
     let tag = typeof locale === 'string' ? locale.trim().toLowerCase() : '';
     if (tag === '' || tag === 'auto') {
+        // Внутри платформы flow-ui следует тем же сигналам локали, что платформа:
+        // html lang (live-переключение) → localStorage → cookie language → navigator.
+        // Без localStorage/cookie auto-резолв зависел бы от тайминга i18n-эффекта,
+        // пишущего documentElement.lang, — первый рендер видел en навсегда.
         const documentLang = doc?.documentElement?.lang;
-        tag = typeof documentLang === 'string' && documentLang.trim() !== ''
-            ? documentLang.trim().toLowerCase()
-            : (typeof globalThis.navigator?.language === 'string' ? globalThis.navigator.language.toLowerCase() : 'en');
+        if (typeof documentLang === 'string' && documentLang.trim() !== '') {
+            tag = documentLang.trim().toLowerCase();
+        } else {
+            const ls = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null;
+            const stored = ls?.getItem(PLATFORM_LOCALE_STORAGE_KEY);
+            if (typeof stored === 'string' && stored.trim() !== '') {
+                tag = stored.trim().toLowerCase();
+            } else {
+                const cookie = typeof doc?.cookie === 'string'
+                    ? doc.cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith('language='))
+                    : undefined;
+                const cookieValue = cookie?.split('=')[1];
+                tag = typeof cookieValue === 'string' && cookieValue.trim() !== ''
+                    ? cookieValue.trim().toLowerCase()
+                    : (typeof globalThis.navigator?.language === 'string' ? globalThis.navigator.language.toLowerCase() : 'en');
+            }
+        }
     }
     return tag === 'ru' || tag.startsWith('ru-') ? 'ru' : 'en';
 }

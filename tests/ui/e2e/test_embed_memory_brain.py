@@ -15,7 +15,6 @@ from apps.flows.src.models.flow_config import Edge, FlowConfig
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from tests.flows.agent_skills_harness import company_scope
 from tests.ui.e2e.test_embed_autoload_browser import (
     _build_embed_page_html,
     _create_embed_config,
@@ -30,6 +29,21 @@ from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 import httpx2
+
+from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
+
+
+async def _crm_post(origin: str, token: str, path: str, json: dict) -> None:
+    # Без scope-заголовков: компания резолвится из active_company_id самого
+    # токена — embed-компания теста, а не session-scope ui-gw0 харнесса.
+    async with httpx2.AsyncClient(
+        base_url=crm_api_origin(origin),
+        cookies={"auth_token": token},
+        timeout=60.0,
+    ) as client:
+        response = await client.post(f"{CRM_API_PREFIX}{path}", json=json)
+    if response.status_code not in (200, 201, 409):
+        raise AssertionError(f"POST {path} failed: {response.status_code} {response.text}")
 
 
 @pytest.mark.scenario(
@@ -62,9 +76,9 @@ async def test_embed_memory_brain(
     frontend_ui: AppUI,
     flows_ui: AppUI,
     embed_test_auth,
+    crm_ui: AppUI,
     unique_id: str,
     di,
-    crm_di,
     page: Page,
     scenario: ScenarioRecorder,
 ) -> None:
@@ -79,25 +93,23 @@ async def test_embed_memory_brain(
     bank_b = f"embed_mem_b_{unique_id}"
     flow_id = f"embed_memory_agent_{unique_id}"
 
-    async with company_scope(company_id, unique_id, di=di):
-        # Два банка памяти: capture-enabled на ноде (retain) и flow-level со
-        # show_in_chat — оба мозга в шапке виджета, recall один логический.
-        await crm_di.namespace_template_service.ensure_namespace_from_template(bank_a, None, "agent_memory")
-        await crm_di.namespace_template_service.ensure_namespace_from_template(bank_b, None, "agent_memory")
-        await crm_di.entity_service.create_entity(
-            entity_type="fact",
-            name="Поставщик зелени Луч",
-            description="Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
-            attributes={"kind": "world"},
-            namespace=bank_a,
-        )
-        await crm_di.entity_service.create_entity(
-            entity_type="fact",
-            name="Клиент Иван предпочитает звонки",
-            description="Иван просит звонить вместо переписки по важным вопросам.",
-            attributes={"kind": "world"},
-            namespace=bank_b,
-        )
+    # Два банка памяти через каноничный CRM REST: capture-enabled на ноде (retain)
+    # и flow-level со show_in_chat — оба мозга в шапке виджета, recall один логический.
+    token = auth_headers["Authorization"].removeprefix("Bearer ")
+    await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_a, "description": "Память агента.", "template_id": "agent_memory"})
+    await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_b, "description": "Память клиента.", "template_id": "agent_memory"})
+    await _crm_post(crm_ui.origin, token, "/entities", {
+        "entity_type": "fact", "namespace": bank_a,
+        "name": "Поставщик зелени Луч",
+        "description": "Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
+        "attributes": {"kind": "world"},
+    })
+    await _crm_post(crm_ui.origin, token, "/entities", {
+        "entity_type": "fact", "namespace": bank_b,
+        "name": "Клиент Иван предпочитает звонки",
+        "description": "Иван просит звонить вместо переписки по важным вопросам.",
+        "attributes": {"kind": "world"},
+    })
 
     set_context(
         Context(
