@@ -10,6 +10,10 @@ TypeScript (`apps/`, `core/`, `tests/`) — идентификаторы код�
 
 В `tests/` и `scripts/` имена внешних спек остаются по спеке (main.mdc § Именование): фикстуры pytest,
 методы фейков Playwright `Browser`/`BrowserContext`, колонки статистики Postgres `pg_stat_*`.
+
+TS-классификация `_TS_WIRE_CONTRACT_NAMES` — поля serde-контракта с Rust-стороной desktop IPC:
+переименование сломает проводной протокол, а в diff-контексте `old_text`/`new_text` и есть
+осмысленные имена (содержимое до/после правки). Классификация точечная: (путь, имя).
 """
 
 from __future__ import annotations
@@ -39,6 +43,14 @@ _EXTERNAL_SPEC_NAMES = frozenset({
     ("переменная", "temp_bytes"),
 })
 _TS_NAME = re.compile(r"(?<![\w$.])_*(?:(?:new|old|temp|tmp)[A-Z_][\w$]*|old|temp|tmp)(?![\w$])")
+
+# Точечная классификация проводных контрактов: (суффикс пути, имя) — поле зеркалит
+# serde-структуру Rust-стороны (`desktop/crates/linnex-core/src/local_tools.rs`),
+# переименование ломает desktop IPC, а сами имена в diff-контексте осмыслены.
+_TS_WIRE_CONTRACT_NAMES = frozenset({
+    ("core/frontend/static/lib/utils/desktop-ipc/Preview.ts", "old_text"),
+    ("core/frontend/static/lib/utils/desktop-ipc/Preview.ts", "new_text"),
+})
 
 
 def _py_declarations(tree: ast.AST) -> Iterator[tuple[int, str, str]]:
@@ -153,6 +165,8 @@ def ts_errors(label: str, source: str) -> list[str]:
         line = code.count("\n", 0, match.start()) + 1
         key = (line, match.group(0))
         if key in seen:
+            continue
+        if (label, match.group(0).lstrip("_")) in _TS_WIRE_CONTRACT_NAMES:
             continue
         seen.add(key)
         errors.append(f"{label}:{line}: имя '{match.group(0)}' — назови по смыслу (main.mdc § Запреты 6)")
