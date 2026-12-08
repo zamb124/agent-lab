@@ -92,6 +92,8 @@ function fileInput(event: Event): HTMLInputElement {
 export interface FlowUiConversationHost {
     store: FlowUIStore;
     locale: string;
+    /** Разрешённая локаль рендера: 'ru' | 'en' — НЕ сырое 'auto' атрибута. */
+    readonly resolvedLocale: string;
     interface: FlowUiRecord | null;
     platformUiOrigin: string;
     assistantTitle: unknown;
@@ -190,7 +192,9 @@ export class FlowUIConversation extends LitElement {
     }
 
     private get _locale(): string {
-        return this.host?.locale ?? 'ru';
+        // resolvedLocale, а не сырой host.locale: атрибут 'auto' не является
+        // локалью — flowUIText('auto', ...) молча падал бы в en
+        return this.host?.resolvedLocale ?? 'ru';
     }
 
     private _label(template: unknown): string {
