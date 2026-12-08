@@ -433,6 +433,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     private _catalogItemsOp: OpController;
     private _fileUpload: OpController;
     private _authSel: SelectController<AuthUser | null>;
+    private _statusPollTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor() {
         super();
@@ -519,6 +520,14 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             return catalogId;
         }
         return '';
+    }
+
+    override disconnectedCallback(): void {
+        if (this._statusPollTimer !== null) {
+            clearTimeout(this._statusPollTimer);
+            this._statusPollTimer = null;
+        }
+        super.disconnectedCallback();
     }
 
     override updated(changed: PropertyValues<this>): void {
@@ -613,6 +622,27 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             throw new Error('flows-code-agent-editor: status object required');
         }
         this._status = status;
+        this._scheduleStatusPoll();
+    }
+
+    _scheduleStatusPoll() {
+        if (this._statusPollTimer !== null) {
+            clearTimeout(this._statusPollTimer);
+            this._statusPollTimer = null;
+        }
+        // Сборка docker-образа идёт минуты в фоне фермы: rebuild отвечает
+        // сразу, а редактор дожимает состояние опросом — спиннер статуса
+        // честно показывает building до самого ready/failed.
+        const buildStatus = isPlainObject(this._status) && typeof this._status.build_status === 'string'
+            ? this._status.build_status
+            : '';
+        if (buildStatus !== 'building') {
+            return;
+        }
+        this._statusPollTimer = setTimeout(() => {
+            this._statusPollTimer = null;
+            void this._reloadStatus();
+        }, 3_000);
     }
 
     _onSourceUrl(e: CustomEvent) {
@@ -1200,10 +1230,15 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                         data-testid="code-agent-rebuild"
                         variant="primary"
                         density="compact"
-                        .loading=${this._rebuildOp.busy}
+                        .loading=${this._rebuildOp.busy || buildStatus === 'building'}
+                        ?disabled=${buildStatus === 'building'}
                         @click=${() => this._onRebuild()}
                     >
-                        ${buildStatus === 'none' || buildStatus === '' ? this.t('code_agent_editor.build_now') : this.t('code_agent_editor.rebuild')}
+                        ${buildStatus === 'building'
+                            ? this.t('code_agent_editor.build_status_building')
+                            : buildStatus === 'none' || buildStatus === ''
+                                ? this.t('code_agent_editor.build_now')
+                                : this.t('code_agent_editor.rebuild')}
                     </platform-button>
                     <platform-button
                         data-testid="code-agent-logs"

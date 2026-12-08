@@ -33,8 +33,6 @@ _JAVA_RUNTIME = "eclipse-temurin:21-jre"
 _RUBY_BASE = "ruby:3.4-slim"
 _PHP_BASE = "php:8-cli"
 _COMPOSER_IMAGE = "composer:2"
-_DOTNET_BUILDER = "mcr.microsoft.com/dotnet/sdk:9.0"
-_DOTNET_RUNTIME = "mcr.microsoft.com/dotnet/runtime:9.0"
 _GENERIC_BASE = "debian:trixie-slim"
 _RUNTIME_SLIM = "debian:trixie-slim"
 
@@ -158,12 +156,46 @@ def _node_dockerfile(
         _SHIM_COPY,
         "WORKDIR /src",
     ]
+    # Workspaces-монорепо: менеджеру нужны package.json всех пакетов до install,
+    # иначе структура workspaces не резолвится и даже in-sync lockfile падает.
+    # Потолок — защита от гигантских монорепо (как csproj у dotnet).
+    manifest_paths = sorted(
+        path for path in tree if path.endswith("package.json") and "node_modules/" not in path
+    )[:64]
     lines.extend(
-        _copy_lines(tree, ["package.json", "package-lock.json", "npm-shrinkwrap.json"])
+        _copy_lines(
+            tree,
+            [
+                *manifest_paths,
+                "package-lock.json",
+                "npm-shrinkwrap.json",
+                "yarn.lock",
+                "pnpm-lock.yaml",
+                ".yarnrc.yml",
+            ],
+        )
     )
     if "package.json" in tree:
         if "package-lock.json" in tree or "npm-shrinkwrap.json" in tree:
             lines.append("RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev")
+        elif "yarn.lock" in tree:
+            # Современные node-образы не несут ни yarn, ни corepack (unbundled
+            # из node 25+) — менеджер ставится явно из npm. Dev-зависимости
+            # не выкидываем: argv вида npx tsx/ts-node требует тулчейн.
+            if ".yarnrc.yml" in tree:
+                # yarn berry: версию проекта читает corepack из .yarnrc.yml.
+                lines.append(
+                    "RUN npm install --global corepack && corepack enable && yarn install"
+                )
+            else:
+                # lockfile v1 — формат yarn classic 1.x.
+                lines.append(
+                    "RUN npm install --global yarn@1.22.22 && yarn install"
+                )
+        elif "pnpm-lock.yaml" in tree:
+            lines.append(
+                "RUN npm install --global pnpm && pnpm install"
+            )
         else:
             lines.append("RUN --mount=type=cache,target=/root/.npm npm install --omit=dev")
     lines.append("COPY src /src")
@@ -265,12 +297,16 @@ def _java_dockerfile(
     lines.extend(
         [
             "COPY src /src",
+            # Multi-module maven кладёт jar в <module>/target: ищем рекурсивно.
+            # Библиотека без runnable jar — не ошибка сборки: argv пользователя
+            # всё равно определяет, что запускать (detection честно warning'ит).
             "RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests "
-            + "&& mkdir -p /out && cp $(ls target/*.jar | grep -v -E '(sources|javadoc)' | head -1) /out/app.jar",
+            + "&& mkdir -p /out "
+            + "&& (cp \"$(find /src -path '*/target/*.jar' -not -name '*sources*' -not -name '*javadoc*' -not -name '*tests*' | head -1)\" /out/app.jar 2>/dev/null || true)",
             f"FROM {_img(registry, _JAVA_RUNTIME)}",
             *_apt_layer(apt),
             _SHIM_COPY,
-            "COPY --from=build /out/app.jar /app/app.jar",
+            "COPY --from=build /out/ /app/",
             "COPY src /src",
             "WORKDIR /src",
             _ENTRYPOINT,
@@ -282,17 +318,46 @@ def _java_dockerfile(
 def _ruby_dockerfile(
     tree: Mapping[str, bytes], apt: list[str], registry: str
 ) -> list[str]:
+    if "Gemfile" not in tree:
+        return [
+            f"FROM {_img(registry, _RUBY_BASE)}",
+            *_apt_layer(apt),
+            _SHIM_COPY,
+            "WORKDIR /src",
+            "COPY src /src",
+            _ENTRYPOINT,
+        ]
+    # Gemfile: multi-stage. Native-гемы (redcarpet, nokogiri, pg) компилируются
+    # make/gcc — тулчейн только в builder, runtime остаётся slim. git нужен и
+    # gemspec-директиве (`git ls-files`), и git-источникам гемов.
+    # Gem-разработка (gemspec в корне): gemspec читает lib/ — deps-слой
+    # невозможен без всего дерева, копируем сразу целиком.
+    gem_style = any("/" not in path and path.endswith(".gemspec") for path in tree)
     lines = [
-        f"FROM {_img(registry, _RUBY_BASE)}",
-        *_apt_layer(apt),
-        _SHIM_COPY,
+        f"FROM {_img(registry, _RUBY_BASE)} AS build",
+        # libyaml-dev — psych (transitive почти везде через rdoc); libssl/zlib —
+        # частые native-зависимости. Builder выбрасывается, вес не важен.
+        _APT_INSTALL.format(packages="build-essential git libyaml-dev libssl-dev zlib1g-dev"),
+        'ENV BUNDLE_WITHOUT="development test"',
         "WORKDIR /src",
     ]
-    lines.extend(_copy_lines(tree, ["Gemfile", "Gemfile.lock"]))
-    if "Gemfile" in tree:
-        lines.append("RUN bundle config set --global without 'development test' && bundle install")
-    lines.append("COPY src /src")
-    lines.append(_ENTRYPOINT)
+    if gem_style:
+        lines.append("COPY src /src")
+    else:
+        lines.extend(_copy_lines(tree, ["Gemfile", "Gemfile.lock"]))
+    lines.append("RUN bundle install")
+    lines.extend(
+        [
+            f"FROM {_img(registry, _RUBY_BASE)}",
+            'ENV BUNDLE_WITHOUT="development test"',
+            *_apt_layer(apt),
+            _SHIM_COPY,
+            "COPY --from=build /usr/local/bundle /usr/local/bundle",
+            "COPY src /src",
+            "WORKDIR /src",
+            _ENTRYPOINT,
+        ]
+    )
     return lines
 
 
@@ -315,28 +380,75 @@ def _php_dockerfile(
 
 
 def _dotnet_project(tree: Mapping[str, bytes]) -> str | None:
-    for path in sorted(tree):
-        if "/" not in path and path.endswith(".csproj"):
+    # Конвенция реальных .NET-репозиториев: sln в корне, csproj в src/<Project>/.
+    # Publish требует executable-проект, не библиотеку: сначала csproj с явным
+    # <OutputType>Exe</OutputType>, затем совпадение имени со sln, затем
+    # не-test shallowest — иначе в репо вида App + App.Core выбиралась библиотека.
+    projects = sorted(
+        (path for path in tree if path.endswith(".csproj")),
+        key=lambda path: (0 if "/" not in path else 1, path.count("/"), path),
+    )
+    if not projects:
+        return None
+    non_test = [path for path in projects if not re.search(r"(?i)(test|spec)", path)]
+    candidates = non_test or projects
+
+    def _is_exe(path: str) -> bool:
+        body = tree.get(path, b"").decode("utf-8", errors="replace")
+        return re.search(r"<OutputType>\s*(Exe|WinExe)\s*</OutputType>", body) is not None
+
+    exe = [path for path in candidates if _is_exe(path)]
+    if exe:
+        return exe[0]
+    sln_names = {
+        path[: -len(".sln")].rsplit("/", 1)[-1]
+        for path in tree
+        if path.endswith(".sln")
+    }
+    for path in candidates:
+        stem = path[: -len(".csproj")].rsplit("/", 1)[-1]
+        if stem in sln_names:
             return path
-    return None
+    return candidates[0]
+
+
+def _dotnet_sdk_tag(tree: Mapping[str, bytes]) -> str:
+    # <TargetFramework>net10.0</TargetFramework> диктует версию SDK-образа:
+    # sdk:9.0 не собирает net10 (NETSDK1045). Без парсинга — LTS 8.0, собирающий
+    # всё вплоть до net8; большинство репо несут явный таргет.
+    for path in sorted(tree):
+        if not path.endswith(".csproj"):
+            continue
+        body = tree.get(path, b"").decode("utf-8", errors="replace")
+        match = re.search(r"<TargetFrameworks?>\s*(net(?:coreapp)?)(\d+)\.", body)
+        if match is not None:
+            return f"{match.group(2)}.0"
+    return "8.0"
 
 
 def _dotnet_dockerfile(
     tree: Mapping[str, bytes], apt: list[str], _registry: str
 ) -> list[str]:
     project = _dotnet_project(tree)
+    tag = _dotnet_sdk_tag(tree)
     lines = [
-        f"FROM {_DOTNET_BUILDER} AS build",
+        f"FROM mcr.microsoft.com/dotnet/sdk:{tag} AS build",
         "WORKDIR /src",
     ]
     if project is not None:
-        lines.append(f"COPY src/{project} /src/{project}")
+        # Restore-слой: project references тянут чужие csproj — копируем все
+        # (и sln), иначе restore multi-project репо падает. Потолок — защита
+        # от монорепо с сотнями проектов: там restore-слой просто пропускаем.
+        manifest_paths = sorted(
+            path for path in tree if path.endswith((".csproj", ".sln"))
+        )[:64]
+        lines.extend(_copy_lines(tree, manifest_paths))
         lines.append(f"RUN dotnet restore {project}")
     lines.extend(
         [
             "COPY src /src",
-            "RUN dotnet publish -c Release -o /out --no-restore" if project is not None else "RUN dotnet publish -c Release -o /out",
-            f"FROM {_DOTNET_RUNTIME}",
+            f"RUN dotnet publish {project} -c Release -o /out --no-restore" if project is not None else "RUN dotnet publish -c Release -o /out",
+            f"FROM mcr.microsoft.com/dotnet/runtime:{tag}",
             *_apt_layer(apt),
             _SHIM_COPY,
             "COPY --from=build /out /app",

@@ -143,3 +143,116 @@ def test_docker_file_apt_rejects_invalid_names() -> None:
 
     with pytest.raises(ValueError, match="invalid apt package"):
         docker_file(GuestLanguage.GENERIC, {"run.sh": b"x\n"}, apt=["curl;rm -rf /"])
+
+
+def test_docker_file_java_multi_module_jar_discovery() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.JAVA,
+        {"pom.xml": b"<project/>\n", "src/Main.java": b"class Main {}\n"},
+    )
+    # Multi-module maven кладёт jar в <module>/target — рекурсивный find,
+    # а библиотека без runnable jar не должна валить сборку.
+    assert "find /src -path '*/target/*.jar'" in dockerfile
+    assert "|| true" in dockerfile
+    assert "COPY --from=build /out/ /app/" in dockerfile
+
+
+def test_docker_file_ruby_gemspec_style_copies_tree_before_bundle() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.RUBY,
+        {
+            "Gemfile": b"source 'https://rubygems.org'\ngemspec\n",
+            "markup.gemspec": b"Gem::Specification.new\n",
+            "lib/markup.rb": b"module Markup\nend\n",
+        },
+    )
+    # Gem-разработка: gemspec читает lib/ — deps-слой невозможен, дерево
+    # копируется до bundle install.
+    copy_idx = dockerfile.index("COPY src /src")
+    bundle_idx = dockerfile.index("bundle install")
+    assert copy_idx < bundle_idx
+
+
+def test_docker_file_ruby_plain_gemfile_keeps_deps_layer() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.RUBY,
+        {
+            "Gemfile": b"source 'https://rubygems.org'\ngem 'rack'\n",
+            "main.rb": b"puts 1\n",
+        },
+    )
+    gemfile_idx = dockerfile.index("COPY src/Gemfile /src/Gemfile")
+    bundle_idx = dockerfile.index("bundle install")
+    tree_idx = dockerfile.index("COPY src /src")
+    assert gemfile_idx < bundle_idx < tree_idx
+
+
+def test_docker_file_node_yarn_classic_lock() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.NODE,
+        {
+            "package.json": b'{"name":"demo"}\n',
+            "yarn.lock": b"# yarn lockfile v1\n",
+            "main.js": b"console.log(1)\n",
+        },
+    )
+    assert "npm install --global yarn@1.22.22 && yarn install" in dockerfile
+    assert "npm ci" not in dockerfile
+    assert "corepack" not in dockerfile
+
+
+def test_docker_file_node_yarn_berry_uses_corepack() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.NODE,
+        {
+            "package.json": b'{"name":"demo"}\n',
+            "yarn.lock": b"__metadata:\n  version: 8\n",
+            ".yarnrc.yml": b"yarnPath: .yarn/releases/yarn-4.0.0.cjs\n",
+            "main.js": b"console.log(1)\n",
+        },
+    )
+    assert "corepack enable && yarn install" in dockerfile
+    assert "npm install --global corepack" in dockerfile
+    assert "COPY src/.yarnrc.yml" in dockerfile
+
+
+def test_docker_file_node_pnpm_lock_uses_corepack() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.NODE,
+        {
+            "package.json": b'{"name":"demo"}\n',
+            "pnpm-lock.yaml": b"lockfileVersion: '9.0'\n",
+            "main.js": b"console.log(1)\n",
+        },
+    )
+    assert "npm install --global pnpm && pnpm install" in dockerfile
+
+
+def test_docker_file_node_workspaces_copies_nested_package_json() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.NODE,
+        {
+            "package.json": b'{"name":"root","workspaces":["backend"]}\n',
+            "backend/package.json": b'{"name":"backend"}\n',
+            "yarn.lock": b"# yarn lockfile v1\n",
+            "backend/index.ts": b"console.log(1)\n",
+        },
+    )
+    assert "COPY src/backend/package.json /src/backend/package.json" in dockerfile
+    copy_idx = dockerfile.index("COPY src/backend/package.json")
+    install_idx = dockerfile.index("yarn install")
+    assert copy_idx < install_idx, "workspace manifests must copy before install"
+
+
+def test_docker_file_dotnet_nested_csproj_copies_all_projects() -> None:
+    dockerfile = docker_file(
+        GuestLanguage.DOTNET,
+        {
+            "DotNetOutdated.sln": b"sln\n",
+            "src/DotNetOutdated/DotNetOutdated.csproj": b"<Project/>\n",
+            "src/DotNetOutdated.Core/DotNetOutdated.Core.csproj": b"<Project/>\n",
+        },
+    )
+    assert "COPY src/src/DotNetOutdated/DotNetOutdated.csproj" in dockerfile
+    assert "src/DotNetOutdated.Core/DotNetOutdated.Core.csproj" in dockerfile
+    assert "dotnet publish src/DotNetOutdated/DotNetOutdated.csproj" in dockerfile

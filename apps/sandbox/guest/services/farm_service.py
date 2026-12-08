@@ -111,11 +111,10 @@ class GuestFarmService:
         return self._farm_config
 
     async def rebuild(self, body: GuestRebuildRequest) -> GuestRebuildResponse:
-        runtime = await self._build_image(body)
-        if runtime.image_digest is None:
-            raise RuntimeError("guest rebuild did not produce image_digest")
-        if runtime.image_bytes is None:
-            raise RuntimeError("guest rebuild did not produce image_bytes")
+        # Docker-сборка холодного образа идёт минуты и не влезает ни в один
+        # клиентский deadline: rebuild только СТАРТУЕТ сборку и отвечает
+        # building сразу. Исход читается через status — состояние персистентно.
+        runtime = await self._start_build_image(body)
         return GuestRebuildResponse(
             sandbox_guest_id=runtime.sandbox_guest_id,
             image_digest=runtime.image_digest,
@@ -148,7 +147,7 @@ class GuestFarmService:
             notification_service="flows",
         )
         existing = await self._leases.get(body.flow_id, body.node_id)
-        runtime = await self._build_image(
+        runtime = await self._start_build_image(
             GuestRebuildRequest(
                 flow_id=body.flow_id,
                 node_id=body.node_id,
@@ -163,6 +162,11 @@ class GuestFarmService:
                 files=body.files,
             )
         )
+        if runtime.build_status == GuestBuildStatus.BUILDING:
+            # Lease без образа невозможен: ждём уже идущую сборку того же
+            # дерева — параллельный rebuild и первый холодный запуск делят
+            # одну сборку вместо busy-ошибки. Лимит — под клиентский timeout.
+            runtime = await self._await_build(runtime.sandbox_guest_id)
         if runtime.image_digest is None:
             raise RuntimeError("guest runtime has no image_digest after build")
         if existing is not None and existing.image_digest == runtime.image_digest:
@@ -373,7 +377,7 @@ class GuestFarmService:
             build_seconds=elapsed,
         )
 
-    async def _build_image(self, body: GuestRebuildRequest) -> SandboxGuest:
+    async def _start_build_image(self, body: GuestRebuildRequest) -> SandboxGuest:
         farm = self._farm_config
         if not body.invoke_argv:
             raise ValueError("code_agent invoke_argv is required at runtime")
@@ -430,10 +434,33 @@ class GuestFarmService:
             and previous.build_status == GuestBuildStatus.READY
         ):
             return previous
+        lock_digest = await self._leases.read_build_lock()
+        if lock_digest == digest_hex and previous is not None and previous.build_status == GuestBuildStatus.BUILDING:
+            # Сборка того же дерева уже идёт — вызывающий ждёт её через
+            # _await_build вместо старта второй идентичной сборки.
+            return previous
+        if lock_digest is None and previous is not None and previous.build_status == GuestBuildStatus.BUILDING:
+            # BUILDING без живого лока — осиротевшая сборка (процесс умер,
+            # docker build умер вместе с ним). Помечаем failed и стартуем заново.
+            stale = previous.model_copy(
+                update={
+                    "build_status": GuestBuildStatus.FAILED,
+                    "build_error": "build interrupted",
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            )
+            _ = await self._persist_runtime(stale)
+        if lock_digest is not None and lock_digest != digest_hex:
+            raise GuestBuildBusyError("guest build already running")
         acquired = await self._leases.acquire_build_lock(
             digest_hex, ttl_seconds=farm.max_lifetime_seconds
         )
         if not acquired:
+            # Гонка старта: лок только что взяли. Тот же digest — ждём его,
+            # чужой — честный busy.
+            lock_digest = await self._leases.read_build_lock()
+            if lock_digest == digest_hex and previous is not None and previous.build_status == GuestBuildStatus.BUILDING:
+                return previous
             raise GuestBuildBusyError("guest build already running")
         started = datetime.now(timezone.utc)
         now = datetime.now(timezone.utc)
@@ -456,7 +483,24 @@ class GuestFarmService:
             build_error=None,
             updated_at=now,
         )
-        _ = await self._persist_runtime(building)
+        building = await self._persist_runtime(building)
+        task = run_with_log_context(
+            self._execute_docker_build(body, building, contents, digest_hex, started),
+            name="sandbox_guest.docker_build",
+            background_kind="build",
+        )
+        task.add_done_callback(self._log_build_task_result)
+        return building
+
+    async def _execute_docker_build(
+        self,
+        body: GuestRebuildRequest,
+        building: SandboxGuest,
+        contents: dict[str, bytes],
+        digest_hex: str,
+        started: datetime,
+    ) -> SandboxGuest:
+        farm = self._farm_config
         try:
             image_digest, image_bytes = await asyncio.wait_for(
                 build_docker_image(
@@ -475,15 +519,6 @@ class GuestFarmService:
                     f"code_agent image exceeds {farm.max_image_bytes} bytes: {image_bytes}"
                 )
             await self._assert_company_budget(body.company_id, image_bytes, image_digest)
-            if previous is not None and previous.image_digest == image_digest:
-                ready = previous.model_copy(
-                    update={
-                        "build_status": GuestBuildStatus.READY,
-                        "build_error": None,
-                        "updated_at": datetime.now(timezone.utc),
-                    }
-                )
-                return await self._persist_runtime(ready)
             ready = building.model_copy(
                 update={
                     "image_digest": image_digest,
@@ -507,6 +542,44 @@ class GuestFarmService:
         finally:
             await self._leases.release_build_lock()
             await self._trace_build_usage(body, started)
+
+    def _log_build_task_result(self, task: asyncio.Task[SandboxGuest]) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.warning("sandbox_guest.docker_build_failed", error=str(exc))
+
+    async def _await_build(self, runtime_id: str) -> SandboxGuest:
+        # Лимит ниже клиентского timeout ensure_lease/rebuild (600s): сервер
+        # обязан ответить раньше, чем клиент оборвёт соединение.
+        deadline = datetime.now(timezone.utc).timestamp() + 540.0
+        while datetime.now(timezone.utc).timestamp() < deadline:
+            runtime = await SandboxGuest.get(runtime_id)
+            if runtime is None:
+                raise PlatformNotFoundError("sandbox guest runtime disappeared during build")
+            if runtime.build_status == GuestBuildStatus.READY:
+                return runtime
+            if runtime.build_status == GuestBuildStatus.FAILED:
+                raise RuntimeError(f"guest build failed: {runtime.build_error}")
+            if await self._leases.read_build_lock() is None:
+                raise RuntimeError("guest build interrupted: lock released without result")
+            await asyncio.sleep(2.0)
+        raise RuntimeError("guest build did not finish in time")
+
+    async def sweep_interrupted_builds(self) -> int:
+        building_rows = await SandboxGuest.building_sandbox_guests()
+        for row in building_rows:
+            failed = row.model_copy(
+                update={
+                    "build_status": GuestBuildStatus.FAILED,
+                    "build_error": "build interrupted by farm restart",
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            )
+            _ = await self._persist_runtime(failed)
+        await self._leases.release_build_lock()
+        return len(building_rows)
 
     async def _assert_company_budget(
         self, company_id: str, candidate_bytes: int, candidate_digest: str

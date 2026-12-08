@@ -13,19 +13,18 @@ from urllib.parse import urlparse
 
 import httpx2
 
-from core.config.models import SandboxGuestConfig
-from core.logging import get_logger
-from core.sandbox.guest.models import GuestExecutorKind, GuestLanguage, GuestLease
-from core.sandbox.guest.providers.dockerfile import guest_dockerfile
-from core.sandbox.guest.providers.toml import parse_sandbox_toml
-from core.utils.tcp_port import listening_tcp_port
-
 from apps.sandbox.guest.services.shim_build import (
     docker_target_goarch,
     host_goarch,
     host_goos,
     resolve_shim_binary,
 )
+from core.config.models import SandboxGuestConfig
+from core.logging import get_logger
+from core.sandbox.guest.models import GuestExecutorKind, GuestLanguage, GuestLease
+from core.sandbox.guest.providers.dockerfile import guest_dockerfile
+from core.sandbox.guest.providers.toml import parse_sandbox_toml
+from core.utils.tcp_port import listening_tcp_port
 
 
 def apt_packages_for_tree(contents: dict[str, bytes]) -> list[str]:

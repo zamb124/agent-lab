@@ -27,8 +27,8 @@ CHEETAH_TARBALL = (
 
 
 async def _fetch_real_tree(url: str) -> dict[str, bytes]:
-    client = get_httpx_client()
-    response = await client.get(url, timeout=120.0, follow_redirects=True)
+    client = get_httpx_client(timeout=120.0)
+    response = await client.get(url, follow_redirects=True)
     assert response.status_code == 200, f"tarball fetch failed: {response.status_code}"
     contents: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(response.content), mode="r:gz") as tar:
@@ -109,6 +109,139 @@ async def test_real_rust_zoxide_docker_build(tmp_path: Path, unique_id: str) -> 
     flow_id = f"ca_rs_{unique_id}"
     image_digest, image_bytes = await build_docker_image(
         language=GuestLanguage.RUST,
+        contents=contents,
+        data_dir=tmp_path,
+        flow_id=flow_id,
+        node_id="agent",
+        source_digest_hex=hashlib.sha256(flow_id.encode()).hexdigest(),
+    )
+    try:
+        assert image_bytes > 0, "image must be non-empty"
+    finally:
+        await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
+
+
+GSON_TARBALL = (
+    "https://codeload.github.com/google/gson/tar.gz/"
+    "e5ab9264f801b68c775091be52fe76fd5b5f7511"
+)
+MARKUP_TARBALL = (
+    "https://codeload.github.com/github/markup/tar.gz/"
+    "8ea04e1d97aac7007563e4d31edd42fb376cf620"
+)
+SKELETON_TARBALL = (
+    "https://codeload.github.com/php-pds/skeleton/tar.gz/"
+    "75afe0c74131620b18239174bc67d6229bea273a"
+)
+
+
+async def test_real_java_gson_docker_build(tmp_path: Path, unique_id: str) -> None:
+    """Реальный java-проект: maven package в builder-стейдже, jar в jre-runtime."""
+    await require_docker_configured()
+    contents = await _fetch_real_tree(GSON_TARBALL)
+    assert "pom.xml" in contents
+    flow_id = f"ca_jv_{unique_id}"
+    image_digest, image_bytes = await build_docker_image(
+        language=GuestLanguage.JAVA,
+        contents=contents,
+        data_dir=tmp_path,
+        flow_id=flow_id,
+        node_id="agent",
+        source_digest_hex=hashlib.sha256(flow_id.encode()).hexdigest(),
+    )
+    try:
+        assert image_bytes > 0, "image must be non-empty"
+    finally:
+        await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
+
+
+async def test_real_ruby_markup_docker_build(tmp_path: Path, unique_id: str) -> None:
+    """Реальный ruby-проект: bundle install, executable в runtime-образе."""
+    await require_docker_configured()
+    contents = await _fetch_real_tree(MARKUP_TARBALL)
+    assert "Gemfile" in contents
+    assert "bin/github-markup" in contents, "extensionless executable exact name"
+    flow_id = f"ca_rb_{unique_id}"
+    image_digest, image_bytes = await build_docker_image(
+        language=GuestLanguage.RUBY,
+        contents=contents,
+        data_dir=tmp_path,
+        flow_id=flow_id,
+        node_id="agent",
+        source_digest_hex=hashlib.sha256(flow_id.encode()).hexdigest(),
+    )
+    try:
+        assert image_bytes > 0, "image must be non-empty"
+    finally:
+        await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
+
+
+async def test_real_php_skeleton_docker_build(tmp_path: Path, unique_id: str) -> None:
+    """Реальный php-проект: composer install в vendor-слое."""
+    await require_docker_configured()
+    contents = await _fetch_real_tree(SKELETON_TARBALL)
+    assert "composer.json" in contents
+    assert "bin/pds-skeleton" in contents
+    flow_id = f"ca_php_{unique_id}"
+    image_digest, image_bytes = await build_docker_image(
+        language=GuestLanguage.PHP,
+        contents=contents,
+        data_dir=tmp_path,
+        flow_id=flow_id,
+        node_id="agent",
+        source_digest_hex=hashlib.sha256(flow_id.encode()).hexdigest(),
+    )
+    try:
+        assert image_bytes > 0, "image must be non-empty"
+    finally:
+        await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
+
+
+DOTNET_OUTDATED_TARBALL = (
+    "https://codeload.github.com/dotnet-outdated/dotnet-outdated/tar.gz/"
+    "ef385b222e8bae5d6bbc187be651dc9b645784f1"
+)
+PDFCHAT_TARBALL = (
+    "https://codeload.github.com/mayooear/ai-pdf-chatbot-langchain/tar.gz/"
+    "4b2647c41992a50b72ff6befb9a0bd71461e3dbe"
+)
+AGENTS_FROM_SCRATCH_TARBALL = (
+    "https://codeload.github.com/langchain-ai/agents-from-scratch-ts/tar.gz/"
+    "21202b5f47fb05fc1997f69e32c9074e12a6e05d"
+)
+
+
+async def test_real_dotnet_outdated_docker_build(tmp_path: Path, unique_id: str) -> None:
+    """Реальный dotnet-проект: nested csproj в src/ — restore всех проектов, publish."""
+    await require_docker_configured()
+    contents = await _fetch_real_tree(DOTNET_OUTDATED_TARBALL)
+    assert "DotNetOutdated.sln" in contents
+    assert any(path.endswith(".csproj") and "/" in path for path in contents)
+    flow_id = f"ca_dn_{unique_id}"
+    image_digest, image_bytes = await build_docker_image(
+        language=GuestLanguage.DOTNET,
+        contents=contents,
+        data_dir=tmp_path,
+        flow_id=flow_id,
+        node_id="agent",
+        source_digest_hex=hashlib.sha256(flow_id.encode()).hexdigest(),
+    )
+    try:
+        assert image_bytes > 0, "image must be non-empty"
+    finally:
+        await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
+
+
+async def test_real_node_npm_langgraph_docker_build(tmp_path: Path, unique_id: str) -> None:
+    """Реальный JS/TS langgraph-агент (официальный langchain-ai): npm ci слой по package-lock."""
+    await require_docker_configured()
+    contents = await _fetch_real_tree(AGENTS_FROM_SCRATCH_TARBALL)
+    assert "package.json" in contents
+    assert "package-lock.json" in contents
+    assert "langgraph.json" in contents
+    flow_id = f"ca_nj_{unique_id}"
+    image_digest, image_bytes = await build_docker_image(
+        language=GuestLanguage.NODE,
         contents=contents,
         data_dir=tmp_path,
         flow_id=flow_id,

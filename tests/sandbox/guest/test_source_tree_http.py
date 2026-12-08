@@ -588,3 +588,56 @@ async def test_code_agent_rebuild_denies_torch(
     )
     assert rebuilt.status_code == 400, rebuilt.text
     assert "torch" in rebuilt.text
+
+
+async def test_code_agent_import_git_nonexistent_repo_error_is_informative(
+    flows_client_http: AsyncClient,
+    office_service,
+    sandbox_service,
+    auth_headers_system: dict[str, str],
+    unique_id: str,
+    tmp_path: Path,
+) -> None:
+    """Ошибочное состояние: несуществующий репо — юзер получает внятную причину, не 500 без детали."""
+    _ = office_service, sandbox_service
+    require_s3_configured()
+    headers = code_agent_headers(auth_headers_system)
+    flow_id = f"ca_badgit_{unique_id}"
+    await _create_python_cli(flows_client_http, headers, flow_id=flow_id)
+    missing = tmp_path / "no-such-repo"
+    imported = await flows_client_http.post(
+        f"/flows/api/v1/flows/{flow_id}/nodes/agent/code-agent/import-git",
+        headers=headers,
+        params={"branch_id": "default"},
+        json={"git_url": str(missing), "source_sha": ""},
+    )
+    assert imported.status_code in (400, 422, 500, 502), imported.text
+    body = imported.json()
+    detail = body.get("error_detail") or body.get("detail") or ""
+    assert detail.strip() != "", f"error detail must explain the failure: {body}"
+    assert "error_code" in body or "error" in body or "detail" in body
+
+
+async def test_code_agent_import_git_empty_url_rejected(
+    flows_client_http: AsyncClient,
+    office_service,
+    sandbox_service,
+    auth_headers_system: dict[str, str],
+    unique_id: str,
+) -> None:
+    """Ошибочное состояние: пустой URL — валидация до клонирования."""
+    _ = office_service, sandbox_service
+    require_s3_configured()
+    headers = code_agent_headers(auth_headers_system)
+    flow_id = f"ca_emptygit_{unique_id}"
+    await _create_python_cli(flows_client_http, headers, flow_id=flow_id)
+    imported = await flows_client_http.post(
+        f"/flows/api/v1/flows/{flow_id}/nodes/agent/code-agent/import-git",
+        headers=headers,
+        params={"branch_id": "default"},
+        json={"git_url": "   ", "source_sha": ""},
+    )
+    assert imported.status_code in (400, 422, 500), imported.text
+    body = imported.json()
+    detail = body.get("error_detail") or body.get("detail") or ""
+    assert detail.strip() != "", f"error detail must explain the failure: {body}"

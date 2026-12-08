@@ -34,6 +34,12 @@ async def guest_reaper(
         raise RuntimeError("sandbox guest requires Redis")
     if farm.executor == "docker":
         await ensure_docker_network()
+    # docker build — дочерний процесс фермы и умирает вместе с ней: каждая
+    # BUILDING-запись на старте мертва, а её redis-лок (TTL сутки) блокировал
+    # бы все будущие сборки. Помечаем прерванными и освобождаем лок.
+    swept = await farm_service.sweep_interrupted_builds()
+    if swept > 0:
+        logger.info("sandbox_guest.interrupted_builds_swept", count=swept)
     interval = farm.reaper_interval_seconds
 
     async def _reaper_loop() -> None:

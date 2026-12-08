@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 from pathlib import Path
@@ -26,14 +27,17 @@ from core.capabilities.tokens import (
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
 from core.config.models import SandboxGuestConfig
+from core.http import get_httpx_client
+from core.models.identity_models import Company, User
 from core.sandbox.guest.models import (
+    GuestBuildStatus,
     GuestExecutorKind,
     GuestInvokeKind,
     GuestLanguage,
     GuestRebuildRequest,
+    SandboxGuest,
+    sandbox_guest_id,
 )
-from core.http import get_httpx_client
-from core.models.identity_models import Company, User
 from core.types import JsonObject
 from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
@@ -256,6 +260,21 @@ async def test_docker_build_and_node_cli_invoke(tmp_path: Path, unique_id: str) 
         await maybe_delete_docker_image(image_digest, GuestExecutorKind.DOCKER)
 
 
+async def _await_guest_build_ready(
+    flow_id: str, node_id: str, timeout_seconds: float = 240.0
+) -> SandboxGuest:
+    runtime_id = sandbox_guest_id(flow_id, node_id)
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        runtime = await SandboxGuest.get(runtime_id)
+        if runtime is not None and runtime.build_status == GuestBuildStatus.READY:
+            return runtime
+        if runtime is not None and runtime.build_status == GuestBuildStatus.FAILED:
+            raise AssertionError(f"guest build failed: {runtime.build_error}")
+        await asyncio.sleep(2.0)
+    raise AssertionError("guest build did not finish in time")
+
+
 @pytest.mark.asyncio
 @pytest.mark.timeout(300, func_only=True)
 async def test_docker_farm_rebuild_and_ensure_lease(
@@ -337,13 +356,20 @@ async def test_docker_farm_rebuild_and_ensure_lease(
                 files=files,
             )
         )
-        assert rebuilt.image_digest.startswith("sha256:")
-        inspected = await docker_image_inspect(rebuilt.image_digest)
+        # rebuild асинхронный: отвечает building сразу, образ добивается
+        # фоном — финал читаем из персистентной записи runtime.
+        assert rebuilt.build_status in {GuestBuildStatus.BUILDING, GuestBuildStatus.READY}
+        runtime = await _await_guest_build_ready(flow_id, node_id)
+        if runtime.image_digest is None:
+            raise AssertionError("guest runtime has no image_digest after ready build")
+        image_digest = runtime.image_digest
+        assert image_digest.startswith("sha256:")
+        inspected = await docker_image_inspect(image_digest)
         if inspected is None:
-            raise RuntimeError(f"docker inspect failed for {rebuilt.image_digest}")
+            raise RuntimeError(f"docker inspect failed for {image_digest}")
         inspect_id, inspect_bytes = inspected
-        assert inspect_id == rebuilt.image_digest
-        assert inspect_bytes == rebuilt.image_bytes
+        assert inspect_id == image_digest
+        assert inspect_bytes == runtime.image_bytes
         lease = await docker_farm.ensure_lease(
             guest_ensure_lease_request(
                 flow_id=flow_id,
@@ -384,5 +410,5 @@ async def test_docker_farm_rebuild_and_ensure_lease(
         if not isinstance(status, dict):
             raise AssertionError(f"farm invoke missing status: {result}")
         assert status.get("state") == "TASK_STATE_COMPLETED"
-        assert lease.image_digest == rebuilt.image_digest
+        assert lease.image_digest == image_digest
         await docker_farm.drop_runtime(flow_id, node_id)

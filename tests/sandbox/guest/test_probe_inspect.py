@@ -47,7 +47,7 @@ async def test_probe_inspect_inline_client_shape(
     )
     client_nodes = {
         "n_abc": {
-            "type": "code_agent",
+            "node_type": "code_agent",
             "name": "code_agent",
             "pos_x": 380,
             "pos_y": 280,

@@ -10,14 +10,14 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
+from typing import TypeVar
 
 from pydantic import BaseModel, Field
-from typing import TypeVar
 
 from core.sandbox.guest.models import DetectionResult, GuestInvokeKind, GuestLanguage
 from core.sandbox.guest.providers.models import (
-    ComposerJson,
     SANDBOX_TOML_NAME,
+    ComposerJson,
     SandboxToml,
 )
 from core.sandbox.guest.providers.toml import parse_sandbox_toml

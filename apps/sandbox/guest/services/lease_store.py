@@ -283,6 +283,9 @@ class GuestLeaseStore:
     async def acquire_build_lock(self, digest: str, *, ttl_seconds: int) -> bool:
         return await self._redis.set_nx(_BUILD_LOCK_KEY, digest, ttl_seconds)
 
+    async def read_build_lock(self) -> str | None:
+        return await self._redis.get(_BUILD_LOCK_KEY)
+
     async def release_build_lock(self) -> None:
         deleted = await self._redis.delete(_BUILD_LOCK_KEY)
         _ = deleted

@@ -45,6 +45,8 @@ SKELETON_SHA = "75afe0c74131620b18239174bc67d6229bea273a"
 # java: google/gson — реальный maven-проект, pom.xml в корне.
 GSON_GIT = "https://github.com/google/gson"
 GSON_SHA = "e5ab9264f801b68c775091be52fe76fd5b5f7511"
+DOTNET_OUTDATED_GIT = "https://github.com/dotnet-outdated/dotnet-outdated"
+DOTNET_OUTDATED_SHA = "ef385b222e8bae5d6bbc187be651dc9b645784f1"
 
 
 async def _import_real_repo(
@@ -270,6 +272,33 @@ async def test_real_git_import_java_gson(
     assert detection is not None
     assert detection.language == "java", detection.model_dump_json()
     assert detection.suggested_argv[:2] == ["java", "-jar"], detection.suggested_argv
+
+
+@pytest.mark.timeout(300, func_only=True)
+async def test_real_git_import_dotnet_outdated(
+    flows_client: AsyncClient,
+    auth_headers: Mapping[str, str],
+    unique_id: str,
+) -> None:
+    """dotnet: реальный dotnet-outdated — sln в корне, csproj nested в src/."""
+    headers = code_agent_headers(auth_headers)
+    flow_id = f"realdotnet{unique_id}"[:64]
+    node_id = "agent"
+    status = await _import_real_repo(
+        flows_client,
+        headers,
+        flow_id=flow_id,
+        node_id=node_id,
+        git_url=DOTNET_OUTDATED_GIT,
+        source_sha=DOTNET_OUTDATED_SHA,
+    )
+    detection = status.detection
+    assert detection is not None
+    assert detection.language == "dotnet", detection.model_dump_json()
+    assert detection.suggested_argv[0] == "dotnet", detection.suggested_argv
+    assert detection.suggested_argv[1].endswith(".dll"), detection.suggested_argv
+    # Nested csproj — конвенция реальных .NET репо, имя dll честно требует проверки.
+    assert any("dll" in warning for warning in detection.warnings), detection.warnings
 
 
 @pytest.mark.timeout(300, func_only=True)

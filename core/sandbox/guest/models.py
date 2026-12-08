@@ -131,6 +131,10 @@ class SandboxGuest(PlatformModel):
     async def company_sandbox_guests(cls, company_id: str) -> list[Self]:
         return await cls.objects.filter(company_id=company_id).all()
 
+    @classmethod
+    async def building_sandbox_guests(cls) -> list[Self]:
+        return await cls.objects.filter(build_status=GuestBuildStatus.BUILDING).all()
+
 
 class GuestLease(StrictBaseModel):
     guest_lease_id: str = Field(..., min_length=1)
@@ -212,8 +216,8 @@ class GuestRebuildRequest(StrictBaseModel):
 
 class GuestRebuildResponse(StrictBaseModel):
     sandbox_guest_id: str
-    image_digest: str
-    image_bytes: int
+    image_digest: str | None = None
+    image_bytes: int | None = None
     build_status: GuestBuildStatus
 
 
