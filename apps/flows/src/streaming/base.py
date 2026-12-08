@@ -193,6 +193,7 @@ class BaseEmitter(ABC):
         self,
         *,
         namespace: str,
+        namespaces: list[str],
         query_preview: str,
         hit_count: int,
         channels: JsonObject,
@@ -208,6 +209,8 @@ class BaseEmitter(ABC):
         """
         if namespace.strip() == "":
             raise ValueError("namespace must be non-empty")
+        if not namespaces or any(ns.strip() == "" for ns in namespaces):
+            raise ValueError("namespaces must be non-empty list of non-empty names")
         stream_name = f"memory:recall:{uuid.uuid4()}"
         artifact = Artifact(
             artifact_id=self._artifact_stream_id(stream_name),
@@ -215,6 +218,7 @@ class BaseEmitter(ABC):
             parts=[_data_part({
                 "kind": "recall",
                 "namespace": namespace,
+                "namespaces": namespaces,
                 "query_preview": query_preview[:200],
                 "hit_count": hit_count,
                 "channels": channels,

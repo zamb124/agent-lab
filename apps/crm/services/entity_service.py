@@ -2560,6 +2560,7 @@ class EntityService:
                 "time": time_ranked,
             }
         )
+        merged = self._memory_recall_dedupe_same_names(merged)
         reranked = await self._memory_recall_rerank(merged, request.query, width * 2)
         reranked = await self._memory_recall_drop_superseded_observations(reranked)
         items = await self._memory_recall_build_items(reranked, request)
@@ -2703,6 +2704,36 @@ class EntityService:
             merged.append((entity, score, match_types))
         merged.sort(key=lambda item: item[1], reverse=True)
         return merged
+
+    @staticmethod
+    def _memory_recall_dedupe_same_names(
+        merged: list[tuple[CRMEntity, float, list[str]]],
+    ) -> list[tuple[CRMEntity, float, list[str]]]:
+        """Одноимённые сущности разных id сливаются в одну запись памяти.
+
+        Анализ заметок может создать копии одного факта разными сущностями —
+        для агента три одинаковые строки всегда шум. Ключ — точная нормализованная
+        форма (имя+тип), никакого fuzzy: тёзки с разным написанием не сливаются.
+        Выживает лучший score, каналы поиска объединяются честно.
+        """
+        best: dict[tuple[str, str], tuple[CRMEntity, float, list[str]]] = {}
+        order: list[tuple[str, str]] = []
+        for entity, score, match_types in merged:
+            key = (" ".join(entity.name.strip().lower().split()), entity.entity_type)
+            existing = best.get(key)
+            if existing is None:
+                best[key] = (entity, score, list(match_types))
+                order.append(key)
+                continue
+            ex_entity, ex_score, ex_types = existing
+            merged_types = list(dict.fromkeys([*ex_types, *match_types]))
+            if score > ex_score:
+                best[key] = (entity, score, merged_types)
+            else:
+                best[key] = (ex_entity, ex_score, merged_types)
+        result = [best[key] for key in order]
+        result.sort(key=lambda item: item[1], reverse=True)
+        return result
 
     async def _memory_recall_rerank(
         self,

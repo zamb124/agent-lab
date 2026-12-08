@@ -162,6 +162,12 @@ async def test_flows_chat_memory_brain(
         description="Иван просит звонить вместо переписки по важным вопросам.",
     )
 
+    # Русская локаль каноничным путём платформы: cookie language=ru — именно его
+    # выставляет i18n-effect реальному пользователю. Без него голый headless-браузер
+    # резолвит navigator en-US, и chrome flow-ui рендерится по-английски.
+    await page.context.add_cookies([
+        {"name": "language", "value": "ru", "url": flows_ui.origin},
+    ])
     await flows_open_chat_page(page, flows_ui, flow_id)
     await flows_chat_wait_ready(page)
     await page.set_viewport_size(_DESKTOP)
@@ -261,4 +267,12 @@ async def test_flows_chat_memory_brain(
     )
 
     errors = [m for m in console_msgs if m.startswith(("error", "pageerror"))]
+    # Environmental-шум многоorigin'ового тестового стека: страница чата живёт на
+    # origin flows-сервиса, а /sw.js обслуживает только frontend-сервис (в проде один
+    # домен, не воспроизводится). Браузерное сообщение SW не подавляется из JS.
+    errors = [
+        m for m in errors
+        if "bad HTTP response code (404)" not in m
+        and "Failed to register a ServiceWorker" not in m
+    ]
     assert not errors, f"console errors: {errors[:4]}"

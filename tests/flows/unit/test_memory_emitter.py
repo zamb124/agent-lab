@@ -41,6 +41,7 @@ class TestEmitMemoryArtifacts:
         emitter = InMemoryEmitter(state=_state(unique_id))
         await emitter.emit_memory_recall(
             namespace="agent-memory",
+            namespaces=["agent-memory", "client-memory"],
             query_preview="что решили по закупке",
             hit_count=2,
             channels={"text": 1, "semantic": 1},
@@ -53,6 +54,7 @@ class TestEmitMemoryArtifacts:
         payload = get_part_data(event.artifact.parts[0])
         assert payload["kind"] == "recall"
         assert payload["namespace"] == "agent-memory"
+        assert payload["namespaces"] == ["agent-memory", "client-memory"]
         assert payload["hit_count"] == 2
         assert payload["channels"] == {"text": 1, "semantic": 1}
         assert payload["top"][0]["name"] == "Решение по закупке"
@@ -76,7 +78,7 @@ class TestEmitMemoryArtifacts:
         emitter = InMemoryEmitter(state=_state(unique_id))
         with pytest.raises(ValueError):
             await emitter.emit_memory_recall(
-                namespace="  ", query_preview="q", hit_count=0, channels={}, top=[], duration_ms=1,
+                namespace="  ", namespaces=["agent-memory"], query_preview="q", hit_count=0, channels={}, top=[], duration_ms=1,
             )
         with pytest.raises(ValueError):
             await emitter.emit_memory_retain(namespace="", written_count=1, types={})

@@ -1459,12 +1459,18 @@ class LlmNode(BaseNode):
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
         )
-        # Автоматический retain — в единственный capture-банк; recall — веером во все.
+        # Автоматический retain — в единственный capture-банк. Recall — один логический
+        # на сессию: CRM recall по дизайну компани-вайд (читает все company_workspace),
+        # поэтому веер по банкам возвращал бы идентичные наборы с двойной стоимостью
+        # rerank. Банки склеенной карты перечислены в артефакте — все мозги шапки
+        # разделяют общие recall-события.
         capture_bank = next((b for b in (memory_banks or []) if b.capture_enabled), None)
         self._memory_namespace = capture_bank.namespace if capture_bank is not None else None
         self._memory_capture_enabled = capture_bank is not None
 
         sources: list[LLMContextSource] = []
+
+        all_namespaces = [bank.namespace for bank in (memory_banks or [])]
 
         async def _emit_memory_recall(
             *,
@@ -1480,6 +1486,7 @@ class LlmNode(BaseNode):
             emitter = await self.emitter_factory.create(state)
             await emitter.emit_memory_recall(
                 namespace=namespace,
+                namespaces=all_namespaces,
                 query_preview=query_preview,
                 hit_count=hit_count,
                 channels=channels,
@@ -1487,10 +1494,13 @@ class LlmNode(BaseNode):
                 duration_ms=duration_ms,
             )
 
-        for bank in memory_banks or []:
+        # Один логический recall: конфиг источника — capture-банк, иначе первый
+        # банк склеенной карты. Остальные банки — retain-маршрутизация и мозги шапки.
+        recall_bank = capture_bank if capture_bank is not None else (memory_banks[0] if memory_banks else None)
+        if recall_bank is not None:
             memory_source = resolve_memory_context_source_for_runtime(
                 crm_client=self.crm_client,
-                settings=bank,
+                settings=recall_bank,
                 state=state,
                 on_recall=_emit_memory_recall,
             )

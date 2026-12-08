@@ -196,7 +196,12 @@ export class FlowUiMemoryBrains extends LitElement {
     }
 
     private _bankEvents(namespace: string): MemoryActivityEvent[] {
-        return this.events.filter((event) => event.namespace === namespace);
+        // Recall — один логический на сессию: компани-вайд поиск CRM общий для всех
+        // банков, поэтому recall-событие живёт в панели каждого банка из namespaces.
+        // Retain — per-bank: capture пишет в конкретный банк.
+        return this.events.filter((event) =>
+            event.kind === 'recall' ? event.namespaces.includes(namespace) : event.namespace === namespace
+        );
     }
 
     /** Пузыри графа: сущности, которые агент реально использовал в этой сессии. */

@@ -73,8 +73,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
                     "resource_type": "agent_memory",
                     "config": {"namespace": namespace},
                 },
-                # второй recall-only банк — мультибанк в живой форме: два источника
-                # обязаны coexist в одном реестре без конфликта имён
+                # второй recall-only банк — мультибанк в живой форме: банки coexist,
+                # но recall один логический (capture-банк), оба в namespaces артефакта
                 "memory_aux": {
                     "resource_type": "agent_memory",
                     "config": {"namespace": f"{namespace}-aux", "capture_enabled": False},
@@ -140,7 +140,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             )
         assert registry is not None
         memory_sources = [s for s in registry.sources if s.name.startswith("memory.")]
-        assert len(memory_sources) == 2, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
+        # один логический recall: CRM recall компани-вайд, веер давал бы идентичные наборы
+        assert len(memory_sources) == 1, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
 
         # Перехват recall на уровне реального CRM-клиента — доказательство, что recall дошёл
         recall_calls: list[dict] = []
@@ -150,8 +151,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             recall_calls.append(payload)
             return await original_recall(payload)
 
-        primary = next(s for s in memory_sources if s.name.endswith(namespace.split("-")[-1]) or namespace in s.name)
-        primary._crm_client.recall_memory = spy_recall  # type: ignore[attr-defined]
+        memory_sources[0]._crm_client.recall_memory = spy_recall  # type: ignore[attr-defined]
 
         superstep_event = await di.workflow_runtime.record_state_event(
             state.session_id,
@@ -192,4 +192,11 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         ]
         assert len(memory_hits) >= 1, (
             f"memory:recall artifact отсутствует в durable A2A-контуре; rows={len(rows)}"
+        )
+        # (4) strict: артефакт перечисляет все банки склеенной карты — мозги каждого
+        # банка разделяют общий recall, UI не дублирует идентичные чипы
+        artifact_parts = (memory_hits[0].event_json or {}).get("artifact", {}).get("parts") or []
+        part_data = artifact_parts[0].get("data", {}) if artifact_parts else {}
+        assert set(part_data.get("namespaces") or []) == {namespace, f"{namespace}-aux"}, (
+            f"namespaces в артефакте: {part_data.get('namespaces')}"
         )

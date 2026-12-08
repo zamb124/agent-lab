@@ -17,6 +17,8 @@ export interface MemoryActivityEvent {
     id: string;
     kind: 'recall' | 'retain';
     namespace: string;
+    /** Recall — один логический на сессию, компани-вайд: все банки разделяют событие. */
+    namespaces: string[];
     hitCount: number;
     writtenCount: number;
     entities: Array<{ name: string; entityType: string }>;
@@ -62,10 +64,17 @@ export function memoryActivityOfTasks(tasks: readonly FlowUiTask[]): MemoryActiv
                     });
                 }
             }
+            const namespaces: string[] = [];
+            if (Array.isArray(payload.namespaces)) {
+                for (const entry of payload.namespaces) {
+                    if (typeof entry === 'string' && entry !== '') namespaces.push(entry);
+                }
+            }
             events.push({
                 id: typeof artifact.artifactId === 'string' ? artifact.artifactId : name,
                 kind: isRecall ? 'recall' : 'retain',
                 namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
+                namespaces,
                 hitCount: typeof payload.hit_count === 'number' ? payload.hit_count : 0,
                 writtenCount: typeof payload.written_count === 'number' ? payload.written_count : 0,
                 entities,
