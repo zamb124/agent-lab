@@ -720,7 +720,7 @@
     "toast_catalog_required": "Дождитесь создания каталога исходников",
     "toast_copy": "Дерево агента из кода скопировано",
     "toast_copy_failed": "Не удалось скопировать дерево агента из кода",
-    "toast_detection_applied": "Команда и язык применены из детекта",
+    "toast_detection_applied": "Команда и язык применены из автоопределения",
     "toast_egress_hosts_invalid": "Egress-хосты — JSON-массив имён, например [\"api.example.com\"]",
     "toast_ensure": "Каталог агента из кода готов",
     "toast_ensure_failed": "Не удалось создать каталог агента из кода",

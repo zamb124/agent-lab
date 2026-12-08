@@ -28,6 +28,6 @@ The Apply button copies the detected language and command into the node settings
 
 ## Step 5. Build the image
 
-Click Build — the platform packages the code with all dependencies into an isolated image. The first build takes a few minutes, rebuilds take seconds thanks to dependency caching. Build status is shown in the panel.
+Click Build image — the platform packages the code with all dependencies into an isolated image. The first build takes a few minutes, rebuilds take seconds thanks to dependency caching. Progress is shown in the status line above the button — you can close the editor, the build continues in the background.
 
 ![Build the image](test_flows_nodes_code_agent__test_flows_code_agent_scenario--05-build-image.png)

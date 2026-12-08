@@ -206,7 +206,7 @@ async def test_flows_code_agent_scenario(
     url_field = page.get_by_test_id("code-agent-source-url")
     await flows_set_platform_field(url_field, f"{_CHEETAH_GIT}/tree/main")
     await scenario.step(
-        "Нажмите «Импортировать»",
+        "Нажмите «Импорт»",
         page,
         screenshot_name="import-click",
         label_en="Click Import",
@@ -271,16 +271,18 @@ async def test_flows_code_agent_scenario(
         screenshot_name="build-image",
         label_en="Build the image",
         details=(
-            "Нажмите «Собрать» — платформа упакует код со всеми зависимостями в "
-            "изолированный образ. Первая сборка занимает несколько минут, "
-            "повторные — секунды: зависимости кешируются. Статус сборки виден "
-            "в панели справа от кнопки."
+            "Нажмите «Собрать образ» — платформа упакует код со всеми "
+            "зависимостями в изолированный образ. Первая сборка занимает несколько "
+            "минут, повторные — секунды: зависимости кешируются. Прогресс виден "
+            "в строке статуса над кнопкой — редактор можно закрыть, сборка "
+            "продолжится в фоне."
         ),
         details_en=(
-            "Click Build — the platform packages the code with all dependencies "
-            "into an isolated image. The first build takes a few minutes, rebuilds "
-            "take seconds thanks to dependency caching. Build status is shown in "
-            "the panel."
+            "Click Build image — the platform packages the code with all "
+            "dependencies into an isolated image. The first build takes a few "
+            "minutes, rebuilds take seconds thanks to dependency caching. Progress "
+            "is shown in the status line above the button — you can close the "
+            "editor, the build continues in the background."
         ),
         focus=page.get_by_test_id("code-agent-rebuild"),
     )
