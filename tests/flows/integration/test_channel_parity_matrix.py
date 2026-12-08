@@ -18,10 +18,12 @@ from pathlib import Path
 import pytest
 from httpx2 import AsyncClient
 
+from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerType
 from core.types import JsonObject, parse_json_object, require_json_object
 from tests.flows._a2a_v1 import A2A_HEADERS, SEND_MESSAGE, a2a_rpc
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.flows.a2a_conformance.helpers.flows import delete_flow
+from tests.flows.conftest import persist_owned_flow
 
 pytestmark = pytest.mark.asyncio
 
@@ -57,29 +59,25 @@ async def _create_echo_flow(client: AsyncClient, flow_id: str) -> None:
     assert response.status_code == 200, response.text
 
 
-async def _create_webhook_echo_flow(client: AsyncClient, flow_id: str, secret: str) -> None:
-    response = await client.post(
-        "/flows/api/v1/flows/",
-        headers=A2A_HEADERS,
-        json={
-            "flow_id": flow_id,
-            "name": "Parity webhook echo",
-            "entry": "main",
-            "nodes": {"main": {"node_type": "code", "code": ECHO_CODE}},
-            "edges": [{"from_node": "main", "to_node": None}],
-            "triggers": {
-                "wh": {
-                    "trigger_id": "wh",
-                    "name": "Parity webhook",
-                    "type": "webhook",
-                    "enabled": True,
-                    "config": {"secret_token": secret},
-                    "output_mapping": {"content": "body.text"},
-                }
-            },
-        },
+async def _create_webhook_echo_flow(di, flow_id: str, secret: str) -> None:
+    """Webhook echo flow: триггер регистрируется персистом FlowConfig, не REST-схемой create."""
+    trigger = TriggerConfig(
+        trigger_id="wh",
+        name="Parity webhook",
+        type=TriggerType.WEBHOOK,
+        enabled=True,
+        config={"secret_token": secret},
+        output_mapping={"content": "body.text"},
     )
-    assert response.status_code == 200, response.text
+    agent = FlowConfig(
+        flow_id=flow_id,
+        name="Parity webhook echo",
+        entry="main",
+        nodes={"main": {"node_type": "code", "code": ECHO_CODE}},
+        edges=[{"from_node": "main", "to_node": None}],
+        triggers={"wh": trigger},
+    )
+    await persist_owned_flow(di, agent)
 
 
 async def _a2a_send_with_metadata(
@@ -132,7 +130,7 @@ async def test_initial_run_parity(client: AsyncClient, di, unique_id: str) -> No
     secret = f"sec_{unique_id}"
     marker = f"PARITY_{unique_id}"
     report: JsonObject = {"scenario": "initial_run_parity", "paths": {}}
-    await _create_webhook_echo_flow(client, flow_id, secret)
+    await _create_webhook_echo_flow(di, flow_id, secret)
     try:
         # Путь 1: canonical A2A SendMessage.
         started = time.monotonic()
