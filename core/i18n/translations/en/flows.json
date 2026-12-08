@@ -741,7 +741,8 @@
     "tree_summary": "Project files ({{count}})",
     "upload_hint": "Drop files, a folder or a zip archive with code — everything lands in the node source tree.",
     "user_does_not_bring_docker": "Upload git, files, a folder, or a zip. The platform builds the image. Do not bring your own Dockerfile or compose.",
-    "waiting_catalog": "Source catalog is being created."
+    "waiting_catalog": "Source catalog is being created.",
+    "build_log_hint": "Full realtime build log — use the Open logs button below"
   },
   "code_docs_modal": {
     "search_placeholder": "Search in outline",

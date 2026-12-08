@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import os
 import shutil
 import socket
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -152,6 +154,53 @@ async def _run_docker(*args: str) -> tuple[int, str]:
     if proc.returncode is None:
         raise RuntimeError("docker process has no return code")
     return proc.returncode, text
+
+
+type DockerLineSink = Callable[[str], object] | None
+
+
+async def _run_docker_streaming(
+    *args: str, on_line: DockerLineSink = None
+) -> tuple[int, str]:
+    # Сборка образа идёт минуты — вывод читается построчно по мере поступления
+    # и отдаётся в on_line (лог сборки для пользователя), а не только в конце.
+    # docker buildkit пишет прогресс в stderr с \r-перезаписью строк: режем и по \r.
+    proc = await asyncio.create_subprocess_exec(
+        "docker",
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    if proc.stdout is None:
+        raise RuntimeError("docker process has no stdout")
+    chunks: list[str] = []
+    pending = ""
+    while True:
+        data = await proc.stdout.read(4096)
+        if not data:
+            break
+        pending += data.decode("utf-8", errors="replace")
+        parts = pending.replace("\r", "\n").split("\n")
+        pending = parts.pop()
+        for line in parts:
+            stripped = line.strip()
+            if stripped == "":
+                continue
+            chunks.append(stripped)
+            if on_line is not None:
+                result = on_line(stripped)
+                if inspect.isawaitable(result):
+                    await result
+    if pending.strip() != "":
+        chunks.append(pending.strip())
+        if on_line is not None:
+            result = on_line(pending.strip())
+            if inspect.isawaitable(result):
+                await result
+    await proc.wait()
+    if proc.returncode is None:
+        raise RuntimeError("docker process has no return code")
+    return proc.returncode, "\n".join(chunks)
 
 
 async def require_docker() -> None:
@@ -303,6 +352,7 @@ async def build_docker_image(
     node_id: str,
     source_digest_hex: str,
     base_registry: str = "",
+    on_line: DockerLineSink = None,
 ) -> tuple[str, int]:
     await require_docker()
     build_root = data_dir / "docker-build" / flow_id / node_id
@@ -317,7 +367,7 @@ async def build_docker_image(
     )
     _ = (build_root / "Dockerfile").write_text(dockerfile, encoding="utf-8")
     tag = docker_image_tag(source_digest_hex)
-    code, output = await _run_docker("build", "-t", tag, str(build_root))
+    code, output = await _run_docker_streaming("build", "-t", tag, str(build_root), on_line=on_line)
     if code != 0:
         raise RuntimeError(f"docker build failed: {output}")
     inspected = await docker_image_inspect(tag)

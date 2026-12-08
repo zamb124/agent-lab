@@ -501,7 +501,20 @@ class GuestFarmService:
         started: datetime,
     ) -> SandboxGuest:
         farm = self._farm_config
+
+        async def _log_build_line(line: str) -> None:
+            # Каждая строка docker build — в живой лог гостя: пользователь
+            # смотрит прогресс сборки в реальном времени, а не ждёт финала.
+            await self._leases.append_log(
+                body.flow_id,
+                body.node_id,
+                GuestLogLine(ts=datetime.now(timezone.utc), event="build", line=line),
+            )
+
         try:
+            await _log_build_line(
+                f"сборка образа запущена: язык {getattr(body.language, "value", str(body.language))}, дерево {digest_hex[:12]}"
+            )
             image_digest, image_bytes = await asyncio.wait_for(
                 build_docker_image(
                     language=body.language,
@@ -511,6 +524,7 @@ class GuestFarmService:
                     node_id=body.node_id,
                     source_digest_hex=digest_hex,
                     base_registry=farm.base_image_registry,
+                    on_line=_log_build_line,
                 ),
                 timeout=farm.build_timeout_seconds,
             )
@@ -528,6 +542,9 @@ class GuestFarmService:
                     "updated_at": datetime.now(timezone.utc),
                 }
             )
+            await _log_build_line(
+                f"образ собран: {image_digest[:19]}, {image_bytes} байт"
+            )
             return await self._persist_runtime(ready)
         except Exception as exc:
             failed = building.model_copy(
@@ -537,6 +554,10 @@ class GuestFarmService:
                     "updated_at": datetime.now(timezone.utc),
                 }
             )
+            try:
+                await _log_build_line(f"ошибка сборки: {exc}")
+            except Exception:  # лог не должен маскировать исходную ошибку сборки
+                pass
             _ = await self._persist_runtime(failed)
             raise
         finally:

@@ -396,6 +396,24 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 max-height: 8rem;
                 overflow-y: auto;
             }
+            .build-log-tail {
+                margin: 8px 0 0;
+                padding: 8px 10px;
+                max-height: 130px;
+                overflow: hidden;
+                overflow-y: auto;
+                background: var(--color-surface-inset, rgba(0, 0, 0, 0.25));
+                border-radius: 8px;
+                font-size: 11px;
+                line-height: 1.5;
+                white-space: pre-wrap;
+                word-break: break-all;
+                color: var(--color-text-secondary);
+            }
+            .build-log-hint {
+                opacity: 0.7;
+                font-size: 11px;
+            }
             .row-2 {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -430,6 +448,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     private _importArchiveOp: OpController;
     private _rebuildOp: OpController;
     private _statusOp: OpController;
+    private _guestLogsOp: OpController;
+    private _buildLogLines: string[] = [];
     private _catalogItemsOp: OpController;
     private _fileUpload: OpController;
     private _authSel: SelectController<AuthUser | null>;
@@ -458,6 +478,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._importArchiveOp = this.useOp('flows/code_agent_import_archive');
         this._rebuildOp = this.useOp('flows/code_agent_rebuild');
         this._statusOp = this.useOp('flows/code_agent_status');
+        this._guestLogsOp = this.useOp('flows/code_agent_logs');
         this._catalogItemsOp = this.useOp('office/catalog_items');
         this._fileUpload = this.useOp('platform/file_create');
         this._authSel = this.select((state) => state.auth.user);
@@ -622,7 +643,34 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             throw new Error('flows-code-agent-editor: status object required');
         }
         this._status = status;
+        await this._reloadBuildLogTail();
         this._scheduleStatusPoll();
+    }
+
+    async _reloadBuildLogTail() {
+        // Живой прогресс сборки: хвост docker build лога прямо в статус-карте —
+        // разработчик видит, что происходит, не открывая полные логи.
+        const buildStatus = isPlainObject(this._status) && typeof this._status.build_status === 'string'
+            ? this._status.build_status
+            : '';
+        if (buildStatus !== 'building' && this._buildLogLines.length === 0) {
+            return;
+        }
+        const result = await this._guestLogsOp.run({
+            flow_id: this.flowId,
+            node_id: this.nodeId,
+        });
+        if (!isPlainObject(result) || !Array.isArray(result.items)) {
+            return;
+        }
+        const lines: string[] = [];
+        for (const item of result.items) {
+            if (!isPlainObject(item) || item.event !== 'build' || typeof item.line !== 'string') {
+                continue;
+            }
+            lines.push(item.line);
+        }
+        this._buildLogLines = lines.slice(-6);
     }
 
     _scheduleStatusPoll() {
@@ -1223,6 +1271,10 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 </div>
                 ${buildStatus === 'ready' ? html`<p class="status-line">${this.t('code_agent_editor.status_ready_hint')}</p>` : nothing}
                 ${buildStatus === 'failed' ? html`<p class="status-line">${this.t('code_agent_editor.status_failed_hint')}</p>` : nothing}
+                ${this._buildLogLines.length > 0 && (buildStatus === 'building' || buildStatus === 'ready' || buildStatus === 'failed') ? html`
+                    <pre class="build-log-tail" data-testid="code-agent-build-log-tail">${this._buildLogLines.join('\n')}</pre>
+                    <p class="status-line build-log-hint">${this.t('code_agent_editor.build_log_hint')}</p>
+                ` : nothing}
                 ${digest.length > 0 ? html`<p class="status-line">${this.t('code_agent_editor.digest')}: ${digest}</p>` : nothing}
                 ${buildError.length > 0 ? html`<pre class="build-error" data-testid="code-agent-build-error">${buildError}</pre>` : nothing}
                 <div class="status-row">

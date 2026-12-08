@@ -360,6 +360,17 @@ async def test_docker_farm_rebuild_and_ensure_lease(
         # фоном — финал читаем из персистентной записи runtime.
         assert rebuilt.build_status in {GuestBuildStatus.BUILDING, GuestBuildStatus.READY}
         runtime = await _await_guest_build_ready(flow_id, node_id)
+        # живой лог сборки: каждая строка docker build попадает в guest logs —
+        # пользователь смотрит прогресс в реальном времени
+        logs = await docker_farm.logs(flow_id=flow_id, node_id=node_id)
+        build_lines = [line.line for line in logs.items if line.event == "build"]
+        assert build_lines, f"build log lines must be captured, got: {logs.items!r}"
+        joined = "\n".join(build_lines)
+        assert "сборка образа запущена" in joined
+        assert "образ собран" in joined
+        assert any(
+            "RUN" in line or "pip" in line or "#" in line for line in build_lines
+        ), f"docker build output must stream into logs: {build_lines[:5]!r}"
         if runtime.image_digest is None:
             raise AssertionError("guest runtime has no image_digest after ready build")
         image_digest = runtime.image_digest

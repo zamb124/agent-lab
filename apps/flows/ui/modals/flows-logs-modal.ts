@@ -422,7 +422,20 @@ export class FlowsLogsModal extends PlatformModal {
             if (contextId.length > 0) {
                 payload.context_id = contextId;
             }
-            runs.push(this._guestLogs.run(payload));
+            const guestRun = this._guestLogs.run(payload);
+            runs.push(guestRun);
+            // Лог сборки и исполнения пишется в реальном времени: пока модалка
+            // открыта, догоняем новые строки каждые 2 секунды. Таймер живёт
+            // только в открытой модалке — disconnectedCallback его чистит.
+            void guestRun.finally(() => {
+                this._clearPollTimer();
+                this._pollTimer = setTimeout(() => {
+                    this._pollTimer = null;
+                    if (this._mode === 'guest') {
+                        this._load();
+                    }
+                }, 2_000);
+            });
             return runs;
         }
         if (this._mode === 'trace') {
