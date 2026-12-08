@@ -188,8 +188,8 @@ describe('crm entities — reflect ask panel', function () {
 
         // Строго: вопрос ушёл в op с namespace пространства — никаких подставлений клиента
         expect(reflectCalls.length).to.be.greaterThan(0);
-        expect(reflectCalls[0].namespace).to.equal('agent-brain');
-        expect(String(reflectCalls[0].query)).to.include('Ivan');
+        expect(reflectCalls[0]!.namespace).to.equal('agent-brain');
+        expect(String(reflectCalls[0]!.query)).to.include('Ivan');
 
         const answerText = panel.shadowRoot!.textContent ?? '';
         // Уверенность и слои evidence — человеческие, не технические

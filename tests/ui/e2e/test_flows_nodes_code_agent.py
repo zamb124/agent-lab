@@ -286,3 +286,30 @@ async def test_flows_code_agent_scenario(
         ),
         focus=page.get_by_test_id("code-agent-rebuild"),
     )
+
+    # Запускаем реальную сборку: статус переключается в building, а в карте
+    # появляется живой хвост docker build лога — кадр документирует прогресс.
+    # Сама сборка добивается в фоне фермы — тесту финал не нужен.
+    await page.get_by_test_id("code-agent-rebuild").click()
+    status_panel = page.get_by_test_id("code-agent-status-panel")
+    await expect(status_panel).to_contain_text("собирается", timeout=30_000)
+    await expect(page.get_by_test_id("code-agent-build-log-tail")).to_be_visible(timeout=60_000)
+    await scenario.step(
+        "Следите за сборкой в реальном времени",
+        page,
+        screenshot_name="build-progress-logs",
+        label_en="Follow the build in realtime",
+        details=(
+            "Пока сборка идёт, карточка статуса показывает живой хвост лога — "
+            "видно, какой шаг выполняется прямо сейчас. Кнопка «Открыть логи» "
+            "разворачивает полный лог сборки в реальном времени. Если что-то "
+            "пойдёт не так — ошибка будет видна прямо в логе."
+        ),
+        details_en=(
+            "While the build runs, the status card shows a live log tail — you "
+            "can see which step is executing right now. The Open logs button "
+            "unfolds the full realtime build log. If anything goes wrong, the "
+            "error is visible right in the log."
+        ),
+        focus=status_panel,
+    )

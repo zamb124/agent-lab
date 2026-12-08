@@ -41,8 +41,8 @@ describe('flow-ui-hitl-composer', () => {
         button!.click();
         await elementUpdated(el);
         expect(sent).to.have.length(1);
-        expect(sent[0].text).to.equal('ответ оператора');
-        expect(sent[0].files).to.deep.equal([]);
+        expect(sent[0]!.text).to.equal('ответ оператора');
+        expect(sent[0]!.files).to.deep.equal([]);
         expect(textarea!.value).to.equal('');
     });
 
