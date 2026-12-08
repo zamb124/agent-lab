@@ -15,7 +15,7 @@ const BANKS = [
 
 const EVENTS = [
     {
-        id: 'e1', kind: 'recall' as const, namespace: 'agent-memory', hitCount: 2, writtenCount: 0,
+        id: 'e1', kind: 'recall' as const, namespace: 'agent-memory', namespaces: ['agent-memory', 'client-memory'], hitCount: 2, writtenCount: 0,
         entities: [
             { name: 'Решение по закупке', entityType: 'fact' },
             { name: 'Поставщик Луч', entityType: 'company' },
@@ -23,11 +23,11 @@ const EVENTS = [
         channels: ['text'],
     },
     {
-        id: 'e2', kind: 'retain' as const, namespace: 'agent-memory', hitCount: 0, writtenCount: 1,
+        id: 'e2', kind: 'retain' as const, namespace: 'agent-memory', namespaces: [], hitCount: 0, writtenCount: 1,
         entities: [], channels: [],
     },
     {
-        id: 'e3', kind: 'recall' as const, namespace: 'client-memory', hitCount: 1, writtenCount: 0,
+        id: 'e3', kind: 'recall' as const, namespace: 'client-memory', namespaces: ['agent-memory', 'client-memory'], hitCount: 1, writtenCount: 0,
         entities: [{ name: 'Клиент Иван', entityType: 'person' }],
         channels: ['semantic'],
     },
@@ -60,8 +60,10 @@ describe('flow-ui-memory-brains', () => {
         const buttons = el.shadowRoot!.querySelectorAll('.brain-btn');
         const badge0 = buttons[0]!.querySelector('.badge');
         const badge1 = buttons[1]!.querySelector('.badge');
-        expect(badge0?.textContent).to.equal('2');
-        expect(badge1?.textContent).to.equal('1');
+        // recall — один логический на сессию (namespaces обоих банков): e1 и e3
+        // разделяют оба мозга; retain e2 — per-bank. agent-memory: 3, client-memory: 2.
+        expect(badge0?.textContent).to.equal('3');
+        expect(badge1?.textContent).to.equal('2');
     });
 
     it('клик по мозгу открывает панель с графом использованных записей', async () => {
@@ -90,7 +92,9 @@ describe('flow-ui-memory-brains', () => {
         expect(panel!.textContent).to.contain('Память клиента');
         const svgText = panel!.querySelector('.graph-svg')?.textContent ?? '';
         expect(svgText).to.contain('Клиент Иван');
-        expect(svgText).to.not.contain('Решение по закупке');
+        // recall компани-вайд и разделяемый: общие записи честно видны в панели
+        // каждого банка — различие банков только в retain-записях
+        expect(svgText).to.contain('Решение по закупке');
     });
 
     it('повторный клик по тому же мозгу закрывает панель', async () => {

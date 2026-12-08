@@ -1,0 +1,236 @@
+"""Документационный сценарий: мозг памяти в embed-виджете агента на сайте.
+
+Виджет самодостаточен: мозги банков, чипы recall/retain и панель графа живут
+внутри embed без CRM UI — всё приезжает по A2A-стриму из memory_banks.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from playwright.async_api import Page, expect
+
+from apps.flows.src.models.flow_config import Edge, FlowConfig
+from core.context import clear_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
+from tests.flows.agent_skills_harness import company_scope
+from tests.ui.e2e.test_embed_autoload_browser import (
+    _build_embed_page_html,
+    _create_embed_config,
+    _delete_embed_config,
+    _external_embed_origin,
+    _frontend_api_origin,
+    _flows_api_origin,
+    _wait_flow_ui_embed,
+    _attach_embed_page_diagnostics,
+)
+from tests.ui.harness import AppUI
+from tests.ui.scenario_doc import ScenarioRecorder
+
+import httpx2
+
+
+@pytest.mark.scenario(
+    service="flows",
+    tag="agent-memory",
+    doc_slug="embed-memory-brain",
+    title="Мозг памяти в embed-виджете агента",
+    title_en="Memory brain in the embed widget",
+    description=(
+        "**Для чего:** агент на сайте клиента помнит заказчика и показывает это "
+        "прямо в виджете.\n\n"
+        "**Результат:** в шапке виджета живут мозги банков памяти, в ленте видно "
+        "обращения к памяти, клик по мозгу открывает граф использованной памяти — "
+        "всё внутри виджета, без перехода в платформу."
+    ),
+    description_en=(
+        "**Purpose:** the agent embedded on a customer site remembers the client "
+        "and shows it right in the widget.\n\n"
+        "**Result:** memory bank brains live in the widget header, recalls are "
+        "visible in the feed, and clicking a brain opens the session memory "
+        "graph — all inside the widget."
+    ),
+)
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(300, func_only=True)
+async def test_embed_memory_brain(
+    embed_browser_http_stack_ready,
+    taskiq_worker,
+    frontend_ui: AppUI,
+    flows_ui: AppUI,
+    embed_test_auth,
+    unique_id: str,
+    di,
+    crm_di,
+    page: Page,
+    scenario: ScenarioRecorder,
+) -> None:
+    _ = embed_browser_http_stack_ready, taskiq_worker
+    auth_headers, _fixture_flow_id, company_id, user_id = embed_test_auth
+    page.set_default_timeout(20_000)
+
+    frontend_origin = _frontend_api_origin(frontend_ui).rstrip("/")
+    flows_public_base = _flows_api_origin(flows_ui).rstrip("/")
+
+    bank_a = f"embed_mem_a_{unique_id}"
+    bank_b = f"embed_mem_b_{unique_id}"
+    flow_id = f"embed_memory_agent_{unique_id}"
+
+    async with company_scope(company_id, unique_id, di=di):
+        # Два банка памяти: capture-enabled на ноде (retain) и flow-level со
+        # show_in_chat — оба мозга в шапке виджета, recall один логический.
+        await crm_di.namespace_template_service.ensure_namespace_from_template(bank_a, None, "agent_memory")
+        await crm_di.namespace_template_service.ensure_namespace_from_template(bank_b, None, "agent_memory")
+        await crm_di.entity_service.create_entity(
+            entity_type="fact",
+            name="Поставщик зелени Луч",
+            description="Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
+            attributes={"kind": "world"},
+            namespace=bank_a,
+        )
+        await crm_di.entity_service.create_entity(
+            entity_type="fact",
+            name="Клиент Иван предпочитает звонки",
+            description="Иван просит звонить вместо переписки по важным вопросам.",
+            attributes={"kind": "world"},
+            namespace=bank_b,
+        )
+
+    set_context(
+        Context(
+            user=User(user_id=user_id, name="Test"),
+            active_company=Company(company_id=company_id, name="Test Company"),
+            session_id="test",
+            channel="test",
+        )
+    )
+    agent = FlowConfig(
+        flow_id=flow_id,
+        name="Embed Memory Agent",
+        entry="agent",
+        nodes={
+            "agent": {
+                "node_type": "llm_node",
+                "name": "Agent",
+                "prompt": "Отвечай кратко и по делу.",
+                "tools": [],
+                "agent_skills": [],
+                "llm": {"provider": "linnex_llm", "model": "auto", "temperature": 0.2, "max_tokens": 1024},
+                "resources": {
+                    "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
+                },
+            },
+        },
+        edges=[Edge(from_node="agent", to_node=None)],
+        resources={
+            "mem_client": {
+                "resource_type": "agent_memory",
+                "config": {"namespace": bank_b, "show_in_chat": True, "capture_enabled": False},
+            },
+        },
+    )
+    await FlowConfig.create_version(agent)
+    await di.flow_access_service.sync_flow_saved(agent, company_id=company_id, owner_user_id=user_id)
+    clear_context()
+
+    script_src = f"{frontend_origin}/static/core/lib/embed-flow-ui/flow-ui-embed-autoload.js"
+    flows_base = f"{flows_public_base}/flows"
+    errors, network_events, _static_urls, _a2a_bodies = await _attach_embed_page_diagnostics(page)
+
+    embed_id = await _create_embed_config(
+        frontend_origin,
+        auth_headers,
+        flow_id=flow_id,
+        unique_id=unique_id,
+        show_launcher=True,
+    )
+    async with httpx2.AsyncClient(base_url=frontend_origin, follow_redirects=True, timeout=30.0) as fc:
+        mint = await fc.post(
+            f"/frontend/api/embed/configs/{embed_id}/session-token",
+            headers=auth_headers,
+            json={"expires_in_seconds": 300},
+        )
+        assert mint.status_code == 200, mint.text
+        token_payload_for_host = {"token": mint.json()["token"]}
+
+    page_html = _build_embed_page_html(
+        script_src=script_src,
+        embed_id=embed_id,
+        flows_base=flows_base,
+        frontend_origin=frontend_origin,
+        company_id=company_id,
+        show_launcher=True,
+        locale="ru",
+        initial_open=True,
+    )
+    user_line = "что ты помнишь про поставщика Луч"
+
+    try:
+        with _external_embed_origin(html_page_utf8=page_html, token_payload=token_payload_for_host) as host_origin:
+            await page.goto(f"{host_origin}/", wait_until="domcontentloaded", timeout=10_000)
+            await _wait_flow_ui_embed(page, errors, network_events)
+
+            root = page.locator("flow-ui-drawer platform-flow-ui, platform-flow-ui").first
+            # Мозги банков в шапке виджета — до первого сообщения
+            brains = root.locator("flow-ui-memory-brains")
+            await expect(brains).to_be_visible(timeout=15_000)
+            await scenario.step(
+                "Мозги памяти в шапке embed-виджета",
+                page,
+                screenshot_name="embed-brains-in-header",
+                label_en="Memory brains in the embed widget header",
+                details=(
+                    "Виджет на сайте клиента: в шапке чата — мозги банков памяти. "
+                    "Виджет самодостаточен: вся память приезжает по A2A-стриму."
+                ),
+                details_en=(
+                    "Widget on a customer site: memory bank brains in the chat "
+                    "header. The widget is self-sufficient: memory arrives over "
+                    "the A2A stream."
+                ),
+            )
+
+            textarea = root.locator('textarea[data-canon="composer"]').first
+            await expect(textarea).to_be_visible(timeout=8_000)
+            await textarea.fill(user_line)
+            send_btn = root.get_by_role("button", name=re.compile(r"^(Send|Отправить)$")).first
+            await expect(send_btn).to_be_enabled(timeout=5_000)
+            await send_btn.click()
+
+            # Чип recall в ленте виджета — один логический, не веер
+            recall_chip = root.locator(".fu-chip[data-kind='memory']").first
+            await expect(recall_chip).to_be_visible(timeout=90_000)
+            await scenario.step(
+                "Чип памяти в ленте embed-виджета",
+                page,
+                screenshot_name="embed-memory-chip-in-feed",
+                label_en="Memory chip in the embed widget feed",
+                details="Агент вспомнил записи — событие приехало по A2A-стриму в чужой origin.",
+                details_en="The agent recalled entries — the event arrived over the A2A stream on a foreign origin.",
+            )
+
+            # detail-карточка чипа — что именно вспомнил агент
+            await recall_chip.locator("summary").click()
+            detail = root.locator(".memory-detail").first
+            await expect(detail).to_be_visible(timeout=5_000)
+            await expect(detail).to_contain_text("Поставщик зелени Луч", timeout=5_000)
+            await recall_chip.locator("summary").click()
+
+            # Клик по мозгу — панель графа внутри виджета
+            await brains.locator("button.brain-btn").first.click()
+            panel = root.locator("flow-ui-memory-brains .panel").first
+            await expect(panel).to_be_visible(timeout=8_000)
+            await expect(panel).to_contain_text("Поставщик зелени Луч", timeout=8_000)
+            await scenario.step(
+                "Граф памяти внутри embed-виджета",
+                page,
+                screenshot_name="embed-memory-brain-panel",
+                label_en="Memory graph inside the embed widget",
+                details="Пузыри использованных записей светятся вокруг мозга — прямо в виджете на сайте.",
+                details_en="Bubbles of used entries glow around the brain — right in the on-site widget.",
+            )
+    finally:
+        await _delete_embed_config(frontend_origin, auth_headers, embed_id)
