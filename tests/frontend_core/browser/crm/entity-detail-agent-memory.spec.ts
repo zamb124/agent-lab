@@ -24,6 +24,7 @@ import {
     entityEditForm,
     entitySearchOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import { namespacesReflectOp } from '../../../../apps/crm/ui/events/resources/reflect.resource.js';
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import { relationshipsResource } from '../../../../apps/crm/ui/events/resources/relationships.resource.js';
 import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
@@ -43,6 +44,7 @@ const realRequest = platformWs.request;
 
 const FACTORIES = [
     entitiesResource,
+    namespacesReflectOp,
     entityCardOp,
     entityUpdateOp,
     entityCreateForm,

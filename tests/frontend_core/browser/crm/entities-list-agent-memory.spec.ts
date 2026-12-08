@@ -26,6 +26,7 @@ import {
     entityBulkDeleteOp,
     entityBulkUpdateOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
+import { namespacesReflectOp } from '../../../../apps/crm/ui/events/resources/reflect.resource.js';
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import '../../../../apps/crm/ui/pages/entities-page.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
@@ -194,7 +195,7 @@ describe('crm entities list — agent memory namespace', function () {
         };
 
         bootstrapTestBus({
-            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp],
+            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
         });
         seedCrm();
         await ensureTokensLoaded();
