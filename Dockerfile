@@ -31,13 +31,8 @@ WORKDIR /app
 RUN mkdir -p /app/data/geoip
 COPY core/geoip/dbip-country-lite-2026-11.csv.gz /app/data/geoip/dbip-country.csv.gz
 COPY core/geoip/NOTICE.md /app/data/geoip/NOTICE.md
-COPY core/ ./core/
-COPY apps/ ./apps/
-COPY scripts/ ./scripts/
-COPY migrations/ ./migrations/
-COPY conf/ ./conf/
-COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml
-COPY tests/ui/design-system/components ./tests/ui/design-system/components
+COPY apps/sandbox/python/sandbox-requirements.txt ./apps/sandbox/python/sandbox-requirements.txt
+COPY apps/sandbox/node/sandbox_modules/package.json ./apps/sandbox/node/sandbox_modules/package.json
 
 # silero-vad нужен voice-поду in-process (стейтфул streaming VAD для диктовки);
 # dep-группа `voice` добавлена в pyproject позже последней сборки agent-lab-base —
@@ -68,6 +63,14 @@ RUN groupadd --system --gid 10001 sandbox \
        done \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
+
+COPY core/ ./core/
+COPY apps/ ./apps/
+COPY scripts/ ./scripts/
+COPY migrations/ ./migrations/
+COPY conf/ ./conf/
+COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml
+COPY tests/ui/design-system/components ./tests/ui/design-system/components
 
 # UI-бандлы: tsc (strict) и esbuild per-app → apps/<svc>/ui-dist/. В образ уходит
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
