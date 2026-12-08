@@ -312,6 +312,23 @@ class CRMEntity(PlatformModel):
         return [crm_entity_from_row(row) for row in fetched]
 
     @classmethod
+    async def list_by_namespace_and_entity_type(
+        cls,
+        *,
+        company_id: str,
+        namespace: str,
+        entity_type: str,
+    ) -> list[CRMEntity]:
+        """Все строки namespace с этим entity_type. Порядка и limit нет — банки памяти малы; точное совпадение имён вычисляет вызывающий."""
+        table = cls.get_table_name()
+        fetched = await execute_raw(
+            f"SELECT row_to_json({table}) AS item FROM {table} WHERE company_id = $1 AND namespace = $2 AND entity_type = $3",
+            [company_id, namespace, entity_type],
+            using="crm",
+        )
+        return [crm_entity_from_row(row) for row in fetched]
+
+    @classmethod
     async def list_by_name_asc(
         cls,
         company_id: str,

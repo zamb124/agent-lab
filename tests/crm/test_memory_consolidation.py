@@ -342,6 +342,145 @@ async def test_memory_consolidation_builds_supports_supersedes_and_suggest(
 
 
 @pytest.mark.asyncio
+async def test_memory_exact_name_match_merges_instead_of_duplicating(
+    monkeypatch: pytest.MonkeyPatch,
+    unique_id: str,
+) -> None:
+    """Exact-match guard: одноимённый факт банка не дублируется при разборе.
+
+    Вероятностные слои (known_entities injection, semantic dedupe) ненадёжны для точных
+    совпадений: LLM может проигнорировать known_entities, а similarity падает в серую зону
+    при разном description. Детерминированный guard в apply-пути обязан слить extraction
+    в существующую сущность — включая case/whitespace-вариации написания.
+    """
+    company_id = "system"
+    namespace = f"mem-exact-{unique_id}"
+
+    async with _crm_graph() as di:
+        _ = await di.namespace_template_service.ensure_namespace_from_template(
+            namespace, None, "agent_memory"
+        )
+        service = di.entity_service
+
+        fact_name = f"Регламент отчётности пятницы {unique_id}"
+        fact = await service.create_entity(
+            entity_type="fact",
+            name=fact_name,
+            description="Первичное описание регламента.",
+            attributes={"kind": "world"},
+            namespace=namespace,
+        )
+        note = await service.create_entity(
+            entity_type="note",
+            name=f"window {unique_id}",
+            description=f"Снова обсудили регламент отчётности пятницы. {unique_id}",
+            namespace=namespace,
+        )
+
+        # Extraction извлекает тот же факт в другом написании: lowercase + двойной пробел.
+        # Точное нормализованное совпадение обязано слить его в существующую сущность.
+        variant_name = f"регламент  отчётности пятницы {unique_id}"
+        scripted: JsonObject = {
+            "note": {
+                "entity_type": "note",
+                "name": f"window {unique_id}",
+                "description": "окно диалога",
+            },
+            "entities": [
+                {
+                    "entity_type": "fact",
+                    "name": variant_name,
+                    "description": "Обогащённое описание регламента из новой заметки.",
+                    "attributes": {"kind": "world"},
+                }
+            ],
+            "relationships": [],
+        }
+
+        seen: list[JsonObject] = []
+        async with ephemeral_web_server(_skill_rpc_app(_completed_skill_body(scripted), seen)) as base_url:
+            monkeypatch.setattr(
+                type(get_settings().server),
+                "get_flows_service_url",
+                lambda _server: base_url,
+            )
+            client = _StoringA2AClient(timeout=3.0)
+            test_service = _memory_service(di, client)
+            call_skill = test_service._call_crm_a2a_skill  # pyright: ignore[reportPrivateUsage]
+
+            async def _call_until_resolved(
+                *,
+                call_id: str,
+                content: str,
+                branch_id: str,
+                variables: JsonObject,
+                deadline_seconds: float,
+                extra_metadata: JsonObject | None = None,
+            ) -> JsonObject:
+                _ = await PlatformA2APendingCall.objects.filter(
+                    service="crm",
+                    dedup_key=f"crm:{call_id}:run",
+                ).delete()
+                for _attempt in range(6):
+                    try:
+                        return await call_skill(
+                            call_id=call_id,
+                            content=content,
+                            branch_id=branch_id,
+                            variables=variables,
+                            deadline_seconds=deadline_seconds,
+                            extra_metadata=extra_metadata,
+                        )
+                    except Exception as exc:
+                        a2a_task_id = getattr(exc, "a2a_task_id", None)
+                        if not isinstance(a2a_task_id, str):
+                            raise
+                        row = await PlatformA2APendingCall.pending_by_id(a2a_task_id)
+                        if row is not None and row.result_payload is None:
+                            _ = await PlatformA2APendingCall.objects.filter(a2a_task_id=a2a_task_id).delete()
+                        continue
+                raise RuntimeError(f"CRM A2A skill {call_id} stayed parked")
+
+            monkeypatch.setattr(test_service, "_call_crm_a2a_skill", _call_until_resolved)
+
+            from apps.crm.models.api import AIAnalyzeRequest
+
+            _ = await test_service.analyze_text_with_ai(
+                AIAnalyzeRequest(
+                    text=note.description or "",
+                    namespace=namespace,
+                ),
+                check_duplicates=False,
+                note_id=note.entity_id,
+            )
+
+        apply_result = await test_service.apply_analysis_draft(note.entity_id)
+
+        # --- Ровно одна сущность fact с этим нормализованным именем: merge, не дубликат ---
+        fact_rows = await CRMEntity.objects.filter(
+            company_id=company_id, namespace=namespace, entity_type="fact"
+        ).all()
+        assert len(fact_rows) == 1, (
+            f"exact-match guard не сработал, фактов в банке: {[(f.entity_id, f.name) for f in fact_rows]}"
+        )
+        survivor = fact_rows[0]
+        assert survivor.entity_id == fact.entity_id, (
+            f"выжившая сущность — не исходная: {survivor.entity_id} vs {fact.entity_id}"
+        )
+        assert fact.entity_id in apply_result.updated_entity_ids, (
+            f"merge не отражён в updated_entity_ids: {apply_result}"
+        )
+        created_facts = [
+            eid for eid in apply_result.created_entity_ids
+            if any(row.entity_id == eid for row in fact_rows)
+        ]
+        assert created_facts == [], f"одноимённый факт создан заново: {created_facts}"
+        assert survivor.description == "Обогащённое описание регламента из новой заметки.", (
+            f"merge не обогатил description: {survivor.description!r}"
+        )
+
+
+@pytest.mark.asyncio
 async def test_memory_consolidation_forms_mental_model_with_evidence(
     monkeypatch: pytest.MonkeyPatch,
     unique_id: str,

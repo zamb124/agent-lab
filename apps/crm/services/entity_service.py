@@ -3689,6 +3689,48 @@ class EntityService:
             return (did, created.entity_id, "created")
         raise ValueError(f"Unknown dedup_action={ent.dedup_action!r} (draft_entity_id={did})")
 
+    async def _memory_bank_exact_name_merge_targets(
+        self,
+        entities: list[AIExtractedEntity],
+        namespace: str,
+    ) -> dict[str, str]:
+        """Точные совпадения (нормализованное имя+тип) с существующими сущностями банка памяти.
+
+        Ключ результата — draft_entity_id строки черновика, значение — entity_id существующей.
+        Пустой dict вне банков памяти: инвариант «одноимённые = одна сущность» продуктово
+        истинен только для памяти агента — в CRM людей два «Иван Петров» легитимны.
+        Нормализация та же, что в recall-dedupe: case/whitespace-вариации сливаются.
+        """
+        namespace_obj = await self._namespace_service.get(namespace)
+        memory_settings = namespace_obj.crm_settings if namespace_obj else None
+        if memory_settings is None or memory_settings.agent_memory_bank is not True:
+            return {}
+        create_rows = [
+            e for e in entities if e.dedup_action in (None, "create") and e.draft_entity_id
+        ]
+        if len(create_rows) == 0:
+            return {}
+        company_id = self._get_company_id()
+        existing_keys: dict[tuple[str, str], str] = {}
+        for entity_type in sorted({e.entity_type for e in create_rows}):
+            rows = await CRMEntity.list_by_namespace_and_entity_type(
+                company_id=company_id,
+                namespace=namespace,
+                entity_type=entity_type,
+            )
+            for row in rows:
+                key = (" ".join(row.name.strip().lower().split()), row.entity_type)
+                _ = existing_keys.setdefault(key, row.entity_id)
+        targets: dict[str, str] = {}
+        for ent in create_rows:
+            normalized = " ".join(ent.name.strip().lower().split())
+            if normalized == "":
+                continue
+            hit = existing_keys.get((normalized, ent.entity_type))
+            if hit is not None and ent.draft_entity_id is not None:
+                targets[ent.draft_entity_id] = hit
+        return targets
+
     async def _apply_analysis_draft_entity_rows_with_retries(
         self,
         entities: list[AIExtractedEntity],
@@ -3699,6 +3741,17 @@ class EntityService:
         Параллельный проход по списку; неуспешные строки повторяются до ANALYSIS_DRAFT_APPLY_MAX_ROUNDS.
         Возвращает id_map по draft_entity_id, списки created/updated в порядке следования в entities.
         """
+        # Детерминированный exact-match guard банков памяти: одноимённые (нормализованное
+        # имя+тип) = одна сущность. Стоит перед вероятностными слоями (known_entities injection,
+        # semantic dedupe) — дешевле и надёжнее их для точных совпадений; выставляет тот же
+        # dedup_action="merge", что и semantic-путь, поэтому merge-механика едина.
+        exact_targets = await self._memory_bank_exact_name_merge_targets(entities, namespace)
+        for ent in entities:
+            did = ent.draft_entity_id
+            if did is not None and did in exact_targets and ent.dedup_action in (None, "create"):
+                ent.dedup_action = "merge"
+                ent.dedup_existing_id = exact_targets[did]
+
         merge_target_locks: dict[str, asyncio.Lock] = {}
         pending = list(entities)
         last_error_by_draft: dict[str, Exception] = {}
