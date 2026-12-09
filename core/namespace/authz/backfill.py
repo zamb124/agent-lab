@@ -6,6 +6,8 @@ import asyncio
 import sys
 
 from core.authz.factory import build_authz_service
+from core.authz.models import AuthzObject, AuthzSubject
+from core.authz.types import AuthzRelation
 from core.config import get_settings
 from core.db.oxyde_runtime import close_oxyde_databases, init_oxyde_databases
 from core.logging import get_logger
@@ -33,25 +35,50 @@ def _parse_limit(argv: list[str] | None) -> int | None:
     return int(token)
 
 
-async def backfill_platform_namespace_authz(
-    *, limit: int | None = None
-) -> tuple[int, int]:
+async def backfill_platform_namespace_authz(*, limit: int | None = None) -> tuple[int, int]:
     settings = get_settings()
     if not settings.openfga.enabled:
-        raise RuntimeError(
-            "openfga.enabled must be true for platform namespace authz backfill"
-        )
+        raise RuntimeError("openfga.enabled must be true for platform namespace authz backfill")
     shared_url = settings.database.shared_url
     if shared_url is None or shared_url == "":
-        raise RuntimeError(
-            "database.shared_url is required for platform namespace authz backfill"
-        )
+        raise RuntimeError("database.shared_url is required for platform namespace authz backfill")
 
     authz = build_authz_service()
     company_written = 0
     owners_written = 0
 
     for row in await Namespace.partial_company_rows_by_namespace_id_asc(limit=limit):
+        if row.kind == NamespaceKind.PERSONAL:
+            owner_user_id = row.owner_user_id
+            if owner_user_id is None or owner_user_id.strip() == "":
+                raise ValueError(
+                    f"personal namespace {row.name} missing owner_user_id for backfill"
+                )
+            # Owner-only канон: personal не открывается компании. Снимаем легаси
+            # company-тюплы (только фактически присутствующие — идемпотентный ре-ран)
+            # и гарантируем owner tuple, из которого FGA выводит viewer/editor.
+            obj = AuthzObject.platform_namespace(row.company_id, row.name)
+            existing = await authz.list_tuples(obj)
+            legacy = [
+                item
+                for item in existing
+                if item.relation in (AuthzRelation.VIEWER, AuthzRelation.EDITOR)
+                and item.subject == AuthzSubject.company_member(row.company_id)
+            ]
+            if legacy:
+                await authz.delete(legacy)
+            await authz.write(
+                [
+                    platform_namespace_company_link(row.company_id, row.name),
+                    platform_namespace_owner_tuple(
+                        row.company_id,
+                        row.name,
+                        owner_user_id,
+                    ),
+                ]
+            )
+            owners_written += 1
+            continue
         await authz.write(
             [
                 platform_namespace_company_link(row.company_id, row.name),
@@ -60,22 +87,6 @@ async def backfill_platform_namespace_authz(
             ]
         )
         company_written += 1
-        if row.kind == NamespaceKind.PERSONAL:
-            owner_user_id = row.owner_user_id
-            if owner_user_id is None or owner_user_id.strip() == "":
-                raise ValueError(
-                    f"personal namespace {row.name} missing owner_user_id for backfill"
-                )
-            await authz.write(
-                [
-                    platform_namespace_owner_tuple(
-                        row.company_id,
-                        row.name,
-                        owner_user_id,
-                    )
-                ]
-            )
-            owners_written += 1
 
     logger.info(
         "platform.namespace.authz.backfill.company",

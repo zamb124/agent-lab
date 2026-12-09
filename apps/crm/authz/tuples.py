@@ -14,9 +14,7 @@ def crm_entity_owner_tuple(entity_id: str, owner_user_id: str) -> AuthzTuple:
     )
 
 
-def crm_entity_namespace_link(
-    entity_id: str, company_id: str, namespace: str
-) -> AuthzTuple:
+def crm_entity_namespace_link(entity_id: str, company_id: str, namespace: str) -> AuthzTuple:
     return AuthzTuple(
         subject=AuthzSubject.object_ref(AuthzObject.crm_namespace(company_id, namespace)),
         relation=AuthzRelation.NAMESPACE,
@@ -43,6 +41,24 @@ def crm_namespace_company_viewer_tuple(company_id: str, namespace: str) -> Authz
 def crm_namespace_company_editor_tuple(company_id: str, namespace: str) -> AuthzTuple:
     return AuthzTuple(
         subject=AuthzSubject.company_member(company_id),
+        relation=AuthzRelation.EDITOR,
+        obj=AuthzObject.crm_namespace(company_id, namespace),
+    )
+
+
+def crm_namespace_user_viewer_tuple(company_id: str, namespace: str, user_id: str) -> AuthzTuple:
+    """Owner-user viewer на crm_namespace — канон personal пространств (owner-only)."""
+    return AuthzTuple(
+        subject=AuthzSubject.user(user_id),
+        relation=AuthzRelation.VIEWER,
+        obj=AuthzObject.crm_namespace(company_id, namespace),
+    )
+
+
+def crm_namespace_user_editor_tuple(company_id: str, namespace: str, user_id: str) -> AuthzTuple:
+    """Owner-user editor на crm_namespace — канон personal пространств (owner-only)."""
+    return AuthzTuple(
+        subject=AuthzSubject.user(user_id),
         relation=AuthzRelation.EDITOR,
         obj=AuthzObject.crm_namespace(company_id, namespace),
     )

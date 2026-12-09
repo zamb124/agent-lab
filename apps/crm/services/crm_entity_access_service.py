@@ -10,6 +10,8 @@ from apps.crm.authz.tuples import (
     crm_namespace_company_editor_tuple,
     crm_namespace_company_link,
     crm_namespace_company_viewer_tuple,
+    crm_namespace_user_editor_tuple,
+    crm_namespace_user_viewer_tuple,
 )
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.entity_type import EntityType
@@ -18,6 +20,8 @@ from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTu
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.logging import get_logger
+from core.models.identity_models.contracts import NamespaceKind
+from core.models.identity_models.namespace import Namespace
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 
 CrmPublicValue = JsonValue | date | datetime
@@ -38,23 +42,47 @@ class CrmEntityAccessService:
     def __init__(self, authz: AuthzService) -> None:
         self._authz: AuthzService = authz
 
+    async def _namespace_access_tuples(self, company_id: str, namespace: str) -> list[AuthzTuple]:
+        """Тюплы доступа crm_namespace с ветвлением по kind (owner-only канон personal).
+
+        company_workspace/technical — company-wide viewer/editor, как прежде.
+        personal — БЕЗ company-тюплов: владелец пространства получает viewer/editor
+        персональными тюплами и видит ВСЕ сущности своего пространства через TTU,
+        включая записанные агентами от его имени; доступ других — только грантами.
+        """
+        row = await Namespace.objects.filter(company_id=company_id, name=namespace).get_or_none()
+        tuples = [crm_namespace_company_link(company_id, namespace)]
+        if row is not None and row.kind == NamespaceKind.PERSONAL:
+            owner = row.owner_user_id
+            if owner is None or owner.strip() == "":
+                raise ValueError(
+                    f"personal namespace {namespace} missing owner_user_id for entity sync"
+                )
+            tuples.extend(
+                [
+                    crm_namespace_user_viewer_tuple(company_id, namespace, owner),
+                    crm_namespace_user_editor_tuple(company_id, namespace, owner),
+                ]
+            )
+        else:
+            tuples.extend(
+                [
+                    crm_namespace_company_viewer_tuple(company_id, namespace),
+                    crm_namespace_company_editor_tuple(company_id, namespace),
+                ]
+            )
+        return tuples
+
     async def sync_entity_created(self, entity: CRMEntity) -> None:
         """Пишет owner + namespace TTU links в OpenFGA (fail-closed)."""
         if not entity.user_id:
             raise ValueError("sync_entity_created: entity.user_id is required")
+        namespace_tuples = await self._namespace_access_tuples(entity.company_id, entity.namespace)
         await self._authz.write(
             [
-                crm_namespace_company_link(entity.company_id, entity.namespace),
-                crm_namespace_company_viewer_tuple(
-                    entity.company_id, entity.namespace
-                ),
-                crm_namespace_company_editor_tuple(
-                    entity.company_id, entity.namespace
-                ),
+                *namespace_tuples,
                 crm_entity_owner_tuple(entity.entity_id, entity.user_id),
-                crm_entity_namespace_link(
-                    entity.entity_id, entity.company_id, entity.namespace
-                ),
+                crm_entity_namespace_link(entity.entity_id, entity.company_id, entity.namespace),
             ]
         )
 
@@ -64,8 +92,7 @@ class CrmEntityAccessService:
         return [
             item
             for item in tuples
-            if item.relation in _GRANT_RELATIONS
-            or item.relation is AuthzRelation.NAMESPACE
+            if item.relation in _GRANT_RELATIONS or item.relation is AuthzRelation.NAMESPACE
         ]
 
     async def sync_entity_deleted(self, entity: CRMEntity) -> None:
@@ -85,22 +112,15 @@ class CrmEntityAccessService:
         source_tuples = await self._authz.list_tuples(source_obj)
         deletes = list(source_tuples)
 
+        namespace_tuples = await self._namespace_access_tuples(
+            survivor.company_id, survivor.namespace
+        )
         writes: list[AuthzTuple] = [
-            crm_namespace_company_link(survivor.company_id, survivor.namespace),
-            crm_namespace_company_viewer_tuple(
-                survivor.company_id, survivor.namespace
-            ),
-            crm_namespace_company_editor_tuple(
-                survivor.company_id, survivor.namespace
-            ),
-            crm_entity_namespace_link(
-                survivor.entity_id, survivor.company_id, survivor.namespace
-            ),
+            *namespace_tuples,
+            crm_entity_namespace_link(survivor.entity_id, survivor.company_id, survivor.namespace),
         ]
         if survivor.user_id:
-            writes.append(
-                crm_entity_owner_tuple(survivor.entity_id, survivor.user_id)
-            )
+            writes.append(crm_entity_owner_tuple(survivor.entity_id, survivor.user_id))
 
         survivor_obj = AuthzObject.crm_entity(survivor.entity_id)
         for item in source_tuples:
@@ -136,9 +156,7 @@ class CrmEntityAccessService:
         tuples = await self._authz.list_tuples(obj)
         return [item for item in tuples if item.relation in _GRANT_RELATIONS]
 
-    async def _user_has_non_public_view_path(
-        self, obj: AuthzObject, user_id: str
-    ) -> bool:
+    async def _user_has_non_public_view_path(self, obj: AuthzObject, user_id: str) -> bool:
         """True если на объекте есть прямой user-tuple (не user:*)."""
         for item in await self._direct_grant_tuples(obj):
             if item.subject.kind is AuthzSubjectKind.USER and item.subject.value == user_id:
@@ -291,9 +309,7 @@ class CrmEntityAccessService:
             for entity in entities
         ]
         allowed = await self._authz.batch_check(checks)
-        readable_entities = [
-            entity for entity, ok in zip(entities, allowed, strict=True) if ok
-        ]
+        readable_entities = [entity for entity, ok in zip(entities, allowed, strict=True) if ok]
         if not readable_entities:
             return []
         if user_id is None:

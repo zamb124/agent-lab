@@ -31,7 +31,13 @@ alwaysApply: false
 
 - `agent`: факты в банке агента (company_workspace namespace), видны всем сессиям flow.
 - `user`: факты о собеседнике пишутся в ЕГО personal namespace — юзер видит и правит, что о нём помнят, в NetWorkle; recall агента при беседе с ним включает его пространство при OpenFGA-readable.
-- `session`: факты в банке агента со штампом `session_id`, вечные; recall фильтрует по текущей сессии.
+- `session`: факты в банке агента со штампом `session_id`, вечные; recall фильтрует по текущей сессии. Session-фильтр — фильтр РЕЛЕВАНТНОСТИ, не security boundary: банк агента company-visible, знающий session_id член компании может прочитать чужие session-факты явным запросом. Приватность разговора обеспечивается user-scope, не session-scope.
+
+## OpenFGA enforcement
+
+1. Personal namespace — owner-only канон: при создании пишется только owner tuple (viewer/editor выводятся из owner по схеме FGA), company viewer/editor тюплов не существует. Сущности в personal — TTU-цепь `crm_entity → crm_namespace`: владелец пространства получает персональные viewer/editor тюплы на crm_namespace и видит ВСЕ сущности своего пространства, включая записанные агентами от его имени.
+2. Доступ других к personal пространству — только явными грантами владельца (`crm_grant_tuple` на namespace): канонический путь «несколько агентов работают с пространством Ивана». Employee-агент читает personal собеседника только с грантом; отсутствие гранта — честное отсутствие user-слоя, не ошибка.
+3. Backfill owner-only — `core/namespace/authz/backfill.py` и `apps/crm/authz/backfill.py` снимают легаси company-тюплы с personal пространств (оба FGA-объекта) и дописывают owner-цепь; идемпотентны при ре-ране.
 
 ### Секреты/переменные
 

@@ -206,9 +206,7 @@ class NamespaceService:
     ) -> Namespace:
         """Создаёт новую запись namespace; падает, если namespace уже существует."""
         if kind == NamespaceKind.PERSONAL:
-            raise ValueError(
-                "personal namespace must be created via ensure_personal_namespace"
-            )
+            raise ValueError("personal namespace must be created via ensure_personal_namespace")
         resolved_kind = infer_namespace_kind(name, explicit=kind)
         if await Namespace.by_name(name) is not None:
             raise ValueError(f"Namespace {name} already exists")
@@ -252,7 +250,11 @@ class NamespaceService:
         if resolved_kind == NamespaceKind.PERSONAL:
             if owner_user_id is None:
                 raise ValueError("owner_user_id required to create personal namespace")
-            display = description if description is not None and description.strip() != "" else owner_user_id
+            display = (
+                description
+                if description is not None and description.strip() != ""
+                else owner_user_id
+            )
             return await self.ensure_personal_namespace(
                 owner_user_id,
                 display_name=display,
@@ -326,37 +328,37 @@ class NamespaceService:
         obj = AuthzObject.platform_namespace(namespace.company_id, namespace.name)
         existing = await self._authz.list_tuples(obj)
         relations = {item.relation for item in existing}
-        needed = {
-            AuthzRelation.COMPANY,
-            AuthzRelation.VIEWER,
-            AuthzRelation.EDITOR,
-        }
+        needed = {AuthzRelation.COMPANY}
         if namespace.kind == NamespaceKind.PERSONAL:
+            # Owner-only канон: viewer/editor выводятся из owner по схеме FGA,
+            # company-тюплов у personal не существует — ensure не ждёт их.
             needed.add(AuthzRelation.OWNER)
+        else:
+            needed.update({AuthzRelation.VIEWER, AuthzRelation.EDITOR})
         if needed.issubset(relations):
             return
         await self._write_platform_namespace_authz(namespace)
 
     async def _write_platform_namespace_authz(self, namespace: Namespace) -> None:
-        writes = [
-            platform_namespace_company_link(namespace.company_id, namespace.name),
-            platform_namespace_company_viewer_tuple(
-                namespace.company_id, namespace.name
-            ),
-            platform_namespace_company_editor_tuple(
-                namespace.company_id, namespace.name
-            ),
-        ]
+        writes = [platform_namespace_company_link(namespace.company_id, namespace.name)]
         if namespace.kind == NamespaceKind.PERSONAL:
+            # Owner-only канон (scopes.mdc): personal пространство не открывается компании —
+            # владелец имеет полный доступ через owner tuple (viewer/editor выводятся из owner
+            # по схеме), доступ других — только явными грантами владельца.
             if namespace.owner_user_id is None:
-                raise ValueError(
-                    f"personal namespace {namespace.name} requires owner_user_id"
-                )
+                raise ValueError(f"personal namespace {namespace.name} requires owner_user_id")
             writes.append(
                 platform_namespace_owner_tuple(
                     namespace.company_id,
                     namespace.name,
                     namespace.owner_user_id,
                 )
+            )
+        else:
+            writes.extend(
+                [
+                    platform_namespace_company_viewer_tuple(namespace.company_id, namespace.name),
+                    platform_namespace_company_editor_tuple(namespace.company_id, namespace.name),
+                ]
             )
         await self._authz.write(writes)
