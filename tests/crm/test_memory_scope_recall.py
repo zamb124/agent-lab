@@ -598,3 +598,99 @@ async def test_entity_move_between_namespaces_rewrites_fga_access(
     assert await visible_for(user_2), (
         "сущность не вернулась в company-visible после обратного переезда"
     )
+
+
+@pytest.mark.asyncio
+async def test_backfill_legacy_drop_idempotent_and_enforces(
+    di: FlowsDi,
+    crm_di: CrmDi,
+    unique_id: str,
+) -> None:
+    """B7 strict: backfill legacy-drop идемпотентен на реальной FGA и восстанавливает enforcement.
+
+    Воспроизводим pre-hardening состояние: вручную пишем legacy company viewer/editor
+    тюплы на personal namespace — утечка реальна (user2 видит чужое пространство).
+    Первый прогон drop'а: legacy сняты, user2 отрезан. Второй прогон: ноль удалений,
+    состояние неизменно — идемпотентность re-run доказана строго, а не по построению.
+    """
+    company = f"bfl-{unique_id}"
+    user_1 = f"bfl-u1-{unique_id}"
+    user_2 = f"bfl-u2-{unique_id}"
+    bank = f"bfl-bank-{unique_id}"
+
+    await _setup_company_with_bank(di, crm_di, company, user_1, [user_2], bank, unique_id)
+
+    personal_ns = f"user-{user_1}"
+    _ = set_context(_user_context(company, user_1, f"bseed_{unique_id}"))
+    try:
+        from core.namespace.membership import ensure_personal_namespace_for_user
+
+        await ensure_personal_namespace_for_user(
+            crm_di.namespace_service,
+            User(user_id=user_1, name=f"User {user_1}"),
+        )
+        await crm_di.namespace_template_service.ensure_memory_types_in_namespace(personal_ns)
+        await _seed_fact(
+            crm_di,
+            f"bfl-fact-{unique_id}",
+            "Иван держит личную заметку про сделку",
+            personal_ns,
+            {"kind": "world", "scope": "user", "subject_user_id": user_1},
+        )
+    finally:
+        clear_context()
+
+    # Pre-hardening состояние: legacy company viewer/editor тюплы на personal namespace —
+    # именно они до hardening делали «личное» видимым всей компании.
+    from apps.crm.authz.tuples import (
+        crm_namespace_company_editor_tuple,
+        crm_namespace_company_viewer_tuple,
+    )
+
+    authz = crm_di.authz_service
+    await authz.write(
+        [
+            crm_namespace_company_viewer_tuple(company, personal_ns),
+            crm_namespace_company_editor_tuple(company, personal_ns),
+        ]
+    )
+
+    async def user2_can_read() -> bool:
+        from core.authz.models import AuthzObject, AuthzRelation, AuthzSubject
+
+        return await authz.check(
+            AuthzSubject.user(user_2),
+            AuthzRelation.VIEWER,
+            AuthzObject.crm_namespace(company, personal_ns),
+        )
+
+    assert await user2_can_read(), (
+        "setup не воспроизвёл legacy-утечку: user2 должен видеть personal через company тюплы"
+    )
+
+    # Первый прогон drop — legacy снимаются.
+    from apps.crm.authz.backfill import _drop_legacy_company_tuples
+
+    personal_map = {(company, personal_ns): user_1}
+    dropped_first = await _drop_legacy_company_tuples(authz, personal_map)
+    assert dropped_first == 2, f"первый прогон обязан снять ровно 2 legacy-тюпла, снято {dropped_first}"
+    assert not await user2_can_read(), (
+        "enforcement не восстановлен: user2 всё ещё видит personal после drop"
+    )
+
+    # Второй прогон — идемпотентность: ноль удалений, состояние неизменно.
+    dropped_second = await _drop_legacy_company_tuples(authz, personal_map)
+    assert dropped_second == 0, (
+        f"re-run не идемпотентен: второй прогон снял {dropped_second} тюплов"
+    )
+    assert not await user2_can_read(), "состояние изменилось после re-run"
+
+    # Owner-цепь не пострадала от drop: владелец по-прежнему видит своё пространство.
+    from core.authz.models import AuthzObject, AuthzRelation, AuthzSubject
+
+    owner_sees = await authz.check(
+        AuthzSubject.user(user_1),
+        AuthzRelation.VIEWER,
+        AuthzObject.crm_namespace(company, personal_ns),
+    )
+    assert owner_sees, "drop снёс owner-доступ — критическая регрессия идемпотентности"
