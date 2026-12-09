@@ -211,7 +211,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._groups = Array.isArray(item.groups) ? item.groups.map((group) => textValue(group)).join(', ') : '';
         this._public = Boolean(item.public);
         this._secret = Boolean(item.secret);
-        this._scope = item.scope ?? (item.secret ? 'user' : 'agent');
+        this._scope = typeof item.scope === 'string' ? item.scope : (item.secret ? 'user' : 'agent');
         this._payload = _payloadFromItem(item);
     }
 

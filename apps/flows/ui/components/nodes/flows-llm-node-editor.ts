@@ -1420,11 +1420,11 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const detail = isPlainObject(e.detail) ? e.detail : {};
         const patch = isPlainObject(detail.patch) ? detail.patch : {};
         const resources = asObject(this.nodeConfig?.resources);
-        const current = isPlainObject(resources[memory.key]) ? resources[memory.key] : {};
+        const current = asObject(resources[memory.key]);
         const nextResource: Record<string, unknown> = { ...current };
         for (const [key, value] of Object.entries(patch)) {
             if (key === 'config' && isPlainObject(value)) {
-                nextResource.config = { ...asObject(nextResource.config), ...value };
+                nextResource.config = { ...asObject(nextResource.config), ...asObject(value) };
             } else {
                 nextResource[key] = value;
             }
