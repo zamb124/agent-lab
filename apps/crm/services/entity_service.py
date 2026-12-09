@@ -1723,6 +1723,11 @@ class EntityService:
         entity = await CRMEntity.update_loaded(entity)
         await index_crm_entity(self._rag, entity, replace=True)
 
+        if entity.namespace != namespace_before:
+            # FGA-переход: TTU-цепь читается по link-тюплу — без переписи сущность
+            # видна аудитории старого пространства (утечка в personal наружу)
+            await self._entity_access.sync_entity_namespace_changed(entity)
+
         logger.info("crm.entity.updated", entity_id=entity_id)
 
         if entity.entity_type == "task":
@@ -3097,16 +3102,41 @@ class EntityService:
         is_memory_bank: bool,
     ) -> list[tuple[CRMEntity, float, list[str]]]:
         """Руки recall для reflect: банк — fan-out по workspaces и типы памяти,
-        обычное пространство — только оно само, все типы сущностей."""
+        обычное пространство — только оно само, все типы сущностей.
+
+        Триумвират скоупов — то же зеркало что recall_memory: subject_user_id
+        добавляет personal namespace собеседника, session-штампованные факты
+        фильтруются scope_visible. Reflect в контексте исполнения видит ровно
+        то же evidence, что recall этого исполнения — расхождения глаз нет."""
         width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
         if is_memory_bank:
             workspaces = await self._namespace_service.list_company_workspaces(limit=200)
             ns_names = [ws.name for ws in workspaces]
             namespaces = [namespace_name] + [n for n in ns_names if n != namespace_name]
             type_filter: frozenset[str] | None = self._MEMORY_ENTITY_TYPES
+            if request.subject_user_id is not None:
+                personal = await self._namespace_service.get(
+                    personal_namespace_name(request.subject_user_id)
+                )
+                if personal is not None and personal.name not in namespaces:
+                    namespaces.append(personal.name)
         else:
             namespaces = [namespace_name]
             type_filter = None
+
+        scope_ctx = ScopeContext(
+            company_id=self._get_company_id(),
+            executor_user_id=self._get_user_id(),
+            initiator_user_id=request.subject_user_id,
+            session_id=request.session_id,
+        )
+
+        def scope_visible_entity(entity: CRMEntity) -> bool:
+            artifact = artifact_scope_from_attributes(entity.attributes)
+            if artifact is None:
+                # Pre-canon сущности — agent-scope по placement (канон scopes.mdc)
+                return True
+            return scope_visible(artifact, scope_ctx)
 
         fts_ranked: list[tuple[CRMEntity, float]] = []
         semantic_ranked: list[tuple[CRMEntity, float]] = []
@@ -3119,6 +3149,7 @@ class EntityService:
         def _sorted(rows: list[tuple[CRMEntity, float]]) -> list[tuple[CRMEntity, float]]:
             if type_filter is not None:
                 rows = [pair for pair in rows if pair[0].entity_type in type_filter]
+            rows = [pair for pair in rows if scope_visible_entity(pair[0])]
             rows.sort(key=lambda pair: pair[1], reverse=True)
             return rows
 
@@ -3128,7 +3159,8 @@ class EntityService:
         )[:width]
 
         graph_ranked = await self._memory_recall_graph_arm(
-            fts_ranked, semantic_ranked, depth=depth, width=width, type_filter=type_filter
+            fts_ranked, semantic_ranked, depth=depth, width=width, type_filter=type_filter,
+            scope_filter=scope_visible_entity,
         )
         merged = self._memory_recall_rrf_merge(
             {"text": fts_ranked, "semantic": semantic_ranked, "graph": graph_ranked}

@@ -95,6 +95,27 @@ class CrmEntityAccessService:
             if item.relation in _GRANT_RELATIONS or item.relation is AuthzRelation.NAMESPACE
         ]
 
+    async def sync_entity_namespace_changed(self, entity: CRMEntity) -> None:
+        """Переписывает namespace-производные тюплы при переходе сущности в другое пространство.
+
+        TTU-цепь `viewer from namespace` читается по link-тюплу на entity: без переписи
+        сущность остаётся видимой аудитории СТАРОГО пространства (утечка при переезде
+        в personal) и невидимой аудитории нового. Owner и явные гранты не трогаем —
+        они от сущности, не от пространства. Тюплы самого crm_namespace идемпотентны.
+        """
+        obj = AuthzObject.crm_entity(entity.entity_id)
+        existing = await self._authz.list_tuples(obj)
+        stale_links = [item for item in existing if item.relation is AuthzRelation.NAMESPACE]
+        if stale_links:
+            await self._authz.delete(stale_links)
+        namespace_tuples = await self._namespace_access_tuples(entity.company_id, entity.namespace)
+        await self._authz.write(
+            [
+                *namespace_tuples,
+                crm_entity_namespace_link(entity.entity_id, entity.company_id, entity.namespace),
+            ]
+        )
+
     async def sync_entity_deleted(self, entity: CRMEntity) -> None:
         """Удаляет OpenFGA tuples сущности (owner/namespace/grants)."""
         deletes = await self._entity_grant_tuples(entity.entity_id)

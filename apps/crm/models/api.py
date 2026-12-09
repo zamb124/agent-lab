@@ -1048,6 +1048,14 @@ class NamespacesReflectRequest(BaseModel):
     query: str = Field(..., min_length=1)
     budget: NamespacesReflectBudget = Field(default="standard")
     max_tokens: int = Field(default=4096, ge=256)
+    subject_user_id: str | None = Field(
+        default=None,
+        description="Человек-собеседник: его personal namespace добавляется в веер чтения (как recall)",
+    )
+    session_id: str | None = Field(
+        default=None,
+        description="Текущая сессия: session-факты видны только при совпадении штампа (как recall)",
+    )
 
 
 class NamespacesReflectCitation(BaseModel):

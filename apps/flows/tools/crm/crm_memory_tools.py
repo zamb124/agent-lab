@@ -62,13 +62,16 @@ async def crm_memory_recall(
     state: ExecutionState,
     crm_client: CrmClient,
 ) -> JsonObject:
-    _ = state
+    # Честный контекст исполнения сервер-side: LLM не может подменить subject/session —
+    # измерения берутся из ExecutionState, а не из аргументов tool (scopes.mdc)
     args = CrmMemoryRecallArgs(
         namespace=namespace,
         query=query,
         budget=budget,
         max_tokens=max_tokens,
         include_source=include_source,
+        subject_user_id=state.initiator_user_id,
+        session_id=state.session_id,
     )
     return await crm_client.recall_memory(args)
 
@@ -95,11 +98,14 @@ async def crm_memory_reflect(
     state: ExecutionState,
     crm_client: CrmClient,
 ) -> JsonObject:
-    _ = state
+    # Тот же честный контекст что recall: reflect исполнения видит ровно то же
+    # evidence — глаза агента согласованы между recall и reflect (scopes.mdc)
     args = CrmMemoryReflectArgs(
         namespace=namespace,
         query=query,
         budget=budget,
         max_tokens=max_tokens,
+        subject_user_id=state.initiator_user_id,
+        session_id=state.session_id,
     )
     return await crm_client.reflect_namespace(args)

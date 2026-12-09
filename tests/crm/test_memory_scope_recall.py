@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from apps.crm.di import CrmDi
-from apps.crm.models.api import MemoryRecallRequest
+from apps.crm.models.api import MemoryRecallRequest, NamespacesReflectRequest
 from apps.flows.di import FlowsDi
 from core.context import clear_context, set_context
 from core.identity.company_membership import set_company_member_roles
@@ -354,3 +354,247 @@ async def test_personal_namespace_owner_only_enforcement(
         )
     finally:
         clear_context()
+
+
+async def _reflect_names(
+    crm_di: CrmDi,
+    query: str,
+    namespace: str,
+    *,
+    subject_user_id: str | None = None,
+    session_id: str | None = None,
+) -> list[str]:
+    """Evidence-имена reflect retrieval — граница scope-фильтрации без LLM-синтеза."""
+    request = NamespacesReflectRequest(
+        namespace=namespace,
+        query=query,
+        budget="wide",
+        max_tokens=4096,
+        subject_user_id=subject_user_id,
+        session_id=session_id,
+    )
+    ranked = await crm_di.entity_service._reflect_retrieve_ranked(
+        request, namespace, is_memory_bank=True
+    )
+    return [entity.name for entity, _score, _mt in ranked]
+
+
+async def test_reflect_session_scope_filters_evidence_like_recall(
+    di: FlowsDi,
+    crm_di: CrmDi,
+    unique_id: str,
+) -> None:
+    """Reflect видит ровно то же evidence что recall — согласованность глаз агента.
+
+    Session-штампованные факты исключены из evidence вне своей сессии; без фильтра
+    reflect рассуждал бы над скрытыми данными и цитировал их в ответе — де-скопификация
+    через синтез, даже если recall честно фильтрует.
+    """
+    company = f"rfsess-{unique_id}"
+    owner = f"rfsess-owner-{unique_id}"
+    bank = f"rfsess-bank-{unique_id}"
+    session_a = f"flow-1:ctx-a-{unique_id}"
+    session_b = f"flow-1:ctx-b-{unique_id}"
+
+    await _setup_company_with_bank(di, crm_di, company, owner, [], bank, unique_id)
+
+    _ = set_context(_user_context(company, owner, f"rfseed_{unique_id}"))
+    try:
+        await _seed_fact(
+            crm_di,
+            f"rf-sess-a-fact-{unique_id}",
+            "Сессия А: черновик стратегии переговоров",
+            bank,
+            {"kind": "experience", "scope": "session", "session_id": session_a},
+        )
+        await _seed_fact(
+            crm_di,
+            f"rf-sess-b-fact-{unique_id}",
+            "Сессия Б: оценка рисков контракта",
+            bank,
+            {"kind": "experience", "scope": "session", "session_id": session_b},
+        )
+        await _seed_fact(
+            crm_di,
+            f"rf-shared-fact-{unique_id}",
+            "Общее знание: поставщик Василек",
+            bank,
+        )
+    finally:
+        clear_context()
+
+    query = "сессия черновик стратегия оценка риски поставщик"
+    _ = set_context(_user_context(company, owner, f"reflect_{unique_id}"))
+    try:
+        # без session_id — session-факты невидимы, общий на месте
+        names_none = await _reflect_names(crm_di, query, bank)
+        assert any(f"rf-shared-fact-{unique_id}" in n for n in names_none), (
+            f"reflect потерял общий факт: {names_none}"
+        )
+        assert not any("rf-sess-a-fact" in n or "rf-sess-b-fact" in n for n in names_none), (
+            f"DE-SCOPE через reflect: session-факты в evidence без session_id: {names_none}"
+        )
+
+        # session A — свой факт виден, чужой скрыт
+        names_a = await _reflect_names(crm_di, query, bank, session_id=session_a)
+        assert any(f"rf-sess-a-fact-{unique_id}" in n for n in names_a), (
+            f"reflect не нашёл факт своей сессии: {names_a}"
+        )
+        assert not any("rf-sess-b-fact" in n for n in names_a), (
+            f"УТЕЧКА session через reflect: факт сессии Б в evidence сессии А: {names_a}"
+        )
+
+        # зеркально session Б
+        names_b = await _reflect_names(crm_di, query, bank, session_id=session_b)
+        assert any(f"rf-sess-b-fact-{unique_id}" in n for n in names_b), (
+            f"reflect не нашёл факт сессии Б: {names_b}"
+        )
+        assert not any("rf-sess-a-fact" in n for n in names_b), (
+            f"УТЕЧКА session через reflect: факт сессии А в evidence сессии Б: {names_b}"
+        )
+    finally:
+        clear_context()
+
+
+async def test_reflect_subject_fanout_includes_personal_layer(
+    di: FlowsDi,
+    crm_di: CrmDi,
+    unique_id: str,
+) -> None:
+    """Reflect с subject_user_id включает personal namespace собеседника в evidence.
+
+    Без fan-out reflect агента о человеке рассуждал бы только над общим банком —
+    user-scope слой был бы виден recall, но невидим рассуждению: раскол глаз агента.
+    """
+    company = f"rfsubj-{unique_id}"
+    user_1 = f"rfsubj1-{unique_id}"
+    user_2 = f"rfsubj2-{unique_id}"
+    bank = f"rfsubj-bank-{unique_id}"
+
+    await _setup_company_with_bank(di, crm_di, company, user_1, [user_2], bank, unique_id)
+
+    _ = set_context(_user_context(company, user_1, f"rfsubjseed_{unique_id}"))
+    try:
+        from core.namespace.membership import ensure_personal_namespace_for_user
+
+        await ensure_personal_namespace_for_user(
+            crm_di.namespace_service,
+            User(user_id=user_1, name=f"User {user_1}"),
+        )
+        personal_ns = f"user-{user_1}"
+        await crm_di.namespace_template_service.ensure_memory_types_in_namespace(personal_ns)
+        await _seed_fact(
+            crm_di,
+            f"rf-personal-fact-{unique_id}",
+            "Личное предпочтение: короткие резюме вместо длинных отчётов",
+            personal_ns,
+            {"kind": "preference", "scope": "user", "subject_user_id": user_1},
+        )
+        await _seed_fact(
+            crm_di,
+            f"rf-bank-fact-{unique_id}",
+            "Банк: регламент отчётности компании",
+            bank,
+        )
+    finally:
+        clear_context()
+
+    query = "предпочтение резюме отчёт регламент"
+    _ = set_context(_user_context(company, user_1, f"rfsubjrecall_{unique_id}"))
+    try:
+        # без subject — personal-слой не входит в evidence, банковский факт на месте
+        names_no_subject = await _reflect_names(crm_di, query, bank)
+        assert any(f"rf-bank-fact-{unique_id}" in n for n in names_no_subject), (
+            f"reflect потерял банковский факт: {names_no_subject}"
+        )
+        assert not any("rf-personal-fact" in n for n in names_no_subject), (
+            f"personal-слой в evidence без subject: {names_no_subject}"
+        )
+
+        # с subject=user1 — personal-слой виден: reflect рассуждает над полной картиной
+        names_subject = await _reflect_names(crm_di, query, bank, subject_user_id=user_1)
+        assert any(f"rf-personal-fact-{unique_id}" in n for n in names_subject), (
+            f"reflect не включил personal-слой собеседника: {names_subject}"
+        )
+        assert any(f"rf-bank-fact-{unique_id}" in n for n in names_subject), (
+            f"reflect потерял банк при fan-out: {names_subject}"
+        )
+    finally:
+        clear_context()
+
+
+async def test_entity_move_between_namespaces_rewrites_fga_access(
+    di: FlowsDi,
+    crm_di: CrmDi,
+    unique_id: str,
+) -> None:
+    """Move company↔personal мгновенно переписывает доступ через TTU-переход.
+
+    До fix update_entity молча оставлял stale link-тюпл: переехавшая в personal
+    сущность оставалась company-visible (утечка), переехавшая в company — невидимой.
+    """
+    company = f"move-{unique_id}"
+    user_1 = f"move-u1-{unique_id}"
+    user_2 = f"move-u2-{unique_id}"
+    bank = f"move-bank-{unique_id}"
+
+    await _setup_company_with_bank(di, crm_di, company, user_1, [user_2], bank, unique_id)
+
+    _ = set_context(_user_context(company, user_1, f"mvseed_{unique_id}"))
+    try:
+        from core.namespace.membership import ensure_personal_namespace_for_user
+
+        await ensure_personal_namespace_for_user(
+            crm_di.namespace_service,
+            User(user_id=user_1, name=f"User {user_1}"),
+        )
+        personal_ns = f"user-{user_1}"
+        await crm_di.namespace_template_service.ensure_memory_types_in_namespace(personal_ns)
+        await _seed_fact(
+            crm_di,
+            f"move-fact-{unique_id}",
+            "Переезжающее знание: условия аренды офиса",
+            bank,
+        )
+    finally:
+        clear_context()
+
+    query = "переезжающее знание аренда офиса"
+
+    async def visible_for(user_id: str, subject: str | None = None) -> bool:
+        _ = set_context(_user_context(company, user_id, f"mv{user_id[-4:]}_{unique_id}"))
+        try:
+            names = await _recall_names(crm_di, query, bank, subject_user_id=subject)
+            return any(f"move-fact-{unique_id}" in n for n in names)
+        finally:
+            clear_context()
+
+    async def move_to(namespace: str) -> None:
+        _ = set_context(_user_context(company, user_1, f"mvmove_{unique_id}"))
+        try:
+            entity_rows = await crm_di.entity_service.text_search(query, namespace=None, limit=5)
+            target = next((e for e, _s in entity_rows if f"move-fact-{unique_id}" in e.name), None)
+            assert target is not None, "сущность для переезда не найдена"
+            _ = await crm_di.entity_service.update_entity(
+                target.entity_id, {"namespace": namespace}
+            )
+        finally:
+            clear_context()
+
+    # 1. в company workspace — user2 видит (company-wide доступ банка)
+    assert await visible_for(user_2), "company-visible факт не виден user2 до переезда"
+
+    # 2. переезд в personal user1 — user2 мгновенно теряет доступ, владелец сохраняет
+    await move_to(personal_ns)
+    assert not await visible_for(user_2, subject=user_1), (
+        "УТЕЧКА move: сущность переехала в personal, но осталась видимой user2 — stale link-тюпл"
+    )
+    assert await visible_for(user_1, subject=user_1), (
+        "владелец потерял сущность после переезда в своё personal"
+    )
+
+    # 3. обратно в company workspace — user2 снова видит
+    await move_to(bank)
+    assert await visible_for(user_2), (
+        "сущность не вернулась в company-visible после обратного переезда"
+    )
