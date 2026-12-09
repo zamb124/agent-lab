@@ -92,6 +92,7 @@ import {
     defaultResourceDisplayName,
     dataTableCreateRequest,
 } from '../../_helpers/flows-resource-defaults.js';
+import { attachMemoryToNode } from '../../_helpers/flows-memory-attach.js';
 import {
     canvasNodeTypeSubtitle,
     isEvaluationRoleNode,
@@ -2641,7 +2642,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             const flowResources = {
                 ...asObject(data.resources),
                 [rid]: {
-                    type: resourceType,
+                    resource_type: resourceType,
                     name: resourceName,
                     permission: [],
                     config: defaultResourceConfigForType(resourceType, rid),
@@ -2653,6 +2654,23 @@ export class FlowsFlowCanvas extends PlatformElement {
                 : this._findNodeAtLocal(local);
             if (typeof attachId !== 'string' || !nextNodes[attachId]) {
                 attachId = null;
+            }
+            if (resourceType === 'agent_memory' && attachId !== null) {
+                const memoryTarget = nextNodes[attachId];
+                if (!isPlainObject(memoryTarget)) {
+                    throw new Error('flows-flow-canvas: memory attach target required');
+                }
+                const memoryNodeName = typeof memoryTarget.name === 'string' && memoryTarget.name.length > 0
+                    ? memoryTarget.name
+                    : attachId;
+                const attached = attachMemoryToNode({ data, nodeId: attachId, nodeName: memoryNodeName });
+                const memoryNext = attached.data;
+                (this._editor.updateBranchData({ data: memoryNext }));
+                (this._editor.pushHistory({ snapshot: memoryNext }));
+                (this._editor.setDirty({ dirty: true }));
+                (this._editor.selectNode({ nodeId: attachId }));
+                this.toast('flows:canvas.resource_attached_to_node', { type: 'success', vars: { resource: resourceType, node: memoryNodeName } });
+                return;
             }
             let wrapperNodeId = null;
             if (attachId) {

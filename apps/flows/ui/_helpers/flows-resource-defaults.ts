@@ -27,7 +27,8 @@ export function defaultResourceConfigForType(resourceType: any, resourceKey: any
         return { file_id: '' };
     }
     if (resourceType === 'agent_memory') {
-        return { namespace: '' };
+        const slug = resourceKey.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+        return { namespace: `memory-${slug}` };
     }
     return {};
 }
