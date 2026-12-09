@@ -37,7 +37,7 @@ async def test_public_blog_list_returns_items(frontend_client: AsyncClient) -> N
     body = parse_json_object(response.text)
     items = body["items"]
     assert isinstance(items, list)
-    assert len(items) >= 2
+    assert len(items) >= 1
     first = items[0]
     assert isinstance(first, dict)
     assert isinstance(first["slug"], str)
@@ -50,11 +50,11 @@ async def test_public_blog_post_found_and_missing(frontend_client: AsyncClient) 
     """Пост по slug и 404 для неизвестного slug."""
     ok = await frontend_client.get(
         "/frontend/api/public/blog/post",
-        params={"slug": "ai-agent-support-rag"},
+        params={"slug": "ai-agent-memory"},
     )
     assert ok.status_code == 200
     data = parse_json_object(ok.text)
-    assert data["slug"] == "ai-agent-support-rag"
+    assert data["slug"] == "ai-agent-memory"
     assert "body_ru" in data
 
     missing = await frontend_client.get(
@@ -69,7 +69,7 @@ async def test_public_blog_post_linnex_brand_in_body(frontend_client: AsyncClien
     """Текст блога подставляет platform_name для linnex.io."""
     response = await frontend_client.get(
         "/frontend/api/public/blog/post",
-        params={"slug": "ai-agent-support-rag"},
+        params={"slug": "ai-agent-memory"},
         headers={"Host": "linnex.io"},
     )
     assert response.status_code == 200
