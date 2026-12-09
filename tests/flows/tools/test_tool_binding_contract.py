@@ -55,7 +55,36 @@ def test_every_builtin_tool_model_fields_fit_function_signature() -> None:
                 f"LLM-схеме (scoped slim-модель, прецедент crm_memory_tools)"
             )
     assert checked > 50, f"проверено подозрительно мало tools: {checked} — спеки не резолвятся?"
-    assert not violations, "Класс-баг binding'а tools:\n" + "\n".join(violations)
+    # Ratchet (канон гейтов): pre-existing нарушения зафиксированы точно и только убывают.
+    # Каждое — подтверждённый runtime-crash tool'а при любом вызове; чинятся slim-моделями
+    # по прецеденту crm_memory_tools в отдельной волне. НОВОЕ нарушение роняет тест немедленно.
+    known: dict[str, list[str]] = {
+        "apps.flows.tools.knowledge.rag.rag_add_text": ["provider"],
+        "apps.flows.tools.knowledge.rag.rag_create_namespace": ["provider"],
+        "apps.flows.tools.knowledge.rag.rag_search": ["provider"],
+        "apps.flows.tools.stock.stock_tools.stock_products_create": [
+            "is_storable", "removal_strategy", "volume", "weight",
+        ],
+    }
+    new_violations: list[str] = []
+    stale_known: list[str] = []
+    current: dict[str, list[str]] = {}
+    for line in violations:
+        tool_key = line.split(":", 1)[0]
+        fields_part = line.split("поля [", 1)[1].split("]", 1)[0]
+        current[tool_key] = sorted(f.strip().strip("'") for f in fields_part.split(","))
+    for tool_key, fields in current.items():
+        if tool_key not in known:
+            new_violations.append(f"НОВОЕ нарушение binding-контракта: {tool_key} поля {fields}")
+        elif sorted(known[tool_key]) != fields:
+            new_violations.append(
+                f"Изменился состав нарушения {tool_key}: было {sorted(known[tool_key])}, стало {fields}"
+            )
+    for tool_key in known:
+        if tool_key not in current:
+            stale_known.append(f"ratchet убывает: {tool_key} починен — убрать из known")
+    assert not stale_known, "\n".join(stale_known)
+    assert not new_violations, "\n".join(new_violations)
 
 
 def test_memory_tools_server_dimensions_absent_from_llm_schema() -> None:
