@@ -676,6 +676,28 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 ></platform-field>
                 <platform-field
                     slot="settings"
+                    type="enum"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_capture_scope')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_capture_scope')}
+                    .config=${{
+                        values: [
+                            { value: 'agent', label: this.t('agent_memory_resource_editor.capture_scope_agent') },
+                            { value: 'user', label: this.t('agent_memory_resource_editor.capture_scope_user') },
+                            { value: 'session', label: this.t('agent_memory_resource_editor.capture_scope_session') },
+                        ],
+                    }}
+                    .value=${typeof config.capture_scope === 'string' ? config.capture_scope : 'agent'}
+                    @change=${(e: CustomEvent) => {
+                        const value = typeof e.detail?.value === 'string' ? e.detail.value : 'agent';
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, capture_scope: value } },
+                        });
+                    }}
+                ></platform-field>
+                <platform-field
+                    slot="settings"
                     type="boolean"
                     mode="edit"
                     .label=${this.t('agent_memory_resource_editor.field_show_in_chat')}
