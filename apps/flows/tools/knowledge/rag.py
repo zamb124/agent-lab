@@ -72,10 +72,11 @@ _RAG_SEARCH_DESCRIPTION = """
 async def rag_create_namespace(
     name: str,
     description: str | None = None,
+    provider: str | None = None,
     *,
     rag_client: RagClient,
 ) -> JsonObject:
-    return await rag_client.create_namespace(name, description)
+    return await rag_client.create_namespace(name, description, provider=provider)
 
 
 @tool(
@@ -91,6 +92,7 @@ async def rag_add_text(
     document_name: str | None = None,
     metadata: RAGMetadata | None = None,
     document_id: str | None = None,
+    provider: str | None = None,
     *,
     rag_client: RagClient,
 ) -> JsonObject:
@@ -106,6 +108,7 @@ async def rag_add_text(
         document_name=document_name,
         metadata=merged_meta,
         document_id=document_id,
+        provider=provider,
     )
     return require_json_object(raw.model_dump(mode="json"), "rag_add_text")
 
@@ -129,6 +132,7 @@ async def rag_search(
     rerank_max_candidates: int | None = None,
     retrieval: bool | None = None,
     freshness_weight: float | None = None,
+    provider: str | None = None,
     freshness_half_life_days: float | None = None,
     *,
     rag_client: RagClient,
@@ -152,4 +156,5 @@ async def rag_search(
         retrieval=retrieval,
         freshness_weight=freshness_weight,
         freshness_half_life_days=freshness_half_life_days,
+        provider=provider,
     )
