@@ -62,12 +62,11 @@ REQUIRED_INSTALLERS = {
     "linnex-agent-linux-amd64.deb",
     "linnex-agent-linux-arm64.deb",
 }
+# В актуальном Tauri v2 Windows/Linux updater artifacts — сами установщики
+# (.exe/.AppImage/.deb), а macOS обновляется архивом .app.tar.gz. Архивы
+# .nsis.zip/.AppImage.tar.gz остаются optional mapping для старых toolchain.
 REQUIRED_UPDATER_ARTIFACTS = {
     "linnex-agent-darwin-universal.app.tar.gz",
-    "linnex-agent-windows-x64-setup.nsis.zip",
-    "linnex-agent-windows-arm64-setup.nsis.zip",
-    "linnex-agent-linux-amd64.AppImage.tar.gz",
-    "linnex-agent-linux-aarch64.AppImage.tar.gz",
 }
 
 
