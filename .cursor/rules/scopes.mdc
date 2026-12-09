@@ -41,6 +41,13 @@ alwaysApply: false
 4. Retain в personal namespace — легальный write-path CRM (`require_memory_writable_namespace`): личное пространство не обязано быть банком; типы памяти (fact/observation/mental_model) материализуются лениво `ensure_memory_types_in_namespace` внутри retain. Note без subtype разрешён в любом namespace корневым правилом каталога.
 5. Recall runtime всегда передаёт `session_id` исполнения — experience-факты (всегда session-штампованные) видны внутри своей сессии и фильтруются вне её; сквозное обучение агента — обязанность reflect-контура, дистиллирующего observations/mental_models без session-штампа.
 
+#### Дистилляция — инвариант correct-by-construction
+
+1. Extraction НИКОГДА не кроссит границу namespace: `_create_entity_from_draft_row` пишет дистиллированные сущности в namespace анализируемой заметки. User-scope слой защищён placement'ом по построению — дистилляция в personal пространстве остаётся owner-only через FGA без единой строчки scope-кода.
+2. Де-скопификация session→bank при дистилляции — НАМЕРЕННЫЙ механизм сквозного обучения, не утечка: session-штамп это фильтр релевантности, не security boundary (банк company-visible). Distilled observations/mental_models осознанно пишутся без session-штампа — знание переживает сессию, эфемерный контекст умирает с ней.
+3. Reflect читает с теми же scope-фильтрами что recall (subject_user_id/session_id в запросе): рассуждение агента никогда не видит evidence шире, чем видит recall этого исполнения — синтез не де-скопифицирует. Tools `crm_memory_recall`/`crm_memory_reflect` берут измерения из ExecutionState сервер-side; LLM не может подменить их аргументами.
+4. Probe-секция memory-редактора — dev-инспекция банка без execution-контекста: показывает agent-scope глаза по построению, не глаза конкретного исполнения. Known limitation, не security boundary.
+
 ## OpenFGA enforcement
 
 1. Personal namespace — owner-only канон: при создании пишется только owner tuple (viewer/editor выводятся из owner по схеме FGA), company viewer/editor тюплов не существует. Сущности в personal — TTU-цепь `crm_entity → crm_namespace`: владелец пространства получает персональные viewer/editor тюплы на crm_namespace и видит ВСЕ сущности своего пространства, включая записанные агентами от его имени.
@@ -53,6 +60,8 @@ alwaysApply: false
 - `agent`: секрет резолвится любым исполнителем компании.
 - `session` для секретов не существует — секреты не эфемерны; двухэлементное подмножество — честное исключение канона.
 - `ResolutionContext` переменных несёт `user_id` (executor), `initiator_user_id`, `session_id` — перенос измерений триумвирата в движок scoped overrides.
+- Иерархия двух механизмов (не коллизия): scope enum — GATE доступа (кто вообще может резолвить, `executor_can_resolve` до всякой оценки значения), scoped overrides — ВЫБОР значения внутри уже разрешённого доступа. Override НИКОГДА не расширяет доступ: user-scope секрет с override на чужого user_id не резолвится чужим — gate отсекает раньше.
+- Executor в wire не выражается по построению: effective user запроса (session JWT или platform-vouched internal context HMAC) — единственный источник; клиентский user_id в resolve-пайлоаде — privilege escalation, поле отсутствует в контракте.
 
 ### Файлы/DataTables
 
