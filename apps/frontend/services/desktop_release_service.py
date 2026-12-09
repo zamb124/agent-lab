@@ -40,11 +40,20 @@ DESKTOP_RELEASE_ASSETS: dict[str, DesktopReleaseAsset] = {
     "linnex-agent-windows-x64-setup.exe": DesktopReleaseAsset(
         content_type="application/vnd.microsoft.portable-executable",
     ),
+    "linnex-agent-windows-x64-setup.nsis.zip": DesktopReleaseAsset(
+        content_type="application/zip",
+    ),
     "linnex-agent-windows-arm64-setup.exe": DesktopReleaseAsset(
         content_type="application/vnd.microsoft.portable-executable",
     ),
+    "linnex-agent-windows-arm64-setup.nsis.zip": DesktopReleaseAsset(
+        content_type="application/zip",
+    ),
     "linnex-agent-linux-amd64.AppImage": DesktopReleaseAsset(
         content_type="application/vnd.appimage",
+    ),
+    "linnex-agent-linux-amd64.AppImage.tar.gz": DesktopReleaseAsset(
+        content_type="application/gzip",
     ),
     "linnex-agent-linux-amd64.deb": DesktopReleaseAsset(
         content_type="application/vnd.debian.binary-package",
@@ -57,6 +66,9 @@ DESKTOP_RELEASE_ASSETS: dict[str, DesktopReleaseAsset] = {
     ),
     "linnex-agent-linux-aarch64.AppImage": DesktopReleaseAsset(
         content_type="application/vnd.appimage",
+    ),
+    "linnex-agent-linux-aarch64.AppImage.tar.gz": DesktopReleaseAsset(
+        content_type="application/gzip",
     ),
     "linnex-agent-linux-aarch64.deb": DesktopReleaseAsset(
         content_type="application/vnd.debian.binary-package",

@@ -218,6 +218,14 @@ jobs:
           mkdir -p release-assets
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
 
+      - name: Updater manifest ссылается на имена assets
+        shell: bash
+        run: |
+          uv run python -m scripts.build.desktop_release_manifest_urls \
+            --manifest release-assets/latest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$TAG"
+
       - name: Immutable mirror + latest manifest в object storage
         shell: bash
         run: |

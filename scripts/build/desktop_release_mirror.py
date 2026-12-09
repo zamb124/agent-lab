@@ -31,10 +31,14 @@ INTERNAL_TO_PUBLIC_ASSET_NAMES = {
     "linnex-agent-darwin-universal.dmg": "linnex-agent-macos-universal.dmg",
     "linnex-agent-darwin-universal.app.tar.gz": "linnex-agent-macos-universal.app.tar.gz",
     "linnex-agent-windows-x64-setup.exe": "linnex-agent-windows-x64-setup.exe",
+    "linnex-agent-windows-x64-setup.nsis.zip": "linnex-agent-windows-x64-setup.nsis.zip",
     "linnex-agent-windows-arm64-setup.exe": "linnex-agent-windows-arm64-setup.exe",
+    "linnex-agent-windows-arm64-setup.nsis.zip": "linnex-agent-windows-arm64-setup.nsis.zip",
     "linnex-agent-linux-amd64.AppImage": "linnex-agent-linux-amd64.AppImage",
+    "linnex-agent-linux-amd64.AppImage.tar.gz": "linnex-agent-linux-amd64.AppImage.tar.gz",
     "linnex-agent-linux-amd64.deb": "linnex-agent-linux-amd64.deb",
     "linnex-agent-linux-aarch64.AppImage": "linnex-agent-linux-aarch64.AppImage",
+    "linnex-agent-linux-aarch64.AppImage.tar.gz": "linnex-agent-linux-aarch64.AppImage.tar.gz",
     "linnex-agent-linux-arm64.deb": "linnex-agent-linux-arm64.deb",
 }
 MANIFEST_NAME = "latest.json"
@@ -44,6 +48,7 @@ CONTENT_TYPES = {
     ".dmg": "application/x-apple-diskimage",
     ".gz": "application/gzip",
     ".exe": "application/vnd.microsoft.portable-executable",
+    ".zip": "application/zip",
     ".AppImage": "application/vnd.appimage",
     ".deb": "application/vnd.debian.binary-package",
     ".json": "application/json",
@@ -56,6 +61,13 @@ REQUIRED_INSTALLERS = {
     "linnex-agent-linux-amd64.AppImage",
     "linnex-agent-linux-amd64.deb",
     "linnex-agent-linux-arm64.deb",
+}
+REQUIRED_UPDATER_ARTIFACTS = {
+    "linnex-agent-darwin-universal.app.tar.gz",
+    "linnex-agent-windows-x64-setup.nsis.zip",
+    "linnex-agent-windows-arm64-setup.nsis.zip",
+    "linnex-agent-linux-amd64.AppImage.tar.gz",
+    "linnex-agent-linux-aarch64.AppImage.tar.gz",
 }
 
 
@@ -145,7 +157,7 @@ def collect_assets(source_dir: Path) -> dict[str, Path]:
     manifest_path = source_dir / MANIFEST_NAME
     if not manifest_path.is_file():
         raise ValueError(f"{MANIFEST_NAME} is missing in {source_dir}")
-    missing = sorted(REQUIRED_INSTALLERS - internal_assets.keys())
+    missing = sorted((REQUIRED_INSTALLERS | REQUIRED_UPDATER_ARTIFACTS) - internal_assets.keys())
     if missing:
         raise ValueError(f"required release assets are missing: {', '.join(missing)}")
     if "linnex-agent-linux-aarch64.AppImage" not in internal_assets:
