@@ -47,6 +47,9 @@ alwaysApply: false
 2. Де-скопификация session→bank при дистилляции — НАМЕРЕННЫЙ механизм сквозного обучения, не утечка: session-штамп это фильтр релевантности, не security boundary (банк company-visible). Distilled observations/mental_models осознанно пишутся без session-штампа — знание переживает сессию, эфемерный контекст умирает с ней.
 3. Reflect читает с теми же scope-фильтрами что recall (subject_user_id/session_id в запросе): рассуждение агента никогда не видит evidence шире, чем видит recall этого исполнения — синтез не де-скопифицирует. Tools `crm_memory_recall`/`crm_memory_reflect` берут измерения из ExecutionState сервер-side; LLM не может подменить их аргументами.
 4. Probe-секция memory-редактора — dev-инспекция банка без execution-контекста: показывает agent-scope глаза по построению, не глаза конкретного исполнения. Known limitation, не security boundary.
+5. Merge-видимость при дистилляции — инвариант безопасного направления: dedup-merge (`merged_attrs`) наследует атрибуты СУЩЕСТВУЮЩЕЙ сущности, а draft никогда не несёт штампов — поэтому session/user-штампы персистят, но никогда не сбрасываются и не расширяются. Видимость через extraction может только сохраниться или сузиться, не расшириться. Обратная сторона (принятая): знание, дистиллированное в другой сессии поверх session-штампованной сущности, остаётся в видимости исходной сессии — потеря доступности, не утечка.
+
+Цепочка сквозного обучения закрыта композицией покрытий: изоляция experience (strict), фильтры reflect (strict), позитивный путь — unstamped сущности видимы во всех сессиях (матрица scope_visible + recall integration с unstamped фактами), write-path correct-by-construction.
 
 ## OpenFGA enforcement
 
