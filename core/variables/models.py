@@ -137,12 +137,19 @@ class PlatformVariable(StrictBaseModel):
 
 
 class ResolutionContext(StrictBaseModel):
-    """Контекст исполнителя, по которому движок выбирает scope и резолвит @ctx:."""
+    """Контекст исполнителя, по которому движок выбирает scope и резолвит @ctx:.
+
+    ``user_id`` — исполнитель (executor), ``initiator_user_id`` — человек-собеседник;
+    пара переносит user/agent измерения триумвирата скоупов (core/scopes) в движок
+    переменных, ``session_id`` — session-измерение для overrides уровня разговора.
+    """
 
     company_id: str
     user_id: str | None = None
     namespace: str | None = None
     channel: str | None = None
+    session_id: str | None = None
+    initiator_user_id: str | None = None
 
     def field_value(self, field: ScopeField) -> JsonValue:
         match field:
