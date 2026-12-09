@@ -11,6 +11,7 @@ import argparse
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Protocol, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = ROOT / "desktop"
@@ -41,27 +42,40 @@ def build(triple: str | None, profile: str) -> Path:
         args.append("--release")
     if triple is not None:
         args += ["--target", triple]
-    subprocess.run(args, cwd=DESKTOP, check=True)
+    _ = subprocess.run(args, cwd=DESKTOP, check=True)
     target_dir = DESKTOP / "target" if triple is None else DESKTOP / "target" / triple
     return target_dir / profile / f"{PACKAGE}{exe_suffix(triple or host_triple())}"
 
 
+class _Args(Protocol):
+    target: str | None
+    release: bool
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    _ = parser.add_argument(
         "--target", help=f"target triple; {UNIVERSAL_MACOS} — lipo двух архитектур macOS"
     )
-    parser.add_argument("--release", action="store_true")
-    args = parser.parse_args()
+    _ = parser.add_argument("--release", action="store_true")
+    args = cast(_Args, cast(object, parser.parse_args()))
     profile = "release" if args.release else "debug"
     triple = args.target or host_triple()
-    BINARIES.mkdir(parents=True, exist_ok=True)
+    _ = BINARIES.mkdir(parents=True, exist_ok=True)
     destination = BINARIES / f"{PACKAGE}-{triple}{exe_suffix(triple)}"
     if triple == UNIVERSAL_MACOS:
-        slices = [str(build(arch, profile)) for arch in MACOS_SLICES]
-        subprocess.run(["lipo", "-create", "-output", str(destination), *slices], check=True)
+        # Tauri universal build компилирует каждый slice отдельно и externalBin
+        # резолвит уже per-arch имя. Поэтому рядом с universal binary раскладываем
+        # и исходные архитектурные сайдкары, а не только результат lipo.
+        slices: list[str] = []
+        for arch in MACOS_SLICES:
+            built = build(arch, profile)
+            arch_destination = BINARIES / f"{PACKAGE}-{arch}{exe_suffix(arch)}"
+            _ = shutil.copy2(built, arch_destination)
+            slices.append(str(arch_destination))
+        _ = subprocess.run(["lipo", "-create", "-output", str(destination), *slices], check=True)
     else:
-        shutil.copy2(build(args.target, profile), destination)
+        _ = shutil.copy2(build(args.target, profile), destination)
     print(destination.relative_to(ROOT))
 
 
