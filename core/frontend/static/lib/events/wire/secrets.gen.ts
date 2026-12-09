@@ -145,10 +145,14 @@ export interface SecretsVariablesListPayload {
 }
 
 /**
- * Контекст исполнителя для резолва (company_id берётся из auth-контекста сервиса).
+ * Фильтры контекста резолва (scoped overrides).
+ * 
+ * Executor-идентичность в wire НЕ выражается: executor — всегда effective user
+ * запроса (session JWT или platform-vouched internal context для service-to-service).
+ * Клиентская подмена user_id — privilege escalation на user-scope секреты,
+ * поэтому поле отсутствует по построению (scopes.mdc, zero-trust boundary).
  */
 export interface VariableResolveRequest {
-    "user_id"?: string | null | undefined;
     "namespace"?: string | null | undefined;
     "channel"?: string | null | undefined;
     [key: string]: unknown;

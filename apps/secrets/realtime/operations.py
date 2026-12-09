@@ -125,12 +125,16 @@ async def op_variables_resolve(
     user: User,
     di: Di,
 ) -> VariableResolveResponse:
-    """Эффективный набор переменных для контекста исполнителя (scope overrides)."""
-    _ = user
+    """Эффективный набор переменных для контекста исполнителя (scope overrides).
+
+    Executor — effective user запроса: внешний caller резолвит только своё,
+    service-to-service делегирование идёт platform-context headers (подпись HMAC),
+    а не клиентским полем — подделать executor снаружи невозможно по построению.
+    """
     scope = await require_company_viewer(di.authz_service)
     context = ResolutionContext(
         company_id=scope.company_id,
-        user_id=payload.user_id,
+        user_id=user.user_id,
         namespace=payload.namespace,
         channel=payload.channel,
     )

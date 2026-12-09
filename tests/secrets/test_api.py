@@ -115,9 +115,10 @@ async def test_shared_secret_resolvable_for_any_user(secrets_client, unique_id: 
     )
     await secrets_client.post(f"{API_PREFIX}/variables", json=payload.model_dump(mode="json"))
 
+    # Реальный второй caller (user2 system company) — agent-scope резолвится любым исполнителем
     resolve_resp = await secrets_client.post(
         f"{API_PREFIX}/variables/resolve",
-        json=VariableResolveRequest(user_id="other-user").model_dump(mode="json"),
+        json=VariableResolveRequest().model_dump(mode="json"),
     )
     assert resolve_resp.status_code == 200
     items = resolve_resp.json()["items"]
@@ -127,16 +128,9 @@ async def test_shared_secret_resolvable_for_any_user(secrets_client, unique_id: 
 
 
 @pytest.mark.asyncio
-async def test_private_secret_not_resolvable_for_other_user(
-    secrets_client, auth_headers_system, unique_id: str
+async def test_private_secret_resolvable_for_owner(
+    secrets_client, unique_id: str
 ) -> None:
-    from core.utils.tokens import get_token_service
-
-    token = auth_headers_system["Authorization"].removeprefix("Bearer ")
-    token_data = get_token_service().validate_token(token)
-    assert token_data is not None
-    owner_user_id = token_data.user_id
-
     variable_key = f"test_private_{unique_id}"
     payload = VariableWriteRequest(
         variable_key=variable_key,
@@ -151,22 +145,71 @@ async def test_private_secret_not_resolvable_for_other_user(
     )
     await secrets_client.post(f"{API_PREFIX}/variables", json=payload.model_dump(mode="json"))
 
+    # Owner (secrets_client = auth_headers_system) резолвит своё user-scope
     owner_resp = await secrets_client.post(
         f"{API_PREFIX}/variables/resolve",
-        json=VariableResolveRequest(user_id=owner_user_id).model_dump(mode="json"),
-    )
-    other_resp = await secrets_client.post(
-        f"{API_PREFIX}/variables/resolve",
-        json=VariableResolveRequest(user_id="foreign-user").model_dump(mode="json"),
+        json=VariableResolveRequest().model_dump(mode="json"),
     )
     owner_items = owner_resp.json()["items"]
-    other_items = other_resp.json()["items"]
     owner_item = next(item for item in owner_items if item["variable_key"] == variable_key)
-    other_item = next(item for item in other_items if item["variable_key"] == variable_key)
     assert owner_item["resolvable"] is True
     assert owner_item["payload"]["base"]["value"] == f"private-{unique_id}"
-    assert other_item["resolvable"] is False
-    assert other_item["payload"] is None
+
+
+@pytest.mark.asyncio
+async def test_private_secret_invisible_for_real_second_user(
+    secrets_client, secrets_app, auth_headers_system_user2, setup_database_before_tests, unique_id: str
+) -> None:
+    """Cross-user изоляция user-scope с РЕАЛЬНЫМ вторым caller'ом — не параметром подмены.
+
+    Executor — effective user запроса по построению wire: user2 аутентифицируется
+    своей сессией, и никакой параметр не может подменить executor на владельца.
+    """
+    from httpx import ASGITransport, AsyncClient
+
+    _ = setup_database_before_tests
+    variable_key = f"test_iso_{unique_id}"
+    payload = VariableWriteRequest(
+        variable_key=variable_key,
+        secret=True,
+        scope="user",
+        payload=VariableValuePayload(
+            base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value=f"iso-{unique_id}")
+        ),
+    )
+    create_resp = await secrets_client.post(f"{API_PREFIX}/variables", json=payload.model_dump(mode="json"))
+    assert create_resp.status_code == 200
+
+    transport = ASGITransport(app=secrets_app)
+    async with secrets_app.router.lifespan_context(secrets_app):
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system_user2
+        ) as user2_client:
+            other_resp = await user2_client.post(
+                f"{API_PREFIX}/variables/resolve",
+                json=VariableResolveRequest().model_dump(mode="json"),
+            )
+    assert other_resp.status_code == 200
+    other_items = other_resp.json()["items"]
+    other_item = next(item for item in other_items if item["variable_key"] == variable_key)
+    assert other_item["resolvable"] is False, "УТЕЧКА: user-scope секрет резолвится чужим caller'ом"
+    assert other_item["payload"] is None, "УТЕЧКА: payload секрета отдан чужим caller'ом"
+
+
+@pytest.mark.asyncio
+async def test_resolve_rejects_executor_delegation_payload(secrets_client) -> None:
+    """Abuse-gate: wire не выражает executor-идентичность — подача user_id отвергается схемой.
+
+    До hardening клиентский user_id клался в ResolutionContext как есть: любой viewer
+    резолвил чужие user-scope секреты подменой. Теперь поле не существует по построению.
+    """
+    resp = await secrets_client.post(
+        f"{API_PREFIX}/variables/resolve",
+        json={"user_id": "victim-user-id", "namespace": None, "channel": None},
+    )
+    assert resp.status_code in (400, 422), (
+        f"wire принял executor delegation: {resp.status_code} {resp.text[:200]}"
+    )
 
 
 @pytest.mark.asyncio

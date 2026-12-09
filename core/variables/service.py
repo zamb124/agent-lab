@@ -57,7 +57,6 @@ class VariablesService:
         """Определения переменных компании, доступные исполнителю (секреты — по access policy)."""
         response = await self._secrets_client.resolve_bundle(
             VariableResolveRequest(
-                user_id=context.user_id,
                 namespace=context.namespace,
                 channel=context.channel,
             )
