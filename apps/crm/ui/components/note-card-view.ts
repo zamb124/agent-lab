@@ -1218,6 +1218,17 @@ export class CRMNoteCardView extends PlatformElement {
                 align-items: center;
                 gap: var(--space-2);
             }
+            .scope-pill {
+                gap: 4px;
+                display: inline-flex;
+                align-items: center;
+            }
+            .scope-pill-user {
+                border-color: var(--warning, orange);
+            }
+            .scope-pill-session {
+                border-color: var(--info, blue);
+            }
             .meta-pill {
                 display: inline-flex;
                 align-items: center;
@@ -2705,6 +2716,26 @@ export class CRMNoteCardView extends PlatformElement {
         `;
     }
 
+    _scopeStamp() {
+        const attrs = this.note?.attributes;
+        if (!isPlainRecord(attrs)) {
+            return null;
+        }
+        const scope = attrs.scope;
+        if (typeof scope !== 'string' || !['agent', 'user', 'session'].includes(scope)) {
+            return null;
+        }
+        const details: string[] = [];
+        if (scope === 'user' && typeof attrs.subject_user_id === 'string' && attrs.subject_user_id.length > 0) {
+            details.push(attrs.subject_user_id);
+        }
+        if (scope === 'session' && typeof attrs.session_id === 'string' && attrs.session_id.length > 0) {
+            details.push(attrs.session_id);
+        }
+        const icon = scope === 'user' ? 'user' : scope === 'session' ? 'clock' : 'users';
+        return { scope, icon, details: details.join(' · ') };
+    }
+
     _renderViewNoteMetaRibbon() {
         const chipsData = this._voiceContextChips();
         const voice = chipsData.voice;
@@ -2714,12 +2745,23 @@ export class CRMNoteCardView extends PlatformElement {
                 ? this.note.entity_subtype
                 : '';
         const subtypeReadable = subtypeId.length > 0 ? this._subtypeNameByTypeId(subtypeId) : '';
-        const hasChips = voice !== null || contextChip !== null || subtypeReadable.length > 0;
+        const scopeStamp = this._scopeStamp();
+        const hasChips = voice !== null || contextChip !== null || subtypeReadable.length > 0 || scopeStamp !== null;
         if (!hasChips) {
             return html``;
         }
         return html`
             <div class="view-meta-ribbon">
+                ${scopeStamp !== null
+                    ? html`<span
+                        class="meta-pill scope-pill scope-pill-${scopeStamp.scope}"
+                        data-scope-stamp=${scopeStamp.scope}
+                        title=${scopeStamp.details.length > 0 ? scopeStamp.details : this.t(`note_edit.scope_${scopeStamp.scope}`)}
+                    >
+                        <platform-icon name=${scopeStamp.icon} size="12"></platform-icon>
+                        ${this.t(`note_edit.scope_${scopeStamp.scope}`)}
+                    </span>`
+                    : ''}
                 ${subtypeReadable.length > 0
                     ? html`<span class="meta-pill kind-pill">${subtypeReadable}</span>`
                     : ''}

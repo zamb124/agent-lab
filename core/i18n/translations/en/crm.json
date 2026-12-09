@@ -760,7 +760,10 @@
     "err_save": "Could not save the note",
     "mention_searching": "Searching entity…",
     "mention_no_results": "No matches",
-    "mention_min_query": "Type entity name after @"
+    "mention_min_query": "Type entity name after @",
+    "scope_agent": "Shared",
+    "scope_user": "User",
+    "scope_session": "Session"
   },
   "entity_delete_modal": {
     "header": "Delete entity",

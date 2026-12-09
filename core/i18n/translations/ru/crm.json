@@ -760,7 +760,10 @@
     "err_save": "Не удалось сохранить заметку",
     "mention_searching": "Ищем сущность…",
     "mention_no_results": "Ничего не найдено",
-    "mention_min_query": "Введите имя сущности после @"
+    "mention_min_query": "Введите имя сущности после @",
+    "scope_agent": "Общая",
+    "scope_user": "Собеседник",
+    "scope_session": "Сессия"
   },
   "entity_delete_modal": {
     "header": "Удаление сущности",
