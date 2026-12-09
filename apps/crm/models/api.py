@@ -969,7 +969,12 @@ MemoryRecallBudget = Literal["narrow", "standard", "wide"]
 
 
 class MemoryRecallRequest(BaseModel):
-    """Recall агента: четыре руки по названному и читаемым пространствам компании."""
+    """Recall агента: четыре руки по названному и читаемым пространствам компании.
+
+    Триумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace
+    собеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость
+    session-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде.
+    """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -980,6 +985,14 @@ class MemoryRecallRequest(BaseModel):
     occurred_start: datetime | None = None
     occurred_end: datetime | None = None
     include_source: bool = Field(default=False)
+    subject_user_id: str | None = Field(
+        default=None,
+        description="Человек-собеседник: его personal namespace добавляется в веер чтения",
+    )
+    session_id: str | None = Field(
+        default=None,
+        description="Текущая сессия: session-факты видны только при совпадении штампа",
+    )
 
     @model_validator(mode="after")
     def validate_occurred_window(self) -> "MemoryRecallRequest":

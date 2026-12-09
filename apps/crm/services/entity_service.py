@@ -112,7 +112,7 @@ from core.logging import get_logger
 from core.models.i18n_models import Language
 from core.models.identity_models import NamespaceCRMSettings
 from core.models.identity_models.namespace import Namespace
-from core.namespace import NamespaceService
+from core.namespace import NamespaceService, personal_namespace_name
 from core.pagination import CursorPage, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
@@ -123,6 +123,7 @@ from core.rag.post_retrieval_rerank import (
 )
 from core.rag.search_options_resolver import resolve_platform_search_options
 from core.rag_indexing_schema import SearchChannelsDefaults
+from core.scopes import ScopeContext, artifact_scope_from_attributes, scope_visible
 from core.tasks import enqueue
 from core.test_scope import MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY, mock_llm_side_effect_enqueue_labels
 from core.tracing.operation_span import traced_operation
@@ -300,9 +301,7 @@ _MERGE_SCALAR_KEYS: tuple[str, ...] = (
 def _a2a_call_id_fragment(value: JsonValue) -> str:
     """Короткий стабильный фрагмент dedup call_id из входных данных вызова."""
     return hashlib.sha1(
-        json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode(
-            "utf-8"
-        )
+        json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()[:16]
 
 
@@ -1135,9 +1134,7 @@ class EntityService:
         entity_subtype: str | None = None,
     ) -> None:
         """Создать/синхронизировать парный WorkItem(crm_activity) для CRM-задачи."""
-        resolved_subtype = (
-            entity_subtype if entity_subtype is not None else entity.entity_subtype
-        )
+        resolved_subtype = entity_subtype if entity_subtype is not None else entity.entity_subtype
         _ = await self._crm_work_item_service.sync_for_task(
             company_id=entity.company_id,
             entity_id=entity.entity_id,
@@ -1225,7 +1222,11 @@ class EntityService:
         elif isinstance(note_date, datetime):
             note_date = note_date.date()
 
-        if occurred_start is not None and occurred_end is not None and occurred_end < occurred_start:
+        if (
+            occurred_start is not None
+            and occurred_end is not None
+            and occurred_end < occurred_start
+        ):
             raise ValueError("occurred_end must be greater than or equal to occurred_start")
 
         if status is None:
@@ -1538,9 +1539,7 @@ class EntityService:
         )
         await Relationship.delete_loops_and_duplicate_edges(survivor_id)
 
-        _ = await CRMEntity.update_source_entity_id(
-            company_id, source_id, survivor_id
-        )
+        _ = await CRMEntity.update_source_entity_id(company_id, source_id, survivor_id)
 
         _ = await AccessRequest.update_entity_resource_id(
             company_id,
@@ -1668,7 +1667,11 @@ class EntityService:
                 continue
             if value is not None:
                 setattr(entity, key, value)
-        if entity.occurred_start is not None and entity.occurred_end is not None and entity.occurred_end < entity.occurred_start:
+        if (
+            entity.occurred_start is not None
+            and entity.occurred_end is not None
+            and entity.occurred_end < entity.occurred_start
+        ):
             raise ValueError("occurred_end must be greater than or equal to occurred_start")
         entity.namespace = next_namespace
         if "attributes" in updates:
@@ -1736,9 +1739,7 @@ class EntityService:
             if "assignees" in updates:
                 update_assignees = updates.get("assignees")
                 update_seed_fields["assignees"] = (
-                    [str(a) for a in update_assignees]
-                    if isinstance(update_assignees, list)
-                    else []
+                    [str(a) for a in update_assignees] if isinstance(update_assignees, list) else []
                 )
             if task_board_status_in_seed:
                 update_seed_fields["board_status"] = task_board_status
@@ -1900,9 +1901,7 @@ class EntityService:
             last = result[-1]
             next_cursor = encode_cursor(last.created_at, last.entity_id)
 
-        return CursorPage[CRMEntity](
-            items=result, next_cursor=next_cursor, has_more=has_more
-        )
+        return CursorPage[CRMEntity](items=result, next_cursor=next_cursor, has_more=has_more)
 
     async def get_timeline_bounds(
         self,
@@ -2465,9 +2464,10 @@ class EntityService:
         readable_ids = {e.entity_id for e in readable}
         return [(e, score) for e, score in results if e.entity_id in readable_ids]
 
-
     _HYBRID_SEMANTIC_MIN_SCORE: ClassVar[float] = 0.1
-    _MEMORY_ENTITY_TYPES: ClassVar[frozenset[str]] = frozenset({"fact", "observation", "mental_model"})
+    _MEMORY_ENTITY_TYPES: ClassVar[frozenset[str]] = frozenset(
+        {"fact", "observation", "mental_model"}
+    )
     _MEMORY_RRF_K: ClassVar[int] = 60
     _MEMORY_BUDGET_SHAPE: ClassVar[dict[str, tuple[int, int]]] = {
         "narrow": (8, 1),
@@ -2535,29 +2535,70 @@ class EntityService:
         Читает названное пространство и остальные company_workspace компании; читаемость
         сущностей проверяется OpenFGA внутри рук (batch_filter_readable). Ранг экранного
         hybrid_search_by_score_desc здесь не используется и не меняется.
+
+        Триумвират скоупов: subject_user_id добавляет personal namespace собеседника
+        в веер (user-scope слой); session-штампованные факты фильтруются scope_visible
+        по session_id запроса — вечные, но видимые только внутри своей сессии.
         """
         namespace = await self.require_agent_memory_bank(request.namespace)
         width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
         workspaces = await self._namespace_service.list_company_workspaces(limit=200)
         ns_names = [ws.name for ws in workspaces]
         namespaces = [namespace.name] + [n for n in ns_names if n != namespace.name]
+        if request.subject_user_id is not None:
+            personal = await self._namespace_service.get(
+                personal_namespace_name(request.subject_user_id)
+            )
+            if personal is not None and personal.name not in namespaces:
+                namespaces.append(personal.name)
+
+        scope_ctx = ScopeContext(
+            company_id=self._get_company_id(),
+            executor_user_id=self._get_user_id(),
+            initiator_user_id=request.subject_user_id,
+            session_id=request.session_id,
+        )
+
+        def scope_visible_entity(entity: CRMEntity) -> bool:
+            artifact = artifact_scope_from_attributes(entity.attributes)
+            if artifact is None:
+                # Pre-canon сущности — agent-scope по placement (канон scopes.mdc)
+                return True
+            return scope_visible(artifact, scope_ctx)
 
         fts_ranked: list[tuple[CRMEntity, float]] = []
         semantic_ranked: list[tuple[CRMEntity, float]] = []
         for ns in namespaces:
             fts_ranked.extend(await self.text_search(request.query, namespace=ns, limit=width))
-            semantic_ranked.extend(await self.search_entities(request.query, namespace=ns, limit=width))
-        fts_ranked = self._memory_recall_only_sorted(fts_ranked)[:width]
+            semantic_ranked.extend(
+                await self.search_entities(request.query, namespace=ns, limit=width)
+            )
+        fts_ranked = [
+            pair
+            for pair in self._memory_recall_only_sorted(fts_ranked)
+            if scope_visible_entity(pair[0])
+        ][:width]
         # Та же честная отсечка, что в экранном hybrid: векторная близость никогда не ноль,
         # без пола мусорный запрос занимает rank 1 руки и RRF выдаёт его за память
         semantic_ranked = self._memory_recall_only_sorted(
-            [(e, score) for e, score in semantic_ranked if score >= self._HYBRID_SEMANTIC_MIN_SCORE]
+            [
+                (e, score)
+                for e, score in semantic_ranked
+                if score >= self._HYBRID_SEMANTIC_MIN_SCORE and scope_visible_entity(e)
+            ]
         )[:width]
 
         graph_ranked = await self._memory_recall_graph_arm(
-            fts_ranked, semantic_ranked, depth=depth, width=width, type_filter=self._MEMORY_ENTITY_TYPES
+            fts_ranked,
+            semantic_ranked,
+            depth=depth,
+            width=width,
+            type_filter=self._MEMORY_ENTITY_TYPES,
+            scope_filter=scope_visible_entity,
         )
-        time_ranked = await self._memory_recall_time_arm(request, namespaces, width)
+        time_ranked = await self._memory_recall_time_arm(
+            request, namespaces, width, scope_filter=scope_visible_entity
+        )
 
         merged = self._memory_recall_rrf_merge(
             {
@@ -2575,7 +2616,9 @@ class EntityService:
             namespace=namespace.name,
             namespaces=namespaces,
             recall_mission=(
-                namespace.crm_settings.agent_memory_recall_mission if namespace.crm_settings else None
+                namespace.crm_settings.agent_memory_recall_mission
+                if namespace.crm_settings
+                else None
             ),
             items=items,
         )
@@ -2602,6 +2645,7 @@ class EntityService:
         depth: int,
         width: int,
         type_filter: frozenset[str] | None = None,
+        scope_filter: Callable[[CRMEntity], bool] | None = None,
     ) -> list[tuple[CRMEntity, float]]:
         """Расширение графа на один-два хопа от сущностей первых рук. confidence поднимает ребро, weight — цена пути."""
         seed_ids: list[str] = []
@@ -2652,6 +2696,8 @@ class EntityService:
                 continue
             if row.namespace not in seed_namespaces:
                 continue
+            if scope_filter is not None and not scope_filter(row):
+                continue
             ranked.append((row, scores[row.entity_id]))
         ranked.sort(key=lambda pair: pair[1], reverse=True)
         return ranked
@@ -2661,6 +2707,8 @@ class EntityService:
         request: MemoryRecallRequest,
         namespaces: list[str],
         width: int,
+        *,
+        scope_filter: Callable[[CRMEntity], bool] | None = None,
     ) -> list[tuple[CRMEntity, float]]:
         if request.occurred_start is None and request.occurred_end is None:
             return []
@@ -2678,6 +2726,8 @@ class EntityService:
         rows = await self._entity_access.batch_filter_readable(
             rows, self._get_user_id(), self._get_company_id()
         )
+        if scope_filter is not None:
+            rows = [row for row in rows if scope_filter(row)]
         rows.sort(key=lambda row: row.occurred_start or row.created_at, reverse=True)
         ranked: list[tuple[CRMEntity, float]] = []
         total = max(len(rows), 1)
@@ -2878,7 +2928,9 @@ class EntityService:
             ids: list[str] = []
             for edge in edges:
                 neighbor = (
-                    edge.target_entity_id if edge.source_entity_id == entity_id else edge.source_entity_id
+                    edge.target_entity_id
+                    if edge.source_entity_id == entity_id
+                    else edge.source_entity_id
                 )
                 if neighbor not in ids:
                     ids.append(neighbor)
@@ -2910,7 +2962,9 @@ class EntityService:
             return None
         return note.description.strip()[: self._SOURCE_EXCERPT_CHARS]
 
-    async def reflect_namespace(self, request: NamespacesReflectRequest) -> NamespacesReflectResponse:
+    async def reflect_namespace(
+        self, request: NamespacesReflectRequest
+    ) -> NamespacesReflectResponse:
         """Reflect: рассуждение над графом пространства с цитатами на живые сущности.
 
         Универсальная операция любого namespace — досье по запросу; банк памяти
@@ -2931,8 +2985,12 @@ class EntityService:
         crm_settings = namespace.crm_settings
         is_memory_bank = crm_settings is not None and crm_settings.agent_memory_bank is True
 
-        ranked = await self._reflect_retrieve_ranked(request, namespace.name, is_memory_bank=is_memory_bank)
-        layers, layers_used, tokens_spent = self._reflect_build_evidence_layers(ranked, request.max_tokens)
+        ranked = await self._reflect_retrieve_ranked(
+            request, namespace.name, is_memory_bank=is_memory_bank
+        )
+        layers, layers_used, tokens_spent = self._reflect_build_evidence_layers(
+            ranked, request.max_tokens
+        )
 
         mission = ""
         disposition_json = "{}"
@@ -3024,7 +3082,9 @@ class EntityService:
         semantic_ranked: list[tuple[CRMEntity, float]] = []
         for ns in namespaces:
             fts_ranked.extend(await self.text_search(request.query, namespace=ns, limit=width))
-            semantic_ranked.extend(await self.search_entities(request.query, namespace=ns, limit=width))
+            semantic_ranked.extend(
+                await self.search_entities(request.query, namespace=ns, limit=width)
+            )
 
         def _sorted(rows: list[tuple[CRMEntity, float]]) -> list[tuple[CRMEntity, float]]:
             if type_filter is not None:
@@ -3305,11 +3365,7 @@ class EntityService:
             if summary_text:
                 attrs["ai_summary"] = summary_text
                 attrs["ai_summary_generated_at"] = datetime.now(UTC).isoformat()
-                entity_names = [
-                    e.name
-                    for e in (snapshot.entities or [])
-                    if e.name.strip()
-                ]
+                entity_names = [e.name for e in (snapshot.entities or []) if e.name.strip()]
                 if entity_names:
                     attrs["ai_summary_entities"] = entity_names[:8]
 
@@ -3450,9 +3506,7 @@ class EntityService:
         failures_list = failures_raw if isinstance(failures_raw, list) else []
         has_failures_list = len(failures_list) > 0
         if not summary and not has_failures_list:
-            raise ValueError(
-                "No stored draft-apply error — on-demand repair is not performed"
-            )
+            raise ValueError("No stored draft-apply error — on-demand repair is not performed")
 
         ns_for_types = self._resolve_namespace_for_write(note.namespace)
 
@@ -3524,9 +3578,7 @@ class EntityService:
             content="CRM: починка черновика AI-анализа заметки",
             branch_id="draft_repair",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_draft_repair_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_draft_repair_a2a_timeout_seconds),
         )
         if not result_data or "patch_entities" not in result_data:
             raise ValueError("flow draft_repair response has no patch_entities")
@@ -3771,7 +3823,9 @@ class EntityService:
             seen_rel_patch.add(p.draft_relationship_id)
             idx = by_rel.get(p.draft_relationship_id)
             if idx is None:
-                raise ValueError(f"No relationship with draft_relationship_id={p.draft_relationship_id}")
+                raise ValueError(
+                    f"No relationship with draft_relationship_id={p.draft_relationship_id}"
+                )
             rel = rels[idx]
             relationship_updates: JsonObject = {}
             if p.weight is not None:
@@ -4148,11 +4202,7 @@ class EntityService:
             if summary_text:
                 attrs["ai_summary"] = summary_text
                 attrs["ai_summary_generated_at"] = datetime.now(UTC).isoformat()
-                entity_names = [
-                    e.name
-                    for e in (draft.entities or [])
-                    if e.name.strip()
-                ]
+                entity_names = [e.name for e in (draft.entities or []) if e.name.strip()]
                 if entity_names:
                     attrs["ai_summary_entities"] = entity_names[:8]
         if "ai_analysis_draft" in attrs:
@@ -4616,9 +4666,7 @@ class EntityService:
                     field_description = field.get("description")
                     desc_part = f": {field_description}" if field_description else ""
                     field_values = field.get("values")
-                    values_part = (
-                        f" Допустимые значения: {field_values}" if field_values else ""
-                    )
+                    values_part = f" Допустимые значения: {field_values}" if field_values else ""
                     field_type = field.get("type")
                     type_part = f" [{field_type}]" if field_type else ""
                     parts.append(
@@ -4627,18 +4675,22 @@ class EntityService:
                     )
 
         for relationship_type in relationship_types:
-            if extract_relationship_types and relationship_type.type_id not in extract_relationship_types:
+            if (
+                extract_relationship_types
+                and relationship_type.type_id not in extract_relationship_types
+            ):
                 continue
             if relationship_type.prompt:
                 parts.append(f"- `{relationship_type.type_id}`")
 
         for relationship_type in relationship_types:
-            if extract_relationship_types and relationship_type.type_id not in extract_relationship_types:
+            if (
+                extract_relationship_types
+                and relationship_type.type_id not in extract_relationship_types
+            ):
                 continue
             if relationship_type.prompt:
-                parts.append(
-                    f"- **`{relationship_type.type_id}`**: {relationship_type.prompt}"
-                )
+                parts.append(f"- **`{relationship_type.type_id}`**: {relationship_type.prompt}")
 
         if known_entities:
             parts.append("## KNOWN ENTITIES (существующие сущности)")
@@ -4856,9 +4908,7 @@ class EntityService:
             deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
         )
         if NOTE_ROOT_ENTITY_TYPE_ID not in result_data and "entities" not in result_data:
-            raise ValueError(
-                "CRM analyze A2A did not return a structured payload (note/entities)"
-            )
+            raise ValueError("CRM analyze A2A did not return a structured payload (note/entities)")
         normalized_result = self._normalize_analyze_result(result_data)
         self._validate_analyze_entity_descriptions(normalized_result)
 
@@ -5129,9 +5179,7 @@ class EntityService:
         if status != "completed":
             error = payload.get("error")
             detail = error if isinstance(error, str) and error else "unknown"
-            raise A2AClientError(
-                f"CRM A2A task ended with status {status!r}: {detail}"
-            )
+            raise A2AClientError(f"CRM A2A task ended with status {status!r}: {detail}")
         task = payload.get("task")
         task_obj = (
             require_json_object(task, "a2a.payload.task")
@@ -5139,10 +5187,11 @@ class EntityService:
             else {"artifacts": payload.get("artifacts") or []}
         )
         artifacts_value = payload.get("artifacts")
-        artifacts: list[JsonObject] = [
-            require_json_object(item, "a2a.payload.artifacts[]")
-            for item in artifacts_value
-        ] if isinstance(artifacts_value, list) else []
+        artifacts: list[JsonObject] = (
+            [require_json_object(item, "a2a.payload.artifacts[]") for item in artifacts_value]
+            if isinstance(artifacts_value, list)
+            else []
+        )
         response_value = payload.get("response")
         fake = A2ATaskResult(
             task=task_obj,
@@ -5742,16 +5791,11 @@ class EntityService:
             "namespace": self._normalize_namespace(namespace),
         }
         return await self._call_crm_a2a_skill(
-            call_id=(
-                f"summarize_chunk:{date_str}:"
-                + _a2a_call_id_fragment(cards)
-            ),
+            call_id=(f"summarize_chunk:{date_str}:" + _a2a_call_id_fragment(cards)),
             content="Daily summary: chunk",
             branch_id="summarize_chunk",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
             extra_metadata={"company_id": company_id},
         )
 
@@ -5769,16 +5813,11 @@ class EntityService:
             "namespace": self._normalize_namespace(namespace),
         }
         return await self._call_crm_a2a_skill(
-            call_id=(
-                f"summarize_merge:{date_str}:"
-                + _a2a_call_id_fragment(partial_payloads)
-            ),
+            call_id=(f"summarize_merge:{date_str}:" + _a2a_call_id_fragment(partial_payloads)),
             content="Daily summary: merge partials",
             branch_id="summarize_merge",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
             extra_metadata={"company_id": company_id},
         )
 
@@ -5805,9 +5844,7 @@ class EntityService:
             content="Period summary: merge daily summaries",
             branch_id="period_summarize_merge",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
             extra_metadata={"company_id": company_id},
         )
 
@@ -5847,16 +5884,11 @@ class EntityService:
             "filename": filename,
         }
         data = await self._call_crm_a2a_skill(
-            call_id=(
-                f"summarize_attachment:{filename}:"
-                + _a2a_call_id_fragment(text)
-            ),
+            call_id=(f"summarize_attachment:{filename}:" + _a2a_call_id_fragment(text)),
             content="Summarize attachment",
             branch_id="summarize_attachment",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
             extra_metadata={"company_id": company_id},
         )
         summary = data.get("summary", "")
@@ -5891,7 +5923,7 @@ class EntityService:
             namespace=namespace,
             date_str=date_str,
             state=state,
-                authz=self._authz,
+            authz=self._authz,
         )
 
     async def _materialize_empty_daily_summary(
@@ -6182,9 +6214,7 @@ class EntityService:
             user_id=user_id,
             task_id=task_id,
             background_kind="crm_summary",
-            extra_labels=mock_llm_side_effect_enqueue_labels(
-                MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY
-            ),
+            extra_labels=mock_llm_side_effect_enqueue_labels(MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY),
         )
         return True
 
@@ -6592,9 +6622,7 @@ class EntityService:
             user_id=user_id,
             task_id=task_id,
             background_kind="crm_summary",
-            extra_labels=mock_llm_side_effect_enqueue_labels(
-                MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY
-            ),
+            extra_labels=mock_llm_side_effect_enqueue_labels(MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY),
         )
         return True
 
@@ -6762,9 +6790,9 @@ class EntityService:
             raise ValueError(f"Entity not found: {entity_id}")
 
         relationships = await Relationship.list_touching_in_company_unordered(
-                entity_id,
-                self._get_company_id(),
-            )
+            entity_id,
+            self._get_company_id(),
+        )
 
         related_entity_ids: set[str] = set()
         for rel in relationships:
@@ -6836,7 +6864,9 @@ class EntityService:
         all_related_ids -= set(entity_ids)
 
         related_entities = (
-            await CRMEntity.list_across_companies_by_ids(list(all_related_ids)) if all_related_ids else []
+            await CRMEntity.list_across_companies_by_ids(list(all_related_ids))
+            if all_related_ids
+            else []
         )
         related_payload_by_id: dict[str, JsonObject] = {}
         if related_entities:
@@ -7033,7 +7063,9 @@ class EntityService:
             llm_by_index = await self._run_llm_deduplicate_round(need_llm)
             for list_idx, dedup_result in llm_by_index.items():
                 results[list_idx] = dedup_result
-        logger.info("crm.dedup.llm_ms", llm_ms=(time.perf_counter() - t_llm) * 1000, pairs=len(need_llm))
+        logger.info(
+            "crm.dedup.llm_ms", llm_ms=(time.perf_counter() - t_llm) * 1000, pairs=len(need_llm)
+        )
 
         finalized: list[DeduplicateResult] = []
         for i, r in enumerate(results):
@@ -7070,9 +7102,7 @@ class EntityService:
         for part in chunk_results:
             merged.update(part)
         if len(merged) != len(need_llm):
-            raise ValueError(
-                f"dedup LLM: expected {len(need_llm)} decisions, got {len(merged)}"
-            )
+            raise ValueError(f"dedup LLM: expected {len(need_llm)} decisions, got {len(merged)}")
         return merged
 
     def _merge_descriptions(self, existing: str | None, incoming: str | None) -> str:
@@ -7108,15 +7138,11 @@ class EntityService:
         }
 
         result_data = await self._call_crm_a2a_skill(
-            call_id=(
-                f"deduplicate:{extracted.name}:{candidate.entity_id}"
-            ),
+            call_id=(f"deduplicate:{extracted.name}:{candidate.entity_id}"),
             content=f"Compare: {extracted.name} vs {candidate.name}",
             branch_id="deduplicate",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
         )
         for _ in range(8):
             if "is_duplicate" in result_data or result_data.get("action"):
@@ -7140,9 +7166,7 @@ class EntityService:
         reason = reason_raw if isinstance(reason_raw, str) else ""
         action_raw = result_data.get("action", "create")
         if action_raw not in ("merge", "create"):
-            raise ValueError(
-                f"deduplicate: action must be merge or create, got {action_raw!r}"
-            )
+            raise ValueError(f"deduplicate: action must be merge or create, got {action_raw!r}")
         merged_attributes = _as_json_object(result_data.get("merged_attributes"))
         merged_description_raw = result_data.get("merged_description")
         merged_description = (
@@ -7188,16 +7212,12 @@ class EntityService:
             try:
                 parsed_decisions = parse_json_value(decisions, "decisions")
             except ValueError as e:
-                raise ValueError(
-                    "deduplicate_batch: decisions is an invalid JSON string"
-                ) from e
+                raise ValueError("deduplicate_batch: decisions is an invalid JSON string") from e
             parsed_obj = _as_json_object(parsed_decisions)
             if parsed_obj is not None and "pair_index" in parsed_obj:
                 parsed_decisions = [parsed_obj]
             elif not isinstance(parsed_decisions, list):
-                raise ValueError(
-                    "deduplicate_batch: after JSON parse, decisions must be an array"
-                )
+                raise ValueError("deduplicate_batch: after JSON parse, decisions must be an array")
             out = dict(cur)
             out["decisions"] = parsed_decisions
             cur = out
@@ -7244,16 +7264,11 @@ class EntityService:
         }
 
         raw = await self._call_crm_a2a_skill(
-            call_id=(
-                "deduplicate_batch:"
-                + _a2a_call_id_fragment(pairs_for_prompt)
-            ),
+            call_id=("deduplicate_batch:" + _a2a_call_id_fragment(pairs_for_prompt)),
             content="Batch deduplicate entity pairs",
             branch_id="deduplicate_batch",
             variables=variables,
-            deadline_seconds=float(
-                get_crm_settings().analysis_a2a_timeout_seconds
-            ),
+            deadline_seconds=float(get_crm_settings().analysis_a2a_timeout_seconds),
         )
         result_data = self._normalize_deduplicate_batch_dict(raw)
         decisions_raw = result_data["decisions"]
@@ -7272,9 +7287,7 @@ class EntityService:
                 raise ValueError("deduplicate_batch: each decisions item must be an object")
             pi = dec.get("pair_index")
             if not isinstance(pi, int):
-                raise ValueError(
-                    "deduplicate_batch: pair_index is required and must be an integer"
-                )
+                raise ValueError("deduplicate_batch: pair_index is required and must be an integer")
             by_pair_index[pi] = dec
 
         out: dict[int, DeduplicateResult] = {}

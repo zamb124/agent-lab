@@ -84,7 +84,10 @@ class NamespaceTemplateService:
                 is_context_anchor=bool(row.get("is_context_anchor", False)),
                 is_voice_target=bool(row.get("is_voice_target", False)),
             )
-        final_ids = {t.type_id for t in await NamespaceTemplateType.list_for_template_by_type_id_asc(template_key)}
+        final_ids = {
+            t.type_id
+            for t in await NamespaceTemplateType.list_for_template_by_type_id_asc(template_key)
+        }
         missing = REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS - final_ids
         if missing:
             raise ValueError(
@@ -113,6 +116,20 @@ class NamespaceTemplateService:
                 target_namespace=name,
                 company_id=company_id,
             )
+
+    async def ensure_memory_types_in_namespace(self, namespace_name: str) -> None:
+        """Гарантирует типы памяти (fact/observation/mental_model) в произвольном namespace.
+
+        Ленивая материализация user-scope слоя триумвирата: retain в personal namespace
+        собеседника сперва доводит каталог типов банка памяти до этого пространства.
+        Источник клонов — любой namespace компании, где тип уже есть (банк agent_memory).
+        """
+        name = namespace_name.strip()
+        if not name:
+            raise ValueError("namespace_name is required")
+        company_id = self._get_company_id()
+        for type_id in ("fact", "observation", "mental_model"):
+            await self._clone_type_into_namespace_if_missing(type_id, name, company_id)
 
     async def _clone_type_into_namespace_if_missing(
         self,
@@ -173,7 +190,9 @@ class NamespaceTemplateService:
 
         await self._ensure_template_db_core_note_task_rows(template.template_key)
 
-        template_types = await NamespaceTemplateType.list_for_template_by_type_id_asc(template.template_key)
+        template_types = await NamespaceTemplateType.list_for_template_by_type_id_asc(
+            template.template_key
+        )
         if not template_types:
             raise ValueError(f"Template {template_id} has no types")
 
@@ -193,9 +212,7 @@ class NamespaceTemplateService:
             found = {row.type_id for row in platform_sources}
             absent = [type_id for type_id in platform_type_ids if type_id not in found]
             if absent:
-                raise ValueError(
-                    f"EntityType {absent[0]!r} not found in namespace 'default'"
-                )
+                raise ValueError(f"EntityType {absent[0]!r} not found in namespace 'default'")
 
         template_crm_settings: NamespaceCRMSettings | None = None
         raw_tpl_crm = template.crm_settings
