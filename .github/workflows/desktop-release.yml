@@ -42,6 +42,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: version
     runs-on: ${{ matrix.os }}
+    environment: desktop-release
     strategy:
       fail-fast: true
       matrix:
@@ -185,28 +186,30 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.version.outputs.tag }}
-      DESKTOP_RELEASE_S3_ENDPOINT_URL: ${{ secrets.DESKTOP_RELEASE_S3_ENDPOINT_URL }}
-      DESKTOP_RELEASE_S3_REGION: ${{ secrets.DESKTOP_RELEASE_S3_REGION }}
-      DESKTOP_RELEASE_S3_BUCKET: ${{ secrets.DESKTOP_RELEASE_S3_BUCKET }}
-      DESKTOP_RELEASE_S3_ACCESS_KEY_ID: ${{ secrets.DESKTOP_RELEASE_S3_ACCESS_KEY_ID }}
-      DESKTOP_RELEASE_S3_SECRET_ACCESS_KEY: ${{ secrets.DESKTOP_RELEASE_S3_SECRET_ACCESS_KEY }}
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+      S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+      S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
       DESKTOP_RELEASE_PUBLIC_BASE_URL: https://linnex.io/api/public/desktop/releases
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Конфигурация object storage задана
+      - name: Доступ к кластеру и object storage задан
         shell: bash
         run: |
           missing=()
-          for name in DESKTOP_RELEASE_S3_ENDPOINT_URL DESKTOP_RELEASE_S3_BUCKET DESKTOP_RELEASE_S3_ACCESS_KEY_ID DESKTOP_RELEASE_S3_SECRET_ACCESS_KEY; do
+          for name in KUBECONFIG_B64 S3_ACCESS_KEY S3_SECRET_KEY; do
             [ -n "${!name}" ] || missing+=("$name")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::не заданы секреты/переменные object storage: ${missing[*]}"
+            echo "::error::не заданы секреты mirror object storage: ${missing[*]}"
             exit 1
           fi
+
+      - name: kubeconfig production cluster
+        shell: bash
+        run: bash deploy/scripts/ci_kubeconfig.sh
 
       - name: Release assets из staging GitHub Release
         shell: bash
@@ -218,10 +221,10 @@ jobs:
       - name: Immutable mirror + latest manifest в object storage
         shell: bash
         run: |
-          uv run python -m scripts.build.desktop_release_mirror \
-            --source-dir release-assets \
-            --version "${{ needs.version.outputs.version }}" \
-            --public-base-url "$DESKTOP_RELEASE_PUBLIC_BASE_URL"
+          bash deploy/scripts/desktop_release_mirror_cluster.sh \
+            release-assets \
+            "${{ needs.version.outputs.version }}" \
+            "$DESKTOP_RELEASE_PUBLIC_BASE_URL"
 
       - name: Публичный backend отдаёт manifest и macOS installer
         shell: bash

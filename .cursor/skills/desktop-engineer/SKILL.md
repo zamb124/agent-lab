@@ -35,17 +35,13 @@ Workflow `.github/workflows/desktop-release.yml`, запуск вручную. �
 
 После smoke job `mirror` скачивает draft assets, запускает `uv run python -m scripts.build.desktop_release_mirror`, кладёт immutable artifacts в `desktop-releases/versions/<version>/`, переписывает updater URLs в `latest.json` на versioned proxy URLs и публикует `desktop-releases/latest/`. До первого релиза backend с `apps/frontend/api/public_desktop_downloads.py` уже развёрнут, иначе проверка публичного URL падает.
 
-Секреты object storage для mirror:
-
-- `DESKTOP_RELEASE_S3_ENDPOINT_URL` и `DESKTOP_RELEASE_S3_REGION` — S3-compatible endpoint и region.
-- `DESKTOP_RELEASE_S3_BUCKET` — бакет платформенного хранилища.
-- `DESKTOP_RELEASE_S3_ACCESS_KEY_ID` и `DESKTOP_RELEASE_S3_SECRET_ACCESS_KEY` — ключ записи в бакет.
+Object storage платформы — ClusterIP SeaweedFS, наружу не выставлен. Mirror job поднимает временный `kubectl port-forward` через `deploy/scripts/desktop_release_mirror_cluster.sh` и использует уже существующие deployment secrets `KUBECONFIG_B64`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`; отдельные `DESKTOP_RELEASE_S3_*` secrets в GitHub не нужны.
 
 Без этих значений job падает до скачивания artifacts. Публичный base URL mirror — `https://linnex.io/api/public/desktop/releases`; он задан в workflow и не является секретом.
 
 Секреты репозитория, без них job падает:
 
-- `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — подпись `latest.json`.
+- `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — подпись `latest.json`; лежат в GitHub Environment `desktop-release`, потому что лимит repository secrets уже исчерпан.
 - `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD` — Developer ID Application.
 - `APPLE_ID`, `APPLE_ID_PASSWORD`, `APPLE_TEAM_ID` — нотаризация.
 
