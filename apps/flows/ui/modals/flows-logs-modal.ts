@@ -828,6 +828,7 @@ export class FlowsLogsModal extends PlatformModal {
                                   <platform-log-viewer
                                       .entries=${entries}
                                       ?loading=${listBusy}
+                                      ?follow=${true}
                                       .emptyLabel=${this.t('logs_modal.empty')}
                                       @copy-request=${(e: CustomEvent) => this._onCopyRequest(e)}
                                   ></platform-log-viewer>

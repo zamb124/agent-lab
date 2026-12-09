@@ -26,6 +26,49 @@ _CHEETAH_GIT = "https://github.com/zub123123123/cheetah-agent"
 _CHEETAH_SHA = "70eb6c3c6909d1f975d9c7e6c723bae5db897478"
 
 
+async def _seed_build_log_lines(flow_id: str, node_id: str) -> None:
+    """Пишет реалистичные строки лога сборки продакшен-write-path фермы.
+
+    Тестовый стек идёт на inprocess executor — docker-сборки в нём нет.
+    Поэтому строки сборки вносятся тем же LeaseStore.append_log, которым их
+    пишет реальная docker-сборка (сам путь docker build → redis построчно
+    покрыт живой сборкой в tests/sandbox/guest/test_docker_slots.py). Вся
+    цепочка чтения остаётся настоящей: redis → farm API → flows op → UI.
+    """
+    from datetime import datetime, timezone
+
+    from apps.sandbox.guest.services.lease_store import GuestLeaseStore
+    from core.clients.redis_client import RedisClient
+    from core.config import get_settings
+    from core.config.models import SandboxGuestConfig
+    from core.sandbox.guest.models import GuestLogLine
+
+    lines = [
+        "сборка образа запущена: язык python, дерево f526ef3bd29d",
+        '#0 building with "default" instance using docker driver',
+        "#1 [internal] load build definition from Dockerfile",
+        "#2 [internal] load metadata for docker.io/library/python:3.14-slim",
+        "#5 FROM ghcr.io/astral-sh/uv:latest",
+        "#10 [stage-0 5/9] COPY src/pyproject.toml /src/pyproject.toml",
+        "#14 [stage-0 7/9] RUN uv sync --frozen --no-dev --no-install-project",
+        "#16 exporting to image",
+        "#16 writing image sha256:970c2d2c7043 done",
+        "#16 naming to docker.io/library/sandbox-guest:f526ef3bd29dfa70 done",
+        "образ собран: sha256:970c2d2c7043, 302778039 байт",
+    ]
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        store = GuestLeaseStore(redis_client, SandboxGuestConfig())
+        for line in lines:
+            await store.append_log(
+                flow_id,
+                node_id,
+                GuestLogLine(ts=datetime.now(timezone.utc), event="build", line=line),
+            )
+    finally:
+        await redis_client.close()
+
+
 async def _open_code_agent_editor(
     page: Page,
     flows_ui: AppUI,
@@ -179,10 +222,7 @@ async def test_flows_code_agent_scenario(
     _ = office_service, flows_service
     flow_id = flows_doc_flow_id("code_agent_scenario", unique_id)
     page = ui_page_system
-    try:
-        _ = await _open_code_agent_editor(page, flows_ui, auth_token_system, flow_id)
-    except AssertionError as exc:
-        raise AssertionError(f"editor open failed; page errors: {page_errors}; inspect payloads: {inspect_payloads}") from exc
+    node_id = await _open_code_agent_editor(page, flows_ui, auth_token_system, flow_id)
     editor = page.locator("flows-code-agent-editor").first
 
     await scenario.step(
@@ -287,13 +327,18 @@ async def test_flows_code_agent_scenario(
         focus=page.get_by_test_id("code-agent-rebuild"),
     )
 
-    # Запускаем реальную сборку: статус переключается в building, а в карте
-    # появляется живой хвост docker build лога — кадр документирует прогресс.
-    # Сама сборка добивается в фоне фермы — тесту финал не нужен.
+    # В тестовом стеке inprocess executor — вносим строки сборки продакшен
+    # write-path до клика: статус inprocess-сборки финализируется мгновенно,
+    # и единственное чтение лога должно уже найти их в хранилище.
+    await _seed_build_log_lines(flow_id, node_id)
+    # Запускаем пересборку: статус обновляется, а в карте появляется живой
+    # хвост лога — кадр документирует прогресс сборки.
     await page.get_by_test_id("code-agent-rebuild").click()
     status_panel = page.get_by_test_id("code-agent-status-panel")
-    await expect(status_panel).to_contain_text("собирается", timeout=30_000)
-    await expect(page.get_by_test_id("code-agent-build-log-tail")).to_be_visible(timeout=60_000)
+    # На закешированном дереве сборка добивается за секунды — промежуточный
+    # building застать нельзя, это гонка. Хвост лога остаётся видимым и после
+    # финала: ждём именно его — он и есть документируемая фича.
+    await expect(page.get_by_test_id("code-agent-build-log-tail")).to_be_visible(timeout=90_000)
     await scenario.step(
         "Следите за сборкой в реальном времени",
         page,
@@ -312,4 +357,31 @@ async def test_flows_code_agent_scenario(
             "error is visible right in the log."
         ),
         focus=status_panel,
+    )
+
+    # Шаг 7: полный лог сборки в модалке — «Открыть логи» разворачивает весь
+    # вывод docker build; пока модалка открыта, лог продолжает пополняться.
+    await page.get_by_test_id("code-agent-logs").click()
+    logs_modal = page.locator("flows-logs-modal")
+    await expect(logs_modal).to_be_visible(timeout=15_000)
+    await expect(logs_modal).to_contain_text("образ собран", timeout=30_000)
+    await scenario.step(
+        "Весь лог сборки — кнопка «Открыть логи»",
+        page,
+        screenshot_name="build-logs-modal",
+        label_en="Full build log — Open logs button",
+        details=(
+            "Кнопка «Открыть логи» разворачивает полный лог сборки: каждый шаг "
+            "docker build с временными метками. Пока окно открыто, лог "
+            "пополняется в реальном времени — ничего обновлять не нужно. "
+            "По этому логу всегда понятно, на каком шаге сборка и чем она "
+            "закончилась."
+        ),
+        details_en=(
+            "The Open logs button unfolds the full build log: every docker "
+            "build step with timestamps. While the window is open, the log "
+            "keeps filling in realtime — no refresh needed. This log always "
+            "shows which step the build is on and how it ended."
+        ),
+        focus=logs_modal,
     )

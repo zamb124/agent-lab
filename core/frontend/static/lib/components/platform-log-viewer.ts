@@ -50,12 +50,15 @@ export class PlatformLogViewer extends PlatformElement {
         entries: { type: Array },
         loading: { type: Boolean },
         emptyLabel: { type: String },
+        follow: { type: Boolean },
         _expandedKey: { type: String, state: true },
     };
     declare entries: LogEntry[];
     declare loading: boolean;
     declare emptyLabel: string;
+    declare follow: boolean;
     declare _expandedKey: string;
+    private _followStick = true;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -182,6 +185,7 @@ export class PlatformLogViewer extends PlatformElement {
         this.entries = [];
         this.loading = false;
         this.emptyLabel = '';
+        this.follow = false;
         this._expandedKey = '';
     }
 
@@ -266,6 +270,25 @@ export class PlatformLogViewer extends PlatformElement {
         return this.t('log_viewer.empty');
     }
 
+    override updated(): void {
+        // Режим follow (лог сборки в реальном времени): пока пользователь не
+        // отскроллил вверх, держим вид на последних строках — новые записи
+        // видны сразу, без ручной прокрутки. Скролл вверх отпускает прилипание,
+        // скролл в самый низ возвращает его — как в журналах CI.
+        if (!this.follow || !this._followStick) {
+            return;
+        }
+        const list = this.renderRoot.querySelector('.log-list');
+        if (list !== null) {
+            list.scrollTop = list.scrollHeight;
+        }
+    }
+
+    private _onListScroll(event: Event): void {
+        const el = event.currentTarget as HTMLElement;
+        this._followStick = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    }
+
     override render(): TemplateResult {
         const list = Array.isArray(this.entries) ? this.entries : [];
         if (this.loading && list.length === 0) {
@@ -284,7 +307,7 @@ export class PlatformLogViewer extends PlatformElement {
         }
         return html`
             <div class="log-viewer-root">
-                <div class="log-list" role="list">
+                <div class="log-list" role="list" @scroll=${this._onListScroll}>
                     ${list.map((entry, idx) => {
                         const key = _entryRowKey(entry, idx);
                         const expanded = this._expandedKey === key;

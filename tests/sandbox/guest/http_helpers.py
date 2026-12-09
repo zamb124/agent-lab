@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -224,9 +226,30 @@ async def rebuild_code_agent(
     assert response.status_code == 200, response.text
     payload = require_json_object(response.json(), "code_agent.rebuild")
     digest = payload.get("image_digest")
-    if not isinstance(digest, str) or digest.strip() == "":
-        raise AssertionError(f"image_digest missing: {payload}")
-    return digest
+    if isinstance(digest, str) and digest.strip() != "":
+        return digest
+    # docker executor: rebuild асинхронный — отвечает building, образ добивается
+    # фермой в фоне. Дожидаемся финала через poll статуса ноды, как делает
+    # редактор в UI.
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        await asyncio.sleep(2)
+        status_response = await flows_client.get(
+            f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent",
+            headers=headers,
+            params={"branch_id": "default"},
+            timeout=30,
+        )
+        assert status_response.status_code == 200, status_response.text
+        status_payload = require_json_object(status_response.json(), "code_agent.status")
+        build_status = status_payload.get("build_status")
+        if build_status == "failed":
+            raise AssertionError(f"code_agent build failed: {status_payload.get('build_error')}")
+        if build_status == "ready":
+            ready_digest = status_payload.get("image_digest")
+            if isinstance(ready_digest, str) and ready_digest.strip() != "":
+                return ready_digest
+    raise AssertionError(f"code_agent build did not finish within {timeout}s: {payload}")
 
 
 async def code_agent_logs(

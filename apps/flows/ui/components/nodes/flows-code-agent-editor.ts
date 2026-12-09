@@ -146,6 +146,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         _draftCommandText: { state: true },
         _draftEgressText: { state: true },
         _treeLoading: { state: true },
+        _buildLogLines: { state: true },
     }
     declare nodeId: string;
     declare flowId: string;
@@ -164,6 +165,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     declare _draftCommandText: string | null;
     declare _draftEgressText: string | null;
     declare _treeLoading: boolean;
+    declare _buildLogLines: string[];
 ;
 
     static override styles: CSSResultGroup = [
@@ -397,18 +399,19 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 overflow-y: auto;
             }
             .build-log-tail {
-                margin: 8px 0 0;
-                padding: 8px 10px;
+                margin: var(--space-2, 8px) 0 0;
+                padding: var(--space-2, 8px) var(--space-3, 10px);
                 max-height: 130px;
                 overflow: hidden;
                 overflow-y: auto;
-                background: var(--color-surface-inset, rgba(0, 0, 0, 0.25));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: 8px;
+                font-family: var(--font-mono);
                 font-size: 11px;
                 line-height: 1.5;
                 white-space: pre-wrap;
                 word-break: break-all;
-                color: var(--color-text-secondary);
             }
             .build-log-hint {
                 opacity: 0.7;
@@ -449,7 +452,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     private _rebuildOp: OpController;
     private _statusOp: OpController;
     private _guestLogsOp: OpController;
-    private _buildLogLines: string[] = [];
     private _catalogItemsOp: OpController;
     private _fileUpload: OpController;
     private _authSel: SelectController<AuthUser | null>;
@@ -474,6 +476,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._draftCommandText = null;
         this._draftEgressText = null;
         this._treeLoading = false;
+        this._buildLogLines = [];
         this._importGitOp = this.useOp('flows/code_agent_import_git');
         this._importArchiveOp = this.useOp('flows/code_agent_import_archive');
         this._rebuildOp = this.useOp('flows/code_agent_rebuild');
@@ -653,7 +656,10 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const buildStatus = isPlainObject(this._status) && typeof this._status.build_status === 'string'
             ? this._status.build_status
             : '';
-        if (buildStatus !== 'building' && this._buildLogLines.length === 0) {
+        // Лог грузим при любом состоянии сборки кроме «ещё не собирали»:
+        // быстрая закешированная сборка финиширует до первого опроса статуса —
+        // building можно и не застать, а хвост лога показать нужно всё равно.
+        if (buildStatus === 'none' || buildStatus === '') {
             return;
         }
         const result = await this._guestLogsOp.run({
