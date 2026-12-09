@@ -3,6 +3,7 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
@@ -216,4 +217,40 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(editor);
         expect(qs(shadow(editor), 'platform-llm-context-editor')).to.not.be.null;
     });
+
+    it('визуальный кадр: три базовых поля без дропдауна памяти', async () => {
+        await setViewport({ width: 1360, height: 900 });
+        const el = await fixture<TestEl>(html`
+            <platform-llm-context-editor
+                .config=${{ profile: 'standard', retrieval: { mode: 'hybrid' }, budget: 'medium' }}
+                .resolved=${{
+                    profile: 'standard',
+                    mode: 'smart',
+                    retrieval: { mode: 'hybrid' },
+                    budget: 'medium',
+                }}
+                .profiles=${['standard', 'enterprise']}
+                .budgets=${['medium', 'enterprise']}
+            ></platform-llm-context-editor>
+        `);
+        await elementUpdated(el);
+
+        // дропдауна памяти нет: ровно три базовых поля — профиль, retrieval, бюджет
+        const fields = qsa(shadow(el), 'platform-field');
+        expect(fields.length).to.equal(3);
+
+        // прогрев вложенных platform-field: их shadow-контент рендерится после первого updated
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await elementUpdated(el);
+        const box = el.getBoundingClientRect();
+        expect(box.height).to.be.greaterThan(20);
+        await executeServerCommand('review-screenshot', {
+            path: 'artifacts/review/llm-context-editor-no-memory-dropdown.png',
+            x: 0,
+            y: Math.max(0, box.y),
+            width: 1360,
+            height: Math.min(box.height + 60, 900),
+        });
+    });
+
 });
