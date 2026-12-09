@@ -18,6 +18,9 @@ from core.llm_context import LLMContextProfile
 from core.llm_context.models import LLMContextBlock
 from core.llm_context.sources import LLMContextSourceRequest
 from core.models import StrictBaseModel
+from core.namespace.service import personal_namespace_name
+from core.scopes.models import ScopeDimension
+from core.scopes.stamping import build_artifact_scope, scope_stamp_attributes
 from core.types import (
     JsonObject,
     JsonValue,
@@ -42,6 +45,7 @@ class MemoryRecallHook(Protocol):
         top: list[JsonObject],
         duration_ms: int,
     ) -> None: ...
+
 
 _MEMORY_BLOCK_CHARS = 4000
 
@@ -76,6 +80,7 @@ class CRMContextMemorySource:
         freshness_days: int | None = None,
         include_sources: bool = True,
         on_recall: MemoryRecallHook | None = None,
+        subject_user_id: str | None = None,
     ) -> None:
         clean = namespace.strip()
         if clean == "":
@@ -83,6 +88,10 @@ class CRMContextMemorySource:
         self._crm_client: CrmClient = crm_client
         self._namespace: str = clean
         self._session_id: str = session_id
+        # Триумвират скоупов (scopes.mdc): subject — человек-собеседник, чей personal
+        # namespace добавляется в веер recall; session_id открывает session-факты этой
+        # сессии. Оба — честный контекст исполнения, не конфиг ресурса.
+        self._subject_user_id: str | None = subject_user_id
         self._recall_budget: str = recall_budget
         self._max_tokens: int = max_tokens
         self._freshness_days: int | None = freshness_days
@@ -99,7 +108,9 @@ class CRMContextMemorySource:
     def name(self) -> str:
         # Мультибанк: источник на банк, имена обязаны быть уникальны в реестре —
         # namespace в имени заодно честно маркирует provenance блоков памяти
-        slug = "".join(ch if ch.isalnum() or ch in ("_", "-", ".") else "-" for ch in self._namespace)
+        slug = "".join(
+            ch if ch.isalnum() or ch in ("_", "-", ".") else "-" for ch in self._namespace
+        )
         return f"memory.{slug}"
 
     async def collect(self, request: LLMContextSourceRequest) -> list[LLMContextBlock]:
@@ -113,10 +124,17 @@ class CRMContextMemorySource:
             "budget": self._recall_budget,
             "max_tokens": self._max_tokens,
             "include_source": self._include_sources,
+            # session_id всегда: без него CRM исключает session-факты из выдачи,
+            # а они по канону видимы внутри своей сессии
+            "session_id": self._session_id,
         }
+        if self._subject_user_id is not None:
+            recall_request["subject_user_id"] = self._subject_user_id
         if self._freshness_days is not None:
             now = datetime.now(timezone.utc)
-            recall_request["occurred_start"] = (now - timedelta(days=self._freshness_days)).isoformat()
+            recall_request["occurred_start"] = (
+                now - timedelta(days=self._freshness_days)
+            ).isoformat()
             recall_request["occurred_end"] = now.isoformat()
         started = datetime.now(timezone.utc)
         response = await self._crm_client.recall_memory(recall_request)
@@ -135,11 +153,15 @@ class CRMContextMemorySource:
                     if isinstance(match, str):
                         channel_counts[match] = channel_counts.get(match, 0) + 1
                 if len(top) < 3:
-                    top.append({
-                        "name": str(raw.get("name") or ""),
-                        "entity_type": str(raw.get("entity_type") or ""),
-                        "score": raw.get("score") if isinstance(raw.get("score"), (int, float)) else 0,
-                    })
+                    top.append(
+                        {
+                            "name": str(raw.get("name") or ""),
+                            "entity_type": str(raw.get("entity_type") or ""),
+                            "score": raw.get("score")
+                            if isinstance(raw.get("score"), (int, float))
+                            else 0,
+                        }
+                    )
             duration_ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
             await on_recall(
                 namespace=self._namespace,
@@ -199,6 +221,7 @@ def resolve_memory_context_source_for_runtime(
         freshness_days=settings.freshness_days,
         include_sources=settings.include_sources,
         on_recall=on_recall,
+        subject_user_id=state.initiator_user_id,
     )
 
 
@@ -278,6 +301,7 @@ async def write_runtime_memory_close(
     decision: RuntimeMemoryCloseDecision,
     session_id: str,
     node_id: str,
+    scope_stamp: dict[str, str] | None = None,
 ) -> RuntimeMemoryWriteResult:
     """Retain закрытого префикса в названное пространство. Сбой — исключение, не пустой результат."""
     response = await crm_client.retain_memory(
@@ -287,6 +311,9 @@ async def write_runtime_memory_close(
             "idempotency_key": decision.idempotency_key,
             "title": f"LLM window {session_id}",
             "metadata": {
+                # scope-штамп первым: явные технические ключи записи ниже
+                # перекрывают совпадения — session_id записи всегда честный
+                **(scope_stamp or {}),
                 "session_id": session_id,
                 "node_id": node_id,
                 "source": "llm_context_window",
@@ -387,7 +414,11 @@ def build_state_experience_decision(
         role = message.get("role")
         metadata = message.get("metadata")
         raw_calls = None
-        if role == "assistant" and isinstance(metadata, dict) and isinstance(metadata.get("tool_calls"), list):
+        if (
+            role == "assistant"
+            and isinstance(metadata, dict)
+            and isinstance(metadata.get("tool_calls"), list)
+        ):
             raw_calls = metadata.get("tool_calls")
         elif role == "assistant" and isinstance(message.get("tool_calls"), list):
             raw_calls = message.get("tool_calls")
@@ -456,6 +487,7 @@ async def write_runtime_experience_fact(
     decision: RuntimeExperienceDecision,
     session_id: str,
     node_id: str,
+    scope_stamp: dict[str, str] | None = None,
 ) -> str:
     """Experience-факт в названное пространство каноническим create_entity + рёбра к затронутым.
 
@@ -470,6 +502,7 @@ async def write_runtime_experience_fact(
         attributes={
             "kind": "experience",
             "source": "llm_turn_journal",
+            **(scope_stamp or {}),
             "session_id": session_id,
             "node_id": node_id,
             "experience_key": decision.experience_key,
@@ -496,8 +529,110 @@ async def write_runtime_experience_fact(
     return entity_id
 
 
+class MemoryCapturePlacement(StrictBaseModel):
+    """Резолв capture-маршрута памяти: куда писать retain и какой scope-штамп ставить.
+
+    Собирается один раз при подготовке ноды (namespace existence — I/O), дальше
+    write-path чистый: runner просто пишет в placement.namespace со штампом.
+    """
+
+    namespace: str = Field(..., min_length=1)
+    stamp: dict[str, str] = Field(default_factory=dict)
+    requested_scope: str = Field(..., min_length=1)
+    effective_scope: str = Field(..., min_length=1)
+    fallback_reason: str | None = Field(default=None)
+
+
+def flow_id_from_session_id(session_id: str) -> str | None:
+    """flow_id из канонического session_id формата flow_id:context_id; None если формат иной."""
+    if ":" not in session_id:
+        return None
+    prefix = session_id.split(":", 1)[0].strip()
+    return prefix or None
+
+
+def build_memory_capture_placement(
+    *,
+    config: AgentMemoryResourceConfig,
+    session_id: str,
+    initiator_user_id: str | None,
+    personal_namespace_available: bool,
+) -> MemoryCapturePlacement:
+    """Pure-резолв capture-маршрута по capture_scope конфига (scopes.mdc триумвират).
+
+    - agent: банк агента, штамп scope=agent — общая память, как прежде;
+    - session: банк агента, штамп scope=session + session_id — вечно, но recall
+      фильтрует внутри своей сессии;
+    - user: personal namespace собеседника user-{initiator}, штамп scope=user +
+      subject_user_id — сквозная память о человеке через все его сессии.
+
+    Fallback в банк агента — честный, не тихий: нет собеседника-человека (cron/A2A)
+    или его personal namespace не provisioned (внешний гость) — память не теряется,
+    но пишется в банк со штампом scope=agent и причиной в capture_fallback_reason.
+    """
+    bank = config.namespace.strip()
+    if bank == "":
+        raise ValueError("memory bank namespace is required")
+    flow_id = flow_id_from_session_id(session_id)
+    requested = config.capture_scope
+
+    if requested == "session":
+        artifact = build_artifact_scope(
+            ScopeDimension.SESSION,
+            session_id=session_id,
+            flow_id=flow_id,
+        )
+        return MemoryCapturePlacement(
+            namespace=bank,
+            stamp=scope_stamp_attributes(artifact),
+            requested_scope=requested,
+            effective_scope=ScopeDimension.SESSION.value,
+        )
+
+    if requested == "user":
+        fallback: str | None = None
+        if initiator_user_id is None or initiator_user_id.strip() == "":
+            fallback = "no_initiator"
+        elif not personal_namespace_available:
+            fallback = "no_personal_namespace"
+        if fallback is None:
+            assert initiator_user_id is not None
+            artifact = build_artifact_scope(
+                ScopeDimension.USER,
+                subject_user_id=initiator_user_id,
+                flow_id=flow_id,
+            )
+            return MemoryCapturePlacement(
+                namespace=personal_namespace_name(initiator_user_id),
+                stamp=scope_stamp_attributes(artifact),
+                requested_scope=requested,
+                effective_scope=ScopeDimension.USER.value,
+            )
+        artifact = build_artifact_scope(ScopeDimension.AGENT, flow_id=flow_id)
+        stamp = scope_stamp_attributes(artifact)
+        stamp["capture_fallback_reason"] = fallback
+        return MemoryCapturePlacement(
+            namespace=bank,
+            stamp=stamp,
+            requested_scope=requested,
+            effective_scope=ScopeDimension.AGENT.value,
+            fallback_reason=fallback,
+        )
+
+    artifact = build_artifact_scope(ScopeDimension.AGENT, flow_id=flow_id)
+    return MemoryCapturePlacement(
+        namespace=bank,
+        stamp=scope_stamp_attributes(artifact),
+        requested_scope=requested,
+        effective_scope=ScopeDimension.AGENT.value,
+    )
+
+
 __all__ = [
     "CRMContextMemorySource",
+    "MemoryCapturePlacement",
+    "build_memory_capture_placement",
+    "flow_id_from_session_id",
     "MemoryRecallHook",
     "RuntimeMemoryCloseDecision",
     "RuntimeMemoryWriteResult",

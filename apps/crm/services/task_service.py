@@ -27,6 +27,7 @@ from apps.crm.services.crm_task_broadcast import broadcast_crm_task_updated_for_
 from apps.crm.services.entity_service import EntityService
 from apps.crm.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.crm.services.knowledge_text_split import validate_chunk_max_chars
+from apps.crm.services.namespace_template_service import NamespaceTemplateService
 from apps.crm.services.note_markdown_format_schedule import (
     ActiveTaskExistsError,
     begin_note_markdown_format,
@@ -46,6 +47,7 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
+from core.models.identity_models.contracts import NamespaceKind
 from core.tasks import enqueue
 from core.types import JsonObject
 
@@ -147,9 +149,11 @@ class TaskService:
         self,
         entity_service: EntityService,
         import_texts: KnowledgeImportTextStore,
+        namespace_template_service: NamespaceTemplateService,
     ) -> None:
         self._entity_service: EntityService = entity_service
         self._import_texts: KnowledgeImportTextStore = import_texts
+        self._namespace_template_service: NamespaceTemplateService = namespace_template_service
 
     def _get_company_id(self) -> str:
         ctx = get_context()
@@ -392,7 +396,6 @@ class TaskService:
 
     # ── Note Analyze ──────────────────────────────────────────────────────────
 
-
     _RETAIN_IDEMPOTENCY_ATTRIBUTE: ClassVar[str] = "memory_retain_idempotency_key"
     _RETAIN_TASK_ATTRIBUTE: ClassVar[str] = "memory_retain_task_id"
 
@@ -400,10 +403,14 @@ class TaskService:
         """Retain: заметка в названное пространство памяти и разбор в очереди crm.
 
         Идемпотентен по idempotency_key: повтор не создаёт вторую заметку.
-        Пространство обязано быть банком памяти (agent_memory template).
+        Пространство — банк памяти (agent_memory template) или personal namespace
+        собеседника (user-scope слой триумвирата, scopes.mdc); в personal типы памяти
+        материализуются лениво до записи.
         """
-        namespace = await self._entity_service.require_agent_memory_bank(request.namespace)
+        namespace = await self._entity_service.require_memory_writable_namespace(request.namespace)
         namespace_name = namespace.name
+        if namespace.kind == NamespaceKind.PERSONAL:
+            await self._namespace_template_service.ensure_memory_types_in_namespace(namespace_name)
         key = request.idempotency_key.strip()
         if key == "":
             raise ValueError("idempotency_key is required")
@@ -463,7 +470,9 @@ class TaskService:
 
     async def _retain_active_analysis_task_id(self, note_id: str, namespace_name: str) -> str:
         company_id = self._get_company_id()
-        for row in await CRMTask.list_namespace_unordered(company_id, namespace_name, "note_analyze"):
+        for row in await CRMTask.list_namespace_unordered(
+            company_id, namespace_name, "note_analyze"
+        ):
             if row.status in ("completed", "failed", "cancelled", "rolled_back"):
                 continue
             if (row.payload or {}).get("note_id") == note_id:
@@ -748,7 +757,11 @@ class TaskService:
                 if note_id:
                     company_row = await Company.get(row.company_id)
                     if company_row is None:
-                        logger.warning("crm.reconcile_stale_task.company_missing", task_id=row.task_id, company_id=row.company_id)
+                        logger.warning(
+                            "crm.reconcile_stale_task.company_missing",
+                            task_id=row.task_id,
+                            company_id=row.company_id,
+                        )
                     else:
                         context_token = set_context(
                             Context(
@@ -843,7 +856,9 @@ class TaskService:
             namespace=row.namespace,
             status=row.status,
             review_completed_at=_task_data_optional_str(row.payload, "review_completed_at"),
-            relationships_created_count=_task_data_int(row.payload, "relationships_created_count", 0),
+            relationships_created_count=_task_data_int(
+                row.payload, "relationships_created_count", 0
+            ),
             entities=items,
             missing_entity_ids=missing,
         )

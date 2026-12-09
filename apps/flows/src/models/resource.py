@@ -127,7 +127,6 @@ class LLMResourcePatch(StrictBaseModel):
         return headers
 
 
-
 class DataTableResourceConfig(StrictBaseModel):
     """SQLite DataTable file bound to a flow (public id = file_id)."""
 
@@ -150,11 +149,14 @@ class AgentMemoryResourceConfig(StrictBaseModel):
         description="Глубина recall: narrow/standard/wide — ширина выдачи и глубина обхода графа",
     )
     max_tokens: int = Field(
-        default=2048, ge=128, le=16384,
+        default=2048,
+        ge=128,
+        le=16384,
         description="Лимит токенов блока памяти в контексте LLM",
     )
     freshness_days: int | None = Field(
-        default=None, ge=1,
+        default=None,
+        ge=1,
         description="Учитывать память не старше N дней (occurred window); None — без ограничения",
     )
     include_sources: bool = Field(
@@ -164,6 +166,14 @@ class AgentMemoryResourceConfig(StrictBaseModel):
     capture_enabled: bool = Field(
         default=True,
         description="Автоматически запоминать закрытые окна диалога в банк (retain)",
+    )
+    capture_scope: Literal["agent", "user", "session"] = Field(
+        default="agent",
+        description=(
+            "Скоуп захвата памяти (scopes.mdc триумвират): agent — общая память агента в банке; "
+            "user — факты о собеседнике в его personal namespace user-{user_id}, сквозь все его сессии; "
+            "session — факты в банке со штампом сессии, видимые только внутри неё"
+        ),
     )
     reflect_enabled: bool = Field(
         default=True,
@@ -176,7 +186,12 @@ class AgentMemoryResourceConfig(StrictBaseModel):
 
 
 ResourceConfigUnion: TypeAlias = (
-    LLMResourceConfig | LLMContextPatch | RagResourceBindParams | DataTableResourceConfig | AgentMemoryResourceConfig | JsonObject
+    LLMResourceConfig
+    | LLMContextPatch
+    | RagResourceBindParams
+    | DataTableResourceConfig
+    | AgentMemoryResourceConfig
+    | JsonObject
 )
 
 
@@ -307,6 +322,7 @@ def parse_typed_resource_config(
     if resource_type == ResourceType.HANDOFF_CONTEXT:
         return dict(config)
     assert_never(resource_type)
+
 
 class ResourceReference(BaseModel):
     """

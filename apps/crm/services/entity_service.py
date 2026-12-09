@@ -111,6 +111,7 @@ from core.llm_context.token_counter import SimpleTokenCounter
 from core.logging import get_logger
 from core.models.i18n_models import Language
 from core.models.identity_models import NamespaceCRMSettings
+from core.models.identity_models.contracts import NamespaceKind
 from core.models.identity_models.namespace import Namespace
 from core.namespace import NamespaceService, personal_namespace_name
 from core.pagination import CursorPage, encode_cursor
@@ -2520,6 +2521,35 @@ class EntityService:
                 error_code="agent_memory_namespace_not_found",
                 error_params={"namespace": name},
             )
+        crm_settings = namespace.crm_settings
+        if crm_settings is None or crm_settings.agent_memory_bank is not True:
+            raise PlatformConflictError(
+                f"Namespace '{name}' is not an agent memory bank",
+                error_code="agent_memory_namespace_conflict",
+                error_params={"namespace": name},
+            )
+        return namespace
+
+    async def require_memory_writable_namespace(self, namespace_name: str) -> Namespace:
+        """Пространство для retain: банк памяти ИЛИ personal namespace (scopes.mdc триумвират).
+
+        user-scope слой пишет в personal пространство собеседника — оно не обязано
+        быть банком: личное пространство человека хостит его память о нём наряду
+        с другим личным контентом. Типы памяти материализует вызывающий код
+        (ensure_memory_types_in_namespace) до записи.
+        """
+        name = namespace_name.strip()
+        if name == "":
+            raise ValueError("namespace is required")
+        namespace = await self._namespace_service.get(name)
+        if namespace is None:
+            raise PlatformNotFoundError(
+                f"Memory namespace not found: {name}",
+                error_code="agent_memory_namespace_not_found",
+                error_params={"namespace": name},
+            )
+        if namespace.kind == NamespaceKind.PERSONAL:
+            return namespace
         crm_settings = namespace.crm_settings
         if crm_settings is None or crm_settings.agent_memory_bank is not True:
             raise PlatformConflictError(

@@ -62,6 +62,7 @@ from apps.flows.src.runtime.exception_policy import (
 )
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.llm_context_memory import (
+    MemoryCapturePlacement,
     RuntimeExperienceDecision,
     RuntimeMemoryCloseDecision,
     RuntimeMemoryWriteResult,
@@ -342,6 +343,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         memory_namespace: str | None = None,
         memory_capture_enabled: bool = True,
+        memory_capture_placement: MemoryCapturePlacement | None = None,
         agent_skill_host: AgentSkillRuntimeHost | None = None,
     ):
         super().__init__(
@@ -366,6 +368,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         self.memory_namespace: str | None = memory_namespace
         self.memory_capture_enabled: bool = memory_capture_enabled
+        # Capture-маршрут триумвирата (scopes.mdc): куда писать retain и какой
+        # scope-штамп ставить. None — доскоповый контур: банк без штампов.
+        self.memory_capture_placement: MemoryCapturePlacement | None = memory_capture_placement
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
@@ -389,7 +394,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return
         if not self.memory_capture_enabled:
             return
-        namespace = self.memory_namespace
+        placement = self.memory_capture_placement
+        namespace = placement.namespace if placement is not None else self.memory_namespace
         if namespace is None or namespace.strip() == "":
             raise RuntimeError("memory write requires agent_memory namespace")
 
@@ -508,12 +514,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     ATTR_MEMORY_CURSOR_END: decision.next_cursor,
                 },
             ):
+                placement = self.memory_capture_placement
+                scope_stamp = dict(placement.stamp) if placement is not None else None
                 result = await write_runtime_memory_close(
                     crm_client=self.crm_client,
                     namespace=namespace,
                     decision=decision,
                     session_id=state.session_id,
                     node_id=node_id,
+                    scope_stamp=scope_stamp,
                 )
                 if experience_decision is not None:
                     _ = await write_runtime_experience_fact(
@@ -522,6 +531,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         decision=experience_decision,
                         session_id=state.session_id,
                         node_id=node_id,
+                        scope_stamp=scope_stamp,
                     )
                 apply_runtime_memory_write_result(state, result)
                 # Событие записи памяти в стрим — только в fresh-пути activity:
@@ -808,8 +818,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 raise ValueError(f"image_gen produced unknown file: {file_id}")
             upsert_state_file(state, stored_file_ref(record))
         response = json.dumps({"file_ids": file_ids}, ensure_ascii=False)
-        await self._append_session_message(state,
-            build_assistant_message(response, sid, None, context_id=context_id, task_id=task_id)
+        await self._append_session_message(
+            state,
+            build_assistant_message(response, sid, None, context_id=context_id, task_id=task_id),
         )
         state.response = response
         await self._checkpoint_state(state)
@@ -886,8 +897,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     if tc.id == tool_call_id:
                         return
                 break
-        await self._append_session_message(state,
-            build_assistant_message("", sid, [tool_call], context_id=context_id, task_id=task_id)
+        await self._append_session_message(
+            state,
+            build_assistant_message("", sid, [tool_call], context_id=context_id, task_id=task_id),
         )
 
     def _tool_result_already_written(
@@ -943,14 +955,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     upsert_state_file(state, file_ref)
             else:
                 content = CLIENT_TOOL_USER_CANCELLED_CONTENT
-            await self._append_session_message(state,
+            await self._append_session_message(
+                state,
                 build_tool_result_message(
                     spec.tool_call_id,
                     content,
                     sid,
                     context_id=context_id,
                     task_id=task_id,
-                )
+                ),
             )
             if emitter is not None:
                 await emitter.emit_tool_result(spec.name, content, spec.tool_call_id)
@@ -958,8 +971,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if user_content and not _user_message_already_in_task(
             state.messages, user_content, task_id
         ):
-            await self._append_session_message(state,
-                build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
+            await self._append_session_message(
+                state, build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
             )
 
         state.client_tool_results = None
@@ -1013,7 +1026,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     state,
                 )
                 for tr in tool_results:
-                    await self._append_session_message(state,
+                    await self._append_session_message(
+                        state,
                         build_tool_result_message(
                             tr["tool_call_id"],
                             tr["content"],
@@ -1021,7 +1035,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                             context_id=context_id,
                             task_id=task_id,
                             extra_parts=_tool_result_extra_parts(tr),
-                        )
+                        ),
                     )
                 state.hitl_handoff_correlation_id = None
                 InterruptManager.clear_interrupt_path(state)
@@ -1030,24 +1044,30 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 await self._checkpoint_state(state)
                 raise
         else:
-            await self._ensure_assistant_tool_calls(state, tool_call_id, tool_call, context_id, task_id)
+            await self._ensure_assistant_tool_calls(
+                state, tool_call_id, tool_call, context_id, task_id
+            )
             if self._tool_result_already_written(state, tool_call_id):
                 # Клиентская волна local_* уже закрыта каналом (результаты клиента или
                 # синтетическая отмена): текст пользователя — новая реплика диалога,
                 # а не результат инструмента.
                 if not _user_message_already_in_task(state.messages, user_answer, task_id):
-                    await self._append_session_message(state,
-                        build_user_message(user_answer, sid, context_id=context_id, task_id=task_id)
+                    await self._append_session_message(
+                        state,
+                        build_user_message(
+                            user_answer, sid, context_id=context_id, task_id=task_id
+                        ),
                     )
             else:
-                await self._append_session_message(state,
+                await self._append_session_message(
+                    state,
                     build_tool_result_message(
                         tool_call_id,
                         user_answer,
                         sid,
                         context_id=context_id,
                         task_id=task_id,
-                    )
+                    ),
                 )
 
         state.hitl_handoff_correlation_id = None
@@ -1066,7 +1086,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         text = content.strip()
         if text == "":
             return
-        await self._append_session_message(state,
+        await self._append_session_message(
+            state,
             build_assistant_message(
                 text,
                 sid,
@@ -1074,7 +1095,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 context_id=context_id,
                 task_id=task_id,
                 interrupted=True,
-            )
+            ),
         )
 
     async def _react_loop(
@@ -1299,14 +1320,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name=exit_tool_name,
                                 )
 
-                                await self._append_session_message(state,
+                                await self._append_session_message(
+                                    state,
                                     build_assistant_message(
                                         content,
                                         sid,
                                         tool_calls,
                                         context_id=context_id,
                                         task_id=task_id,
-                                    )
+                                    ),
                                 )
 
                                 exit_call_id = exit_call.id
@@ -1314,14 +1336,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     exit_tool_name, exit_args, exit_call_id
                                 )
 
-                                await self._append_session_message(state,
+                                await self._append_session_message(
+                                    state,
                                     build_tool_result_message(
                                         exit_call_id,
                                         final_response,
                                         sid,
                                         context_id=context_id,
                                         task_id=task_id,
-                                    )
+                                    ),
                                 )
                                 await emitter.emit_tool_result(
                                     exit_tool_name, final_response, exit_call_id
@@ -1331,14 +1354,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 await self._checkpoint_state(state)
                                 break
 
-                            await self._append_session_message(state,
+                            await self._append_session_message(
+                                state,
                                 build_assistant_message(
                                     content,
                                     sid,
                                     tool_calls,
                                     context_id=context_id,
                                     task_id=task_id,
-                                )
+                                ),
                             )
 
                             for tc in tool_calls:
@@ -1363,7 +1387,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 )
 
                                 for tr in tool_results:
-                                    await self._append_session_message(state,
+                                    await self._append_session_message(
+                                        state,
                                         build_tool_result_message(
                                             tr["tool_call_id"],
                                             tr["content"],
@@ -1371,7 +1396,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                             context_id=context_id,
                                             task_id=task_id,
                                             extra_parts=_tool_result_extra_parts(tr),
-                                        )
+                                        ),
                                     )
                                     tool_call_id = tr["tool_call_id"]
                                     tool_name = next(
@@ -1458,14 +1483,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     )
                                     final_response = content
 
-                                await self._append_session_message(state,
+                                await self._append_session_message(
+                                    state,
                                     build_assistant_message(
                                         final_response,
                                         sid,
                                         None,
                                         context_id=context_id,
                                         task_id=task_id,
-                                    )
+                                    ),
                                 )
                                 InterruptManager.clear_interrupt_path(state)
                                 await self._checkpoint_state(state)
@@ -1481,14 +1507,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 if not _assistant_message_already_in_task(
                                     state.messages, final_response, task_id
                                 ):
-                                    await self._append_session_message(state,
+                                    await self._append_session_message(
+                                        state,
                                         build_assistant_message(
                                             final_response,
                                             sid,
                                             None,
                                             context_id=context_id,
                                             task_id=task_id,
-                                        )
+                                        ),
                                     )
                                 InterruptManager.clear_interrupt_path(state)
                                 await self._checkpoint_state(state)
@@ -1503,14 +1530,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     if not _assistant_message_already_in_task(
                                         state.messages, final_response, task_id
                                     ):
-                                        await self._append_session_message(state,
+                                        await self._append_session_message(
+                                            state,
                                             build_assistant_message(
                                                 final_response,
                                                 sid,
                                                 None,
                                                 context_id=context_id,
                                                 task_id=task_id,
-                                            )
+                                            ),
                                         )
                                     InterruptManager.clear_interrupt_path(state)
                                     await self._checkpoint_state(state)
@@ -1521,10 +1549,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     node=llm_node_label,
                                     exit_tool_name=exit_tool_name,
                                 )
-                                await self._append_session_message(state,
+                                await self._append_session_message(
+                                    state,
                                     build_assistant_message(
                                         content, sid, None, context_id=context_id, task_id=task_id
-                                    )
+                                    ),
                                 )
 
                                 if reason_tool_name:
@@ -1540,13 +1569,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                         f"Используй {exit_tool_name}(answer='твой финальный ответ') "
                                         f"чтобы завершить работу."
                                     )
-                                await self._append_session_message(state,
+                                await self._append_session_message(
+                                    state,
                                     build_system_message(
                                         reminder_message or default_reminder,
                                         context_id=context_id,
                                         task_id=task_id,
                                         source_node_id=sid,
-                                    )
+                                    ),
                                 )
                                 await self._checkpoint_state(state)
                 if not final_response:
@@ -2050,7 +2080,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         """Сохраняет результаты завершившихся тулов прерванной волны в state.messages и стрим."""
         sid = self._source_node_id()
         for tr in tool_results:
-            await self._append_session_message(state,
+            await self._append_session_message(
+                state,
                 build_tool_result_message(
                     tr["tool_call_id"],
                     tr["content"],
@@ -2058,7 +2089,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     context_id=state.context_id,
                     task_id=state.task_id,
                     extra_parts=_tool_result_extra_parts(tr),
-                )
+                ),
             )
             if emitter is not None:
                 result_tool_name = next(

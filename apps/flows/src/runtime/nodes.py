@@ -91,7 +91,11 @@ from apps.flows.src.runtime.execution_context import (
     execution_context_for,
 )
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
-from apps.flows.src.runtime.llm_context_memory import resolve_memory_context_source_for_runtime
+from apps.flows.src.runtime.llm_context_memory import (
+    MemoryCapturePlacement,
+    build_memory_capture_placement,
+    resolve_memory_context_source_for_runtime,
+)
 from apps.flows.src.runtime.llm_context_rag import resolve_rag_context_source_registry_for_runtime
 from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
 from apps.flows.src.runtime.llm_resource_config import (
@@ -171,7 +175,7 @@ from core.llm_context import (
 )
 from core.logging import get_log_context, get_logger
 from core.mail.service import MailService
-from core.namespace.service import NamespaceService
+from core.namespace.service import NamespaceService, personal_namespace_name
 from core.sandbox.guest.env import (
     guest_env_key_is_reserved,
     guest_env_key_is_valid,
@@ -1049,6 +1053,7 @@ class LlmNode(BaseNode):
         self.crm_client: CrmClient = crm_client
         self._memory_namespace: str | None = None
         self._memory_capture_enabled: bool = True
+        self._memory_capture_placement: MemoryCapturePlacement | None = None
         self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
@@ -1218,6 +1223,7 @@ class LlmNode(BaseNode):
             llm_context_source_registry=llm_context_source_registry,
             memory_namespace=self._memory_namespace,
             memory_capture_enabled=self._memory_capture_enabled,
+            memory_capture_placement=self._memory_capture_placement,
             agent_skill_host=agent_skill_host,
         )
 
@@ -1323,7 +1329,7 @@ class LlmNode(BaseNode):
         merged_node: dict[str, ResourceReferenceInput] = dict(node_resources)
         if self._node_config is not None:
             for key, ref in (self._node_config.resources or {}).items():
-                merged_node.setdefault(key, ref)
+                _ = merged_node.setdefault(key, ref)
         flow_resources: Mapping[str, ResourceReferenceInput] = {}
         skill_resources: Mapping[str, ResourceReferenceInput] | None = None
         if state is not None:
@@ -1477,6 +1483,7 @@ class LlmNode(BaseNode):
     ) -> LLMContextSourceRegistry | None:
         self._memory_namespace = None
         self._memory_capture_enabled = True
+        self._memory_capture_placement = None
         if policy.mode == "off":
             return None
 
@@ -1506,6 +1513,22 @@ class LlmNode(BaseNode):
         capture_bank = next((b for b in (memory_banks or []) if b.capture_enabled), None)
         self._memory_namespace = capture_bank.namespace if capture_bank is not None else None
         self._memory_capture_enabled = capture_bank is not None
+        # Триумвират скоупов: capture_scope банка определяет маршрут retain — банк агента,
+        # personal namespace собеседника или банк со штампом сессии. Existence personal
+        # пространства — единственный I/O резолва, дальше write-path чистый.
+        if capture_bank is not None:
+            personal_available = False
+            if capture_bank.capture_scope == "user" and state.initiator_user_id:
+                personal = await self.namespace_service.get(
+                    personal_namespace_name(state.initiator_user_id)
+                )
+                personal_available = personal is not None
+            self._memory_capture_placement = build_memory_capture_placement(
+                config=capture_bank,
+                session_id=state.session_id,
+                initiator_user_id=state.initiator_user_id,
+                personal_namespace_available=personal_available,
+            )
 
         sources: list[LLMContextSource] = []
 
@@ -1535,7 +1558,11 @@ class LlmNode(BaseNode):
 
         # Один логический recall: конфиг источника — capture-банк, иначе первый
         # банк склеенной карты. Остальные банки — retain-маршрутизация и мозги шапки.
-        recall_bank = capture_bank if capture_bank is not None else (memory_banks[0] if memory_banks else None)
+        recall_bank = (
+            capture_bank
+            if capture_bank is not None
+            else (memory_banks[0] if memory_banks else None)
+        )
         if recall_bank is not None:
             memory_source = resolve_memory_context_source_for_runtime(
                 crm_client=self.crm_client,
@@ -1940,15 +1967,18 @@ class MapNode(BaseNode):
                 f"Map node '{self.node_id}': input_mapping must resolve 'items' to a JSON array"
             )
         items: list[JsonValue] = list(items_value)
-        shared_args: JsonObject = {
-            key: value for key, value in inputs.items() if key != "items"
-        }
+        shared_args: JsonObject = {key: value for key, value in inputs.items() if key != "items"}
         runner = self._runner()
         results: list[JsonValue] = [None] * len(items)
         errors: list[JsonObject] = []
 
         for partition_start in range(0, len(items), self.max_concurrency):
-            partition = list(enumerate(items[partition_start:partition_start + self.max_concurrency], start=partition_start))
+            partition = list(
+                enumerate(
+                    items[partition_start : partition_start + self.max_concurrency],
+                    start=partition_start,
+                )
+            )
             outcomes = await asyncio.gather(
                 *(
                     self._run_item(
@@ -2999,9 +3029,7 @@ class CodeAgentNode(BaseNode):
         if status != "completed":
             error = remote.get("error")
             detail = error if isinstance(error, str) and error else "unknown"
-            raise A2AClientError(
-                f"Code agent A2A task ended with status {status!r}: {detail}"
-            )
+            raise A2AClientError(f"Code agent A2A task ended with status {status!r}: {detail}")
         response_value = remote.get("response")
         response_text = response_value if isinstance(response_value, str) else ""
         state.response = response_text
@@ -3026,26 +3054,20 @@ class CodeAgentNode(BaseNode):
         interrupt_payload: JsonObject | None = None
         guest_state: JsonObject = {}
         for artifact_payload in result_artifacts:
-            artifact_dict = require_json_object(
-                artifact_payload, "code_agent.artifact"
-            )
+            artifact_dict = require_json_object(artifact_payload, "code_agent.artifact")
             remote_artifact = artifact_from_json_dict(artifact_dict)
             remote_artifact_id = remote_artifact.artifact_id.strip()
             if remote_artifact_id == "":
                 raise ValueError("code_agent artifact.artifact_id is required")
             if remote_artifact_id == "platform_effects":
-                effect_envelopes.extend(
-                    _platform_effects_from_artifact(artifact_dict)
-                )
+                effect_envelopes.extend(_platform_effects_from_artifact(artifact_dict))
             elif remote_artifact_id == "interrupt":
                 interrupt_payload = _interrupt_from_artifact(artifact_dict)
             elif remote_artifact_id == "state":
                 guest_state = _code_agent_state_from_artifact(artifact_dict)
             scoped_artifact = Artifact()
             scoped_artifact.CopyFrom(remote_artifact)
-            scoped_artifact.artifact_id = (
-                f"code_agent:{self.node_id}:{remote_artifact_id}"
-            )
+            scoped_artifact.artifact_id = f"code_agent:{self.node_id}:{remote_artifact_id}"
             await emitter.emit_exact_artifact(scoped_artifact, last_chunk=True)
 
         if effect_envelopes:
@@ -3123,9 +3145,7 @@ class CodeAgentNode(BaseNode):
             source_node_id=self.node_id,
             namespace=namespace,
             test_scope=resolve_test_scope(),
-            exp=execution_token_exp(
-                get_flows_settings().capability_execution_token_ttl_seconds
-            ),
+            exp=execution_token_exp(get_flows_settings().capability_execution_token_ttl_seconds),
         )
         return company_id, user_id, namespace, request_id, trace_id, claims
 
