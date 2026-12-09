@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
-from typing import cast
+from typing import Literal, cast
 
 from pydantic import Field
 
@@ -122,9 +122,12 @@ class PlatformVariable(StrictBaseModel):
     version: int = Field(default=1, ge=1)
     payload: VariableValuePayload = Field(default_factory=VariableValuePayload)
     secret: bool = Field(default=False, description="Значение шифруется в хранилище и маскируется")
-    shared_for_execution: bool = Field(
-        default=False,
-        description="Секрет может использоваться при запуске flow любым исполнителем компании",
+    scope: Literal["user", "agent"] = Field(
+        default="user",
+        description=(
+            "Скоуп резолва (scopes.mdc): user — только владелец created_by; "
+            "agent — любой исполнитель компании. Session-скоупа нет: переменные не эфемерны"
+        ),
     )
     public: bool = Field(default=False, description="Публичная переменная для agent-card (A2A)")
     created_by: str | None = Field(default=None, description="user_id владельца переменной")
@@ -171,7 +174,7 @@ class ResolvedVariable(StrictBaseModel):
     variable_key: str
     version: int
     secret: bool
-    shared_for_execution: bool
+    scope: Literal["user", "agent"]
     public: bool
     resolvable: bool = Field(
         default=True,

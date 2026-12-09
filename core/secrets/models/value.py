@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol, cast
 
 from core.secrets.crypto import decrypt_secret
 from core.types import JsonObject, require_json_object
@@ -19,7 +19,7 @@ class StoredSecretRow(Protocol):
     company_id: str
     version: int
     secret: bool
-    shared_for_execution: bool
+    scope: str
     public: bool
     created_by: str | None
     title: str | None
@@ -61,7 +61,7 @@ def platform_variable_from_row(
         version=row.version,
         payload=variable_value_payload(row, include_secret_values=include_secret_values),
         secret=row.secret,
-        shared_for_execution=row.shared_for_execution,
+        scope=cast(Literal["user", "agent"], row.scope),
         public=row.public,
         created_by=row.created_by,
         title=row.title,

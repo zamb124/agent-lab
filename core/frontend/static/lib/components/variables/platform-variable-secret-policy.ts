@@ -1,5 +1,6 @@
 /**
  * Secret policy selector — plain / secret_private / secret_shared cards.
+ * Триумвират скоупов (scopes.mdc): shared = scope agent, private = scope user.
  */
 
 import { html, css } from 'lit';
@@ -10,11 +11,11 @@ const POLICY_PLAIN = 'plain';
 const POLICY_PRIVATE = 'secret_private';
 const POLICY_SHARED = 'secret_shared';
 
-function _policyFromFlags(secret: boolean, sharedForExecution: boolean): string {
+function _policyFromFlags(secret: boolean, scope: string): string {
     if (!secret) {
         return POLICY_PLAIN;
     }
-    if (sharedForExecution) {
+    if (scope === 'agent') {
         return POLICY_SHARED;
     }
     return POLICY_PRIVATE;
@@ -25,13 +26,13 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         secret: { type: Boolean },
-        sharedForExecution: { type: Boolean, attribute: 'shared-for-execution' },
+        scope: { type: String },
         readonly: { type: Boolean, reflect: true },
         disabled: { type: Boolean, reflect: true },
     };
 
     declare secret: boolean;
-    declare sharedForExecution: boolean;
+    declare scope: string;
     declare readonly: boolean;
     declare disabled: boolean;
 
@@ -81,13 +82,13 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
     constructor() {
         super();
         this.secret = false;
-        this.sharedForExecution = false;
+        this.scope = 'user';
         this.readonly = false;
         this.disabled = false;
     }
 
     _currentPolicy(): string {
-        return _policyFromFlags(this.secret, this.sharedForExecution);
+        return _policyFromFlags(this.secret, this.scope);
     }
 
     _select(policy: string): void {
@@ -95,17 +96,20 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
             return;
         }
         let secret = false;
-        let sharedForExecution = false;
+        let scope = 'user';
         if (policy === POLICY_PRIVATE) {
             secret = true;
         } else if (policy === POLICY_SHARED) {
             secret = true;
-            sharedForExecution = true;
+            scope = 'agent';
+        } else {
+            // plain: company-visible конфигурация — единственный честный скоуп несекретной в этом UI
+            scope = 'agent';
         }
         this.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
             composed: true,
-            detail: { secret, shared_for_execution: sharedForExecution },
+            detail: { secret, scope },
         }));
     }
 

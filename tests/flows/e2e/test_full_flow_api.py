@@ -368,7 +368,7 @@ class TestE2EExternalAPIWithVarAuth:
             "e2e_api_token",
             "Bearer secret-e2e-token",
             secret=True,
-            shared_for_execution=True,
+            scope="agent",
         )
 
     @pytest.mark.asyncio

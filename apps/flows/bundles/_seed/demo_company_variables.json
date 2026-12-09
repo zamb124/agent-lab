@@ -10,10 +10,10 @@
         "scopes": []
       },
       "secret": false,
-      "shared_for_execution": false,
       "public": true,
       "title": "Название компании",
-      "description": "Статическая company-переменная для @var: в example bundles"
+      "description": "Статическая company-переменная для @var: в example bundles",
+      "scope": "agent"
     },
     {
       "variable_key": "support_contacts",
@@ -38,9 +38,9 @@
         "scopes": []
       },
       "secret": true,
-      "shared_for_execution": true,
       "public": false,
-      "description": "Секрет shared_for_execution: инжектится в runtime flow, не отдаётся в API"
+      "description": "Секрет scope=agent: инжектится в runtime flow, не отдаётся в API",
+      "scope": "agent"
     },
     {
       "variable_key": "private_owner_token",
@@ -52,9 +52,9 @@
         "scopes": []
       },
       "secret": true,
-      "shared_for_execution": false,
       "public": false,
-      "description": "Приватный секрет: резолвится только для created_by"
+      "description": "Приватный секрет: резолвится только для created_by",
+      "scope": "user"
     },
     {
       "variable_key": "demo_greeting",
@@ -237,9 +237,9 @@
         "scopes": []
       },
       "secret": true,
-      "shared_for_execution": true,
       "public": false,
-      "description": "Placeholder для Google Docs skill (Service Account JSON)"
+      "description": "Placeholder для Google Docs skill (Service Account JSON)",
+      "scope": "agent"
     },
     {
       "variable_key": "google_access_token",
@@ -251,9 +251,9 @@
         "scopes": []
       },
       "secret": true,
-      "shared_for_execution": true,
       "public": false,
-      "description": "Placeholder для Google Docs skill (OAuth Bearer token)"
+      "description": "Placeholder для Google Docs skill (OAuth Bearer token)",
+      "scope": "agent"
     },
     {
       "variable_key": "google_impersonate_email",

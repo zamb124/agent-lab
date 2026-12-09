@@ -12,7 +12,7 @@ from enum import StrEnum
 class VariableScenario(StrEnum):
     COMPANY_STATIC = "company_static"
     COMPANY_SECRET_ENCRYPTED = "company_secret_encrypted"
-    SECRET_SHARED_FOR_EXECUTION = "secret_shared_for_execution"
+    SECRET_SCOPE_AGENT = "secret_scope_agent"
     SECRET_PRIVATE_OWNER = "secret_private_owner"
     SCOPED_BY_NAMESPACE = "scoped_by_namespace"
     SCOPED_BY_USER_ID = "scoped_by_user_id"
@@ -36,7 +36,7 @@ class VariableScenario(StrEnum):
 VARIABLE_SCENARIO_DESCRIPTIONS: dict[VariableScenario, str] = {
     VariableScenario.COMPANY_STATIC: "Несекретная company-переменная в secrets-сервисе",
     VariableScenario.COMPANY_SECRET_ENCRYPTED: "Секрет шифруется at rest, маскируется в API",
-    VariableScenario.SECRET_SHARED_FOR_EXECUTION: "Секрет доступен любому исполнителю flow компании",
+    VariableScenario.SECRET_SCOPE_AGENT: "Секрет scope=agent доступен любому исполнителю flow компании",
     VariableScenario.SECRET_PRIVATE_OWNER: "Секрет только для created_by исполнителя",
     VariableScenario.SCOPED_BY_NAMESPACE: "Scoped override по namespace контекста",
     VariableScenario.SCOPED_BY_USER_ID: "Scoped override по user_id исполнителя",
@@ -61,7 +61,7 @@ VARIABLE_SCENARIO_DESCRIPTIONS: dict[VariableScenario, str] = {
 DEMO_VARIABLE_KEYS: dict[VariableScenario, str] = {
     VariableScenario.COMPANY_STATIC: "company_name",
     VariableScenario.COMPANY_SECRET_ENCRYPTED: "support_api_key",
-    VariableScenario.SECRET_SHARED_FOR_EXECUTION: "support_api_key",
+    VariableScenario.SECRET_SCOPE_AGENT: "support_api_key",
     VariableScenario.SECRET_PRIVATE_OWNER: "private_owner_token",
     VariableScenario.SCOPED_BY_NAMESPACE: "demo_greeting",
     VariableScenario.SCOPED_BY_USER_ID: "demo_user_tier",

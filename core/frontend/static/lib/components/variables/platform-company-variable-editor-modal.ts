@@ -127,7 +127,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         _groups: { state: true },
         _public: { state: true },
         _secret: { state: true },
-        _sharedForExecution: { state: true },
+        _scope: { state: true },
         _payload: { state: true },
     };
     declare variableKey: string;
@@ -138,7 +138,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
     declare _groups: string;
     declare _public: boolean;
     declare _secret: boolean;
-    declare _sharedForExecution: boolean;
+    declare _scope: string;
     declare _payload: VariablePayload;
 
     private _loadSeq: number;
@@ -173,7 +173,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._groups = '';
         this._public = false;
         this._secret = false;
-        this._sharedForExecution = false;
+        this._scope = 'user';
         this._payload = _defaultPayload();
         this._loadSeq = 0;
         this._variables = this.useResource('secrets/variables');
@@ -199,7 +199,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._groups = '';
         this._public = false;
         this._secret = false;
-        this._sharedForExecution = false;
+        this._scope = 'user';
         this._payload = _defaultPayload();
     }
 
@@ -211,7 +211,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._groups = Array.isArray(item.groups) ? item.groups.map((group) => textValue(group)).join(', ') : '';
         this._public = Boolean(item.public);
         this._secret = Boolean(item.secret);
-        this._sharedForExecution = Boolean(item.shared_for_execution);
+        this._scope = item.scope ?? (item.secret ? 'user' : 'agent');
         this._payload = _payloadFromItem(item);
     }
 
@@ -268,7 +268,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
             variable_key: key,
             payload,
             secret: this._secret,
-            shared_for_execution: this._sharedForExecution,
+            scope: this._scope,
             public: this._public,
             title: this._title.trim() === '' ? null : this._title.trim(),
             description: this._description,
@@ -369,10 +369,10 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
                 <h4 class="section-title">${this.t('editor.section_access')}</h4>
                 <platform-variable-secret-policy
                     .secret=${this._secret}
-                    .sharedForExecution=${this._sharedForExecution}
+                    .scope=${this._scope}
                     @change=${(e: CustomEvent) => {
                         this._secret = Boolean(e.detail.secret);
-                        this._sharedForExecution = Boolean(e.detail.shared_for_execution);
+                        this._scope = typeof e.detail.scope === 'string' ? e.detail.scope : 'user';
                         this.isDirty = true;
                     }}
                 ></platform-variable-secret-policy>

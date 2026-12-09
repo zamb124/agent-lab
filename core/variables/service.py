@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import overload
+from typing import Literal, overload
 
 from core.clients.secrets_client import SecretsClient
 from core.context import get_context
@@ -73,7 +73,7 @@ class VariablesService:
                     version=item.version,
                     payload=item.payload,
                     secret=item.secret,
-                    shared_for_execution=item.shared_for_execution,
+                    scope=item.scope,
                     public=item.public,
                 )
             )
@@ -115,7 +115,7 @@ class VariablesService:
         groups: list[str] | None = None,
         description: str | None = None,
         *,
-        shared_for_execution: bool = False,
+        scope: Literal["user", "agent"] | None = None,
         public: bool = False,
     ) -> PlatformVariable:
         """Создаёт/обновляет static-переменную компании (значение секрета шифруется)."""
@@ -125,7 +125,7 @@ class VariablesService:
                 base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value=value)
             ),
             secret=is_secret,
-            shared_for_execution=shared_for_execution,
+            scope=scope,
             public=public,
             groups=groups or [],
             description=description or "",

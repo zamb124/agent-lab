@@ -368,7 +368,7 @@ async def test_mcp_secret_var_resolved_in_headers(client, mcp_modes_stub, unique
         variable_key,
         "super-secret-token",
         secret=True,
-        shared_for_execution=True,
+        scope="agent",
     )
 
     create_response = await client.post(
@@ -407,7 +407,7 @@ async def test_mcp_var_in_headers_resolved_before_request(client, mcp_modes_stub
         variable_key,
         "resolved-secret",
         secret=True,
-        shared_for_execution=True,
+        scope="agent",
     )
 
     create_response = await client.post(

@@ -44,7 +44,7 @@ async def test_secret_masked_in_api_responses(secrets_client, unique_id: str) ->
     payload = VariableWriteRequest(
         variable_key=variable_key,
         secret=True,
-        shared_for_execution=True,
+        scope="agent",
         payload=VariableValuePayload(
             base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value=secret_value)
         ),
@@ -105,7 +105,7 @@ async def test_shared_secret_resolvable_for_any_user(secrets_client, unique_id: 
     payload = VariableWriteRequest(
         variable_key=variable_key,
         secret=True,
-        shared_for_execution=True,
+        scope="agent",
         payload=VariableValuePayload(
             base=VariableValueSpec(
                 value_kind=VariableValueKind.STATIC,
@@ -141,7 +141,7 @@ async def test_private_secret_not_resolvable_for_other_user(
     payload = VariableWriteRequest(
         variable_key=variable_key,
         secret=True,
-        shared_for_execution=False,
+        scope="user",
         payload=VariableValuePayload(
             base=VariableValueSpec(
                 value_kind=VariableValueKind.STATIC,

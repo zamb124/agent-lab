@@ -59,7 +59,7 @@ class SecretVariable(PlatformModel):
     updated_at: datetime = DbField()
     version: int = DbField(default=1, ge=1)
     secret: bool = DbField(default=False)
-    shared_for_execution: bool = DbField(default=False)
+    scope: str = DbField(default="user", max_length=16)
     public: bool = DbField(default=False)
     description: str = DbField(default="", db_type="TEXT")
     groups: list[str] = DbField(default_factory=list, db_type="JSONB")
@@ -137,7 +137,7 @@ class SecretVariable(PlatformModel):
                     variable_key=variable.variable_key,
                     version=variable.version,
                     secret=variable.secret,
-                    shared_for_execution=variable.shared_for_execution,
+                    scope=variable.scope,
                     public=variable.public,
                     resolvable=resolvable,
                     payload=variable.payload if resolvable else None,
@@ -180,7 +180,7 @@ class SecretVariable(PlatformModel):
                     updated_at=now,
                     version=next_version,
                     secret=variable.secret,
-                    shared_for_execution=variable.shared_for_execution,
+                    scope=variable.scope,
                     public=variable.public,
                     created_by=variable.created_by,
                     title=variable.title,
@@ -194,7 +194,7 @@ class SecretVariable(PlatformModel):
             else:
                 existing.version = next_version
                 existing.secret = variable.secret
-                existing.shared_for_execution = variable.shared_for_execution
+                existing.scope = variable.scope
                 existing.public = variable.public
                 existing.created_by = variable.created_by
                 existing.title = variable.title
@@ -218,7 +218,7 @@ class SecretVariable(PlatformModel):
                     version=next_version,
                     created_at=now,
                     secret=variable.secret,
-                    shared_for_execution=variable.shared_for_execution,
+                    scope=variable.scope,
                     public=variable.public,
                     created_by=variable.created_by,
                     title=variable.title,

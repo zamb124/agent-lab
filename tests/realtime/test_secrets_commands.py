@@ -64,7 +64,7 @@ def _write_body(variable_key: str) -> JsonObject:
         "variable_key": variable_key,
         "payload": {"base": {"value_kind": "static", "value": "live"}, "scopes": []},
         "secret": False,
-        "shared_for_execution": False,
+        "scope": "agent",
         "public": False,
         "title": "Live variable",
         "description": "identity test",

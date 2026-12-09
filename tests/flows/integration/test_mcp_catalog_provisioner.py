@@ -594,7 +594,7 @@ async def test_reset_catalog_defaults_restores_snapshot_and_resyncs_tools(
         variable_key,
         "catalog-reset-secret",
         secret=True,
-        shared_for_execution=True,
+        scope="agent",
     )
 
     with mcp_catalog_settings(auto_provision="all_verified"):

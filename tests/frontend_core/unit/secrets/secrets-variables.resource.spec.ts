@@ -42,7 +42,7 @@ function minimalVariablePayload(overrides = {}) {
             ],
         },
         secret: true,
-        shared_for_execution: true,
+        scope: 'agent' as const,
         public: false,
         created_by: 'user1',
         title: 'Title',

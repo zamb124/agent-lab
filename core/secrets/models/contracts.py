@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from core.models import StrictBaseModel
@@ -11,9 +13,12 @@ from core.variables.models import PlatformVariable, ResolvedVariable, VariableVa
 
 
 def executor_can_resolve(variable: PlatformVariable, executor_user_id: str | None) -> bool:
-    if not variable.secret:
-        return True
-    if variable.shared_for_execution:
+    """Единая scope-семантика резолва (scopes.mdc): agent — любой исполнитель компании,
+    user — только владелец created_by. Правило одно для секретов и несекретных —
+    миграция 0002 отображает legacy shared_for_execution/company-visible поведение
+    в scope без потери семантики.
+    """
+    if variable.scope == "agent":
         return True
     return executor_user_id is not None and executor_user_id == variable.created_by
 
@@ -34,7 +39,14 @@ class VariableWriteRequest(StrictBaseModel):
     variable_key: str
     payload: VariableValuePayload = Field(default_factory=VariableValuePayload)
     secret: bool = False
-    shared_for_execution: bool = False
+    scope: Literal["user", "agent"] | None = Field(
+        default=None,
+        description=(
+            "Скоуп резолва (scopes.mdc); None — канонический дефолт записи: "
+            "user для секретов (приватность по умолчанию), agent для несекретных "
+            "(company-visible конфигурация, как прежде)"
+        ),
+    )
     public: bool = False
     title: str | None = None
     description: str = ""

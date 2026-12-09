@@ -15,7 +15,7 @@ def static_variable_write_payload(
     value: str,
     *,
     secret: bool = False,
-    shared_for_execution: bool = False,
+    scope: str | None = None,
     public: bool = False,
     description: str = "",
 ) -> dict[str, Any]:
@@ -29,7 +29,7 @@ def static_variable_write_payload(
             "scopes": [],
         },
         "secret": secret,
-        "shared_for_execution": shared_for_execution,
+        "scope": scope,
         "public": public,
         "description": description,
     }
@@ -41,7 +41,7 @@ async def upsert_static_variable_via_service(
     value: str,
     *,
     secret: bool = False,
-    shared_for_execution: bool = False,
+    scope: str | None = None,
     public: bool = False,
 ) -> None:
     from core.secrets.models import VariableWriteRequest
@@ -52,7 +52,7 @@ async def upsert_static_variable_via_service(
             base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value=value)
         ),
         secret=secret,
-        shared_for_execution=shared_for_execution,
+        scope=scope,  # type: ignore[arg-type]
         public=public,
     )
     _ = await di.variables_service.upsert(request)
@@ -68,7 +68,7 @@ async def upsert_static_variable_via_secrets_http(
     value: str,
     *,
     secret: bool = False,
-    shared_for_execution: bool = False,
+    scope: str | None = None,
     public: bool = False,
 ) -> dict[str, Any]:
     response = await secrets_client.post(
@@ -77,7 +77,7 @@ async def upsert_static_variable_via_secrets_http(
             variable_key,
             value,
             secret=secret,
-            shared_for_execution=shared_for_execution,
+            scope=scope,
             public=public,
         ),
     )

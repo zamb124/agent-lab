@@ -88,7 +88,7 @@ async def flows_seed_company_secret_var(
             key,
             value,
             secret=secret,
-            shared_for_execution=True,
+            scope="agent",
         )
 
 

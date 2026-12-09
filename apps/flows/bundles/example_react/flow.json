@@ -101,7 +101,7 @@
       "value": "@var:support_api_key",
       "public": false,
       "title": "API ключ поддержки",
-      "description": "Secret shared_for_execution — инжектится в runtime, не в agent-card"
+      "description": "Secret scope=agent — инжектится в runtime, не в agent-card"
     },
     "demo_channel_hint": {
       "value": "@var:demo_channel_hint",

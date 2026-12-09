@@ -20,7 +20,7 @@ interface CompanyVariableItem {
     version?: number | string;
     public?: boolean;
     secret?: boolean;
-    shared_for_execution?: boolean;
+    scope?: 'user' | 'agent';
     payload?: {
         base?: { value_kind?: string; value?: unknown };
         scopes?: unknown[];
@@ -86,11 +86,11 @@ function companyVariableItems(items: readonly unknown[]): CompanyVariableItem[] 
             if (typeof value.secret !== 'boolean') throw new Error('company variable: secret must be boolean');
             item.secret = value.secret;
         }
-        if ('shared_for_execution' in value && value.shared_for_execution !== undefined) {
-            if (typeof value.shared_for_execution !== 'boolean') {
-                throw new Error('company variable: shared_for_execution must be boolean');
+        if ('scope' in value && value.scope !== undefined) {
+            if (value.scope !== 'user' && value.scope !== 'agent') {
+                throw new Error('company variable: scope must be user or agent');
             }
-            item.shared_for_execution = value.shared_for_execution;
+            item.scope = value.scope;
         }
         if ('payload' in value && value.payload !== undefined) {
             item.payload = variablePayload(value.payload);
@@ -144,7 +144,7 @@ function _accessLabelKey(item: CompanyVariableItem): string {
     if (item.public) {
         return 'access_public_a2a';
     }
-    if (item.secret && item.shared_for_execution) {
+    if (item.secret && item.scope === 'agent') {
         return 'access_secret_shared';
     }
     if (item.secret) {

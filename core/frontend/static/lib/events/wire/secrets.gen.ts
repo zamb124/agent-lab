@@ -38,9 +38,9 @@ export interface PlatformVariable {
      */
     "secret"?: boolean | undefined;
     /**
-     * Секрет может использоваться при запуске flow любым исполнителем компании
+     * Скоуп резолва (scopes.mdc): user — только владелец created_by; agent — любой исполнитель компании. Session-скоупа нет: переменные не эфемерны
      */
-    "shared_for_execution"?: boolean | undefined;
+    "scope"?: "user" | "agent" | undefined;
     /**
      * Публичная переменная для agent-card (A2A)
      */
@@ -65,7 +65,7 @@ export interface ResolvedVariable {
     "variable_key": string;
     "version": number;
     "secret": boolean;
-    "shared_for_execution": boolean;
+    "scope": "user" | "agent";
     "public": boolean;
     /**
      * False для секрета без доступа у текущего исполнителя — значение не отдаётся
@@ -222,7 +222,10 @@ export interface VariableWriteRequest {
     "variable_key": string;
     "payload"?: VariableValuePayload | undefined;
     "secret"?: boolean | undefined;
-    "shared_for_execution"?: boolean | undefined;
+    /**
+     * Скоуп резолва (scopes.mdc); None — канонический дефолт записи: user для секретов (приватность по умолчанию), agent для несекретных (company-visible конфигурация, как прежде)
+     */
+    "scope"?: "user" | "agent" | null | undefined;
     "public"?: boolean | undefined;
     "title"?: string | null | undefined;
     "description"?: string | undefined;

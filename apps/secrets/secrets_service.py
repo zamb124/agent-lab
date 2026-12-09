@@ -1,9 +1,10 @@
 """
 Переменные компании: версия и шифрование.
 
-Несекретная переменная доступна любому исполнителю компании.
-Секрет с `shared_for_execution` тоже.
-Иначе секрет читает только владелец (`created_by`): без доступа `resolvable=False` и payload пуст.
+Скоуп резолва (scopes.mdc): agent — любой исполнитель компании, user — только
+владелец (`created_by`); без доступа `resolvable=False` и payload пуст.
+Дефолт записи при scope=None: user для секретов (приватность по умолчанию),
+agent для несекретных (company-visible конфигурация).
 """
 
 from __future__ import annotations
@@ -28,12 +29,15 @@ class SecretsService:
         request: VariableWriteRequest,
         created_by: str | None,
     ) -> PlatformVariable:
+        # Канонический дефолт записи (scopes.mdc): приватность секретов по умолчанию,
+        # company-visible для конфигурации — поведение pre-scope эпохи для несекретных
+        scope = request.scope if request.scope is not None else ("user" if request.secret else "agent")
         variable = PlatformVariable(
             variable_key=request.variable_key,
             company_id=company_id,
             payload=request.payload,
             secret=request.secret,
-            shared_for_execution=request.shared_for_execution,
+            scope=scope,
             public=request.public,
             created_by=created_by,
             title=request.title,
