@@ -127,6 +127,28 @@ jobs:
           # Стабильные internal names без версии; mirror переводит их в публичный backend contract.
           releaseAssetNamePattern: linnex-agent-[platform]-[arch][setup][ext]
 
+      - name: macOS — нотаризация и staple DMG
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/notarize-dmg"
+          mkdir -p "$work"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'linnex-agent-darwin-universal.dmg' --dir "$work" --clobber
+          dmg="$work/linnex-agent-darwin-universal.dmg"
+          xcrun notarytool submit "$dmg" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          gh release upload "$TAG" "$dmg" --repo "$GITHUB_REPOSITORY" --clobber
+
   smoke:
     name: smoke (${{ matrix.name }})
     needs: [version, build]
