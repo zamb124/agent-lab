@@ -28,7 +28,9 @@ export const marketingPageHostStyles = css`
 
     .marketing-page-container {
         width: 100%;
-        overflow-x: hidden;
+        /* clip, а не hidden: hidden превращает контейнер в scroll container
+           (overflow-y вычисляется в auto) и ломает position: sticky пин-секций. */
+        overflow-x: clip;
     }
 `;
 

@@ -26,6 +26,12 @@ export const landCrmTasksUrl = `${LAND_IMAGE_BASE}/crm-tasks.png`;
 
 export const landFlowsEditorUrl = `${LAND_IMAGE_BASE}/flows-editor.png`;
 export const landFlowsHomeUrl = `${LAND_IMAGE_BASE}/flows-home.png`;
+export const landFlowsMemoryGraphUrl = `${LAND_IMAGE_BASE}/flows-memory-graph.png`;
+export const landFlowsMemoryFeedUrl = `${LAND_IMAGE_BASE}/flows-memory-feed.png`;
+export const landFlowsMemoryEntityUrl = `${LAND_IMAGE_BASE}/flows-memory-entity.png`;
+export const landFlowsMemoryEditorUrl = `${LAND_IMAGE_BASE}/flows-memory-editor.png`;
+export const landFlowsCodeEditorUrl = `${LAND_IMAGE_BASE}/flows-code-editor.png`;
+export const landFlowsMemoryRecallUrl = `${LAND_IMAGE_BASE}/flows-memory-recall.png`;
 
 export const landGeoOverviewUrl = `${LAND_IMAGE_BASE}/geo-overview.png`;
 export const landGeoRouteLabUrl = `${LAND_IMAGE_BASE}/geo-route-lab.png`;
@@ -55,6 +61,7 @@ export const landWikiPageShotUrl = `${LAND_IMAGE_BASE}/wiki-page.png`;
 
 export const landWorktrackerBoardUrl = `${LAND_IMAGE_BASE}/worktracker-board.png`;
 export const landLinnexAgentLocalUrl = `${LAND_IMAGE_BASE}/linnex-agent-local.png`;
+export const landLinnexDesktopMemoryUrl = `${LAND_IMAGE_BASE}/linnex-desktop-memory.png`;
 export const landWorktrackerMyUrl = `${LAND_IMAGE_BASE}/worktracker-my.png`;
 export const landStockHomeShotUrl = `${LAND_IMAGE_BASE}/stock-home.png`;
 export const landStockProductsShotUrl = `${LAND_IMAGE_BASE}/stock-products.png`;
