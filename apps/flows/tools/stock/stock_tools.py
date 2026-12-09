@@ -119,6 +119,10 @@ async def stock_products_create(
     tracking: str = "none",
     category: str = "",
     barcodes: list[str] | None = None,
+    is_storable: bool = True,
+    weight: str | None = None,
+    volume: str | None = None,
+    removal_strategy: str | None = None,
     stock_client: StockClient,
 ) -> JsonObject:
     _ = state
@@ -132,6 +136,10 @@ async def stock_products_create(
             tracking=tracking,
             category=category,
             barcodes=barcodes or [],
+            is_storable=is_storable,
+            weight=weight,
+            volume=volume,
+            removal_strategy=removal_strategy,
         )
     )
 

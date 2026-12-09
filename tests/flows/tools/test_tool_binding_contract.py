@@ -58,11 +58,7 @@ def test_every_builtin_tool_model_fields_fit_function_signature() -> None:
     # Ratchet (канон гейтов): pre-existing нарушения зафиксированы точно и только убывают.
     # Каждое — подтверждённый runtime-crash tool'а при любом вызове; чинятся slim-моделями
     # по прецеденту crm_memory_tools в отдельной волне. НОВОЕ нарушение роняет тест немедленно.
-    known: dict[str, list[str]] = {
-        "apps.flows.tools.stock.stock_tools.stock_products_create": [
-            "is_storable", "removal_strategy", "volume", "weight",
-        ],
-    }
+    known: dict[str, list[str]] = {}
     new_violations: list[str] = []
     stale_known: list[str] = []
     current: dict[str, list[str]] = {}
