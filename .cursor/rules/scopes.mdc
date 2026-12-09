@@ -56,8 +56,16 @@ alwaysApply: false
 
 ### Файлы/DataTables
 
-- `FileSourceKind.FLOW_SESSION` — session-scope: TTL `flow_session_ttl_seconds` после сессии.
-- Остальные source kinds — agent/permanent; маппинг зафиксирован здесь, второй терминологии не вводится.
+Файл не несёт собственного scope enum — доступ к файлу наследуется от родительского доменного объекта (CRM entity, канал sync, WorkItem, flow-сессия), к которому он привязан через `FileSourceKind`. Триумвират материализуется в файлах двумя ортогональными осями:
+
+1. **Lifecycle-скоуп** (время жизни): `FileSourceKind.FLOW_SESSION` — session-lifecycle, TTL `flow_session_ttl_seconds` после конца сессии; `FLOW_ASSET` — agent-lifecycle, перманентный ассет flow; `GENERATED_EPHEMERAL` — эфемерный артефакт исполнения. Остальные kinds — перманентные записи доменов.
+2. **Access-скоуп** (кто видит) — всегда наследование от родителя: файл на CRM-сущности в personal namespace owner-only автоматически (FGA-цепь entity→namespace после hardening этапа 2.5), файл в канале — участникам канала, файл flow-сессии — по доступу к flow. Отдельной файловой ACL не существует — второй механизм скоупинга запрещён.
+
+### RAG
+
+- Каталог индекса — `namespace_id = Namespace.name` платформы (rag.mdc): скоуп RAG-выдачи совпадает со скоупом платформенного пространства по построению. Personal namespace как RAG-namespace owner-only enforced автоматически через `require_registered_rag_namespace` → OpenFGA Check на `platform_namespace` — hardening этапа 2.5 покрывает RAG без отдельного кода.
+- Двойной индексации памяти в RAG нет: memory-факты — CRM-сущности со своим recall (FTS/semantic/graph/time по entity), в RAG индексируются только файловые attachments сущностей (`attachment_service` → `index_file` в namespace сущности). Точка правды семантического поиска по фактам — memory recall, не RAG.
+- DataTable — flow-owned структура: скоуп доступа совпадает с доступом к flow (agent-scope по конституции «flow = агент всегда»); session-изоляция таблиц не вводится — строки таблицы перманентны, эфемерность сессии выражается файлами FLOW_SESSION.
 
 ## Запреты
 
