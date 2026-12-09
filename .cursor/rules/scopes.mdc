@@ -62,6 +62,7 @@ alwaysApply: false
 - `ResolutionContext` переменных несёт `user_id` (executor), `initiator_user_id`, `session_id` — перенос измерений триумвирата в движок scoped overrides.
 - Иерархия двух механизмов (не коллизия): scope enum — GATE доступа (кто вообще может резолвить, `executor_can_resolve` до всякой оценки значения), scoped overrides — ВЫБОР значения внутри уже разрешённого доступа. Override НИКОГДА не расширяет доступ: user-scope секрет с override на чужого user_id не резолвится чужим — gate отсекает раньше.
 - Executor в wire не выражается по построению: effective user запроса (session JWT или platform-vouched internal context HMAC) — единственный источник; клиентский user_id в resolve-пайлоаде — privilege escalation, поле отсутствует в контракте.
+- Flow-employee исполнение — намеренная асимметрия делегирования: память читается с subject=инициатор (личный слой собеседника доступен агенту, работающему для него), а секреты резолвятся как executor=employee — user-scope секрет человека НЕ делегируется автоматизации никогда; дать flow доступ к секрету = сделать его agent-scope осознанно. Композиция correct-by-construction: execution_identity переключает контекст (покрыто test_execution_identity), ServiceClient проносит его единственным HMAC-путём, gate отсекает employee≠created_by (покрыто cross-user isolation).
 
 ### Файлы/DataTables
 
