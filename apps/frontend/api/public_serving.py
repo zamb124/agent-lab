@@ -124,14 +124,15 @@ def _marketing_sitemap_lastmod() -> str:
     return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d")
 
 
-def _blog_sitemap_entries() -> list[tuple[str, str | None, str]]:
-    """``(ru_path, en_path|None, lastmod)`` по посту — hreflang-пары в карте."""
-    entries: list[tuple[str, str | None, str]] = []
+def _blog_sitemap_entries() -> list[tuple[str, str | None, str, str | None]]:
+    """``(ru_path, en_path|None, lastmod, cover_webpath|None)`` по посту — hreflang-пары и обложка в карте."""
+    entries: list[tuple[str, str | None, str, str | None]] = []
     for item in read_blog_index():
         slug = str(item["slug"])
         date = str(item["updated"])
         en_path = f"en/blog/{slug}" if item.get("has_en") else None
-        entries.append((f"blog/{slug}", en_path, date))
+        cover = item.get("cover")
+        entries.append((f"blog/{slug}", en_path, date, str(cover) if cover else None))
     return entries
 
 

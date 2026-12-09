@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 from apps.frontend.seo.ld_json import build_ld_graph, render_ld_script
 from apps.frontend.seo.llms import build_llms_txt
@@ -78,8 +80,8 @@ def test_blog_sitemap_entries() -> None:
     xml = build_blog_sitemap_xml(
         _seo_base(),
         [
-            ("blog/post-a", "en/blog/post-a", "2026-01-10"),
-            ("blog/post-b", None, "2026-01-11"),
+            ("blog/post-a", "en/blog/post-a", "2026-01-10", "/static/frontend/assets/images/blog/post-a/cover.png"),
+            ("blog/post-b", None, "2026-01-11", None),
         ],
     )
     assert f"{_seo_base()}/blog/post-a" in xml
@@ -90,6 +92,38 @@ def test_blog_sitemap_entries() -> None:
     # Пост без EN — единственный URL, без alternate-ссылок на несуществующую локаль.
     assert f"{_seo_base()}/en/blog/post-b" not in xml
     assert xml.count(f'href="{_seo_base()}/blog/post-b"') == 1
+    # Обложка поста — image:image в обеих локалях; пост без обложки — без image-блока.
+    cover_loc = f"<image:loc>{_seo_base()}/static/frontend/assets/images/blog/post-a/cover.png</image:loc>"
+    assert xml.count(cover_loc) == 2
+    assert 'xmlns:image=' in xml
+
+
+def test_blog_build_produces_figures_and_covers() -> None:
+    """Движок статей: inline-кадры — figure+figcaption+размеры, обложка — og:image и RSS enclosure."""
+    from scripts.seo.blog_build import build
+
+    index = build()
+    assert index, "blog пуст — ожидается хотя бы один пост"
+    seo_dist = Path(__file__).resolve().parents[2] / "seo-dist"
+    for entry in index:
+        slug = str(entry["slug"])
+        cover = entry.get("cover")
+        assert isinstance(cover, str) and cover.startswith("/static/frontend/assets/images/blog/"), (
+            f"{slug}: в index.json нет web-пути обложки"
+        )
+        page_html = (seo_dist / "blog" / slug / "index.html").read_text(encoding="utf-8")
+        assert f'og:image" content="{_seo_base()}{cover}"' in page_html, f"{slug}: og:image не обложка"
+        assert '<figure class="cover">' in page_html, f"{slug}: нет hero-обложки"
+        body_html = (seo_dist / "blog" / slug / "body.html").read_text(encoding="utf-8")
+        for img_src in re.findall(r'<img src="([^"]+)"', body_html):
+            assert img_src.startswith("/static/frontend/assets/images/blog/"), (
+                f"{slug}: img {img_src} не переписан в /static/frontend"
+            )
+        assert 'width="' in body_html or "<img" not in body_html, f"{slug}: кадры без размеров"
+    feed = (seo_dist / "blog" / "feed.xml").read_text(encoding="utf-8")
+    assert feed.count("<enclosure ") >= 1, "RSS без enclosure обложек"
+    parsed = json.loads((seo_dist / "blog" / "index.json").read_text(encoding="utf-8"))
+    assert all(item.get("cover") for item in parsed), "index.json без cover у части постов"
 
 
 def test_robots_txt_structure() -> None:

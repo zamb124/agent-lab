@@ -47,6 +47,11 @@ export class BlogListPage extends PlatformPage {
         throw new Error('blog-list-page: i18n.locale must be ru or en');
     }
 
+    _coverFor(row: Record<string, unknown>): string | null {
+        const cover = row.cover;
+        return typeof cover === 'string' && cover !== '' ? cover : null;
+    }
+
     override render(): TemplateResult {
         const busy = this._listOp.busy;
         const err = this._listOp.error;
@@ -71,8 +76,19 @@ export class BlogListPage extends PlatformPage {
                         ? html`<p class="marketing-text-muted">${this.t('blog_page.empty')}</p>`
                         : null}
                     <ul class="marketing-content-card-list">
-                        ${items.map((row) => html`
+                        ${items.map((row) => {
+                            const cover = this._coverFor(row);
+                            return html`
                                 <li class="marketing-content-card glass-medium">
+                                    ${cover !== null
+                                        ? html`<img
+                                              class="marketing-content-card-cover"
+                                              src=${cover}
+                                              alt=""
+                                              loading="lazy"
+                                              decoding="async"
+                                          />`
+                                        : null}
                                     <h2 class="marketing-content-card-title">${this._titleFor(row)}</h2>
                                     <p class="marketing-content-card-summary">${this._summaryFor(row)}</p>
                                     <button
@@ -83,8 +99,8 @@ export class BlogListPage extends PlatformPage {
                                         ${this.t('blog_page.read')}
                                     </button>
                                 </li>
-                            `,
-                        )}
+                            `;
+                        })}
                     </ul>
                 </div>
                 </section>

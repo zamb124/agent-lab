@@ -22,6 +22,7 @@ from tests.ui.shots.conftest import (
     settle_page,
     wait_geo_map_ready,
 )
+from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.shots.seed_content import SHOP_HOST_ORIGIN, SHOP_PUBLIC_API, api_origin
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(300)]
@@ -434,6 +435,277 @@ async def test_shot_flows_home(
     await save_shot(shot_desktop_page, "flows-home")
 
 
+# === Память агента: большой граф знаний ===
+
+
+async def test_shot_flows_memory_graph(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Банк памяти ассистента продаж в NetWorkle Graph — 3D, весь кластер."""
+    ns = str(marketing_seeded["flows"]["memory_namespace"])
+    root_id = str(marketing_seeded["flows"]["memory_root_entity_id"])
+    assert root_id, "memory root entity not seeded"
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('crm')}/crm/graph?view=3d&root={root_id}&depth=4",
+        settle_ms=4000,
+    )
+    await expect(
+        shot_desktop_page.locator("crm-graph-workspace")
+    ).to_be_visible(timeout=30_000)
+    # Выбираем банк памяти в сайдбаре — раздел «Память агента».
+    await shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first.click()
+    # 3D force-layout укладывается несколько секунд — ждём стабилизации.
+    await shot_desktop_page.wait_for_timeout(10_000)
+    await save_shot(shot_desktop_page, "flows-memory-graph")
+
+
+async def test_shot_flows_memory_feed(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Лента памяти агента: факты, наблюдения, ментальные модели — как записи NetWorkle."""
+    ns = str(marketing_seeded["flows"]["memory_namespace"])
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('crm')}/crm/entities",
+        settle_ms=3000,
+    )
+    sidebar_ns = shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first
+    await sidebar_ns.click()
+    await shot_desktop_page.wait_for_timeout(3500)
+    await save_shot(shot_desktop_page, "flows-memory-feed")
+
+
+async def test_shot_flows_memory_entity(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Карточка наблюдения памяти: прозрачность — цитаты, вытеснение, связи."""
+    ids = marketing_seeded["flows"]["memory_entity_ids"]
+    assert isinstance(ids, dict)
+    entity_id = str(ids.get("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽") or "")
+    assert entity_id, "observation entity not seeded"
+    ns = str(marketing_seeded["flows"]["memory_namespace"])
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('crm')}/crm/entities/{entity_id}",
+        settle_ms=3000,
+    )
+    await shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first.click()
+    await shot_desktop_page.wait_for_timeout(3500)
+    await save_shot(shot_desktop_page, "flows-memory-entity")
+
+
+async def test_shot_flows_memory_editor(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Редактор ресурса памяти в редакторе flow: recall-отладчик и мини-граф."""
+    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('flows')}/flows/{flow_id}/editor",
+        settle_ms=5000,
+    )
+    await expect(
+        shot_desktop_page.locator("flow-editor-page")
+    ).to_be_visible(timeout=30_000)
+    # Клик по ноде памяти на канве — открывает редактор ресурса.
+    canvas = shot_desktop_page.locator("flows-flow-canvas").first
+    clicked = await canvas.evaluate(
+        """(el) => {
+            const data = el._branchData();
+            const nodes = data.nodes || {};
+            const memId = Object.keys(nodes).find((id) => nodes[id] && nodes[id].node_type === 'resource');
+            if (!memId) return 'no-memory-node';
+            const nodeEl = el.querySelector(`[data-node-id="${memId}"]`) || el.querySelector(`#node-${memId}`);
+            if (!nodeEl) return 'no-node-el:' + memId;
+            nodeEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            return 'clicked:' + memId;
+        }"""
+    )
+    print(f"memory node click: {clicked}")
+    await shot_desktop_page.wait_for_timeout(4500)
+    await save_shot(shot_desktop_page, "flows-memory-editor")
+
+
+async def test_shot_flows_code_editor(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Редактор code-ноды: Python-код с подсветкой в панели свойств."""
+    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('flows')}/flows/{flow_id}/editor",
+        settle_ms=5000,
+    )
+    await expect(
+        shot_desktop_page.locator("flow-editor-page")
+    ).to_be_visible(timeout=30_000)
+    result = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
+        """(el) => {
+            try {
+                el._editor.selectNode({ nodeId: 'search_kb' });
+                return 'ok';
+            } catch (e) { return 'err:' + (e && e.message); }
+        }"""
+    )
+    print(f"code node select: {result}")
+    await shot_desktop_page.wait_for_timeout(5000)
+    await save_shot(shot_desktop_page, "flows-code-editor")
+
+
+async def test_shot_flows_memory_recall(
+    shot_desktop_page: Page, marketing_seeded, save_shot
+) -> None:
+    """Редактор ресурса памяти с recall-отладчиком: выбор ресурса + проба."""
+    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    await _goto(
+        shot_desktop_page,
+        f"{api_origin('flows')}/flows/{flow_id}/editor",
+        settle_ms=5000,
+    )
+    await expect(
+        shot_desktop_page.locator("flow-editor-page")
+    ).to_be_visible(timeout=30_000)
+    result = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
+        """(el) => {
+            try {
+                const state = el._editor.state;
+                const branchData = state && state.branchData;
+                const resources = branchData && branchData.resources ? branchData.resources : {};
+                const keys = Object.keys(resources);
+                const memKey = keys.find((k) => resources[k] && resources[k].resource_type === 'agent_memory');
+                if (!memKey) return 'no-memory-resource:' + keys.join(',');
+                el._editor.selectResource({ resourceId: memKey });
+                return 'ok:' + memKey;
+            } catch (e) { return 'err:' + (e && e.message); }
+        }"""
+    )
+    print(f"memory resource select: {result}")
+    await shot_desktop_page.wait_for_timeout(4500)
+    # Probe: ставим запрос напрямую в состояние редактора и жмём запуск.
+    probe = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
+        """async (el) => {
+            try {
+                const deepQuery = (root, selector) => {
+                    const direct = root.querySelector(selector);
+                    if (direct) return direct;
+                    for (const child of root.querySelectorAll('*')) {
+                        if (child.shadowRoot) {
+                            const found = deepQuery(child.shadowRoot, selector);
+                            if (found) return found;
+                        }
+                    }
+                    return null;
+                };
+                const ed = deepQuery(el.shadowRoot, 'flows-agent-memory-resource-editor');
+                if (!ed || !ed.shadowRoot) return 'no-editor';
+                ed._probeQuery = 'Что важно ТехноДару при выборе платформы?';
+                ed.requestUpdate();
+                await new Promise((r) => setTimeout(r, 300));
+                const run = ed.shadowRoot.querySelector('.probe-run');
+                if (!run) return 'no-run';
+                run.click();
+                return 'probe-run';
+            } catch (e) { return 'err:' + (e && e.message); }
+        }"""
+    )
+    print(f"memory probe: {probe}")
+    await shot_desktop_page.wait_for_timeout(6000)
+    # Скроллим панель так, чтобы были видны мини-граф и результаты пробы.
+    scrolled = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
+        """(el) => {
+            try {
+                const deepQuery = (root, selector) => {
+                    const direct = root.querySelector(selector);
+                    if (direct) return direct;
+                    for (const child of root.querySelectorAll('*')) {
+                        if (child.shadowRoot) {
+                            const found = deepQuery(child.shadowRoot, selector);
+                            if (found) return found;
+                        }
+                    }
+                    return null;
+                };
+                const ed = deepQuery(el.shadowRoot, 'flows-agent-memory-resource-editor');
+                if (!ed || !ed.shadowRoot) return 'no-editor';
+                const probe = ed.shadowRoot.querySelector('.probe');
+                if (!probe) return 'no-probe';
+                probe.scrollIntoView({ block: 'center', behavior: 'instant' });
+                return 'scrolled';
+            } catch (e) { return 'err:' + (e && e.message); }
+        }"""
+    )
+    print(f"probe scroll: {scrolled}")
+    await shot_desktop_page.wait_for_timeout(1500)
+    await save_shot(shot_desktop_page, "flows-memory-recall")
+
+
+# === Linnex Desktop: память агента в реальном окне companion ===
+
+
+async def test_shot_linnex_desktop_memory(
+    shot_desktop_companion,
+    marketing_seeded,
+    save_shot,
+) -> None:
+    """Кинематографичный кадр продукта: desktop companion, живой recall и мозг памяти.
+
+    Не имитация интерфейса: окно идёт через настоящий Rust IPC harness, а память —
+    через seeded NetWorkle bank ``sales-assistant-memory``. Мокируется только текст LLM.
+    """
+    import json
+
+    from core.clients.llm.mock import setup_mock_responses_redis
+    from core.clients.redis_client import RedisClient
+    from core.config import get_settings
+    from tests.ui.desktop.harness import open_agent_picker, open_companion
+    from tests.ui.e2e_worker import ui_e2e_test_scope
+
+    bridge = shot_desktop_companion
+    page: Page = bridge.page
+    answer = (
+        "По памяти компании: ТехноДар выделил на пилот до 1 млн ₽, решение принимает коллегия, "
+        "а Мария Орлова быстрее реагирует на расчёты, чем на общие презентации. Следующий шаг — "
+        "отправить ей короткий расчёт стоимости владения и план пилота на 2 недели с импортом базы."
+    )
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        await setup_mock_responses_redis(
+            redis_client,
+            [{"type": "text", "content": answer}],
+            test_scope=ui_e2e_test_scope(),
+        )
+    finally:
+        await redis_client.close()
+
+    shell = await open_companion(page, bridge)
+    await shell.locator("button.cta").click()
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    await open_agent_picker(shell)
+    await shell.locator(".agent").filter(has_text="Копилот продаж").first.click()
+
+    chat = shell.locator('platform-flow-ui[flow-id="sales_memory_copilot"]')
+    await expect(chat).to_be_visible(timeout=45_000)
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    await expect(composer).to_be_visible(timeout=45_000)
+    await composer.fill("Что мы помним о ТехноДар и какой следующий шаг по сделке?")
+    await composer.press("Enter")
+
+    recall_chip = chat.locator(".fu-chip[data-kind='memory']").first
+    await expect(recall_chip).to_be_visible(timeout=30_000)
+    await expect(chat).to_contain_text("ТехноДар выделил на пилот", timeout=30_000)
+
+    brain = chat.locator("flow-ui-memory-brains button.brain-btn").first
+    await expect(brain).to_be_visible(timeout=15_000)
+    await brain.click()
+    panel = chat.locator("flow-ui-memory-brains .panel").first
+    await expect(panel).to_be_visible(timeout=5_000)
+    await expect(panel.locator(".graph-zone")).to_contain_text("ТехноДар", timeout=10_000)
+    await expect(panel.locator(".feed")).to_contain_text("ТехноДар", timeout=10_000)
+    await page.wait_for_timeout(1600)
+    await save_shot(page, "linnex-desktop-memory")
+
+
 # === Лендинг (public, apex) ===
 
 
@@ -451,6 +723,127 @@ async def test_shot_land_abilities(shot_anonymous_page: Page, save_shot) -> None
         await el.scroll_into_view_if_needed()
         await shot_anonymous_page.wait_for_timeout(1500)
     await save_shot(shot_anonymous_page, "land-abilities")
+
+
+async def test_shot_land_product_agents(shot_anonymous_page: Page, save_shot) -> None:
+    """Cinematic-лендинг AI Studio: hero, память, траверс, canvas, матрица."""
+    await _goto(
+        shot_anonymous_page,
+        f"{_ui('frontend').apex_origin}/products/agents",
+        settle_ms=3500,
+    )
+    await dismiss_cookie_banner(shot_anonymous_page)
+    await save_shot(shot_anonymous_page, "land-product-agents-hero")
+
+    # Локаторы Playwright пробивают shadow DOM сами — evaluate не нужен.
+    memory_section = shot_anonymous_page.locator("css=#memory")
+    await memory_section.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-memory")
+
+    filmstrip = shot_anonymous_page.locator("css=.agents-filmstrip")
+    await filmstrip.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-traverse")
+
+    canvas_section = shot_anonymous_page.locator("css=#canvas")
+    await canvas_section.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-canvas")
+
+    matrix_section = shot_anonymous_page.locator("css=#matrix")
+    await matrix_section.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-matrix")
+
+    features_grid = shot_anonymous_page.locator("css=.agents-features-grid")
+    await features_grid.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-features")
+
+    cta_section = shot_anonymous_page.locator("css=.marketing-cta")
+    await cta_section.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-cta")
+
+
+async def test_shot_land_product_agents_en(shot_anonymous_page: Page, save_shot) -> None:
+    """EN-зеркало cinematic-лендинга: /en/products/agents."""
+    await _goto(
+        shot_anonymous_page,
+        f"{_ui('frontend').apex_origin}/en/products/agents",
+        settle_ms=3500,
+    )
+    await dismiss_cookie_banner(shot_anonymous_page)
+    # Локаль в localStorage фиксируется фикстурой как ru — для зеркала ставим en.
+    await shot_anonymous_page.evaluate(
+        """() => {
+            try { window.localStorage.setItem('platform:core:locale', 'en'); } catch (e) {}
+        }"""
+    )
+    await shot_anonymous_page.reload()
+    await shot_anonymous_page.wait_for_timeout(3500)
+    await dismiss_cookie_banner(shot_anonymous_page)
+    await save_shot(shot_anonymous_page, "land-product-agents-en-hero")
+    memory_section = shot_anonymous_page.locator("css=#memory")
+    await memory_section.scroll_into_view_if_needed()
+    await shot_anonymous_page.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_page, "land-product-agents-en-memory")
+
+
+async def test_shot_land_product_agents_mobile(shot_anonymous_mobile: Page, save_shot) -> None:
+    """Mobile-вьюпорт cinematic-лендинга: hero и матрица."""
+    await _goto(
+        shot_anonymous_mobile,
+        f"{_ui('frontend').apex_origin}/products/agents",
+        settle_ms=3500,
+    )
+    await dismiss_cookie_banner(shot_anonymous_mobile)
+    await save_shot(shot_anonymous_mobile, "land-product-agents-mobile-hero")
+    memory_section = shot_anonymous_mobile.locator("css=#memory")
+    await memory_section.scroll_into_view_if_needed()
+    await shot_anonymous_mobile.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_mobile, "land-product-agents-mobile-memory")
+    matrix_section = shot_anonymous_mobile.locator("css=#matrix")
+    await matrix_section.scroll_into_view_if_needed()
+    await shot_anonymous_mobile.wait_for_timeout(1500)
+    await save_shot(shot_anonymous_mobile, "land-product-agents-mobile-matrix")
+
+
+async def test_shot_land_product_agents_pin(shot_anonymous_motion: Page, save_shot) -> None:
+    """Пин-кинематика траверса памяти: середина sticky-траверса с motion."""
+    await _goto(
+        shot_anonymous_motion,
+        f"{_ui('frontend').apex_origin}/products/agents",
+        settle_ms=4000,
+    )
+    await dismiss_cookie_banner(shot_anonymous_motion)
+    # Скролл в середину пин-секции: reveal-элементы уже должны быть inview.
+    await shot_anonymous_motion.evaluate(
+        """() => {
+            const deepQuery = (root, selector) => {
+                const direct = root.querySelector(selector);
+                if (direct) return direct;
+                for (const child of root.querySelectorAll('*')) {
+                    if (child.shadowRoot) {
+                        const found = deepQuery(child.shadowRoot, selector);
+                        if (found) return found;
+                    }
+                }
+                return null;
+            };
+            const strip = deepQuery(document, '.agents-filmstrip');
+            if (!strip) return 'no-strip';
+            const section = strip.closest('section');
+            if (!section) return 'no-section';
+            const top = section.getBoundingClientRect().top + window.scrollY;
+            const mid = top + (section.offsetHeight - window.innerHeight) * 0.55;
+            window.scrollTo(0, mid);
+            return 'ok';
+        }"""
+    )
+    await shot_anonymous_motion.wait_for_timeout(2500)
+    await save_shot(shot_anonymous_motion, "land-product-agents-pin-mid")
 
 
 async def test_shot_land_product_shop(shot_anonymous_page: Page, save_shot) -> None:

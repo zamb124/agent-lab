@@ -2,28 +2,37 @@
 
 from typing import Annotated
 
+from apps.frontend.config import DesktopReleaseConfig, FrontendSettings
 from apps.frontend.services.authz_explorer_service import AuthzExplorerService
 from apps.frontend.services.cookie_consent_service import CookieConsentService
 from apps.frontend.services.desktop_auth_service import DesktopAuthService
+from apps.frontend.services.desktop_release_service import DesktopReleaseService
 from apps.frontend.services.public_search_favicon_service import PublicSearchFaviconService
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.service_client import ServiceClient
-from core.di import http_di, task_di
+from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.company_storage_service import CompanyStorageService
 from core.payments import PaymentService
 from core.short_links.service import ShortLinkService
 
 
-class FrontendDi(PlatformDi):
+@recipe
+def desktop_release_config(settings: FrontendSettings) -> DesktopReleaseConfig:
+    """Секция frontend settings как самостоятельный корень графа для сервиса раздачи."""
+    return settings.desktop_release
+
+
+class FrontendDi(PlatformDi, recipes=(desktop_release_config,)):
     llm_runtime_status_service: LLMRuntimeStatusService
     platform_free_models_cache: PlatformFreeModelsCache
     authz_explorer_service: AuthzExplorerService
     cookie_consent_service: CookieConsentService
     company_storage_service: CompanyStorageService
     desktop_auth_service: DesktopAuthService
+    desktop_release_service: DesktopReleaseService
     payment_service: PaymentService
     public_search_favicon_service: PublicSearchFaviconService
     seo_snapshot_service: SeoSnapshotService

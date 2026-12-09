@@ -37,6 +37,7 @@ from apps.frontend.api.platform_llm_model_scores import (
     router as platform_llm_model_scores_router,
 )
 from apps.frontend.api.platform_tracing import router as platform_tracing_router
+from apps.frontend.api.public_desktop_downloads import router as public_desktop_downloads_router
 from apps.frontend.api.public_docs_assistant import router as public_docs_assistant_router
 from apps.frontend.api.public_embed_page import router as public_embed_page_router
 from apps.frontend.api.public_landing_agents import router as public_landing_agents_router
@@ -284,6 +285,7 @@ app = create_service_app(
         embed_configs_router,
         public_embed_page_router,
         public_landing_agents_router,
+        public_desktop_downloads_router,
         public_docs_assistant_router,
         public_search_router,
         public_site_router,
@@ -320,6 +322,7 @@ app = create_service_app(
 # Иначе POST попадает на SPA `GET /{full_path:path}` и даёт 405.
 app.include_router(payments_webhook_router, tags=["payments-webhook-root"])
 app.include_router(public_site_router)
+app.include_router(public_desktop_downloads_router)
 
 # Монтирование core/frontend (общая библиотека) - СНАЧАЛА монтируем статику!
 mount_core_frontend(app)

@@ -9,6 +9,8 @@ from apps.crm.models.api import (
     NamespaceCreateRequest,
     NamespaceEditabilityResponse,
     NamespaceResponse,
+    NamespacesReflectRequest,
+    NamespacesReflectResponse,
     NamespaceTemplateCreateRequest,
     NamespaceTemplateDetailsResponse,
     NamespaceTemplateResponse,
@@ -17,8 +19,6 @@ from apps.crm.models.api import (
     NamespaceTemplateTypeUpsertRequest,
     NamespaceTemplateUpdateRequest,
     NamespaceUpdateRequest,
-    NamespacesReflectRequest,
-    NamespacesReflectResponse,
 )
 from apps.crm.realtime.operations import (
     CrmNamespaceNamePayload,

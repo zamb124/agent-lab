@@ -218,6 +218,14 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/api/public/blog/post", auth_required=False, context_type="anonymous"),
     RouteRule("/api/public/startup-card", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/public/startup-card", auth_required=False, context_type="anonymous"),
+    # Публичное зеркало дистрибутивов Linnex Agent: updater ходит без сессии и
+    # без браузерного Accept: text/html.
+    RouteRule("/api/public/desktop/releases/latest.json", auth_required=False, context_type="anonymous"),
+    RouteRule("/api/public/desktop/releases/assets/*", auth_required=False, context_type="anonymous"),
+    RouteRule("/api/public/desktop/releases/versions/*/assets/*", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/api/public/desktop/releases/latest.json", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/api/public/desktop/releases/assets/*", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/api/public/desktop/releases/versions/*/assets/*", auth_required=False, context_type="anonymous"),
 
     RouteRule("/api/health", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/health", auth_required=False, context_type="anonymous"),

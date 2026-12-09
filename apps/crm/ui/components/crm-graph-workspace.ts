@@ -411,21 +411,55 @@ export class CRMGraphWorkspace extends PlatformElement {
                 z-index: 20;
             }
 
-            /* В потоке top-cluster: строка статистики всегда ниже пилюлей поиска,
-               при любой их высоте; правая кромка совпадает с прежними right:70. */
+            /* Первая строка кластера: пилюля поиска слева, статистика графа —
+               прижата к правому краю на уровне режимов «Влияние/Связи/Путь»;
+               при нехватке ширины переносится ниже, оставаясь у правого края. */
+            .top-row {
+                display: flex;
+                align-items: flex-start;
+                gap: 10px;
+                width: 100%;
+                flex-wrap: wrap;
+            }
+
             .overlay-meta {
-                align-self: flex-end;
+                margin-left: auto;
                 display: flex;
                 align-items: center;
                 gap: 6px;
                 flex-wrap: wrap;
                 justify-content: flex-end;
-                padding: 6px 10px;
+                padding: 5px 6px 5px 10px;
                 font-size: 11px;
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: 14px;
                 backdrop-filter: blur(6px);
+                pointer-events: auto;
+            }
+
+            .meta-collapse-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 20px;
+                height: 20px;
+                padding: 0;
+                border: none;
+                border-radius: 999px;
+                background: transparent;
+                color: var(--text-secondary);
+                cursor: pointer;
+            }
+
+            .meta-collapse-btn:hover {
+                color: var(--text-primary);
+                background: var(--glass-solid-subtle);
+            }
+
+            .overlay-meta.overlay-meta-compact {
+                padding: 5px 6px 5px 10px;
+                flex-wrap: nowrap;
             }
 
             .meta-pill {
@@ -1808,6 +1842,57 @@ export class CRMGraphWorkspace extends PlatformElement {
         }
     }
 
+    _onMetaCollapseToggle() {
+        const cur = this._graphUiValue.panels;
+        const next = { ...cur, metaCollapsed: !cur.metaCollapsed };
+        this._graphUi.setPanels({ panels: next });
+    }
+
+    _renderOverlayMeta(): TemplateResult | typeof nothing {
+        if (!this._graphUiValue.panels.meta) {
+            return nothing;
+        }
+        const collapsed = this._graphUiValue.panels.metaCollapsed === true;
+        if (collapsed) {
+            return html`
+                <div class="overlay-meta overlay-meta-compact">
+                    <span class="meta-pill">
+                        ${this.t(`graph.view_mode_${this._canvasView}`)}
+                        ·
+                        ${this._graphNodes.length}/${this._graphEdges.length}
+                    </span>
+                    <button
+                        type="button"
+                        class="meta-collapse-btn"
+                        title=${this.t('graph_page.meta_expand')}
+                        aria-label=${this.t('graph_page.meta_expand')}
+                        @click=${this._onMetaCollapseToggle}
+                    >
+                        <platform-icon name="chevron-down" size="12"></platform-icon>
+                    </button>
+                </div>
+            `;
+        }
+        return html`
+            <div class="overlay-meta">
+                <span class="meta-pill">${this.t('graph_page.meta_canvas')} ${this.t(`graph.view_mode_${this._canvasView}`)}</span>
+                <span class="meta-pill">${this.t('graph_page.meta_mode')} ${this.t(`graph.view_mode_${this._graphDataMode}`)}</span>
+                <span class="meta-pill">${this.t('graph_page.meta_depth')} ${this._maxDepth}</span>
+                <span class="meta-pill">${this.t('graph_page.meta_nodes')} ${this._graphNodes.length}</span>
+                <span class="meta-pill">${this.t('graph_page.meta_edges')} ${this._graphEdges.length}</span>
+                <button
+                    type="button"
+                    class="meta-collapse-btn"
+                    title=${this.t('graph_page.meta_collapse')}
+                    aria-label=${this.t('graph_page.meta_collapse')}
+                    @click=${this._onMetaCollapseToggle}
+                >
+                    <platform-icon name="chevron-up" size="12"></platform-icon>
+                </button>
+            </div>
+        `;
+    }
+
     _onPanelToggle(event: CustomEvent) {
         const panelId = event.detail.panelId;
         if (!PANEL_IDS.includes(panelId)) return;
@@ -1917,21 +2002,25 @@ export class CRMGraphWorkspace extends PlatformElement {
                     : nothing}
 
                 <div class="top-cluster">
-                    <crm-graph-search-pill
-                        class=${this._graphUiValue.panels.search ? '' : 'panel-hidden'}
-                        .query=${this._entitySearchQuery}
-                        .viewMode=${this._graphDataMode}
-                        .modes=${VIEW_MODES}
-                        .searchMode=${this._searchMode}
-                        .minScore=${this._minScore}
-                        @search-input=${this._onSearchInput}
-                        @search-clear=${this._onSearchClear}
-                        @search-submit=${this._onSearchSubmit}
-                        @search-mode-change=${this._onSearchModeChange}
-                        @min-score-change=${this._onMinScoreChange}
-                        @mode-change=${this._onModeChange}
-                        @refresh=${this._onSearchRefresh}
-                    ></crm-graph-search-pill>
+                    <div class="top-row">
+                        <crm-graph-search-pill
+                            class=${this._graphUiValue.panels.search ? '' : 'panel-hidden'}
+                            .query=${this._entitySearchQuery}
+                            .viewMode=${this._graphDataMode}
+                            .modes=${VIEW_MODES}
+                            .searchMode=${this._searchMode}
+                            .minScore=${this._minScore}
+                            @search-input=${this._onSearchInput}
+                            @search-clear=${this._onSearchClear}
+                            @search-submit=${this._onSearchSubmit}
+                            @search-mode-change=${this._onSearchModeChange}
+                            @min-score-change=${this._onMinScoreChange}
+                            @mode-change=${this._onModeChange}
+                            @refresh=${this._onSearchRefresh}
+                        ></crm-graph-search-pill>
+
+                        ${this._renderOverlayMeta()}
+                    </div>
 
                     ${this._canvasView === 'mindmap' || this._canvasView === '3d'
                         ? html`
@@ -1963,15 +2052,6 @@ export class CRMGraphWorkspace extends PlatformElement {
                           `
                         : nothing}
 
-                    ${this._graphUiValue.panels.meta ? html`
-                        <div class="overlay-meta">
-                            <span class="meta-pill">${this.t('graph_page.meta_canvas')} ${this.t(`graph.view_mode_${this._canvasView}`)}</span>
-                            <span class="meta-pill">${this.t('graph_page.meta_mode')} ${this.t(`graph.view_mode_${this._graphDataMode}`)}</span>
-                            <span class="meta-pill">${this.t('graph_page.meta_depth')} ${this._maxDepth}</span>
-                            <span class="meta-pill">${this.t('graph_page.meta_nodes')} ${this._graphNodes.length}</span>
-                            <span class="meta-pill">${this.t('graph_page.meta_edges')} ${this._graphEdges.length}</span>
-                        </div>
-                    ` : nothing}
                 </div>
 
                 ${this._graphUiValue.panels.timeline ? html`

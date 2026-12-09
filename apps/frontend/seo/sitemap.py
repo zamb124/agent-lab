@@ -76,7 +76,11 @@ def build_marketing_sitemap_xml(base_url: str, *, lastmod: str) -> str:
 
 
 def _blog_url_block(
-    base_url: str, path: str, lastmod: str, alternates: list[tuple[str, str]]
+    base_url: str,
+    path: str,
+    lastmod: str,
+    alternates: list[tuple[str, str]],
+    cover_webpath: str | None,
 ) -> str:
     lines = [
         "  <url>",
@@ -91,35 +95,46 @@ def _blog_url_block(
             f"    <lastmod>{escape(lastmod)}</lastmod>",
             "    <changefreq>monthly</changefreq>",
             "    <priority>0.60</priority>",
-            "  </url>",
         )
     )
+    if cover_webpath is not None:
+        lines.extend(
+            (
+                "    <image:image>",
+                f"      <image:loc>{escape(base_url + cover_webpath)}</image:loc>",
+                "    </image:image>",
+            )
+        )
+    lines.append("  </url>")
     return "\n".join(lines)
 
 
 def build_blog_sitemap_xml(
-    base_url: str, entries: list[tuple[str, str | None, str]]
+    base_url: str, entries: list[tuple[str, str | None, str, str | None]]
 ) -> str:
-    """Urlset постов блога с hreflang-парами RU↔EN.
+    """Urlset постов блога с hreflang-парами RU↔EN и ``image:image`` обложки.
 
-    ``entries`` — ``(ru_path, en_path|None, lastmod_iso)`` по посту: RU-блок
-    всегда, EN-блок — при наличии английской версии; оба связываются
+    ``entries`` — ``(ru_path, en_path|None, lastmod_iso, cover_webpath|None)`` по посту:
+    RU-блок всегда, EN-блок — при наличии английской версии; оба связываются
     ``xhtml:link``-альтернативами, как в маркетинг-карте.
     """
     blocks: list[str] = []
-    for ru_path, en_path, lastmod in entries:
+    for ru_path, en_path, lastmod, cover_webpath in entries:
         ru_url = base_url + "/" + ru_path.lstrip("/")
         if en_path is None:
             # Самоссылочный hreflang обязателен и для одноязычного поста.
-            blocks.append(_blog_url_block(base_url, ru_path, lastmod, [("ru", ru_url)]))
+            blocks.append(
+                _blog_url_block(base_url, ru_path, lastmod, [("ru", ru_url)], cover_webpath)
+            )
             continue
         en_url = base_url + "/" + en_path.lstrip("/")
         alternates = [("ru", ru_url), ("en", en_url), ("x-default", ru_url)]
-        blocks.append(_blog_url_block(base_url, ru_path, lastmod, alternates))
-        blocks.append(_blog_url_block(base_url, en_path, lastmod, alternates))
+        blocks.append(_blog_url_block(base_url, ru_path, lastmod, alternates, cover_webpath))
+        blocks.append(_blog_url_block(base_url, en_path, lastmod, alternates, cover_webpath))
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        + f'<urlset xmlns="{_SITEMAP_XMLNS}" xmlns:xhtml="{_XHTML_XMLNS}">\n'
+        + f'<urlset xmlns="{_SITEMAP_XMLNS}" xmlns:xhtml="{_XHTML_XMLNS}" '
+        + f'xmlns:image="{_IMAGE_XMLNS}">\n'
         + "\n".join(blocks)
         + "\n</urlset>\n"
     )

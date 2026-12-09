@@ -1,11 +1,11 @@
 ---
 name: desktop-engineer
-description: "Сборка, локальный запуск, e2e и релиз Linnex Agent: Cargo workspace desktop/, сайдкар IDE-агента, подпись macOS, автообновления, установщики. Использовать при правке desktop/**, desktop-ci, desktop-release, подписи, нотаризации и тестах окна."
+description: "Сборка, локальный запуск, e2e и релиз Linnex Desktop: Cargo workspace desktop/, сайдкар IDE-агента, подпись macOS, автообновления, установщики. Использовать при правке desktop/**, desktop-ci, desktop-release, подписи, нотаризации и тестах окна."
 ---
 
 # Desktop Engineer
 
-Процедуры Linnex Agent. Нормы — в `.cursor/rules/desktop.mdc`; скил их не пересказывает.
+Процедуры Linnex Desktop. Публичное имя продукта — Linnex Desktop; crate, сайдкар и release tag используют техническое `linnex-agent`. Нормы — в `.cursor/rules/desktop.mdc`; скил их не пересказывает.
 
 ## Локально
 
@@ -31,7 +31,17 @@ description: "Сборка, локальный запуск, e2e и релиз L
 
 ## Релиз
 
-Workflow `.github/workflows/desktop-release.yml`, запуск вручную. Версия — `[workspace.package] version` в `desktop/Cargo.toml`; тег `linnex-agent-v<версия>` создаёт workflow, занятый тег роняет сборку. Релиз остаётся черновиком, пока smoke на macOS, Windows и Linux не прошёл.
+Workflow `.github/workflows/desktop-release.yml`, запуск вручную. Версия — `[workspace.package] version` в `desktop/Cargo.toml`; тег `linnex-agent-v<версия>` создаёт workflow, занятый тег роняет сборку. Релиз остаётся черновиком, пока smoke на macOS, Windows и Linux не прошёл. GitHub Release хранит internal staging artifacts; публичная раздача идёт через backend proxy.
+
+После smoke job `mirror` скачивает draft assets, запускает `uv run python -m scripts.build.desktop_release_mirror`, кладёт immutable artifacts в `desktop-releases/versions/<version>/`, переписывает updater URLs в `latest.json` на versioned proxy URLs и публикует `desktop-releases/latest/`. До первого релиза backend с `apps/frontend/api/public_desktop_downloads.py` уже развёрнут, иначе проверка публичного URL падает.
+
+Секреты object storage для mirror:
+
+- `DESKTOP_RELEASE_S3_ENDPOINT_URL` и `DESKTOP_RELEASE_S3_REGION` — S3-compatible endpoint и region.
+- `DESKTOP_RELEASE_S3_BUCKET` — бакет платформенного хранилища.
+- `DESKTOP_RELEASE_S3_ACCESS_KEY_ID` и `DESKTOP_RELEASE_S3_SECRET_ACCESS_KEY` — ключ записи в бакет.
+
+Без этих значений job падает до скачивания artifacts. Публичный base URL mirror — `https://linnex.io/api/public/desktop/releases`; он задан в workflow и не является секретом.
 
 Секреты репозитория, без них job падает:
 

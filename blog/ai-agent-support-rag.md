@@ -5,6 +5,7 @@ date: 2026-01-15
 updated: 2026-01-15
 author: "Команда {platformName}"
 tags: [ai-agents, rag, support]
+cover: rag-search.png
 ---
 
 ## Проблема типовых обращений

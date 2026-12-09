@@ -41,9 +41,9 @@
       "name": "Grafana"
     },
     "linnex_agent": {
-      "description": "Десктопный агент-компаньон: чат с агентами платформы на вашем компьютере, локальные инструменты и CLI для подключения IDE",
-      "menu_description": "Агент-компаньон на компьютер и в IDE",
-      "name": "{platformName} Agent"
+      "description": "Цифровой сотрудник на вашем компьютере: память контекста компании, работа с локальными файлами и действия под вашим контролем",
+      "menu_description": "Цифровой сотрудник на компьютере",
+      "name": "{platformName} Desktop"
     },
     "litserve": {
       "description": "Реестр {modelsProductName}: эмбеддинги и реранк на инфраструктуре платформы для RAG и сценариев без внешних API",
@@ -810,7 +810,7 @@
     "view_modes": "Режим отображения"
   },
   "menu": {
-    "agent_download": "Скачать {platformName} Agent",
+    "agent_download": "Скачать {platformName} Desktop",
     "apps": "Apps",
     "calendar": "Календарь",
     "create_company": "Создать компанию",

@@ -778,7 +778,8 @@ export interface CodeAgentImportArchiveRequest {
     "flow_id"?: string | undefined;
     "node_id"?: string | undefined;
     "branch_id"?: string | undefined;
-    "file_id": string;
+    "file_id"?: string | null | undefined;
+    "url"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -828,6 +829,7 @@ export interface CodeAgentNodeStatusResponse {
     "build_status"?: GuestBuildStatus | undefined;
     "build_error"?: string | null | undefined;
     "files"?: CodeAgentSourceFile[] | undefined;
+    "detection"?: DetectionResult | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1536,6 +1538,21 @@ export interface DatasourceTestResult {
     "ok": boolean;
     "latency_ms": number;
     "server_version"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Детерминированный разбор дерева исходников. Предложение, не решение: в конфиг
+ * ноды значения попадают явно, после подтверждения в инспекторе.
+ */
+export interface DetectionResult {
+    "language": GuestLanguage;
+    "evidence"?: string[] | undefined;
+    "suggested_argv"?: string[] | undefined;
+    "suggested_kind"?: GuestInvokeKind | undefined;
+    "suggested_listen_port"?: number | null | undefined;
+    "apt"?: string[] | undefined;
+    "warnings"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -3375,6 +3392,10 @@ export interface ExecutionState {
      * Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)
      */
     "device_name"?: string | null | undefined;
+    /**
+     * Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена
+     */
+    "client_tool_names"?: string[] | undefined;
     /**
      * Блоки, отрендеренные агентом, по целям рендера (slot_id)
      */
@@ -5347,7 +5368,7 @@ export type GuestInvokeKind = "cli" | "a2a";
 /**
  * GuestLanguage
  */
-export type GuestLanguage = "python" | "node";
+export type GuestLanguage = "python" | "node" | "go" | "rust" | "java" | "ruby" | "php" | "dotnet" | "generic";
 
 /**
  * GuestLogLine
@@ -5369,8 +5390,8 @@ export interface GuestLogLine {
  */
 export interface GuestRebuildResponse {
     "sandbox_guest_id": string;
-    "image_digest": string;
-    "image_bytes": number;
+    "image_digest"?: string | null | undefined;
+    "image_bytes"?: number | null | undefined;
     "build_status": GuestBuildStatus;
     [key: string]: unknown;
 }

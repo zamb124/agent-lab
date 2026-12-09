@@ -1,5 +1,5 @@
 ---
-description: "Linnex Agent — окно и IDE-агент на машине пользователя: один установщик, local_* только у клиента. Читать при правке desktop/**, companion, desktop-auth и desktop-ci"
+description: "Linnex Desktop — окно и IDE-агент на машине пользователя: один установщик, local_* только у клиента. Читать при правке desktop/**, companion, desktop-auth и desktop-ci"
 globs:
   - "desktop/**"
   - "core/a2a/client_tools.py"
@@ -19,9 +19,9 @@ globs:
 alwaysApply: false
 ---
 
-# Linnex Agent
+# Linnex Desktop
 
-Одно приложение на ОС: окно `desktop/src-tauri` и IDE-агент ACP `desktop/crates/linnex-agent`. Логика клиента — `desktop/crates/linnex-core`. Сервер исполняет flow и не исполняет `local_*`. Сборка, подпись и релиз — скил `desktop-engineer`.
+Одно приложение на ОС: окно `desktop/src-tauri` и IDE-агент ACP `desktop/crates/linnex-agent`. Публичное имя продукта — Linnex Desktop; технические имена crate, сайдкара и тегов `linnex-agent` сохраняются. Логика клиента — `desktop/crates/linnex-core`. Сервер исполняет flow и не исполняет `local_*`. Сборка, подпись и релиз — скил `desktop-engineer`.
 
 ## Модель
 
@@ -44,12 +44,13 @@ alwaysApply: false
 8. Ключ — keyring, сервис равен identifier; на Linux запись живёт в Secret Service (`auth_store.rs`).
 9. Продуктовый HTTP-клиент уважает системный прокси (`desktop/crates/linnex-core/src/http.rs`). Тест ядра и e2e-драйвер обнуляют `HTTP_PROXY`/`HTTPS_PROXY` и ставят `NO_PROXY`.
 10. UI окна — `CompanionShell` (`apps/frontend/ui/companion/companion-shell.ts`): данные только через `tauri-desktop-bridge.ts`, строки — бандл `desktop`.
+11. Публичные скачивания и updater читают только backend proxy `/api/public/desktop/releases/`; GitHub Release — internal staging, `scripts/build/desktop_release_mirror.py` кладёт immutable объекты в `desktop-releases/versions/<version>/` и текущий указатель в `desktop-releases/latest/`.
 
 ## Контракты
 
 - Команды окна — `tauri::generate_handler!` (`desktop/src-tauri/src/lib.rs`); мост — `core/frontend/static/lib/utils/tauri-desktop-bridge.ts`.
 - REST входа — `apps/frontend/api/desktop_auth.py`. Push у команд окна нет.
-- Установщик один на ОС: universal DMG, NSIS x64 и arm64, AppImage и deb x64 и arm64. IDE-агент — `bundle.externalBin` (`tauri.conf.json`). Обновления — `tauri-plugin-updater` и `latest.json`.
+- Установщик один на ОС: universal DMG, NSIS x64 и arm64, AppImage и deb x64 и arm64. IDE-агент — `bundle.externalBin` (`tauri.conf.json`). Обновления — `tauri-plugin-updater` и `latest.json` из backend proxy; asset URLs в manifest — versioned proxy URLs.
 
 ## Интеграции
 
@@ -74,6 +75,7 @@ alwaysApply: false
 
 - Исключение: Windows выпускается без подписи кода. Job Object не изолирует файлы — shell на Windows идёт через подтверждение (`os_sandbox.rs`).
 - Исключение: `LINNEX_CREDENTIALS_FILE`, `LINNEX_CONFIG_DIR` и `LINNEX_HOST` подменяют хранилище и адрес в тестах (`auth_store.rs`, `paths.rs`, `brand.rs`).
+- Исключение: `plugins.updater.endpoints` в `desktop/src-tauri/tauri.conf.json` — absolute публичный distribution endpoint primary domain; runtime host клиента берётся из `conf.json` и сессии. Контроль — `scripts/gates/frontend/prod_host_canon.py`.
 
 ## Гейты
 
@@ -84,3 +86,4 @@ alwaysApply: false
 - `scripts/gates/desktop/ci_workflow.py` (`make lint`) — SHA-пины, тулчейн из файлов, фильтр путей.
 - `scripts/gates/frontend/prod_host_canon.py` (`make lint`) — нет литерала домена в клиенте.
 - `tests/ui/desktop/` — окно против `linnex-core`; `make desktop-test` — `cargo test --workspace` в `desktop/`.
+- `tests/frontend/api/test_public_desktop_downloads.py` — anonymous byte contract, Range/HEAD/ETag, whitelist и versioned assets публичной раздачи.

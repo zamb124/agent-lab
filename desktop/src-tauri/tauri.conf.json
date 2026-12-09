@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Linnex Agent",
+  "productName": "Linnex Desktop",
   "identifier": "com.linnex.agent",
   "build": {
     "frontendDist": "../ui-dist"
@@ -15,7 +15,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE4OENCN0NFOEE2MEYyOTkKUldTWjhtQ0t6cmVNcUkzcDFEeTFpbEFiN0xTMEFOTmpjeldrWFRyZkUyejJXN3BUWDVJZ2JOUFAK",
       "endpoints": [
-        "https://github.com/zamb124/agent-lab/releases/latest/download/latest.json"
+        "https://linnex.io/api/public/desktop/releases/latest.json"
       ],
       "windows": {
         "installMode": "passive"

@@ -595,10 +595,18 @@ export class PlatformFlowUI extends LitElement {
         });
     }
 
-    /** Ссылка на полный граф банка в NetWorkle — только internal-профиль, у гостя embed CRM нет. */
+    /**
+     * Каноническая ссылка банка памяти в NetWorkle — только internal-профиль, у гостя embed CRM нет.
+     * CRM graph не имеет deep-link выбора namespace: query ``ns`` раньше молча игнорировался.
+     * Поэтому контракт здесь — существующий route конкретного пространства ``/crm/namespaces/:name``.
+     * Внутри платформенного SPA это root-relative URL; вне платформенного origin (desktop)
+     * хост обязан передать канонический ``platform-ui-origin``, и ссылка становится absolute URL
+     * платформы. Литерала адреса или угадывания origin здесь нет.
+     */
     private _memoryNetworkleHref(): ((namespace: string) => string) | null {
         if (this.profile !== 'spa') return null;
-        return (namespace: string) => `/crm/graph?ns=${encodeURIComponent(namespace)}`;
+        const origin = this.platformUiOrigin.trim().replace(/\/+$/, '');
+        return (namespace: string) => `${origin}/crm/namespaces/${encodeURIComponent(namespace)}`;
     }
 
     private _topActions(chromeMode: string, locale: string) {

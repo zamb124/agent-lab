@@ -1,4 +1,4 @@
-"""Окно Linnex Agent в Playwright: мок `window.__TAURI__` поверх настоящего ядра.
+"""Окно Linnex Desktop в Playwright: мок `window.__TAURI__` поверх настоящего ядра.
 
 Команды, которые в приложении исполняет Rust, мок пересылает драйверу ядра
 `desktop/crates/linnex-core/examples/core_stdio.rs` (JSON Lines): вход через настоящую
@@ -26,7 +26,7 @@ from core.types import JsonObject, JsonValue, require_json_object
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
-DEVICE_NAME = "Linnex Agent · e2e · playwright"
+DEVICE_NAME = "Linnex Desktop · e2e · playwright"
 APPROVAL_EVENT = "desktop://approval-request"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
 LOGIN_TIMEOUT_SECONDS = 120

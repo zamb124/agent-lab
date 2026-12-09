@@ -124,6 +124,25 @@ uv run pytest tests/ui/shots/test_marketing_shots.py -k crm -q   # подмно�
   geo-кадры ждут реальный рендер карты (source features + `map.loaded()`);
   CRM-граф кадрируется через `_fitNonce`, глубина — `_maxDepth` + `_rebuildGraphByMode()`.
 
+### Кадры статей блога
+
+Per-article shots: у статьи `blog/<slug>.md` свой модуль `tests/ui/shots/test_blog_<slug_underscores>_shots.py`,
+фикстура `save_blog_shot(page, slug, frame)` пишет в `out/blog/<slug>/<frame>.png`.
+
+```bash
+uv run pytest tests/ui/shots/test_blog_agent_memory_shots.py -q   # кадры одной статьи
+uv run python -m scripts.tools.blog_shots_optimize                   # все статьи: sips 1600 → assets
+uv run python -m scripts.tools.blog_shots_optimize --slug ai-agent-memory
+```
+
+- **Конвейер в статью:** оптимизатор кладёт кадры в `apps/frontend/ui/assets/images/blog/<slug>/`;
+  в markdown статьи `cover: <frame>.png` в YAML-шапке и inline `![alt](frame.png "подпись")` —
+  сборка `scripts.seo.blog_build` сама переписывает src, проставляет размеры и оборачивает
+  в `<figure>`. Ручные абсолютные src запрещены, существование файлов проверяет гейт `repo.blog_canon`.
+- Кадр обязателен к визуальному просмотру как иллюстрация статьи: композиция, читаемость
+  данных, отсутствие пустого viewport и незагруженных панелей.
+
+
 ## Office (`/documents`)
 
 - Helpers: [`tests/ui/e2e/office_e2e_helpers.py`](e2e/office_e2e_helpers.py)

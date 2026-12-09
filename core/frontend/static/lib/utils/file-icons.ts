@@ -198,7 +198,7 @@ export const UI_ICON_MAP = Object.freeze({
     note: 'doc-detail',
     image: 'image', picture: 'image', photo: 'image',
     pause: 'pause', 'phone-plus': 'phone-plus', 'screen-share': 'screen-share',
-    pin: 'pin', bookmark: 'pin', anchor: 'pin', brain: 'ai', reply: 'reply', forward: 'forward', download: 'download',
+    pin: 'pin', bookmark: 'pin', anchor: 'pin', brain: 'brain', reply: 'reply', forward: 'forward', download: 'download',
     upload: 'import', import: 'import',
     monitor: 'monitor', square: 'square',
     'message-square': 'chat', message: 'chat', comment: 'chat',

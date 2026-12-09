@@ -44,6 +44,14 @@ import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-switch.js';
 import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { resolveResourceForPanel } from '../../_helpers/flows-branch-resource.js';
+import {
+    attachMemoryToNode,
+    detachMemoryFromNode,
+    flowMemoryEntries,
+    memoryNamespaceOf,
+    nodeMemoryEntry,
+} from '../../_helpers/flows-memory-attach.js';
+import '../resources/flows-agent-memory-resource-editor.js';
 import { AGENT_SKILL_ICON, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import { getNodeTypeMeta } from '../../_helpers/node-icons.js';
 import {
@@ -217,6 +225,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         embedded: { type: Boolean, reflect: true },
         focusMode: { type: Boolean, reflect: true },
         focusSection: { type: String },
+        _memoryExpanded: { type: Boolean, state: true },
+        _memoryDetachConfirm: { type: Boolean, state: true },
+        _memoryPulse: { type: Object, state: true },
     }
     declare nodeId: string;
     declare flowId: string;
@@ -399,15 +410,77 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             .react-exit-strict-row platform-switch {
                 max-width: min(100%, 320px);
             }
+            .memory-empty-card {
+                display: flex; flex-direction: column; align-items: flex-start;
+                gap: var(--space-1);
+                width: 100%;
+                padding: var(--space-3);
+                border: 1px dashed var(--accent);
+                border-radius: var(--radius-md);
+                background: var(--accent-subtle);
+                color: var(--text-primary);
+                cursor: pointer;
+                font: inherit;
+                text-align: left;
+            }
+            .memory-empty-card:hover {
+                border-style: solid;
+                background: var(--accent-subtle-hover, var(--accent-subtle));
+            }
+            .memory-empty-title {
+                display: inline-flex; align-items: center; gap: var(--space-2);
+                font-size: var(--text-sm); font-weight: 600; color: var(--accent);
+            }
+            .memory-empty-body {
+                font-size: var(--text-sm); color: var(--text-secondary);
+            }
+            .memory-card {
+                display: flex; flex-direction: column; gap: var(--space-2);
+            }
+            .memory-card-head {
+                display: flex; align-items: center; gap: var(--space-2);
+                min-width: 0;
+            }
+            .memory-brain {
+                color: var(--accent);
+                flex: none;
+            }
+            .memory-brain-inherited {
+                color: var(--text-secondary);
+            }
+            .memory-card-namespace {
+                font-size: var(--text-sm); font-weight: 600; color: var(--text-primary);
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            }
+            .memory-card-status {
+                font-size: var(--text-sm); color: var(--text-secondary);
+            }
+            .memory-card-actions {
+                display: flex; gap: var(--space-2);
+            }
+            .memory-detach-confirm {
+                color: var(--danger, var(--accent));
+            }
+            .memory-full-editor {
+                margin-top: var(--space-2);
+                border-top: 1px solid var(--border);
+                padding-top: var(--space-2);
+            }
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
     private _resources: ResourceController;
     private _agentSkills: ResourceController;
     private _llmContextParent: OpController;
+    private _memoryAggregateOp: OpController | null;
     private _branchResourcesSlice: SelectController<Record<string, unknown> | null>;
+    private _branchDataSlice: SelectController<Record<string, unknown> | null>;
     private _pendingFromCanvas: SelectController<{ pendingNodeToolId: string | null; selectedNodeId: string | null }>;
     private _parentContextFingerprint: string;
+    private declare _memoryExpanded: boolean;
+    private declare _memoryDetachConfirm: boolean;
+    private declare _memoryPulse: Record<string, number> | null;
+    private _memoryPulseLoadedFor: string;
 
     constructor() {
         super();
@@ -427,13 +500,25 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this._resources = this.useResource('flows/resources');
         this._agentSkills = this.useResource('flows/agent_skills', { autoload: true });
         this._llmContextParent = this.useOp('flows/llm_context_resolve_parent');
+        this._memoryAggregateOp = null;
         this._parentContextFingerprint = '';
+        this._memoryExpanded = false;
+        this._memoryDetachConfirm = false;
+        this._memoryPulse = null;
+        this._memoryPulseLoadedFor = '';
         this._branchResourcesSlice = this.select((s) => {
             const editor = s.flowsEditor;
             if (!isPlainObject(editor) || !isPlainObject(editor.branchData) || !isPlainObject(editor.branchData.resources)) {
                 return null;
             }
             return editor.branchData.resources;
+        });
+        this._branchDataSlice = this.select((s) => {
+            const editor = s.flowsEditor;
+            if (!isPlainObject(editor) || !isPlainObject(editor.branchData)) {
+                return null;
+            }
+            return editor.branchData;
         });
         this._pendingFromCanvas = this.select((s) => {
             const ed = s.flowsEditor;
@@ -452,6 +537,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         super.updated(changedProperties);
         this._consumePendingCanvasTool();
         this._scheduleParentContextRefresh();
+        this._scheduleMemoryPulseRefresh();
     }
 
     override connectedCallback(): void {
@@ -1260,6 +1346,261 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
+    _memoryAggregate(): OpController {
+        if (this._memoryAggregateOp === null) {
+            this._memoryAggregateOp = this.useOp('crm/entity_aggregate');
+        }
+        return this._memoryAggregateOp;
+    }
+
+    _memoryNodeName() {
+        const name = typeof this.nodeConfig?.name === 'string' ? this.nodeConfig.name.trim() : '';
+        return name.length > 0 ? name : this.nodeId;
+    }
+
+    _memoryBranchData() {
+        const data = this._branchDataSlice.value;
+        if (!isPlainObject(data)) {
+            throw new Error('flows-llm-node-editor: memory attach requires editor branch data');
+        }
+        return data;
+    }
+
+    _onAttachMemory() {
+        const result = attachMemoryToNode({
+            data: this._memoryBranchData(),
+            nodeId: this.nodeId,
+            nodeName: this._memoryNodeName(),
+        });
+        if (result.alreadyAttached) {
+            return;
+        }
+        const nodes = asObject(result.data.nodes);
+        const node = asObject(nodes[this.nodeId]);
+        this._emitPatch({ resources: asObject(node.resources) });
+        this.toast('flows:llm_node_editor.memory_attached_toast', { type: 'success' });
+    }
+
+    _onDetachMemory() {
+        const memory = nodeMemoryEntry(this.nodeConfig);
+        if (memory === null) {
+            return;
+        }
+        if (this._memoryDetachConfirm !== true) {
+            this._memoryDetachConfirm = true;
+            return;
+        }
+        this._memoryDetachConfirm = false;
+        const result = detachMemoryFromNode({
+            data: this._memoryBranchData(),
+            nodeId: this.nodeId,
+            resourceKey: memory.key,
+        });
+        if (result.detached !== true) {
+            return;
+        }
+        const nodes = asObject(result.data.nodes);
+        const node = asObject(nodes[this.nodeId]);
+        this._memoryExpanded = false;
+        this._memoryPulse = null;
+        this._memoryPulseLoadedFor = '';
+        this._emitPatch({ resources: asObject(node.resources) });
+        this.toast('flows:llm_node_editor.memory_detached_toast', { type: 'info' });
+    }
+
+    _onToggleMemoryExpanded() {
+        this._memoryExpanded = this._memoryExpanded !== true;
+    }
+
+    _onMemoryResourceChange(e: CustomEvent) {
+        const memory = nodeMemoryEntry(this.nodeConfig);
+        if (memory === null) {
+            return;
+        }
+        const detail = isPlainObject(e.detail) ? e.detail : {};
+        const patch = isPlainObject(detail.patch) ? detail.patch : {};
+        const resources = asObject(this.nodeConfig?.resources);
+        const current = isPlainObject(resources[memory.key]) ? resources[memory.key] : {};
+        const nextResource: Record<string, unknown> = { ...current };
+        for (const [key, value] of Object.entries(patch)) {
+            if (key === 'config' && isPlainObject(value)) {
+                nextResource.config = { ...asObject(nextResource.config), ...value };
+            } else {
+                nextResource[key] = value;
+            }
+        }
+        this._emitPatch({ resources: { ...resources, [memory.key]: nextResource } });
+    }
+
+    _scheduleMemoryPulseRefresh() {
+        const memory = nodeMemoryEntry(this.nodeConfig);
+        if (memory === null) {
+            return;
+        }
+        const namespace = memoryNamespaceOf(memory.resource);
+        if (namespace.length === 0 || namespace === this._memoryPulseLoadedFor) {
+            return;
+        }
+        this._memoryPulseLoadedFor = namespace;
+        this._memoryPulse = null;
+        void this._loadMemoryPulse(namespace);
+    }
+
+    async _loadMemoryPulse(namespace: string) {
+        if (typeof namespace !== 'string' || namespace.length === 0) {
+            throw new Error('flows-llm-node-editor: namespace required for memory pulse');
+        }
+        try {
+            const aggregate = await this._memoryAggregate().run({ namespace });
+            const byType = isPlainObject(aggregate) && isPlainObject(aggregate.by_type)
+                ? aggregate.by_type as Record<string, number>
+                : {};
+            this._memoryPulse = byType;
+        } catch {
+            // Банк ещё не материализован (flow не сохранён) или NetWorkle недоступен —
+            // честное пустое состояние: карточка не врёт про живую память.
+            this._memoryPulse = {};
+        }
+    }
+
+    _memoryPlural(n: number, one: string, few: string, many: string) {
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+        return many;
+    }
+
+    _memoryPulseText() {
+        const pulse = this._memoryPulse;
+        if (pulse === null) {
+            return this.t('agent_memory_resource_editor.pulse_loading');
+        }
+        const parts: string[] = [];
+        const facts = typeof pulse.fact === 'number' ? pulse.fact : 0;
+        const observations = typeof pulse.observation === 'number' ? pulse.observation : 0;
+        const models = typeof pulse.mental_model === 'number' ? pulse.mental_model : 0;
+        if (facts > 0) {
+            parts.push(`${facts} ${this._memoryPlural(facts, this.t('agent_memory_resource_editor.plural_fact_one'), this.t('agent_memory_resource_editor.plural_fact_few'), this.t('agent_memory_resource_editor.plural_fact_many'))}`);
+        }
+        if (observations > 0) {
+            parts.push(`${observations} ${this._memoryPlural(observations, this.t('agent_memory_resource_editor.plural_observation_one'), this.t('agent_memory_resource_editor.plural_observation_few'), this.t('agent_memory_resource_editor.plural_observation_many'))}`);
+        }
+        if (models > 0) {
+            parts.push(`${models} ${this._memoryPlural(models, this.t('agent_memory_resource_editor.plural_model_one'), this.t('agent_memory_resource_editor.plural_model_few'), this.t('agent_memory_resource_editor.plural_model_many'))}`);
+        }
+        if (parts.length > 0) {
+            return parts.join(' · ');
+        }
+        return this.t('llm_node_editor.memory_status_pending');
+    }
+
+    _memoryResourceViewModel(memory: { key: string; resource: Record<string, unknown> }) {
+        return {
+            resource_id: memory.key,
+            resource_type: 'agent_memory',
+            name: typeof memory.resource.name === 'string' ? memory.resource.name : memory.key,
+            description: '',
+            tags: [],
+            permission: [],
+            config: asObject(memory.resource.config),
+        };
+    }
+
+    _renderMemorySection() {
+        const memory = nodeMemoryEntry(this.nodeConfig);
+        const branchData = this._branchDataSlice.value;
+        const flowMemory = memory === null && isPlainObject(branchData)
+            ? flowMemoryEntries(branchData)
+            : [];
+        return html`
+            <section class="block memory-block" data-memory-state=${memory !== null ? 'attached' : flowMemory.length > 0 ? 'inherited' : 'empty'}>
+                ${this._sectionHeading(
+                    this.t('llm_node_editor.section_memory'),
+                    'llm_node_editor.memory_section_help',
+                )}
+                <div class="block-card content-panel">
+                    ${memory !== null
+                        ? this._renderMemoryAttachedCard(memory)
+                        : flowMemory.length > 0
+                            ? this._renderMemoryInheritedCard(flowMemory[0]!)
+                            : this._renderMemoryEmptyCard()}
+                </div>
+            </section>
+        `;
+    }
+
+    _renderMemoryEmptyCard() {
+        return html`
+            <button
+                type="button"
+                class="memory-empty-card"
+                data-memory-attach
+                @click=${() => this._onAttachMemory()}
+            >
+                <span class="memory-empty-title">
+                    <platform-icon name="brain" size="16"></platform-icon>
+                    ${this.t('llm_node_editor.memory_empty_title')}
+                </span>
+                <span class="memory-empty-body">${this.t('llm_node_editor.memory_empty_body')}</span>
+            </button>
+        `;
+    }
+
+    _renderMemoryInheritedCard(entry: { key: string; resource: Record<string, unknown> }) {
+        const namespace = memoryNamespaceOf(entry.resource);
+        return html`
+            <div class="memory-card memory-card-inherited" data-memory-inherited>
+                <div class="memory-card-head">
+                    <platform-icon class="memory-brain memory-brain-inherited" name="brain" size="16"></platform-icon>
+                    <span class="memory-card-namespace">${namespace.length > 0 ? namespace : entry.key}</span>
+                </div>
+                <div class="memory-card-status">${this.t('llm_node_editor.memory_inherited', { namespace })}</div>
+                <div class="block-hint">${this.t('llm_node_editor.memory_inherited_hint')}</div>
+            </div>
+        `;
+    }
+
+    _renderMemoryAttachedCard(memory: { key: string; resource: Record<string, unknown> }) {
+        const namespace = memoryNamespaceOf(memory.resource);
+        const expanded = this._memoryExpanded === true;
+        const detachConfirm = this._memoryDetachConfirm === true;
+        return html`
+            <div class="memory-card" data-memory-attached>
+                <div class="memory-card-head">
+                    <platform-icon class="memory-brain" name="brain" size="16"></platform-icon>
+                    <span class="memory-card-namespace">${namespace}</span>
+                </div>
+                <div class="memory-card-status" data-memory-pulse>${this._memoryPulseText()}</div>
+                <div class="memory-card-actions">
+                    <platform-button
+                        variant="ghost"
+                        density="compact"
+                        data-memory-open
+                        @click=${() => this._onToggleMemoryExpanded()}
+                    >${expanded ? this.t('llm_node_editor.memory_close') : this.t('llm_node_editor.memory_open')}</platform-button>
+                    <platform-button
+                        variant="ghost"
+                        density="compact"
+                        data-memory-detach
+                        class=${detachConfirm ? 'memory-detach-confirm' : ''}
+                        @click=${() => this._onDetachMemory()}
+                    >${detachConfirm ? this.t('llm_node_editor.memory_detach_confirm') : this.t('llm_node_editor.memory_detach')}</platform-button>
+                </div>
+                ${expanded ? html`
+                    <div class="memory-full-editor" data-memory-full-editor>
+                        <flows-agent-memory-resource-editor
+                            compact-header
+                            .resourceId=${memory.key}
+                            .resource=${this._memoryResourceViewModel(memory)}
+                            @change=${(e: CustomEvent) => this._onMemoryResourceChange(e)}
+                        ></flows-agent-memory-resource-editor>
+                    </div>
+                ` : nothing}
+            </div>
+        `;
+    }
+
     _renderContextSection() {
         const cfg = this.nodeConfig?.llm_context && typeof this.nodeConfig.llm_context === 'object'
             ? this.nodeConfig.llm_context
@@ -1552,6 +1893,14 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 <div slot="settings" class="stack focus-stage">
                     ${this._renderLlmSection()}
                     ${this._renderContextSection()}
+                    ${this._renderMemorySection()}
+                </div>
+            `;
+        }
+        if (section === 'memory') {
+            return html`
+                <div slot="settings" class="stack focus-stage">
+                    ${this._renderMemorySection()}
                 </div>
             `;
         }
@@ -1599,6 +1948,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                             ${this._renderPromptSection()}
                             ${this._renderLlmSection()}
                             ${this._renderContextSection()}
+                            ${this._renderMemorySection()}
                             ${this._renderMessagesFilterSection()}
                             ${this._renderOutputModeSection()}
                             ${this._renderReactSection()}

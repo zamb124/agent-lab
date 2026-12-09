@@ -6,6 +6,22 @@
 
 
 /**
+ * Характер рассуждения банка памяти: structured traits для reflect.
+ * 
+ * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
+ * и предсказуемое влияние на промпт.
+ */
+export interface AgentMemoryDisposition {
+    /**
+     * При high reflect явно маркирует слабо подтверждённое
+     */
+    "skepticism"?: "low" | "medium" | "high" | undefined;
+    "citation_strictness"?: "relaxed" | "strict" | undefined;
+    "answer_verbosity"?: "concise" | "standard" | "detailed" | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * Канонический статус транскрипции аудио.
  */
 export type AudioTranscriptionStatus = "idle" | "processing" | "done" | "failed";
@@ -528,6 +544,10 @@ export interface NamespaceCRMSettings {
     "agent_memory_bank"?: boolean | undefined;
     "agent_memory_recall_mission"?: string | null | undefined;
     "agent_memory_observation_mission"?: string | null | undefined;
+    /**
+     * Structured traits reflect: скептицизм, строгость цитат, форма ответа
+     */
+    "agent_memory_disposition"?: AgentMemoryDisposition | null | undefined;
     [key: string]: unknown;
 }
 

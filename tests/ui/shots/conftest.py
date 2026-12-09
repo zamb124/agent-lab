@@ -25,6 +25,7 @@ from tests.ui.shots import seed_content
 SHOTS_OUT_DIR = Path(__file__).resolve().parent / "out"
 
 DESKTOP_VIEWPORT: ViewportSize = {"width": 1440, "height": 900}
+DESKTOP_COMPANION_VIEWPORT: ViewportSize = {"width": 1512, "height": 860}
 MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 DEVICE_SCALE = 2
 
@@ -43,13 +44,17 @@ async def _open_shot_context(
     token: str | None,
     viewport: ViewportSize,
     reduced_motion: bool,
+    color_scheme: str | None = None,
 ) -> BrowserContext:
-    context = await browser.new_context(
-        viewport=viewport,
-        device_scale_factor=DEVICE_SCALE,
-        locale="ru",
-        reduced_motion="reduce" if reduced_motion else "no-preference",
-    )
+    context_kwargs: dict[str, object] = {
+        "viewport": viewport,
+        "device_scale_factor": DEVICE_SCALE,
+        "locale": "ru",
+        "reduced_motion": "reduce" if reduced_motion else "no-preference",
+    }
+    if color_scheme is not None:
+        context_kwargs["color_scheme"] = color_scheme
+    context = await browser.new_context(**context_kwargs)
     await ensure_centrifugo_ws_proxy()
     if token is not None:
         await add_auth_token_cookie(context, token)
@@ -118,6 +123,21 @@ async def shot_anonymous_page(_browser_session: Browser) -> AsyncIterator[Page]:
 
 
 @pytest_asyncio.fixture
+async def shot_anonymous_motion(_browser_session: Browser) -> AsyncIterator[Page]:
+    """Публичная витрина без reduced-motion — проверка pin/reveal кинематики."""
+    context = await _open_shot_context(
+        _browser_session,
+        token=None,
+        viewport=DESKTOP_VIEWPORT,
+        reduced_motion=False,
+    )
+    try:
+        yield await context.new_page()
+    finally:
+        await context.close()
+
+
+@pytest_asyncio.fixture
 async def shot_anonymous_mobile(_browser_session: Browser) -> AsyncIterator[Page]:
     context = await _open_shot_context(
         _browser_session,
@@ -131,11 +151,73 @@ async def shot_anonymous_mobile(_browser_session: Browser) -> AsyncIterator[Page
         await context.close()
 
 
+@pytest_asyncio.fixture
+async def shot_desktop_companion(
+    _browser_session: Browser,
+    auth_token_system: str,
+    frontend_ui,
+    tmp_path: Path,
+):
+    """Настоящее окно companion в shot-кадре 1512×860@2x против живого core.
+
+    Отличается от desktop E2E только геометрией и художественным контекстом:
+    IPC, login, ядро и platform-flow-ui остаются настоящими.
+    """
+    from tests.ui.desktop.harness import (
+        CoreDriver,
+        DesktopBridge,
+        browser_login_approver,
+        cleanup_mock_workspace,
+        make_mock_workspace,
+    )
+
+    context = await _open_shot_context(
+        _browser_session,
+        token=auth_token_system,
+        viewport=DESKTOP_COMPANION_VIEWPORT,
+        reduced_motion=True,
+    )
+    page = await context.new_page()
+    workspace = make_mock_workspace()
+    driver = await CoreDriver.start(tmp_path)
+    bridge = DesktopBridge(
+        page,
+        driver,
+        host=frontend_ui.origin,
+        workspace=workspace,
+        approve_login=browser_login_approver(page),
+    )
+    try:
+        yield bridge
+    finally:
+        await driver.close()
+        cleanup_mock_workspace(workspace)
+        await context.close()
+
+
 @pytest.fixture
 def save_shot() -> Callable[[Page, str], Awaitable[Path]]:
     async def _save(page: Page, name: str) -> Path:
         SHOTS_OUT_DIR.mkdir(parents=True, exist_ok=True)
         path = SHOTS_OUT_DIR / f"{name}.png"
+        await page.screenshot(path=str(path), full_page=False)
+        return path
+
+    return _save
+
+
+@pytest.fixture
+def save_blog_shot() -> Callable[[Page, str, str], Awaitable[Path]]:
+    """Кадр статьи блога: ``out/blog/<slug>/<frame>.png`` — вход ``blog_shots_optimize``.
+
+    Подкаталог на статью отделяет кадры блога от плоских маркетинговых shot'ов
+    лендинга: оптимизатор раскладывает их в ``assets/images/blog/<slug>/``.
+    """
+
+    async def _save(page: Page, slug: str, frame: str) -> Path:
+        out_dir = SHOTS_OUT_DIR / "blog" / slug
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"{frame}.png"
         await page.screenshot(path=str(path), full_page=False)
         return path
 

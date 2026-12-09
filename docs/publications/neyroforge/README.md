@@ -23,7 +23,7 @@ Qwen в списке базовых моделей нет. Отмечена Llam
 - Установка: веб, десктоп, на своём сервере
 - Цена: Freemium
 - Уровень цензуры: Без цензуры
-- Галерея, 10 из 10: AI Studio, NetWorkle, Sync, Документы, Wiki, Задачи, Склад, Shop, Geo, Linnex Agent
+- Галерея, 10 из 10: AI Studio, NetWorkle, Sync, Документы, Wiki, Задачи, Склад, Shop, Geo, Linnex Desktop
 
 ## Шаги
 

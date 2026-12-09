@@ -1253,6 +1253,50 @@ def _marketing_flow_payload() -> dict[str, Any]:
     }
 
 
+def _desktop_memory_flow_payload() -> dict[str, Any]:
+    """Лёгкий агент для окна Linnex Desktop поверх банка памяти sales_assistant.
+
+    Основной ``sales_assistant`` — production-grade граф с HITL и fan-out, нужный
+    кадрам редактора. Для живого окна desktop нужен детерминированный одиночный
+    диалоговый агент: один ход MockLLM, но память и recall — настоящие, из того
+    же банка ``sales-assistant-memory``.
+    """
+    memory_resource = _marketing_memory_resource()
+    return {
+        "flow_id": "sales_memory_copilot",
+        "name": "Копилот продаж",
+        "description": (
+            "Помнит клиентов, договорённости и следующие шаги по сделкам; "
+            "отвечает с опорой на долговременную память компании."
+        ),
+        "entry": "agent",
+        "nodes": {
+            "agent": {
+                "node_type": "llm_node",
+                "name": "Ответ с памятью",
+                "prompt": (
+                    "Ты — копилот B2B-продаж. Отвечай коротко, точно и по-деловому. "
+                    "Перед ответом используй долговременную память о клиентах: факты, "
+                    "уточнения и ментальные модели. Не выдумывай, опирайся на уже "
+                    "известные договорённости и называй конкретный следующий шаг."
+                ),
+                "tools": [],
+                "agent_skills": [],
+                "llm": {"model": "auto", "temperature": 0.25, "provider": "linnex_llm", "max_tokens": 1400},
+                "resources": {"memory": dict(memory_resource)},
+                "pos_x": 160,
+                "pos_y": 280,
+            },
+        },
+        "edges": [],
+        "variables": {},
+        "tags": ["sales", "memory", "desktop"],
+        "branches": {},
+        "triggers": {},
+        "resources": {"memory": dict(memory_resource)},
+    }
+
+
 def _catalog_flow_payloads() -> list[dict[str, Any]]:
     """Небольшие реалистичные агенты каталога — живая обложка /flows/."""
     code = "async def run(args, state):\n    return state\n"
@@ -1328,7 +1372,7 @@ def _catalog_flow_payloads() -> list[dict[str, Any]]:
     ]
 
 
-async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> None:
+async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[str, str]:
     """Банк памяти ассистента продаж: ~45 сущностей и ~80 связей.
 
     Контент согласован с CRM-сидом (Аврора, ТехноДар, кофейня) — память
@@ -1406,6 +1450,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> None:
         ("Снятие возражения по цене у ТехноДар", "Как отвечать на «самописное дешевле»?", "Разобрать стоимость владения: найм и удержание разработчика, риск ухода, отсутствие развития — против готовой платформы."),
         ("Как вовлекать Игоря Савельева", "Как снять скепсис IT-директора Авроры?", "Дать контроль: тестовый контур, честные ограничения, прямые ответы про безопасность и изоляцию данных."),
         ("Когда звонить клиентам Авроры", "В какое время дозвониться до закупки Авроры?", "До полудня будней; после четырёх у Дмитрия операционные совещания, пятница после обеда мертва."),
+        ("Пилот снимает страх внедрения", "Как снимать страх большого внедрения у клиентов?", "Предлагать ограниченный пилот: малый бюджет, одна точка или один отдел, результат за 2–6 недель. Сработало на кофейне, применимо к ТехноДару и Авроре."),
     ]
 
     created_ids: dict[str, str] = {}
@@ -1508,6 +1553,17 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> None:
     ]
     rel_specs.extend((src, dst, "related_to") for src, dst in exp_links)
 
+    # Кросс-кластерные мосты: обобщающая ментальная модель связывает все три
+    # кластера в единый граф — так выглядит настоящая память после месяцев работы.
+    bridge_links = [
+        ("Пилот снимает страх внедрения", "Кофейня готова к пилоту витрины на 2 месяца"),
+        ("Пилот снимает страх внедрения", "Пилот ТехноДар начинается с импорта базы"),
+        ("Пилот снимает страх внедрения", "ТехноДар обжёгся на прошлом внедрении CRM"),
+        ("Пилот снимает страх внедрения", "Авроре критична скорость внедрения"),
+        ("Как работать с Анной Смирновой", "Что убеждает Дмитрия Козлова"),
+    ]
+    rel_specs.extend((src, dst, "related_to") for src, dst in bridge_links)
+
     seen: set[tuple[str, str, str]] = set()
     for src_name, dst_name, rel_type in rel_specs:
         if src_name == dst_name:
@@ -1531,18 +1587,24 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> None:
                 "weight": 1.0,
             },
         )
+    return created_ids
 
 
 async def _seed_flows(token: str) -> dict[str, Any]:
     async with api_client("flows", token) as client:
         await client.delete("/flows/api/v1/flows/sales_assistant")
         await _post(client, "/flows/api/v1/flows", _marketing_flow_payload())
-        for payload in _catalog_flow_payloads():
+        for payload in [*_catalog_flow_payloads(), _desktop_memory_flow_payload()]:
             await client.delete(f"/flows/api/v1/flows/{payload['flow_id']}")
             await _post(client, "/flows/api/v1/flows", payload)
     async with api_client("crm", token) as crm:
-        await _seed_agent_memory(crm)
-    return {"flow_id": "sales_assistant", "memory_namespace": MEMORY_BANK_NAMESPACE}
+        memory_ids = await _seed_agent_memory(crm)
+    return {
+        "flow_id": "sales_assistant",
+        "memory_namespace": MEMORY_BANK_NAMESPACE,
+        "memory_root_entity_id": memory_ids.get("Пилот снимает страх внедрения", ""),
+        "memory_entity_ids": memory_ids,
+    }
 
 
 # === RAG ===

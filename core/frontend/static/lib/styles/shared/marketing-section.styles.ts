@@ -836,6 +836,41 @@ export const marketingContentStyles = css`
         margin-bottom: var(--space-8);
     }
 
+    .marketing-prose figure {
+        margin: var(--space-6) 0 var(--space-8);
+    }
+
+    .marketing-prose figure img,
+    .marketing-prose .cover img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: var(--radius-xl);
+        border: 1px solid var(--border-subtle);
+        box-shadow: var(--marketing-shot-shadow);
+    }
+
+    .marketing-prose figcaption {
+        margin-top: var(--space-2);
+        font-size: var(--text-sm);
+        line-height: var(--leading-normal);
+        color: var(--text-tertiary);
+        text-align: center;
+    }
+
+    .marketing-prose .cover {
+        margin: 0 0 var(--space-8);
+    }
+
+    .marketing-content-card-cover {
+        display: block;
+        width: calc(100% + var(--space-8) * 2);
+        margin: calc(var(--space-6) * -1) calc(var(--space-8) * -1) var(--space-4);
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        aspect-ratio: 8 / 5;
+        object-fit: cover;
+    }
+
     .marketing-content-card-list {
         list-style: none;
         padding: 0;

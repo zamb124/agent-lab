@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
+from pydantic import BaseModel, ConfigDict, Field
+
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
 from core.clients.crm_client import CrmClient
@@ -9,6 +13,48 @@ from core.clients.crm_models import CrmMemoryRecallArgs, CrmMemoryReflectArgs, C
 from core.types import JsonObject
 
 _TAGS = ["crm"]
+
+
+class CrmMemoryRecallToolArgs(BaseModel):
+    """LLM-схема crm_memory_recall — только контролируемые моделью аргументы.
+
+    subject_user_id/session_id отсутствуют по построению: измерения исполнения
+    берутся из ExecutionState сервер-side (scopes.mdc) — LLM не видит их в схеме
+    и не может подменить. Wire-модель с измерениями собирается внутри функции.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    namespace: str = Field(
+        ...,
+        min_length=1,
+        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
+    )
+    query: str = Field(..., min_length=1, description="Вопрос или поисковый текст.")
+    budget: str = Field(
+        "standard",
+        description="narrow | standard | wide — ширина кандидатов и глубина обхода графа.",
+    )
+    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов ответа.")
+    include_source: bool = Field(False, description="Вернуть кусок исходной заметки вместе с фактом.")
+
+
+class CrmMemoryReflectToolArgs(BaseModel):
+    """LLM-схема crm_memory_reflect — тот же контракт честности что recall."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    namespace: str = Field(
+        ...,
+        min_length=1,
+        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
+    )
+    query: str = Field(..., min_length=1, description="Вопрос, на который нужно ответить рассуждением над памятью.")
+    budget: str = Field(
+        "standard",
+        description="narrow | standard | wide — ширина evidence-выборки и глубина обхода графа.",
+    )
+    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов evidence для рассуждения.")
 
 
 @tool(
@@ -50,7 +96,7 @@ async def crm_memory_retain(
         "token-trimmed (POST /crm/api/v1/memory/recall). namespace is required."
     ),
     tags=_TAGS,
-    parameters_model=CrmMemoryRecallArgs,
+    parameters_model=CrmMemoryRecallToolArgs,
 )
 async def crm_memory_recall(
     namespace: str,
@@ -87,7 +133,7 @@ async def crm_memory_recall(
         "When insufficient_evidence is true, say so honestly instead of guessing."
     ),
     tags=_TAGS,
-    parameters_model=CrmMemoryReflectArgs,
+    parameters_model=CrmMemoryReflectToolArgs,
 )
 async def crm_memory_reflect(
     namespace: str,

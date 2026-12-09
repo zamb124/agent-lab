@@ -137,7 +137,19 @@ export class BlogPostPage extends PlatformPage {
                               <header class="marketing-content-hero">
                                   <h1 class="marketing-content-title">${this._title(post)}</h1>
                               </header>
-                              <div class="marketing-prose body">${unsafeHTML(this._body(post))}</div>
+                              <div class="marketing-prose body">
+                                  ${typeof post.cover === 'string' && post.cover !== ''
+                                      ? html`<figure class="cover">
+                                            <img
+                                                src=${post.cover}
+                                                alt=${this._title(post)}
+                                                fetchpriority="high"
+                                                decoding="async"
+                                            />
+                                        </figure>`
+                                      : null}
+                                  ${unsafeHTML(this._body(post))}
+                              </div>
                               <div class="marketing-content-cta">
                                   <platform-button variant="primary" @click=${() => this.navigate('digital-workers', {})}>
                                       ${this.t('blog_page.cta_demo')}

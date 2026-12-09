@@ -40,6 +40,7 @@ def _blog_post_model(entry: JsonObject, platform_name: str) -> PublicBlogPost | 
         return None
     body_en_path = blog_body_path(slug, "en")
     body_en = body_en_path.read_text(encoding="utf-8") if body_en_path.is_file() else body_ru
+    cover = entry.get("cover")
     return PublicBlogPost(
         slug=slug,
         title_ru=str(entry["title_ru"]).replace("{platformName}", platform_name),
@@ -48,6 +49,7 @@ def _blog_post_model(entry: JsonObject, platform_name: str) -> PublicBlogPost | 
         summary_en=str(entry["summary_en"]).replace("{platformName}", platform_name),
         body_ru=body_ru.replace("{platformName}", platform_name),
         body_en=body_en.replace("{platformName}", platform_name),
+        cover=str(cover) if cover else None,
     )
 
 

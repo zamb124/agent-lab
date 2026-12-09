@@ -1,6 +1,6 @@
 [package]
 name = "linnex-agent-app"
-description = "Linnex Agent: окно ассистента и трей поверх linnex-core"
+description = "Linnex Desktop: окно ассистента и трей поверх linnex-core"
 version.workspace = true
 edition.workspace = true
 

@@ -190,6 +190,7 @@ class PublicBlogCard(BaseModel):
     title_en: str = Field(min_length=1)
     summary_ru: str = Field(min_length=1)
     summary_en: str = Field(min_length=1)
+    cover: str | None = None
 
 
 class PublicBlogPost(PublicBlogCard):

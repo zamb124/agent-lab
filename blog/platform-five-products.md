@@ -5,6 +5,7 @@ date: 2026-01-22
 updated: 2026-01-22
 author: "Команда {platformName}"
 tags: [platform, products]
+cover: console-dashboard.png
 ---
 
 ## Дорогой пазл из подписок

@@ -13,6 +13,9 @@ from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT, report
 
+TAURI_CONF = REPO_ROOT / "desktop/src-tauri/tauri.conf.json"
+UPDATER_MANIFEST_PATH = "/api/public/desktop/releases/latest.json"
+
 CLIENT_ROOTS = (
     "desktop/crates",
     "desktop/src-tauri/src",
@@ -60,6 +63,18 @@ def main() -> int:
         for root in FRONTEND_ROOTS + CLIENT_ROOTS
         for hit in _hits(_sources(root), FOREIGN_DOMAIN)
     ]
+
+    # Tauri updater требует absolute URL на этапе runtime плагина. Это не runtime
+    # host платформы, а контролируемый публичный distribution endpoint; он обязан
+    # указывать на backend proxy primary domain, а не на artifact hosting.
+    tauri_conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    endpoints = tauri_conf.get("plugins", {}).get("updater", {}).get("endpoints")
+    expected_endpoint = f"https://{primary_domain}{UPDATER_MANIFEST_PATH}"
+    if endpoints != [expected_endpoint]:
+        errors.append(
+            "desktop/src-tauri/tauri.conf.json: plugins.updater.endpoints — "
+            f"только [{expected_endpoint}]"
+        )
     return report("prod_host_canon", errors)
 
 

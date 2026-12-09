@@ -1,4 +1,4 @@
-"""Сценарии-инструкции окна Linnex Agent: вход, рабочая папка, агенты, локальные действия.
+"""Сценарии-инструкции окна Linnex Desktop: вход, рабочая папка, агенты, локальные действия.
 
 Каждый @pytest.mark.scenario — учебный маршрут 1-2 минуты со скриншотами, которые
 одновременно являются пользовательской инструкцией (documentator).
@@ -12,12 +12,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from pathlib import Path
 
 import httpx2 as httpx
 import pytest
-from playwright.async_api import ConsoleMessage, Locator, Page, ViewportSize, expect
+from playwright.async_api import ConsoleMessage, Locator, Page, expect
 
 from core.clients.llm.mock import (
     read_mock_llm_capture,
@@ -28,43 +26,15 @@ from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import JsonObject, JsonValue, parse_json_value
 from tests.ui.desktop.harness import (
-    CoreDriver,
     DesktopBridge,
-    browser_login_approver,
-    cleanup_mock_workspace,
-    make_mock_workspace,
     open_agent_picker,
     open_companion,
     purge_client_tool_dispatch_index,
 )
 from tests.ui.e2e_worker import ui_e2e_test_scope
-from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
-_WINDOW = ViewportSize(width=1100, height=760)
 _WORKSPACE_AGENT = "Workspace"
-
-
-@pytest.fixture
-async def desktop(
-    ui_page_system: Page, frontend_ui: AppUI, tmp_path: Path
-) -> AsyncIterator[DesktopBridge]:
-    """Окно с мостом к настоящему ядру и temp-папкой пользователя."""
-    workspace = make_mock_workspace()
-    driver = await CoreDriver.start(tmp_path)
-    bridge = DesktopBridge(
-        ui_page_system,
-        driver,
-        host=frontend_ui.origin,
-        workspace=workspace,
-        approve_login=browser_login_approver(ui_page_system),
-    )
-    await ui_page_system.set_viewport_size(_WINDOW)
-    try:
-        yield bridge
-    finally:
-        await driver.close()
-        cleanup_mock_workspace(workspace)
 
 
 async def _sign_in(shell: Locator) -> None:
@@ -138,17 +108,17 @@ def _wave(calls: list[JsonObject]) -> JsonObject:
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-first-run",
-    title="Первый запуск Linnex Agent: вход, рабочая папка и выбор агента",
-    title_en="Linnex Agent first run: sign in, workspace and agent picker",
+    title="Первый запуск Linnex Desktop: вход, рабочая папка и выбор агента",
+    title_en="Linnex Desktop first run: sign in, workspace and agent picker",
     description=(
-        "**Для чего:** подключить Linnex Agent к вашей компании, выбрать папку, с которой агенту "
+        "**Для чего:** подключить Linnex Desktop к вашей компании, выбрать папку, с которой агенту "
         "разрешено работать, и открыть чат с агентом.\n\n"
         "**Какие проблемы решает:** вход идёт через браузер, пароль в приложении не хранится; "
         "агент не видит ничего за пределами выбранной папки, а без папки не трогает файлы вовсе.\n\n"
         "**Результат:** приложение подключено, рабочая папка выбрана, чат с агентом готов."
     ),
     description_en=(
-        "**Purpose:** connect Linnex Agent to your company, choose the folder the agent may work with, "
+        "**Purpose:** connect Linnex Desktop to your company, choose the folder the agent may work with, "
         "and open the agent chat.\n\n"
         "**Problems solved:** sign-in goes through the browser and no password is stored in the app; "
         "the agent sees nothing outside the chosen folder and touches no files without one.\n\n"
@@ -164,20 +134,20 @@ async def test_desktop_companion_first_run(
     page = desktop.page
     shell = await open_companion(page, desktop)
     await expect(shell.locator("button.cta")).to_be_visible(timeout=20_000)
-    assert desktop.tray_labels == ("Открыть Linnex Agent", "Закрыть приложение")
+    assert desktop.tray_labels == ("Открыть Linnex Desktop", "Закрыть приложение")
     await scenario.step(
         "Экран входа",
         page,
         screenshot_name="01-login-screen",
         label_en="Sign-in screen",
         details=(
-            "После установки окно Linnex Agent открывается само. Нажмите «Войти через браузер»: "
+            "После установки окно Linnex Desktop открывается само. Нажмите «Войти через браузер»: "
             "откроется страница платформы, где вход подтверждается одним кликом, после чего "
             "приложение подключится само. Закрытие окна прячет приложение в трей — оно продолжает "
             "работать и снова открывается кликом по значку."
         ),
         details_en=(
-            "After installation the Linnex Agent window opens by itself. Click “Sign in with browser”: "
+            "After installation the Linnex Desktop window opens by itself. Click “Sign in with browser”: "
             "the platform page opens, you confirm with one click, and the app connects on its own. "
             "Closing the window hides the app to the tray — it keeps working and reopens from the icon."
         ),
@@ -253,8 +223,8 @@ async def test_desktop_companion_first_run(
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-approval",
-    title="Подтверждение действий агента в Linnex Agent",
-    title_en="Approving agent actions in Linnex Agent",
+    title="Подтверждение действий агента в Linnex Desktop",
+    title_en="Approving agent actions in Linnex Desktop",
     description=(
         "**Для чего:** контролировать изменения, которые агент вносит на вашем компьютере.\n\n"
         "**Какие проблемы решает:** агент не меняет файлы и не выполняет команды молча — "
@@ -634,13 +604,13 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         "**Для чего:** писать агенту в браузере платформы, а действия с файлами исполнять на своём "
         "компьютере.\n\n"
         "**Какие проблемы решает:** чат не обязан жить в окне приложения — запущенный и подключённый "
-        "Linnex Agent подхватывает локальные задачи ваших агентов, откуда бы вы ни писали.\n\n"
+        "Linnex Desktop подхватывает локальные задачи ваших агентов, откуда бы вы ни писали.\n\n"
         "**Результат:** карточка подтверждения появляется в окне приложения, файл меняется на диске, "
         "диалог в браузере продолжается сам."
     ),
     description_en=(
         "**Purpose:** write to an agent in the platform browser UI while file actions run on your computer.\n\n"
-        "**Problems solved:** the chat need not live in the app window — a running, connected Linnex Agent "
+        "**Problems solved:** the chat need not live in the app window — a running, connected Linnex Desktop "
         "picks up local tasks of your agents wherever you write from.\n\n"
         "**Result:** the approval card shows up in the app window, the file changes on disk and the browser "
         "dialogue continues by itself."
@@ -688,11 +658,11 @@ async def test_desktop_companion_device_routing(
         screenshot_name="01-app-connected",
         label_en="App connected to the company",
         details=(
-            "Linnex Agent уже вошёл в компанию и держит рабочую папку. Пока окно открыто, локальные "
+            "Linnex Desktop уже вошёл в компанию и держит рабочую папку. Пока окно открыто, локальные "
             "задачи агентов из браузера приходят сюда сами."
         ),
         details_en=(
-            "Linnex Agent is signed in to the company and keeps the workspace folder. While the window "
+            "Linnex Desktop is signed in to the company and keeps the workspace folder. While the window "
             "is open, local tasks from browser agents arrive here on their own."
         ),
         focus=shell.locator(".bar .path"),
@@ -762,12 +732,12 @@ async def test_desktop_companion_device_routing(
         screenshot_name="02-device-routing-approval",
         label_en="The app window asks for approval",
         details=(
-            "Вы пишете агенту в браузере, а действие с файлом исполняет Linnex Agent на вашем "
+            "Вы пишете агенту в браузере, а действие с файлом исполняет Linnex Desktop на вашем "
             "компьютере: окно приложения открывается само и показывает карточку с точным diff. "
             "Настраивать ничего не нужно — достаточно запущенного приложения, входа и рабочей папки."
         ),
         details_en=(
-            "You write to the agent in the browser while Linnex Agent executes the file action on your "
+            "You write to the agent in the browser while Linnex Desktop executes the file action on your "
             "computer: the app window opens by itself and shows a card with the exact diff. Nothing to "
             "configure — a running app, a sign-in and a workspace folder are enough."
         ),

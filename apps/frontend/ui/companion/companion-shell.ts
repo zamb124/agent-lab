@@ -1,5 +1,5 @@
 /**
- * Окно Linnex Agent: вход → выбор агента → чат. Данные — только Rust IPC (`tauri-desktop-bridge`),
+ * Окно Linnex Desktop: вход → выбор агента → чат. Данные — только Rust IPC (`tauri-desktop-bridge`),
  * чат — штатный `<platform-flow-ui>` с пикером модели и исполнителем локальных инструментов.
  * Волны сессий веб-платформы Rust исполняет фоном; окно показывает их карточки подтверждения.
  */
@@ -97,7 +97,8 @@ export class CompanionShell extends PlatformElement {
         :host {
             display: flex;
             flex-direction: column;
-            height: 100%;
+            height: 100vh;
+            height: 100dvh;
             font-family: var(--font-sans);
             color: var(--text-primary);
             background: var(--bg-primary);
@@ -165,8 +166,10 @@ export class CompanionShell extends PlatformElement {
         .agent .meta { min-width: 0; }
         .agent .name { font-weight: var(--font-semibold); font-size: var(--text-sm); }
         .agent .desc { color: var(--text-tertiary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .chat { flex: 1; min-height: 0; display: flex; }
-        .chat platform-flow-ui { flex: 1; min-height: 0; }
+        /* Grid-row с definite size снимает циклическое percentage-height hostа:
+           раньше platform-flow-ui схлопывался в ноль, хотя composer оставался в access tree. */
+        .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .chat platform-flow-ui { flex: 1; min-height: 0; display: block; }
         .approval {
             position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
             padding: var(--space-4); background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
@@ -415,6 +418,7 @@ export class CompanionShell extends PlatformElement {
                 display="page"
                 theme="auto"
                 locale=${this._locale}
+                platform-ui-origin=${credentials.host}
                 model-picker
                 .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
                 .getExtraMetadataVariables=${() => this._flowVariables()}

@@ -41,9 +41,9 @@
       "name": "Grafana"
     },
     "linnex_agent": {
-      "description": "Desktop agent companion: chat with platform agents on your computer, local tools and a CLI to connect your IDE",
-      "menu_description": "Agent companion for your computer and IDE",
-      "name": "{platformName} Agent"
+      "description": "A digital employee on your computer: company context memory, local file work, and actions under your control",
+      "menu_description": "A digital employee on your computer",
+      "name": "{platformName} Desktop"
     },
     "litserve": {
       "description": "{modelsProductName} registry: embeddings and rerank on platform infrastructure for RAG and flows without external inference APIs",
@@ -810,7 +810,7 @@
     "view_modes": "View mode"
   },
   "menu": {
-    "agent_download": "Download {platformName} Agent",
+    "agent_download": "Download {platformName} Desktop",
     "apps": "Apps",
     "calendar": "Calendar",
     "create_company": "Create company",

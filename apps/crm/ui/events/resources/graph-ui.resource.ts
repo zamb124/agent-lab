@@ -19,6 +19,7 @@ const DEFAULT_PANELS = Object.freeze({
     timeline: true,
     legend: true,
     meta: true,
+    metaCollapsed: false,
 });
 
 function applyPanels(state: CrmGraphUiSlice, payload: unknown): CrmGraphUiSlice {

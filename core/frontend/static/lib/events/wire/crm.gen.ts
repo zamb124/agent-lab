@@ -152,6 +152,22 @@ export interface ActivityTaskResponse {
 }
 
 /**
+ * Характер рассуждения банка памяти: structured traits для reflect.
+ * 
+ * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
+ * и предсказуемое влияние на промпт.
+ */
+export interface AgentMemoryDisposition {
+    /**
+     * При high reflect явно маркирует слабо подтверждённое
+     */
+    "skepticism"?: "low" | "medium" | "high" | undefined;
+    "citation_strictness"?: "relaxed" | "strict" | undefined;
+    "answer_verbosity"?: "concise" | "standard" | "detailed" | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * Результат привязки файла к entity.
  */
 export interface AttachmentAttachResponse {
@@ -1581,6 +1597,10 @@ export interface MemoryRecallItem {
 
 /**
  * Recall агента: четыре руки по названному и читаемым пространствам компании.
+ * 
+ * Триумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace
+ * собеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость
+ * session-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде.
  */
 export interface MemoryRecallRequest {
     "namespace": string;
@@ -1590,6 +1610,14 @@ export interface MemoryRecallRequest {
     "occurred_start"?: string | null | undefined;
     "occurred_end"?: string | null | undefined;
     "include_source"?: boolean | undefined;
+    /**
+     * Человек-собеседник: его personal namespace добавляется в веер чтения
+     */
+    "subject_user_id"?: string | null | undefined;
+    /**
+     * Текущая сессия: session-факты видны только при совпадении штампа
+     */
+    "session_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1671,6 +1699,10 @@ export interface NamespaceCRMSettings {
     "agent_memory_bank"?: boolean | undefined;
     "agent_memory_recall_mission"?: string | null | undefined;
     "agent_memory_observation_mission"?: string | null | undefined;
+    /**
+     * Structured traits reflect: скептицизм, строгость цитат, форма ответа
+     */
+    "agent_memory_disposition"?: AgentMemoryDisposition | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1831,6 +1863,46 @@ export interface NamespaceTemplateTypeResponse {
     "namespace_ids": string[];
     "is_context_anchor": boolean;
     "is_voice_target": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * Одна цитата reflect: живая сущность графа, подтверждающая часть ответа.
+ */
+export interface NamespacesReflectCitation {
+    "entity_id": string;
+    "entity_name": string;
+    "entity_type": string;
+    "quote": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Reflect: рассуждение над графом пространства с цитатами на сущности.
+ * 
+ * Универсальная операция любого namespace (досье по запросу); банк памяти
+ * добавляет слои mental_model/observation/fact, миссию и disposition.
+ */
+export interface NamespacesReflectRequest {
+    "namespace": string;
+    "query": string;
+    "budget"?: "narrow" | "standard" | "wide" | undefined;
+    "max_tokens"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Ответ reflect: текст, валидированные цитаты и честная телеметрия слоёв.
+ */
+export interface NamespacesReflectResponse {
+    "namespace": string;
+    "answer": string;
+    "citations"?: NamespacesReflectCitation[] | undefined;
+    "confidence"?: number | undefined;
+    "insufficient_evidence"?: boolean | undefined;
+    "layers_used"?: string[] | undefined;
+    "retrieved_count"?: number | undefined;
+    "evidence_token_budget_spent"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -2591,6 +2663,7 @@ export interface CrmCommandMap {
     "crm/namespaces/ensure_requested": { payload: NamespaceCreateRequest; result: NamespaceResponse },
     "crm/namespaces/lara_summary_requested": { payload: CrmLaraSummaryPayload; result: LaraNamespaceSummaryResponse },
     "crm/namespaces/list_requested": { payload: CrmOffsetPagePayload; result: OffsetPage_NamespaceResponse_ },
+    "crm/namespaces/reflect_requested": { payload: NamespacesReflectRequest; result: NamespacesReflectResponse },
     "crm/namespaces/update_requested": { payload: CrmNamespaceUpdatePayload; result: NamespaceResponse },
     "crm/notes/analysis_draft_discard_requested": { payload: CrmNoteIdPayload; result: unknown },
     "crm/notes/analysis_draft_repair_requested": { payload: CrmNoteIdPayload; result: NoteAnalysisDraftRepairQueuedResponse },
@@ -2801,6 +2874,9 @@ export interface CrmEventMap {
     "crm/namespaces/list_failed": PlatformCommandEventPayload,
     "crm/namespaces/list_requested": PlatformCommandEventPayload,
     "crm/namespaces/list_succeeded": PlatformCommandEventPayload,
+    "crm/namespaces/reflect_failed": PlatformCommandEventPayload,
+    "crm/namespaces/reflect_requested": PlatformCommandEventPayload,
+    "crm/namespaces/reflect_succeeded": PlatformCommandEventPayload,
     "crm/namespaces/update_failed": PlatformCommandEventPayload,
     "crm/namespaces/update_requested": PlatformCommandEventPayload,
     "crm/namespaces/update_succeeded": PlatformCommandEventPayload,
