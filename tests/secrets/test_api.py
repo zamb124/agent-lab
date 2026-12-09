@@ -6,6 +6,9 @@ import pytest
 
 from core.secrets.models import VariableResolveRequest, VariableWriteRequest
 from core.variables.models import (
+    ScopeCondition,
+    ScopeField,
+    VariableScopeOverride,
     VariableValueKind,
     VariableValuePayload,
     VariableValueSpec,
@@ -209,6 +212,73 @@ async def test_resolve_rejects_executor_delegation_payload(secrets_client) -> No
     )
     assert resp.status_code in (400, 422), (
         f"wire принял executor delegation: {resp.status_code} {resp.text[:200]}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_override_never_expands_scope_gate(
+    secrets_client, secrets_app, auth_headers_system_user2, setup_database_before_tests, unique_id: str
+) -> None:
+    """Иерархия scope enum × scoped overrides (scopes.mdc): override — выбор значения
+    ВНУТРИ уже разрешённого доступа, никогда не расширение доступа.
+
+    Переменная user-scope несёт override с условием company_id EXISTS — матчится
+    на ЛЮБОГО исполнителя компании. Даже самый широкий override не спасает чужого:
+    user2 получает resolvable=False и payload=None, потому что gate executor_can_resolve
+    отсекает его до всякой оценки overrides (resolve_bundle в secrets-сервисе).
+    Владелец при этом видит payload целиком, включая сам override — выбор значения
+    происходит в движке только для тех, кому payload вообще отдан.
+    """
+    from httpx import ASGITransport, AsyncClient
+
+    _ = setup_database_before_tests
+    variable_key = f"test_gate_{unique_id}"
+    payload = VariableWriteRequest(
+        variable_key=variable_key,
+        secret=True,
+        scope="user",
+        payload=VariableValuePayload(
+            base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value=f"base-{unique_id}"),
+            scopes=[
+                VariableScopeOverride(
+                    value_kind=VariableValueKind.STATIC,
+                    value=f"override-{unique_id}",
+                    priority=10,
+                    match=[ScopeCondition(field=ScopeField.COMPANY_ID, op="exists")],
+                )
+            ],
+        ),
+    )
+    create_resp = await secrets_client.post(f"{API_PREFIX}/variables", json=payload.model_dump(mode="json"))
+    assert create_resp.status_code == 200
+
+    # Владелец: gate пропускает, payload отдан целиком вместе с override
+    owner_resp = await secrets_client.post(
+        f"{API_PREFIX}/variables/resolve",
+        json=VariableResolveRequest().model_dump(mode="json"),
+    )
+    owner_item = next(i for i in owner_resp.json()["items"] if i["variable_key"] == variable_key)
+    assert owner_item["resolvable"] is True
+    assert owner_item["payload"]["base"]["value"] == f"base-{unique_id}"
+    assert len(owner_item["payload"]["scopes"]) == 1
+
+    # Чужой caller: override матчился бы на него (company_id всегда exists),
+    # но gate отсекает раньше — payload даже не покидает secrets-сервис
+    transport = ASGITransport(app=secrets_app)
+    async with secrets_app.router.lifespan_context(secrets_app):
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system_user2
+        ) as user2_client:
+            other_resp = await user2_client.post(
+                f"{API_PREFIX}/variables/resolve",
+                json=VariableResolveRequest().model_dump(mode="json"),
+            )
+    other_item = next(i for i in other_resp.json()["items"] if i["variable_key"] == variable_key)
+    assert other_item["resolvable"] is False, (
+        "УТЕЧКА: универсальный override расширил доступ — gate обязан отсекать до overrides"
+    )
+    assert other_item["payload"] is None, (
+        "УТЕЧКА: payload с override отдан чужим caller'ом"
     )
 
 
