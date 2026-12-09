@@ -27,7 +27,6 @@ describe('platform-llm-context-editor', () => {
                     resolved: {
                         profile: 'standard',
                         mode: 'smart',
-                        memory: 'session',
                         retrieval: { mode: 'hybrid' },
                         budget: 'medium',
                     },
@@ -44,10 +43,10 @@ describe('platform-llm-context-editor', () => {
         fixtureCleanup();
     });
 
-    it('рендерит четыре базовых настройки', async () => {
+    it('рендерит три базовых настройки', async () => {
         const el = await fixture<TestEl>(html`
             <platform-llm-context-editor
-                .config=${{ profile: 'standard', memory: 'session', retrieval: { mode: 'hybrid' }, budget: 'medium' }}
+                .config=${{ profile: 'standard', retrieval: { mode: 'hybrid' }, budget: 'medium' }}
                 .profiles=${['standard', 'enterprise']}
                 .budgets=${['medium', 'enterprise']}
             ></platform-llm-context-editor>
@@ -55,14 +54,14 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(el);
 
         const fields = qsa(shadow(el), 'platform-field');
-        expect(fields.length).to.equal(4);
+        expect(fields.length).to.equal(3);
         expect(fields[0]!.type).to.equal('enum');
         expect(fields[0]!.config.values.some((item: any) => (item as TestEl).value === 'enterprise')).to.equal(true);
         const offOption = fields[1]!.config.values.find((item: any) => (item as TestEl).value === 'off');
         expect(offOption).to.not.equal(undefined);
         expect(offOption.label).to.not.equal('off');
-        expect(fields[3]!.config.values.some((item: any) => (item as TestEl).value === 'enterprise')).to.equal(true);
-        expect(fields[3]!.value).to.equal('medium');
+        expect(fields[2]!.config.values.some((item: any) => (item as TestEl).value === 'enterprise')).to.equal(true);
+        expect(fields[2]!.value).to.equal('medium');
     });
 
     it('advanced открывает числовые поля и режимы сжатия/кэша', async () => {
@@ -75,7 +74,7 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(el);
 
         const fields = Array.from(qsa(shadow(el), 'platform-field'));
-        expect(fields.length).to.equal(23);
+        expect(fields.length).to.equal(22);
         expect(fields.every((field) => typeof field.hint === 'string' && field.hint.length > 0)).to.equal(true);
         expect(fields.some((field) => field.type === 'integer' && (field as TestEl).value === 16)).to.equal(true);
         expect(fields.some((field) => field.type === 'number' && (field as TestEl).value === 0.7)).to.equal(true);
@@ -90,7 +89,6 @@ describe('platform-llm-context-editor', () => {
                 .resolved=${{
                     profile: 'standard',
                     mode: 'smart',
-                    memory: 'session',
                     retrieval: { mode: 'hybrid', top_k: 32, min_score: 0.65, rerank: true },
                     budget: { max_input_tokens: 128000, active_window_tokens: 20000 },
                     compaction: 'auto',

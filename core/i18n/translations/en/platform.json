@@ -696,8 +696,6 @@
     "inherit_effective": "Inherit ({value})",
     "max_input_tokens": "Max input",
     "max_input_tokens_hint": "Hard maximum for input context before the answer. If the selected model supports less, runtime clamps this automatically.",
-    "memory": "Memory",
-    "memory_hint": "Where previous conversation episodes can come from. off disables memory; session uses this session; node uses this node; flow uses the whole flow; company uses company memory.",
     "memory_tokens": "Memory",
     "memory_tokens_hint": "Token budget for retrieved memory episodes.",
     "min_score": "Min score",

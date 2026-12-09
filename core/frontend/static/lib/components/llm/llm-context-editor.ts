@@ -7,7 +7,6 @@ import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 const PROFILE_VALUES = Object.freeze(['off', 'compact', 'standard', 'agent']);
 const MODE_VALUES = Object.freeze(['off', 'window', 'smart', 'agent']);
 const BUDGET_VALUES = Object.freeze(['tiny', 'small', 'medium', 'large', 'max']);
-const MEMORY_VALUES = Object.freeze(['off', 'session', 'node', 'flow', 'company']);
 const RETRIEVAL_VALUES = Object.freeze(['off', 'semantic', 'lexical', 'hybrid']);
 const COMPACTION_VALUES = Object.freeze(['off', 'auto', 'force']);
 const CACHE_VALUES = Object.freeze(['off', 'auto', 'provider_hints']);
@@ -435,7 +434,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
         const inherit = this.t('llm_context_editor.inherit');
         const inheritProfile = this._effectiveLabel(inherit, resolved.profile);
         const inheritMode = this._effectiveLabel(inherit, resolved.mode);
-        const inheritMemory = this._effectiveLabel(inherit, resolved.memory);
         const inheritRetrieval = this._effectiveLabel(inherit, effectiveRetrieval.mode);
         const inheritBudget = this._effectiveLabel(inherit, tokenLabel(effectiveBudget.max_input_tokens));
         const inheritRerank = this._effectiveLabel(inherit, effectiveRetrieval.rerank);
@@ -446,7 +444,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
         const budget = typeof patch.budget === 'string'
             ? patch.budget
             : (hasCustomBudget ? BUDGET_CUSTOM_VALUE : '');
-        const memory = typeof patch.memory === 'string' ? patch.memory : '';
         const retrievalMode = typeof retrieval.mode === 'string' ? retrieval.mode : '';
         const topK = typeof retrieval.top_k === 'number' ? retrieval.top_k : null;
         const minScore = typeof retrieval.min_score === 'number' ? retrieval.min_score : null;
@@ -482,15 +479,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
                         .value=${profile}
                         .config=${enumConfig(profileValues, inheritProfile, (value: string) => this._valueLabel(value))}
                         @change=${this._onEnum('profile')}
-                    ></platform-field>
-                    <platform-field
-                        type="enum"
-                        mode="edit"
-                        .label=${this.t('llm_context_editor.memory')}
-                        .hint=${this._hint('memory')}
-                        .value=${memory}
-                        .config=${enumConfig(MEMORY_VALUES, inheritMemory, (value: string) => this._valueLabel(value))}
-                        @change=${this._onEnum('memory')}
                     ></platform-field>
                     <platform-field
                         type="enum"
