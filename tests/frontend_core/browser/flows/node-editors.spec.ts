@@ -273,7 +273,6 @@ describe('node editors — top-level NodeConfig contract', () => {
                     resolved: {
                         profile: 'standard',
                         mode: 'smart',
-                        memory: 'session',
                         retrieval: { mode: 'hybrid' },
                         budget: 'medium',
                     },
