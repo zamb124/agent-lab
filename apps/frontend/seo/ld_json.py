@@ -39,7 +39,23 @@ def _bundle_object(bundle: JsonObject, key: str) -> JsonObject:
     return {}
 
 
-def route_title(page: PublicPage, locale: SeoLocale) -> str:
+def _interpolate_brand(text: str, brand: PlatformBrandConfig) -> str:
+    """Brand-vars плейсхолдеры i18n — те же имена, что интерполирует SPA (`getPlatformI18nVars`).
+
+    Серверный рендер обязан выдавать конечные строки: сырой ``{platformName}``
+    в head или JSON-LD — утечка разметки в индекс.
+    """
+    return (
+        text.replace("{platformName}", brand.platform_name)
+        .replace("{supportEmail}", brand.support_email)
+        .replace("{modelsProductName}", brand.models_product_name)
+        .replace("{voiceProductName}", brand.voice_product_name)
+        .replace("{llmsDisplayLabel}", brand.llms_display_label)
+        .replace("{flowsProductLabel}", brand.flows_product_label)
+    )
+
+
+def route_title(page: PublicPage, locale: SeoLocale, brand: PlatformBrandConfig) -> str:
     """Локализованный nav-тайтл — тот же ``routes.<route_key>``, что видит SPA.
 
     Ключа нет → KeyError: гейт ``public_pages_canon`` ловит пропуск в CI,
@@ -47,7 +63,7 @@ def route_title(page: PublicPage, locale: SeoLocale) -> str:
     JSON-LD с деградированным тайтлом.
     """
     routes = _bundle_object(_translations("frontend", locale), "routes")
-    return str(routes[page.route_key])
+    return _interpolate_brand(str(routes[page.route_key]), brand)
 
 
 def _product_bundle(page: PublicPage, locale: SeoLocale) -> JsonObject:
@@ -67,18 +83,19 @@ def product_document_meta(
     덮을 때 쓴다.
     """
     product = _product_bundle(page, locale)
-    title = f"{str(product['meta_title'])} | {brand.platform_name}"
-    return title, str(product["meta_description"])
+    meta_title = _interpolate_brand(str(product["meta_title"]), brand)
+    title = f"{meta_title} | {brand.platform_name}"
+    return title, _interpolate_brand(str(product["meta_description"]), brand)
 
 
-def product_marketing_names(locale: SeoLocale) -> tuple[str, ...]:
+def product_marketing_names(locale: SeoLocale, brand: PlatformBrandConfig) -> tuple[str, ...]:
     """Маркетинговые имена продуктов (``AI Studio``, ``NetWorkle``…) из
     ``frontend_products.<key>.meta_title`` — первый сегмент до `` — ``.
     Список деривится из ``PUBLIC_PRODUCT_KEYS``: новая продуктовая страница
     попадает сюда автоматически."""
     bundle = _translations("frontend_products", locale)
     return tuple(
-        str(_bundle_object(bundle, key)["meta_title"]).split(" — ", 1)[0]
+        _interpolate_brand(str(_bundle_object(bundle, key)["meta_title"]), brand).split(" — ", 1)[0]
         for key in PUBLIC_PRODUCT_KEYS
     )
 
@@ -95,7 +112,7 @@ def _organization(brand: PlatformBrandConfig, seo_base_url: str) -> JsonObject:
 
 
 def _website(brand: PlatformBrandConfig, seo_base_url: str, locale: SeoLocale) -> JsonObject:
-    products = ", ".join(product_marketing_names(locale))
+    products = ", ".join(product_marketing_names(locale, brand))
     description = (
         f"{brand.platform_name} — business automation platform: {products}."
         if locale == "en"
@@ -120,11 +137,11 @@ def _software_app(
 ) -> JsonObject:
     if page.kind == "product":
         product = _product_bundle(page, locale)
-        title = str(product["meta_title"])
-        description = str(product["meta_description"])
+        title = _interpolate_brand(str(product["meta_title"]), brand)
+        description = _interpolate_brand(str(product["meta_description"]), brand)
     else:
         title = brand.platform_name
-        products = ", ".join(product_marketing_names(locale))
+        products = ", ".join(product_marketing_names(locale, brand))
         description = (
             f"Business automation platform: {products}."
             if locale == "en"
@@ -143,7 +160,7 @@ def _software_app(
     return app
 
 
-def _faq_graph(locale: SeoLocale) -> JsonObject | None:
+def _faq_graph(locale: SeoLocale, brand: PlatformBrandConfig) -> JsonObject | None:
     bundle = _translations("landing", locale)
     faq = bundle.get("faq")
     if not isinstance(faq, dict):
@@ -155,7 +172,7 @@ def _faq_graph(locale: SeoLocale) -> JsonObject | None:
         a = faq.get(f"slot{i}_a")
         if not isinstance(q, str) or not isinstance(a, str) or not q.strip() or not a.strip():
             break
-        slots.append((q, a))
+        slots.append((_interpolate_brand(q, brand), _interpolate_brand(a, brand)))
         i += 1
     if not slots:
         return None
@@ -172,9 +189,9 @@ def _faq_graph(locale: SeoLocale) -> JsonObject | None:
     }
 
 
-def _breadcrumb(seo_base_url: str, page: PublicPage, locale: SeoLocale) -> JsonObject:
+def _breadcrumb(seo_base_url: str, page: PublicPage, locale: SeoLocale, brand: PlatformBrandConfig) -> JsonObject:
     routes = _bundle_object(_translations("frontend", locale), "routes")
-    title = route_title(page, locale)
+    title = route_title(page, locale, brand)
     items: list[JsonObject] = [
         {
             "@type": "ListItem",
@@ -195,7 +212,7 @@ def _breadcrumb(seo_base_url: str, page: PublicPage, locale: SeoLocale) -> JsonO
                 {
                     "@type": "ListItem",
                     "position": len(items) + 1,
-                    "name": route_title(parent, locale),
+                    "name": route_title(parent, locale, brand),
                     "item": page_url(seo_base_url, parent.path, locale),
                 }
             )
@@ -223,7 +240,7 @@ def build_ld_graph(
     if "software_app" in page.ld:
         graph.append(_software_app(brand, seo_base_url, page, locale))
     if "faq" in page.ld:
-        faq = _faq_graph(locale)
+        faq = _faq_graph(locale, brand)
         if faq is not None:
             graph.append(faq)
     if "blog" in page.ld:
@@ -239,7 +256,7 @@ def build_ld_graph(
             }
         )
     if "breadcrumb" in page.ld:
-        graph.append(_breadcrumb(seo_base_url, page, locale))
+        graph.append(_breadcrumb(seo_base_url, page, locale, brand))
     if not graph:
         return None
     return {"@context": "https://schema.org", "@graph": graph}

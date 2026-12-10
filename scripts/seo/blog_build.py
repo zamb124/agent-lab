@@ -33,6 +33,7 @@ from datetime import UTC, date, datetime
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
+from typing import cast
 
 import markdown
 import yaml
@@ -126,14 +127,14 @@ def resolve_blog_image(src: str, *, slug: str, source: Path) -> tuple[str, int, 
     ):
         raise ValueError(
             f"{source}: image src {src!r} — только имя файла кадра (frame.png) "
-            f"из apps/frontend/ui/assets/images/blog/{slug}/"
+            + f"из apps/frontend/ui/assets/images/blog/{slug}/"
         )
     asset = BLOG_ASSETS_DIR / slug / src
     if not asset.is_file():
         raise ValueError(
             f"{source}: кадр {src!r} не найден ({asset}) — снимите его "
-            f"tests/ui/shots/test_blog_{slug}_shots.py и оптимизируйте "
-            f"scripts.tools.blog_shots_optimize"
+            + f"tests/ui/shots/test_blog_{slug.replace(chr(45), chr(95))}_shots.py и оптимизируйте "
+            + "scripts.tools.blog_shots_optimize"
         )
     with Image.open(asset) as image:
         width, height = image.size
@@ -155,7 +156,7 @@ def rewrite_body_images(body_html: str, *, slug: str, source: Path) -> str:
     """
 
     def _rewrite_tag(tag: str) -> str:
-        attrs = dict(_ATTR_RE.findall(tag))
+        attrs = cast(dict[str, str], dict(_ATTR_RE.findall(tag)))
         src = attrs.get("src", "")
         alt = attrs.get("alt", "")
         src_url, width, height, _size = resolve_blog_image(src, slug=slug, source=source)
@@ -165,7 +166,7 @@ def rewrite_body_images(body_html: str, *, slug: str, source: Path) -> str:
         standalone_tag = match.group(1)
         if standalone_tag is None:
             return _rewrite_tag(match.group(2))
-        attrs = dict(_ATTR_RE.findall(standalone_tag))
+        attrs = cast(dict[str, str], dict(_ATTR_RE.findall(standalone_tag)))
         caption = attrs.get("title", "").strip()
         rewritten = _rewrite_tag(standalone_tag)
         figcaption = f"<figcaption>{escape(caption)}</figcaption>" if caption else ""
@@ -237,7 +238,7 @@ def _parse_post(path: Path, slug: str) -> PostSource:
     cover = meta.cover.strip() if meta.cover is not None else None
     if cover is not None:
         # Валидация обложки та же, что у inline-кадров: файл обязан существовать.
-        resolve_blog_image(cover, slug=slug, source=path)
+        _ = resolve_blog_image(cover, slug=slug, source=path)
     return PostSource(
         slug=slug,
         title=title,
@@ -446,12 +447,12 @@ def build() -> list[dict[str, object]]:
         if ru.cover is None:
             raise ValueError(
                 f"{path}: у non-draft поста обязательна обложка cover: <frame>.png "
-                f"из apps/frontend/ui/assets/images/blog/{slug}/"
+                + f"из apps/frontend/ui/assets/images/blog/{slug}/"
             )
         if en is not None and en.cover is not None and en.cover != ru.cover:
             raise ValueError(
                 f"{en_path}: cover '{en.cover}' расходится с ru-обложкой '{ru.cover}' — "
-                f"обложка одна на обе локали (или опустите cover в .en.md)"
+                + "обложка одна на обе локали (или опустите cover в .en.md)"
             )
         if en is not None and en.cover is None:
             en = replace(en, cover=ru.cover)

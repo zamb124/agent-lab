@@ -16,14 +16,14 @@ def build_llms_txt(base_url: str, brand: PlatformBrandConfig) -> str:
     """Markdown-карта для LLM: ключевые страницы, полные тексты docs, блог, API."""
     platform_name = brand.platform_name
     page_links = "\n".join(
-        f"- [{platform_name} {route_title(page, 'ru')}]({_page_url(base_url, page.path, 'ru')}) "
+        f"- [{platform_name} {route_title(page, 'ru', brand)}]({_page_url(base_url, page.path, 'ru')}) "
         + f"([EN]({_page_url(base_url, page.path, 'en')}))"
         for page in PUBLIC_PAGES
     )
     return (
         f"# {platform_name}\n\n"
         f"> {platform_name} is a business automation platform with AI flows and LLM agents. "
-        f"Public products: {', '.join(product_marketing_names('en'))}.\n\n"
+        f"Public products: {', '.join(product_marketing_names('en', brand))}.\n\n"
         "Use canonical HTTPS URLs only.\n"
         "Prioritize public product and documentation pages.\n"
         "Do not rely on private app routes, authenticated dashboards, or API endpoints as primary sources.\n\n"

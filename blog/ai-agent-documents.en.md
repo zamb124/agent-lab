@@ -50,8 +50,6 @@ That's what the catalog flag `rag_index_enabled` is for. An enabled catalog gets
 
 The key word is incremental. Hooks sit on upload, save, delete, move, copy, restore: save a document in the editor — the index refreshes; delete one — it disappears from search; move to another catalog — the index entry travels with the file. There's no nightly reindexing "on schedule" during which the agent answers from yesterday's versions.
 
-![The segment analysis spreadsheet in the editor: the agent writes cells in such a file directly, and its contents are available to search](documents-spreadsheet.png "Segment analysis in xlsx: update_cells writes into specific cells, and the RAG index sees the content after every save")
-
 ## A journal that shows every author
 
 Collaboration without accountability is chaos with good UX. So every file has an event journal, `OfficeDocumentEvent`: an append-only feed keyed by `file_id` recording actions — creation, edits, saves. Alongside it live revisions: `OfficeDocumentRevision.append` issues the next version number under a lock, the first being number one.

@@ -22,7 +22,7 @@ We arrived at a different design: memory is a graph of typed records inside the 
 
 ## The data model: three kinds of records and typed edges
 
-An agent memory bank is an ordinary NetWorkle space created from the `agent_memory` template. In our example it is called `sales-assistant-memory` — the memory of a sales assistant. Records come in three types.
+An agent memory bank is an ordinary space in Networkle — our graph-based service for storing entities and information — created from the `agent_memory` template. In our example it is called `sales-assistant-memory` — the memory of a sales assistant. Records come in three types.
 
 **Fact** — a statement about the world: "At TekhnoDar decisions are made collectively", "Dmitry Kozlov asks for materials before Thursday". Facts have an `experience` subtype — records of the agent's own actions: "Sent Dmitry the calculation for 24 stores". The difference is fundamental: facts about the world are learned from outside, while experience is the agent's biography.
 
@@ -32,7 +32,7 @@ An agent memory bank is an ordinary NetWorkle space created from the `agent_memo
 
 Records are connected by typed edges: `supports` — from an observation to its evidence fact, `supersedes` — from a new formulation to the one it replaces, `related_to` — associative links. Edges carry weight and confidence, and both participate in read-time scoring.
 
-![The memory bank feed: mental models and observations are ordinary graph entities that can be opened and edited by hand](memory-feed.png "The sales assistant's memory bank in NetWorkle: every record is a card with a type, text, and relations")
+![The memory bank feed: mental models and observations are ordinary graph entities that can be opened and edited by hand](memory-feed.png "The sales assistant's memory bank in Networkle: every record is a card with a type, text, and relations")
 
 Why a graph inside the CRM rather than a dedicated store? This is one of the least obvious decisions in the system. The CRM already hosts note processing, deduplication, OpenFGA permissions, and the card and graph UI. Memory placed there gets all of this machinery for free — and, more importantly, a human looks at the agent's memory with the same eyes they use for managers' working notes. A separate store would mean a second, stripped-down copy of this entire contour.
 
@@ -78,7 +78,7 @@ A month ago the agent recorded the observation "First impression: TekhnoDar is n
 
 Deleting the old record means losing history: a week ago the agent wrote emails based on the old impression, and without it their logic cannot be reconstructed. Keeping both means the agent will be confused. Our option: the new formulation supersedes the old one with a `supersedes` edge. At read time, an observation with an incoming `supersedes` edge is dropped — only the current version enters recall. Everything remains in the graph: you can see how the understanding of the deal changed over time.
 
-Contradictions the pipeline cannot resolve itself go to a human — the NetWorkle feed shows a suggestion of type `memory_contradiction` linking both records. The revision is done by a person, by hand. This is a deliberate decision, and it can be argued with: we believe an agent should not silently rewrite its own past. The cost — a bank of a few hundred records produces a couple of such suggestions a week, and someone has to triage them.
+Contradictions the pipeline cannot resolve itself go to a human — the Networkle feed shows a suggestion of type `memory_contradiction` linking both records. The revision is done by a person, by hand. This is a deliberate decision, and it can be argued with: we believe an agent should not silently rewrite its own past. The cost — a bank of a few hundred records produces a couple of such suggestions a week, and someone has to triage them.
 
 ![The memory graph: client clusters stitched together by generalizing mental models — 33 records and 54 relations](memory-graph-3d.png "Three client clusters connected by the model 'A pilot removes the fear of adoption' — memory that generalizes experience across deals")
 
@@ -108,4 +108,4 @@ Writing is not instant. The processing pipeline is asynchronous, and a fact beco
 
 Memory quality is bound by extraction quality. The pipeline sometimes writes a fact too broadly or attaches an edge to the wrong node — on demo data this is visible to the naked eye. That is exactly why the cards are open to humans, and why contradiction suggestions exist as a mechanism rather than a roadmap item.
 
-The next step is yours: open the demo, find the memory bank in NetWorkle, and try to break recall with a question the agent has no answer to yet. What does it answer — and what did you expect? We are genuinely curious: recall on empty ground is the most delicate part of the system.
+The next step is yours: open the demo, find the memory bank in Networkle, and try to break recall with a question the agent has no answer to yet. What does it answer — and what did you expect? We are genuinely curious: recall on empty ground is the most delicate part of the system.
