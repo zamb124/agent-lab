@@ -104,8 +104,8 @@ RUN npm run typecheck:ui \
 # а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
 FROM linnex.cr.cloud.ru/library/python:3.14-slim AS docs-builder
 ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
-# markdown + pyyaml + pydantic — сборка seo-dist блога (scripts.seo.blog_build)
-RUN n=0; until pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1"; do \
+# markdown + pyyaml + pydantic + pillow — сборка seo-dist блога (scripts.seo.blog_build)
+RUN n=0; until pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1" "pillow>=13.0.0"; do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \
@@ -127,6 +127,7 @@ COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/docs ./scripts/docs
 COPY scripts/seo ./scripts/seo
 COPY blog ./blog
+COPY apps/frontend/ui/assets/images/blog ./apps/frontend/ui/assets/images/blog
 RUN python -m scripts.docs.prepare && \
     zensical build --clean --config-file build-zensical.ru.toml && \
     zensical build --clean --config-file build-zensical.en.toml && \
