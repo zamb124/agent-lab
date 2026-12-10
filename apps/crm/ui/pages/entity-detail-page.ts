@@ -247,6 +247,22 @@ export class CRMEntityDetailPage extends PlatformPage {
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
+            .scope-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                padding: 2px 8px;
+                border-radius: 10px;
+                font-size: 11px;
+                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.15));
+                color: var(--text-secondary);
+            }
+            .scope-pill-user {
+                border-color: var(--warning, orange);
+            }
+            .scope-pill-session {
+                border-color: var(--info, blue);
+            }
             .toolbar-pill {
                 display: inline-flex;
                 align-items: center;
@@ -924,6 +940,26 @@ export class CRMEntityDetailPage extends PlatformPage {
         return typeof typeId === 'string' ? typeId : '';
     }
 
+    _scopeStamp(entity: Record<string, unknown>) {
+        const attrs = entity.attributes;
+        if (!isPlainRecord(attrs)) {
+            return null;
+        }
+        const scope = attrs.scope;
+        if (typeof scope !== 'string' || !['agent', 'user', 'session'].includes(scope)) {
+            return null;
+        }
+        const details: string[] = [];
+        if (scope === 'user' && typeof attrs.subject_user_id === 'string' && attrs.subject_user_id.length > 0) {
+            details.push(attrs.subject_user_id);
+        }
+        if (scope === 'session' && typeof attrs.session_id === 'string' && attrs.session_id.length > 0) {
+            details.push(attrs.session_id);
+        }
+        const icon = scope === 'user' ? 'user' : scope === 'session' ? 'clock' : 'users';
+        return { scope, icon, details: details.join(' · ') };
+    }
+
     override render(): TemplateResult {
         if (typeof this.itemId !== 'string' || this.itemId.length === 0) {
             if (this.embedded) {
@@ -990,6 +1026,19 @@ export class CRMEntityDetailPage extends PlatformPage {
                         ?hide-mobile-menu=${this.embedded && this._isMobile}
                     >
                         <div slot="actions" class="detail-header-actions">
+                            ${(() => {
+                                const stamp = this._scopeStamp(entity);
+                                return stamp !== null
+                                    ? html`<span
+                                        class="scope-pill scope-pill-${stamp.scope}"
+                                        data-scope-stamp=${stamp.scope}
+                                        title=${stamp.details.length > 0 ? stamp.details : this.t(`entity_detail_page.scope_${stamp.scope}`)}
+                                    >
+                                        <platform-icon name=${stamp.icon} size="12"></platform-icon>
+                                        ${this.t(`entity_detail_page.scope_${stamp.scope}`)}
+                                    </span>`
+                                    : nothing;
+                            })()}
                             ${entity.entity_type === 'task'
                                 && typeof entity.work_item_id === 'string'
                                 && entity.work_item_id.length > 0

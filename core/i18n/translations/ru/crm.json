@@ -817,7 +817,10 @@
     "empty_neighbors": "Связанных объектов нет",
     "tab_card": "Карточка",
     "tab_relations": "Связи",
-    "tab_graph": "Граф"
+    "tab_graph": "Граф",
+    "scope_agent": "Общая",
+    "scope_user": "Собеседник",
+    "scope_session": "Сессия"
   },
   "ai_analysis_modal": {
     "loading_1": "Проверяю текст...",

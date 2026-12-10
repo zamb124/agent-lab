@@ -16,7 +16,12 @@ from urllib.parse import urlparse, urlunparse
 import httpx2
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, _crm_client
+from tests.ui.e2e.crm_activity_tasks_helpers import (
+    CRM_API_PREFIX,
+    _crm_client,
+    crm_api_create_entity,
+    crm_api_ensure_entity_type,
+)
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
@@ -98,3 +103,48 @@ async def test_note_scope_badges_render_triumvirate(
     card = page.locator("crm-note-card-view").first
     await expect(card).to_be_visible(timeout=20_000)
     await expect(card.locator("[data-scope-stamp]")).to_have_count(0, timeout=10_000)
+
+
+@pytest.mark.asyncio
+async def test_entity_detail_scope_badges_on_facts(
+    crm_ui: AppUI,
+    ui_page_system: Page,
+    auth_token_system: str,
+    system_user_id: str,
+    unique_id: str,
+) -> None:
+    """Experience-факты несут те же штампы (llm_context_memory:498) — бейдж и в generic entity-detail."""
+    page = ui_page_system
+    parsed = urlparse(crm_ui.origin)
+    frontend_port = SERVICE_UI_REGISTRY["frontend"].port
+    frontend_origin = urlunparse(parsed._replace(netloc=f"{parsed.hostname}:{frontend_port}"))
+    async with httpx2.AsyncClient(
+        base_url=frontend_origin,
+        cookies={"auth_token": auth_token_system},
+        headers=ui_e2e_scope_headers(),
+        timeout=30.0,
+    ) as client:
+        ensure_resp = await client.get("/frontend/api/namespaces/me/personal")
+        assert ensure_resp.status_code == 200
+        namespace = ensure_resp.json()["name"]
+
+    await crm_api_ensure_entity_type(
+        crm_ui.origin, auth_token_system, type_id="fact", name="Факт", namespace=namespace
+    )
+    fact_id = await crm_api_create_entity(
+        crm_ui.origin,
+        auth_token_system,
+        entity_type="fact",
+        name=f"Факт со scope {unique_id}",
+        namespace=namespace,
+        attributes={"scope": "user", "subject_user_id": system_user_id, "kind": "world"},
+    )
+
+    await page.set_viewport_size(_DESKTOP)
+    await crm_ui.open(page)
+    await page.goto(f"{crm_ui.origin}/crm/entities/{fact_id}", wait_until="domcontentloaded")
+
+    detail = page.locator("crm-entity-detail-page").first
+    await expect(detail).to_be_visible(timeout=20_000)
+    badge = detail.locator("[data-scope-stamp='user']").first
+    await expect(badge).to_be_visible(timeout=15_000)

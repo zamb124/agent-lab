@@ -817,7 +817,10 @@
     "empty_neighbors": "No linked objects",
     "tab_card": "Card",
     "tab_relations": "Relations",
-    "tab_graph": "Graph"
+    "tab_graph": "Graph",
+    "scope_agent": "Shared",
+    "scope_user": "User",
+    "scope_session": "Session"
   },
   "ai_analysis_modal": {
     "loading_1": "Checking text...",
