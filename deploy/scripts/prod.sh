@@ -70,7 +70,11 @@ have_manifest() {
 }
 
 TREE=""
+TREE_ARCHIVE=""
 cleanup() {
+  if [ -n "${TREE_ARCHIVE}" ]; then
+    rm -f "${TREE_ARCHIVE}"
+  fi
   if [ -n "${TREE}" ]; then
     rm -rf "${TREE}"
   fi
@@ -82,8 +86,12 @@ ensure_tree() {
     return 0
   fi
   TREE="$(mktemp -d)"
+  TREE_ARCHIVE="${TREE}.tar"
   log_do "дерево коммита ${TAG}"
-  git archive --format=tar HEAD | tar -x -C "${TREE}"
+  git archive --format=tar --output="${TREE_ARCHIVE}" HEAD
+  tar -x -f "${TREE_ARCHIVE}" -C "${TREE}"
+  rm -f "${TREE_ARCHIVE}"
+  TREE_ARCHIVE=""
   if [ ! -f "${TREE}/Dockerfile" ]; then
     log_error "в архиве ${SHA} нет Dockerfile"
     exit 1
