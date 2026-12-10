@@ -433,6 +433,19 @@ async def secrets_client(secrets_app, setup_database_before_tests, auth_headers_
 
 
 @pytest_asyncio.fixture
+async def secrets_client_user2(secrets_app, setup_database_before_tests, auth_headers_system_user2):
+    """HTTP клиент Secrets API от имени второго члена system-компании (ASGI transport)."""
+    _ = setup_database_before_tests
+    transport = ASGITransport(app=secrets_app)
+    async with AsyncClient(
+        transport=transport,
+        base_url=_PLATFORM_ASGI_BASE_URL,
+        headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers_system_user2},
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture
 async def sync_client(sync_app, sync_worker):
     """
     HTTP клиент для Sync API (ASGI, lifespan включён).
