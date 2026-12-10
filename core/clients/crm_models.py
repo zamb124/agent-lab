@@ -517,14 +517,8 @@ class CrmMemoryRecallArgs(BaseModel):
     )
     max_tokens: int = Field(2048, ge=128, description="Бюджет токенов ответа.")
     include_source: bool = Field(False, description="Вернуть кусок исходной заметки вместе с фактом.")
-    subject_user_id: str | None = Field(
-        default=None,
-        description="Человек-собеседник исполнения: его personal namespace включается в веер (user-scope слой).",
-    )
-    session_id: str | None = Field(
-        default=None,
-        description="Текущая сессия исполнения: session-штампованные факты видны только внутри неё.",
-    )
+    # Измерения исполнения не выражаются в wire: propagation envelope несёт initiator/session
+    # end-to-end под HMAC — CRM derive'ит scope-контекст из platform context (scopes.mdc).
 
 
 class CrmMemoryReflectArgs(BaseModel):
@@ -538,14 +532,7 @@ class CrmMemoryReflectArgs(BaseModel):
         description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
     )
     query: str = Field(..., min_length=1, description="Вопрос, на который нужно ответить рассуждением над памятью.")
-    subject_user_id: str | None = Field(
-        default=None,
-        description="Человек-собеседник исполнения: его personal namespace включается в evidence (user-scope слой).",
-    )
-    session_id: str | None = Field(
-        default=None,
-        description="Текущая сессия исполнения: session-штампованные факты видны только внутри неё.",
-    )
+    # Измерения исполнения — propagation envelope, не wire (как recall, scopes.mdc).
     budget: str = Field(
         "standard",
         description="narrow | standard | wide — ширина evidence-выборки и глубина обхода графа.",

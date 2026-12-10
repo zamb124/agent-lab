@@ -14,7 +14,7 @@ import pytest
 from apps.crm.di import CrmDi
 from apps.crm.models.api import MemoryRecallRequest, NamespacesReflectRequest
 from apps.flows.di import FlowsDi
-from core.context import clear_context, set_context
+from core.context import clear_context, get_context, set_context
 from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -38,17 +38,29 @@ async def _recall_names(
     query: str,
     namespace: str,
     *,
-    subject_user_id: str | None = None,
     session_id: str | None = None,
+    initiator_user_id: str | None = None,
 ) -> list[str]:
+    """Recall в контексте исполнения с заданными измерениями.
+
+    Zero-trust модель: измерения не передаются в wire — они derive'ятся из platform
+    context. Тест воспроизводит execution context честно: session_id — измерение
+    сессии исполнения, initiator_user_id — metadata employee-контекста (initiator
+    отличен от executor только у flow-сотрудника); без metadata initiator ==
+    caller — человек всегда видит собственный user-scope слой.
+    """
+    current = get_context()
+    assert current is not None, "recall harness requires an active test context"
+    if session_id is not None:
+        current.session_id = session_id
+    if initiator_user_id is not None:
+        current.metadata = {**current.metadata, "initiator_user_id": initiator_user_id}
     response = await crm_di.entity_service.recall_memory(
         MemoryRecallRequest(
             namespace=namespace,
             query=query,
             budget="wide",
             max_tokens=4096,
-            subject_user_id=subject_user_id,
-            session_id=session_id,
         )
     )
     return [item.name for item in response.items]
@@ -221,7 +233,7 @@ async def test_user_scope_personal_namespace_fanout(
     _ = set_context(_user_context(company, user_1, f"recu_{unique_id}"))
     try:
         # беседа с user1: его personal слой открыт — предпочтение видно, общее знание тоже
-        names_subject1 = await _recall_names(crm_di, query, bank, subject_user_id=user_1)
+        names_subject1 = await _recall_names(crm_di, query, bank, initiator_user_id=user_1)
         assert any(f"ivan-preference-{unique_id}" in n for n in names_subject1), (
             f"user-scope факт не найден при беседе с субъектом: {names_subject1}"
         )
@@ -230,7 +242,7 @@ async def test_user_scope_personal_namespace_fanout(
         )
 
         # беседа с user2: personal user1 закрыт placement'ом — предпочтение невидимо
-        names_subject2 = await _recall_names(crm_di, query, bank, subject_user_id=user_2)
+        names_subject2 = await _recall_names(crm_di, query, bank, initiator_user_id=user_2)
         assert any(f"shared-supplier-{unique_id}" in n for n in names_subject2), (
             f"agent-scope слой потерян для user2: {names_subject2}"
         )
@@ -238,13 +250,25 @@ async def test_user_scope_personal_namespace_fanout(
             f"УТЕЧКА user-scope: факты user1 видны при беседе с user2: {names_subject2}"
         )
 
-        # без subject вообще (cron/A2A): user-слой честно отсутствует, agent-слой работает
+        # исполнение user_2 без metadata initiator ( initiator==executor==user_2 ):
+        # user-слой user1 закрыт, agent-слой работает
         names_no_subject = await _recall_names(crm_di, query, bank)
         assert any(f"shared-supplier-{unique_id}" in n for n in names_no_subject), (
             f"agent-scope слой потерян без subject: {names_no_subject}"
         )
         assert not any("ivan-preference" in n for n in names_no_subject), (
             f"УТЕЧКА user-scope: факты user1 видны без subject: {names_no_subject}"
+        )
+    finally:
+        clear_context()
+
+    # контроль новой семантики: recall от самого user_1 без metadata — initiator==user_1,
+    # его user-scope слой виден ему всегда (человек видит свою память по построению)
+    _ = set_context(_user_context(company, user_1, f"self_{unique_id}"))
+    try:
+        names_self = await _recall_names(crm_di, query, bank)
+        assert any(f"ivan-preference-{unique_id}" in n for n in names_self), (
+            f"свой user-scope слой невидим владельцу без metadata initiator: {names_self}"
         )
     finally:
         clear_context()
@@ -316,7 +340,7 @@ async def test_personal_namespace_owner_only_enforcement(
     try:
         # 1. владелец при беседе от своего имени — видит ОБА факта:
         # и свой (owner-цепь), и agent-written (TTU namespace owner-viewer)
-        names_owner = await _recall_names(crm_di, query, bank, subject_user_id=user_1)
+        names_owner = await _recall_names(crm_di, query, bank, initiator_user_id=user_1)
         assert any(f"own-fact-{unique_id}" in n for n in names_owner), (
             f"владелец не видит свой факт: {names_owner}"
         )
@@ -330,12 +354,12 @@ async def test_personal_namespace_owner_only_enforcement(
     try:
         # 2. SPOOF: user2 подменяет subject на user1 — OpenFGA закрывает вектор:
         # веер включает пространство, но batch_filter_readable режет всё
-        names_spoof = await _recall_names(crm_di, query, bank, subject_user_id=user_1)
+        names_spoof = await _recall_names(crm_di, query, bank, initiator_user_id=user_1)
         assert not any("own-fact" in n or "agent-written" in n for n in names_spoof), (
             f"УТЕЧКА через spoofed subject: personal user1 читается user2: {names_spoof}"
         )
         # 3. честный subject=user2 — тем более пусто
-        names_honest = await _recall_names(crm_di, query, bank, subject_user_id=user_2)
+        names_honest = await _recall_names(crm_di, query, bank, initiator_user_id=user_2)
         assert not any("own-fact" in n or "agent-written" in n for n in names_honest), (
             f"УТЕЧКА personal без гранта: {names_honest}"
         )
@@ -348,7 +372,7 @@ async def test_personal_namespace_owner_only_enforcement(
     await di.authz_service.write([crm_namespace_user_viewer_tuple(company, personal_ns, user_2)])
     _ = set_context(_user_context(company, user_2, f"er3_{unique_id}"))
     try:
-        names_granted = await _recall_names(crm_di, query, bank, subject_user_id=user_1)
+        names_granted = await _recall_names(crm_di, query, bank, initiator_user_id=user_1)
         assert any(f"own-fact-{unique_id}" in n for n in names_granted), (
             f"грант не открыл доступ: {names_granted}"
         )
@@ -361,17 +385,25 @@ async def _reflect_names(
     query: str,
     namespace: str,
     *,
-    subject_user_id: str | None = None,
     session_id: str | None = None,
+    initiator_user_id: str | None = None,
 ) -> list[str]:
-    """Evidence-имена reflect retrieval — граница scope-фильтрации без LLM-синтеза."""
+    """Evidence-имена reflect retrieval — граница scope-фильтрации без LLM-синтеза.
+
+    Zero-trust: измерения derive'ятся из platform context — тест честно воспроизводит
+    execution context (session_id — сессия исполнения, metadata initiator — собеседник).
+    """
+    current = get_context()
+    assert current is not None, "reflect harness requires an active test context"
+    if session_id is not None:
+        current.session_id = session_id
+    if initiator_user_id is not None:
+        current.metadata = {**current.metadata, "initiator_user_id": initiator_user_id}
     request = NamespacesReflectRequest(
         namespace=namespace,
         query=query,
         budget="wide",
         max_tokens=4096,
-        subject_user_id=subject_user_id,
-        session_id=session_id,
     )
     ranked = await crm_di.entity_service._reflect_retrieve_ranked(
         request, namespace, is_memory_bank=True
@@ -500,24 +532,29 @@ async def test_reflect_subject_fanout_includes_personal_layer(
         clear_context()
 
     query = "предпочтение резюме отчёт регламент"
+    # позитив zero-trust: user1 рассуждает от своего имени — initiator==caller по
+    # построению, его personal-слой входит в evidence вместе с банком
     _ = set_context(_user_context(company, user_1, f"rfsubjrecall_{unique_id}"))
     try:
-        # без subject — personal-слой не входит в evidence, банковский факт на месте
-        names_no_subject = await _reflect_names(crm_di, query, bank)
-        assert any(f"rf-bank-fact-{unique_id}" in n for n in names_no_subject), (
-            f"reflect потерял банковский факт: {names_no_subject}"
-        )
-        assert not any("rf-personal-fact" in n for n in names_no_subject), (
-            f"personal-слой в evidence без subject: {names_no_subject}"
-        )
-
-        # с subject=user1 — personal-слой виден: reflect рассуждает над полной картиной
-        names_subject = await _reflect_names(crm_di, query, bank, subject_user_id=user_1)
+        names_subject = await _reflect_names(crm_di, query, bank)
         assert any(f"rf-personal-fact-{unique_id}" in n for n in names_subject), (
             f"reflect не включил personal-слой собеседника: {names_subject}"
         )
         assert any(f"rf-bank-fact-{unique_id}" in n for n in names_subject), (
             f"reflect потерял банк при fan-out: {names_subject}"
+        )
+    finally:
+        clear_context()
+
+    # негатив: user2 (initiator==user2) — personal-слой user1 вне evidence, банк на месте
+    _ = set_context(_user_context(company, user_2, f"rfsubjrec2_{unique_id}"))
+    try:
+        names_no_subject = await _reflect_names(crm_di, query, bank)
+        assert any(f"rf-bank-fact-{unique_id}" in n for n in names_no_subject), (
+            f"reflect потерял банковский факт: {names_no_subject}"
+        )
+        assert not any("rf-personal-fact" in n for n in names_no_subject), (
+            f"personal-слой user1 в evidence постороннего: {names_no_subject}"
         )
     finally:
         clear_context()
@@ -561,10 +598,10 @@ async def test_entity_move_between_namespaces_rewrites_fga_access(
 
     query = "переезжающее знание аренда офиса"
 
-    async def visible_for(user_id: str, subject: str | None = None) -> bool:
+    async def visible_for(user_id: str, initiator: str | None = None) -> bool:
         _ = set_context(_user_context(company, user_id, f"mv{user_id[-4:]}_{unique_id}"))
         try:
-            names = await _recall_names(crm_di, query, bank, subject_user_id=subject)
+            names = await _recall_names(crm_di, query, bank, initiator_user_id=initiator)
             return any(f"move-fact-{unique_id}" in n for n in names)
         finally:
             clear_context()
@@ -586,10 +623,10 @@ async def test_entity_move_between_namespaces_rewrites_fga_access(
 
     # 2. переезд в personal user1 — user2 мгновенно теряет доступ, владелец сохраняет
     await move_to(personal_ns)
-    assert not await visible_for(user_2, subject=user_1), (
+    assert not await visible_for(user_2, initiator=user_1), (
         "УТЕЧКА move: сущность переехала в personal, но осталась видимой user2 — stale link-тюпл"
     )
-    assert await visible_for(user_1, subject=user_1), (
+    assert await visible_for(user_1, initiator=user_1), (
         "владелец потерял сущность после переезда в своё personal"
     )
 

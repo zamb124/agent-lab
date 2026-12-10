@@ -19,7 +19,7 @@ from apps.crm.models.api import MemoryRecallRequest, MemoryRetainRequest
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.resource import AgentMemoryResourceConfig
 from apps.flows.src.runtime.llm_context_memory import build_memory_capture_placement
-from core.context import clear_context, set_context
+from core.context import clear_context, get_context, set_context
 from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -191,7 +191,6 @@ async def test_retain_into_personal_namespace_round_trip(
                 query="materialized proof тип доступен после retain",
                 budget="wide",
                 max_tokens=4096,
-                subject_user_id=user_1,
             )
         )
         names_subject = [item.name for item in response_subject.items]
@@ -199,6 +198,12 @@ async def test_retain_into_personal_namespace_round_trip(
             f"факт personal слоя не найден в recall субъекта: {names_subject}"
         )
 
+        outsider_context = get_context()
+        assert outsider_context is not None
+        outsider_context.metadata = {
+            **outsider_context.metadata,
+            "initiator_user_id": f"capuser-outsider-{unique_id}",
+        }
         response_plain = await crm_di.entity_service.recall_memory(
             MemoryRecallRequest(
                 namespace=bank,

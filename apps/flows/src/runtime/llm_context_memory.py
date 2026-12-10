@@ -118,18 +118,16 @@ class CRMContextMemorySource:
         if query is None or query.strip() == "":
             return []
         clean_query = query.strip()
+        # Измерения исполнения не выражаются в wire: propagation envelope несёт
+        # initiator/session под HMAC end-to-end — CRM derive'ит scope-контекст сам.
+        # Wire их не несёт по построению — подделка скоупов невыразима (scopes.mdc).
         recall_request: JsonObject = {
             "namespace": self._namespace,
             "query": clean_query,
             "budget": self._recall_budget,
             "max_tokens": self._max_tokens,
             "include_source": self._include_sources,
-            # session_id всегда: без него CRM исключает session-факты из выдачи,
-            # а они по канону видимы внутри своей сессии
-            "session_id": self._session_id,
         }
-        if self._subject_user_id is not None:
-            recall_request["subject_user_id"] = self._subject_user_id
         if self._freshness_days is not None:
             now = datetime.now(timezone.utc)
             recall_request["occurred_start"] = (

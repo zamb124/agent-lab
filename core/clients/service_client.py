@@ -120,10 +120,13 @@ class ServiceClient:
             # peer не может её восстановить, а guest id несёт не-ASCII имя.
             propagate_user = is_platform_user_id(context.user.user_id)
             if context.active_company is not None and propagate_user:
+                initiator = context.metadata.get("initiator_user_id")
                 headers.update(
                     build_internal_context_headers(
                         company_id=context.active_company.company_id,
                         user_id=context.user.user_id,
+                        initiator_user_id=initiator if isinstance(initiator, str) else None,
+                        session_id=context.session_id or None,
                     )
                 )
             if context.active_company:

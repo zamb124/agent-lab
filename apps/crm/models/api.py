@@ -985,14 +985,9 @@ class MemoryRecallRequest(BaseModel):
     occurred_start: datetime | None = None
     occurred_end: datetime | None = None
     include_source: bool = Field(default=False)
-    subject_user_id: str | None = Field(
-        default=None,
-        description="Человек-собеседник: его personal namespace добавляется в веер чтения",
-    )
-    session_id: str | None = Field(
-        default=None,
-        description="Текущая сессия: session-факты видны только при совпадении штампа",
-    )
+    # Измерения исполнения (initiator/session) отсутствуют в wire по построению:
+    # они derive'ятся server-side из platform context — подписанный envelope для
+    # service-to-service, auth-сессия для человека (zero-trust, scopes.mdc).
 
     @model_validator(mode="after")
     def validate_occurred_window(self) -> "MemoryRecallRequest":
@@ -1048,14 +1043,8 @@ class NamespacesReflectRequest(BaseModel):
     query: str = Field(..., min_length=1)
     budget: NamespacesReflectBudget = Field(default="standard")
     max_tokens: int = Field(default=4096, ge=256)
-    subject_user_id: str | None = Field(
-        default=None,
-        description="Человек-собеседник: его personal namespace добавляется в веер чтения (как recall)",
-    )
-    session_id: str | None = Field(
-        default=None,
-        description="Текущая сессия: session-факты видны только при совпадении штампа (как recall)",
-    )
+    # Измерения исполнения — server-side из platform context, wire их не выражает
+    # (та же zero-trust граница что recall, scopes.mdc).
 
 
 class NamespacesReflectCitation(BaseModel):

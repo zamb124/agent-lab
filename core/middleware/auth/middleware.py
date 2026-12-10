@@ -458,7 +458,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             company_id=company.company_id,
             roles=roles,
         )
-        return await context_factory.create(
+        context = await context_factory.create(
             request,
             rule.context_type,
             company,
@@ -467,6 +467,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
             auth_token=auth_token,
             trace_id=trace_id,
         )
+        # Доверенная цепочка исполнения: initiator/session приходят только внутри
+        # подписанного envelope — внешний caller выразить их не может (scopes.mdc).
+        if internal.initiator_user_id is not None:
+            context.metadata["initiator_user_id"] = internal.initiator_user_id
+        if internal.session_id is not None:
+            context.session_id = internal.session_id
+        return context
 
     async def _handle_webhook(
         self,

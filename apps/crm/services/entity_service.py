@@ -124,7 +124,12 @@ from core.rag.post_retrieval_rerank import (
 )
 from core.rag.search_options_resolver import resolve_platform_search_options
 from core.rag_indexing_schema import SearchChannelsDefaults
-from core.scopes import ScopeContext, artifact_scope_from_attributes, scope_visible
+from core.scopes import (
+    artifact_scope_from_attributes,
+    initiator_from_context,
+    scope_context_from_context,
+    scope_visible,
+)
 from core.tasks import enqueue
 from core.test_scope import MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY, mock_llm_side_effect_enqueue_labels
 from core.tracing.operation_span import traced_operation
@@ -2580,19 +2585,21 @@ class EntityService:
         workspaces = await self._namespace_service.list_company_workspaces(limit=200)
         ns_names = [ws.name for ws in workspaces]
         namespaces = [namespace.name] + [n for n in ns_names if n != namespace.name]
-        if request.subject_user_id is not None:
+        # Zero-trust: измерения исполнения — только из platform context (envelope HMAC
+        # для service-to-service, auth-сессия для человека). Клиентский payload скоупы
+        # не выражает никогда — подделать initiator/session снаружи невозможно (scopes.mdc).
+        platform_ctx = get_context()
+        if platform_ctx is None:
+            raise ValueError("recall_memory requires user context")
+        initiator_user_id = initiator_from_context(platform_ctx)
+        if initiator_user_id is not None:
             personal = await self._namespace_service.get(
-                personal_namespace_name(request.subject_user_id)
+                personal_namespace_name(initiator_user_id)
             )
             if personal is not None and personal.name not in namespaces:
                 namespaces.append(personal.name)
 
-        scope_ctx = ScopeContext(
-            company_id=self._get_company_id(),
-            executor_user_id=self._get_user_id(),
-            initiator_user_id=request.subject_user_id,
-            session_id=request.session_id,
-        )
+        scope_ctx = scope_context_from_context(platform_ctx, company_id=self._get_company_id())
 
         def scope_visible_entity(entity: CRMEntity) -> bool:
             artifact = artifact_scope_from_attributes(entity.attributes)
@@ -3109,14 +3116,19 @@ class EntityService:
         фильтруются scope_visible. Reflect в контексте исполнения видит ровно
         то же evidence, что recall этого исполнения — расхождения глаз нет."""
         width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
+        # Zero-trust: измерения — только из platform context, не из payload (scopes.mdc)
+        platform_ctx = get_context()
+        if platform_ctx is None:
+            raise ValueError("reflect memory hands require user context")
         if is_memory_bank:
             workspaces = await self._namespace_service.list_company_workspaces(limit=200)
             ns_names = [ws.name for ws in workspaces]
             namespaces = [namespace_name] + [n for n in ns_names if n != namespace_name]
             type_filter: frozenset[str] | None = self._MEMORY_ENTITY_TYPES
-            if request.subject_user_id is not None:
+            initiator_user_id = initiator_from_context(platform_ctx)
+            if initiator_user_id is not None:
                 personal = await self._namespace_service.get(
-                    personal_namespace_name(request.subject_user_id)
+                    personal_namespace_name(initiator_user_id)
                 )
                 if personal is not None and personal.name not in namespaces:
                     namespaces.append(personal.name)
@@ -3124,12 +3136,7 @@ class EntityService:
             namespaces = [namespace_name]
             type_filter = None
 
-        scope_ctx = ScopeContext(
-            company_id=self._get_company_id(),
-            executor_user_id=self._get_user_id(),
-            initiator_user_id=request.subject_user_id,
-            session_id=request.session_id,
-        )
+        scope_ctx = scope_context_from_context(platform_ctx, company_id=self._get_company_id())
 
         def scope_visible_entity(entity: CRMEntity) -> bool:
             artifact = artifact_scope_from_attributes(entity.attributes)

@@ -108,16 +108,16 @@ async def crm_memory_recall(
     state: ExecutionState,
     crm_client: CrmClient,
 ) -> JsonObject:
-    # Честный контекст исполнения сервер-side: LLM не может подменить subject/session —
-    # измерения берутся из ExecutionState, а не из аргументов tool (scopes.mdc)
+    # Измерения исполнения не выражаются в вызове вовсе: propagation envelope несёт
+    # initiator/session под HMAC end-to-end, CRM derive'ит scope-контекст сам (scopes.mdc).
+    # LLM не может подменить скоупы — их просто нет в контракте.
+    _ = state
     args = CrmMemoryRecallArgs(
         namespace=namespace,
         query=query,
         budget=budget,
         max_tokens=max_tokens,
         include_source=include_source,
-        subject_user_id=state.initiator_user_id,
-        session_id=state.session_id,
     )
     return await crm_client.recall_memory(args)
 
@@ -144,14 +144,13 @@ async def crm_memory_reflect(
     state: ExecutionState,
     crm_client: CrmClient,
 ) -> JsonObject:
-    # Тот же честный контекст что recall: reflect исполнения видит ровно то же
-    # evidence — глаза агента согласованы между recall и reflect (scopes.mdc)
+    # Та же zero-trust граница что recall: reflect исполнения видит ровно то же
+    # evidence через propagation envelope — глаза агента согласованы (scopes.mdc).
+    _ = state
     args = CrmMemoryReflectArgs(
         namespace=namespace,
         query=query,
         budget=budget,
         max_tokens=max_tokens,
-        subject_user_id=state.initiator_user_id,
-        session_id=state.session_id,
     )
     return await crm_client.reflect_namespace(args)

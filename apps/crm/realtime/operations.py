@@ -120,7 +120,7 @@ from apps.crm.system_templates import REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS
 from core.api.integration_oauth_error_html import resolve_oauth_integration_locale
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
-from core.context import resolve_namespace_or_raise
+from core.context import get_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.models import FileRecord
 from core.i18n.service import t
@@ -129,6 +129,13 @@ from core.models.base import StrictBaseModel
 from core.models.identity_models import Namespace, NamespaceCRMSettings, NamespaceKind, User
 from core.pagination import CursorPage, ListResponse, OffsetPage
 from core.request_scope import CompanyScope, require_company
+from core.scopes import (
+    SCOPE_ATTR,
+    SCOPE_FLOW_ID_ATTR,
+    SCOPE_SESSION_ID_ATTR,
+    SCOPE_SUBJECT_USER_ID_ATTR,
+    validate_scope_stamp_coherence,
+)
 from core.types import JsonObject
 from core.websocket import (
     EmptyPayload,
@@ -1187,6 +1194,7 @@ async def op_entities_create(
 ) -> EntityResponse:
     _ = user
     _ = _company_scope()
+    _validate_write_scope_stamps(payload.attributes or {})
     try:
         entity = await di.entity_service.create_entity(
             entity_type=payload.entity_type,
@@ -1257,6 +1265,18 @@ async def op_entities_update(
     updates.pop("context_entity_id", None)
     if "entity_subtype" in payload.model_fields_set:
         updates["entity_subtype"] = payload.entity_subtype
+    # Zero-trust записи: scope-штампы валидируются только когда они МЕНЯЮТСЯ —
+    # echo-сохранение существующего штампа при правке сущности не является заявлением
+    # скоупа (attributes — полный JSONB-документ, не merge). Новый/изменённый штамп
+    # обязан быть когерентен propagated identity.
+    incoming_attrs = payload.attributes
+    if incoming_attrs is not None:
+        existing_attrs = entity.attributes or {}
+        stamp_changed = any(
+            incoming_attrs.get(key) != existing_attrs.get(key) for key in _SCOPE_STAMP_KEYS
+        )
+        if stamp_changed:
+            _validate_write_scope_stamps(incoming_attrs)
     try:
         updated = await di.entity_service.update_entity(
             payload.entity_id,
@@ -3041,6 +3061,32 @@ async def op_namespace_integrations_custom_fields_sync(
     return IntegrationSyncStats(items=stats)
 
 
+_SCOPE_STAMP_KEYS = (
+    SCOPE_ATTR,
+    SCOPE_SUBJECT_USER_ID_ATTR,
+    SCOPE_SESSION_ID_ATTR,
+    SCOPE_FLOW_ID_ATTR,
+)
+
+
+def _validate_write_scope_stamps(attributes: JsonObject) -> None:
+    """Zero-trust граница записи: scope-штамп когерентен propagated identity или отвергается.
+
+    Подделка невыразима для любого caller'а — внешнего или user-code через trusted
+    service-to-service цепочку: envelope несёт честные initiator/session под HMAC,
+    а штамп чужим измерением — raise_invalid (scopes.mdc).
+    """
+    if not any(key in attributes for key in _SCOPE_STAMP_KEYS):
+        return
+    context = get_context()
+    if context is None:
+        raise_invalid(ValueError("scope-stamped writes require user context"))
+    try:
+        _ = validate_scope_stamp_coherence(attributes, context)
+    except ValueError as exc:
+        raise_invalid(exc)
+
+
 async def op_memory_retain(
     payload: MemoryRetainRequest,
     *,
@@ -3049,6 +3095,8 @@ async def op_memory_retain(
 ) -> MemoryRetainResponse:
     """Retain в пространство памяти: заметка + очередь разбора. Один путь для REST, tool и capability."""
     _ = user
+    _ = _company_scope()
+    _validate_write_scope_stamps(payload.metadata)
     return await di.task_service.retain_memory(payload)
 
 
@@ -3060,6 +3108,7 @@ async def op_memory_recall(
 ) -> MemoryRecallResponse:
     """Recall четырёх рук по названному и читаемым пространствам компании."""
     _ = user
+    _ = _company_scope()
     return await di.entity_service.recall_memory(payload)
 
 
@@ -3075,4 +3124,5 @@ async def op_namespaces_reflect(
     миссию и disposition. Блокирующий A2A — ответ внутри команды.
     """
     _ = user
+    _ = _company_scope()
     return await di.entity_service.reflect_namespace(payload)

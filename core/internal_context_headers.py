@@ -14,6 +14,8 @@ HEADER_COMPANY_ID = "X-Platform-Context-Company-Id"
 HEADER_USER_ID = "X-Platform-Context-User-Id"
 HEADER_ISSUED_AT = "X-Platform-Context-Iat"
 HEADER_SIGNATURE = "X-Platform-Context-Signature"
+HEADER_INITIATOR_USER_ID = "X-Platform-Context-Initiator-Id"
+HEADER_SESSION_ID = "X-Platform-Context-Session-Id"
 
 _TTL_SECONDS = 300
 
@@ -23,6 +25,8 @@ class InternalContextHeaders:
     company_id: str
     user_id: str
     issued_at: int
+    initiator_user_id: str | None = None
+    session_id: str | None = None
 
 
 def _secret() -> str:
@@ -33,28 +37,69 @@ def _secret() -> str:
     return secret
 
 
-def _message(company_id: str, user_id: str, issued_at: int) -> bytes:
-    return f"{issued_at}.{company_id}.{user_id}".encode("utf-8")
+def _message(
+    company_id: str,
+    user_id: str,
+    issued_at: int,
+    initiator_user_id: str | None = None,
+    session_id: str | None = None,
+) -> bytes:
+    """Каноническая форма подписываемого сообщения.
+
+    v1 (``iat.company.user``) — когда ни initiator, ни session не распространяются:
+    байтовая совместимость со старым форматом, rolling deploy не ломает валидацию.
+    v2 (``iat.company.user.initiator.session``) — фиксированные позиции, пустая строка =
+    отсутствие измерения; оба поля подписаны, подделка initiator/session невозможна.
+    """
+    base = f"{issued_at}.{company_id}.{user_id}"
+    if initiator_user_id is None and session_id is None:
+        return base.encode("utf-8")
+    return f"{base}.{initiator_user_id or ''}.{session_id or ''}".encode("utf-8")
 
 
-def _signature(company_id: str, user_id: str, issued_at: int) -> str:
-    return hmac.new(_secret().encode("utf-8"), _message(company_id, user_id, issued_at), sha256).hexdigest()
+def _signature(
+    company_id: str,
+    user_id: str,
+    issued_at: int,
+    initiator_user_id: str | None = None,
+    session_id: str | None = None,
+) -> str:
+    return hmac.new(
+        _secret().encode("utf-8"),
+        _message(company_id, user_id, issued_at, initiator_user_id, session_id),
+        sha256,
+    ).hexdigest()
 
 
-def build_internal_context_headers(*, company_id: str, user_id: str) -> dict[str, str]:
+def build_internal_context_headers(
+    *,
+    company_id: str,
+    user_id: str,
+    initiator_user_id: str | None = None,
+    session_id: str | None = None,
+) -> dict[str, str]:
     cid = company_id.strip()
     uid = user_id.strip()
     if not cid:
         raise ValueError("company_id is required for internal context headers")
     if not uid:
         raise ValueError("user_id is required for internal context headers")
+    initiator = initiator_user_id.strip() if initiator_user_id is not None else ""
+    session = session_id.strip() if session_id is not None else ""
     issued_at = int(time.time())
-    return {
+    headers = {
         HEADER_COMPANY_ID: cid,
         HEADER_USER_ID: uid,
         HEADER_ISSUED_AT: str(issued_at),
-        HEADER_SIGNATURE: _signature(cid, uid, issued_at),
+        HEADER_SIGNATURE: _signature(
+            cid, uid, issued_at, initiator or None, session or None
+        ),
     }
+    if initiator:
+        headers[HEADER_INITIATOR_USER_ID] = initiator
+    if session:
+        headers[HEADER_SESSION_ID] = session
+    return headers
 
 
 def parse_internal_context_headers(headers: Mapping[str, str]) -> InternalContextHeaders | None:
@@ -74,7 +119,15 @@ def parse_internal_context_headers(headers: Mapping[str, str]) -> InternalContex
     now = int(time.time())
     if issued_at < now - _TTL_SECONDS or issued_at > now + 30:
         raise ValueError("Expired internal context headers")
-    expected = _signature(company_id, user_id, issued_at)
+    initiator_user_id = (headers.get(HEADER_INITIATOR_USER_ID) or "").strip() or None
+    session_id = (headers.get(HEADER_SESSION_ID) or "").strip() or None
+    expected = _signature(company_id, user_id, issued_at, initiator_user_id, session_id)
     if not hmac.compare_digest(signature, expected):
         raise ValueError("Invalid internal context header signature")
-    return InternalContextHeaders(company_id=company_id, user_id=user_id, issued_at=issued_at)
+    return InternalContextHeaders(
+        company_id=company_id,
+        user_id=user_id,
+        issued_at=issued_at,
+        initiator_user_id=initiator_user_id,
+        session_id=session_id,
+    )
