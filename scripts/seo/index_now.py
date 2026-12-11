@@ -28,7 +28,12 @@ import httpx2
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.blog_files import read_blog_index
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
-from core.platform_brand.resolver import resolve_seo_base_url
+from core.platform_brand.resolver import (
+    BrandResolver,
+    install_brand_resolver,
+    require_primary_brand,
+    resolve_seo_base_url,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # api.indexnow.org — федеративная точка (Bing и участники); yandex.ru —
@@ -161,6 +166,20 @@ class _Args:
 
 
 def main() -> int:
+    # Скрипт идёт вне runner'а (CronJob `python -m`): DI процесса не открыт,
+    # поэтому brand resolver ставим из settings напрямую — тот же контракт,
+    # что у recipe bind_brand_resolver в сервисных процессах.
+    settings = get_frontend_settings()
+    resolver = BrandResolver(
+        platform_brands=settings.platform_brands,
+        primary_platform_domain=settings.primary_platform_domain,
+        auth=settings.auth,
+        push=settings.push,
+        server=settings.server,
+    )
+    _ = require_primary_brand(resolver)
+    install_brand_resolver(resolver)
+
     parser = argparse.ArgumentParser(description="IndexNow submit")
     _ = parser.add_argument(
         "--url", action="append", default=[], help="конкретный URL (можно несколько)"

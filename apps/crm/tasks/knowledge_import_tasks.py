@@ -19,6 +19,7 @@ from apps.crm.services.file_text_reader import load_text_from_stored_file_id
 from apps.crm.services.knowledge_text_split import split_knowledge_text
 from apps.crm.tasks.crm_context import set_crm_context
 from apps.crm.tasks.task_names import CRM_RUN_KNOWLEDGE_IMPORT
+from core.a2a.submit import A2ACallPending, set_a2a_resume_context
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
@@ -130,12 +131,35 @@ async def run_knowledge_import_task(
     )
     entity_service = di.entity_service
 
-    created_entity_ids: list[str] = []
-    created_relationship_ids: list[str] = []
-    notes_created = 0
-    entities_from_graph = 0
-    relationships_created = 0
+    # Parked-A2A continuation: повторный прогон забирает готовые результаты по
+    # dedup_key и дообрабатывает заметки по checkpoint'ам в payload.
+    _ = set_a2a_resume_context(
+        CRM_RUN_KNOWLEDGE_IMPORT.name,
+        {
+            "task_id": task_id,
+            "company_id": company_id,
+            "auth_token": auth_token,
+            "interface_language": interface_language,
+        },
+        run_nonce=task_id,
+    )
+
+    def _restored_str_list(key: str) -> list[str]:
+        value = data.get(key)
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    def _restored_int(key: str) -> int:
+        value = data.get(key)
+        return value if isinstance(value, int) else 0
+
+    created_entity_ids: list[str] = _restored_str_list("created_entity_ids")
+    created_relationship_ids: list[str] = _restored_str_list("created_relationship_ids")
+    notes_created = _restored_int("notes_created_count")
+    entities_from_graph = _restored_int("entities_created_count")
+    relationships_created = _restored_int("relationships_created_count")
+    processed_note_ids = set(_restored_str_list("processed_note_ids"))
     last_chunk_index = -1
+    parked = False
 
     try:
         parts: list[str] = []
@@ -215,10 +239,13 @@ async def run_knowledge_import_task(
                 trace_attributes.ATTR_USER_ID: row.user_id,
             },
         ):
-            import_note_ids: list[str] = []
+            restored_note_ids = _restored_str_list("import_note_ids")
+            import_note_ids: list[str] = list(restored_note_ids)
             mode = data.get("mode", "notes_only")
 
             for idx, chunk in enumerate(chunks):
+                if idx < len(restored_note_ids):
+                    continue
                 last_chunk_index = idx
                 fresh = await CRMTask.by_company_and_task_id(company_id, task_id)
                 if fresh is None:
@@ -286,6 +313,13 @@ async def run_knowledge_import_task(
                     company_id=company_id,
                 )
 
+            if len(import_note_ids) != len(restored_note_ids):
+                await CRMTask.patch_progress(
+                    task_id,
+                    company_id,
+                    payload_patch={"import_note_ids": list(import_note_ids)},
+                )
+
             if mode == "graph":
                 pipeline = di.note_processing_service
                 graph_config = NoteProcessingConfig(
@@ -327,7 +361,17 @@ async def run_knowledge_import_task(
                         )
                         return {"status": "cancelled", "task_id": task_id}
 
+                    if note_id in processed_note_ids:
+                        continue
+
                     result = await pipeline.process(note_id, graph_config)
+
+                    processed_note_ids.add(note_id)
+                    await CRMTask.patch_progress(
+                        task_id,
+                        company_id,
+                        payload_patch={"processed_note_ids": sorted(processed_note_ids)},
+                    )
 
                     for eid in result.created_entity_ids:
                         if eid not in created_entity_ids:
@@ -394,6 +438,16 @@ async def run_knowledge_import_task(
             "entities_created": entities_from_graph,
             "relationships_created": relationships_created,
         }
+    except A2ACallPending:
+        parked = True
+        await CRMTask.patch_progress(
+            task_id,
+            company_id,
+            status="running",
+            stage="waiting_ai",
+        )
+        logger.info("crm.knowledge_import.a2a_parked", task_id=task_id)
+        return {"status": "waiting_ai", "task_id": task_id}
     except Exception as exc:
         err_text = str(exc)
         logger.exception("crm.knowledge_import", task_id=task_id)
@@ -428,5 +482,5 @@ async def run_knowledge_import_task(
         )
         raise
     finally:
-        if used_redis:
+        if used_redis and not parked:
             await di.knowledge_import_text_store.delete(task_id)

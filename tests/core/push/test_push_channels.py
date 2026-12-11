@@ -100,4 +100,4 @@ async def test_push_channels_require_and_reset_are_balanced() -> None:
     finally:
         for channels in reversed(saved):
             install_push_channels(channels)
-    assert get_push_channels() is saved[-1]
+    assert get_push_channels() is saved[0]

@@ -281,6 +281,18 @@ def _classify_text_marker(path: Path, line: str) -> tuple[Decision, str, str]:
             "memory capture routing",
             "user-scope capture пишется в банк агента со штампом capture_fallback_reason — осознанная деградация по scopes.mdc",
         )
+    if rel == "apps/flows/src/runtime/runners/llm_runner.py" and (
+        "placement" in line
+        or "memory_capture" in line
+        or "capture_fallback" in line
+        or "приватност" in line
+        or "user-scope" in line
+    ):
+        return (
+            "domain_strategy",
+            "memory capture routing",
+            "user-scope capture пишется в банк агента со штампом capture_fallback_reason — осознанная деградация по scopes.mdc",
+        )
     if rel == "apps/flows/src/code_templates.py":
         return (
             "domain_strategy",

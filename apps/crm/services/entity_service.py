@@ -4613,6 +4613,28 @@ class EntityService:
             namespace,
         )
 
+        # LLM-output — untrusted: строки типов, которых нет в каталоге namespace,
+        # неприменимы по построению (промпт их не объявляет). Отбраковываем их
+        # и зависящие связи до dedup/черновика — иначе одна отравленная строка
+        # валит весь apply с "Entity type not found".
+        catalog_type_ids = {et.type_id for et in entity_types}
+        dropped_rows = [e for e in state.entities if e.entity_type not in catalog_type_ids]
+        if dropped_rows:
+            dropped_keys = {(e.entity_type, e.name) for e in dropped_rows}
+            state.entities = [e for e in state.entities if e.entity_type in catalog_type_ids]
+            state.relationships_extracted = [
+                r
+                for r in state.relationships_extracted
+                if (r.source_type, r.source_name) not in dropped_keys
+                and (r.target_type, r.target_name) not in dropped_keys
+            ]
+            logger.warning(
+                "crm.analyze.unknown_entity_types_dropped",
+                count=len(dropped_rows),
+                types=sorted({e.entity_type for e in dropped_rows}),
+                namespace=namespace,
+            )
+
         if check_duplicates and state.entities:
             if progress_cb:
                 await progress_cb("deduplicating", 76, "Проверка дубликатов")

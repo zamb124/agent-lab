@@ -80,18 +80,18 @@ alwaysApply: false
 - Двойной индексации памяти в RAG нет: memory-факты — CRM-сущности со своим recall (FTS/semantic/graph/time по entity), в RAG индексируются только файловые attachments сущностей (`attachment_service` → `index_file` в namespace сущности). Точка правды семантического поиска по фактам — memory recall, не RAG.
 - DataTable — flow-owned структура: скоуп доступа совпадает с доступом к flow (agent-scope по конституции «flow = агент всегда»); session-изоляция таблиц не вводится — строки таблицы перманентны, эфемерность сессии выражается файлами FLOW_SESSION.
 
-## Zero-trust read/write границы (Ф2 мегаплана)
+### Zero-trust read/write границы
 
 1. Read-path изоляция — во ВСЕХ путях чтения CRM, не только recall: `list_entities`, `search_entities`, `hybrid_search_by_score_desc`, `text_search` фильтруют `artifact_visible_in_context` после FGA `batch_filter_readable` тем же refill-конвейером (пагинация отдаёт limit видимых); item-read — 404 (не 403: существование scope-невидимого не раскрывается); mentions autocomplete фильтрован; graph — canonical placeholder FGA-скрытых. Штамп — граница приватности, не recall-only декорация.
 2. Mutation-ownership write-граница: существующую user/session защиту мутациирует только её владелец (`initiator == subject` для user, session match для session). Голая coherence-валидация пропускала три формы кражи: перезапись `scope:agent` (agent когерентен всегда), удаление штамп-ключей, lateral move `user/victim → user/attacker` (когерентен для attacker'а — initiator==subject!). Echo-сохранение не мутация. Merge никогда не переносит штампы со source на survivor — de-scoping в обход op невыразим по построению.
 3. Bulk create/update — per-item валидация (ValueError-варианты канонических правил: batch не срывается, per-item errors по контракту).
 4. Attribution-coherence: wire `user_id` сущности — только executor или initiator исполнения; произвольный чужой — 400. Employee легитимно атрибутирует инициатору (память о собеседнике).
 
-## Аудированные векторы и follow-ups
+### Аудированные векторы и принятые ограничения
 
 1. **RAG pgvector retrieval (аудированный риск, Ф2.3)**: `index_crm_entity` пишет в RAGMetadata только `document_id`/`company_id`/`entity_type` — scope-штампы в pgvector chunks отсутствуют по построению. Cross-service read-path фильтрация entities покрывает CRM-выдачу (ответы — entities с attributes, фильтруемые после загрузки), но прямой RAG search по chunk-text памяти теоретически обходит scope-границу. Полный guard требует cross-service архитектуры: memory-bank discovery в flows (банки идентифицируются флагом `crm_settings.agent_memory_bank`) + scope-aware retrieval. Принято как документированный вектор до отдельного мегаплана.
 2. **Live membership (A3)**: `require_company` проверяет наличие company-контекста и аутентификацию, не живое членство — отозванный член с активной session JWT сохраняет доступ до истечения сессии. Это платформенный вопрос инвалидации сессий (все сервисы, не только scopes), не решается point-fix в CRM.
-3. **public-флаг переменных (A1)**: deprecated, мёртв — полное удаление требует миграции ledger-цепочки secret_variables.
+3. **public-флаг переменных (A1)**: мёртв — полное удаление требует миграции ledger-цепочки secret_variables.
 
 ## Запреты
 
