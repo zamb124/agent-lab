@@ -60,6 +60,12 @@ alwaysApply: false
 - `sync_channel_members` и `WorkQueueMember` — настройки участника, не ACL; роли участников — из FGA.
 - Файлы и секреты своего типа не имеют: Check через parent-ресурс или `company`.
 
+### Live membership
+
+1. Граница отзыва членства — middleware/context creation. `require_company` читает уже построенный контекст и не является вторым PDP.
+2. External requests: `CompanyResolver` — process-lifetime; membership cache positive-only. Negative не кэшируется, поэтому invite acceptance/addition виден на следующем запросе без addition-invalidation канала. Positive cache hit проверяется против Redis revocation registry; `remove_company_membership` пишет revocation, `set_company_member_roles` стирает его. Ключ revocation — cache-invalidation overlay с bounded TTL, не ledger; источники правды — roster и FGA tuples.
+3. Internal signed platform context читает `User`/`Company` fresh на каждый вызов и отвергает non-member; исключение — явная `runtime_identity` для внутренних runtime-акторов. Flow employees — настоящие roster members, не bypass.
+
 ### Bootstrap и стенды
 
 1. Старт `frontend`: `ensure_system_admin_membership` (`core/identity/system_bootstrap.py`) создаёт компанию `system` и выдаёт `admin` пользователю `SYSTEM_ADMIN_EMAIL`; нет пользователя — warning; уже admin — без записи FGA.

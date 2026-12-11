@@ -8,6 +8,7 @@ import time
 from fastapi import HTTPException, Request
 
 from core.config import settings
+from core.identity.membership_revocation import get_membership_revocation_registry
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.utils.domain import extract_company_subdomain, extract_subdomain
@@ -121,12 +122,26 @@ class CompanyResolver:
 
     async def _cached_user_has_company(self, user_id: str, company_id: str) -> bool:
         cached = self._user_membership_cache.get((user_id, company_id))
-        if cached is not None:
-            return cached
-        user = await User.get(user_id)
-        has = bool(user and company_id in user.companies)
-        self._user_membership_cache.set((user_id, company_id), has)
-        return has
+        from_cache = cached is True
+        if from_cache:
+            has = True
+        else:
+            user = await User.get(user_id)
+            has = bool(user and company_id in user.companies)
+            if has:
+                # Positive-only cache: negative results are never cached, therefore
+                # invite acceptance / membership addition is visible on the next request
+                # without a cross-process addition-invalidation channel.
+                self._user_membership_cache.set((user_id, company_id), True)
+        if not has:
+            return False
+        if not from_cache:
+            # Свежий roster read — источник правды; revocation-overlay нужен только
+            # для положительных process-local cache hits.
+            return True
+        # Positive cache hit проверяется по revocation-реестру live: отзыв членства
+        # действует мгновенно во всех процессах независимо от TTL process-local кэша.
+        return not await get_membership_revocation_registry().is_revoked(user_id, company_id)
 
     async def resolve(
         self,

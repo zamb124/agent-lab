@@ -9,6 +9,7 @@ from core.authz.company_sync import remove_company_member, sync_company_member_r
 from core.authz.errors import AuthzUnavailable
 from core.authz.group_sync import sync_user_groups
 from core.authz.service import AuthzService
+from core.identity.membership_revocation import get_membership_revocation_registry
 from core.models.identity_models import Company, User, UserStatus
 
 
@@ -83,6 +84,7 @@ async def set_company_member_roles(
         user.updated_at = datetime.now(timezone.utc)
         _ = await User.set(user)
         raise
+    await get_membership_revocation_registry().unrevoke(user.user_id, company.company_id)
     return normalized
 
 
@@ -143,6 +145,7 @@ async def remove_company_membership(
         raise
 
 
+    await get_membership_revocation_registry().revoke(user.user_id, company.company_id)
 async def sync_existing_company_member(
     *,
     authz: AuthzService,

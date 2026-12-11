@@ -91,8 +91,8 @@ alwaysApply: false
 
 ### Аудированные векторы и принятые ограничения
 
-1. **RAG pgvector retrieval (аудированный риск, Ф2.3)**: `index_crm_entity` пишет в RAGMetadata только `document_id`/`company_id`/`entity_type` — scope-штампы в pgvector chunks отсутствуют по построению. Cross-service read-path фильтрация entities покрывает CRM-выдачу (ответы — entities с attributes, фильтруемые после загрузки), но прямой RAG search по chunk-text памяти теоретически обходит scope-границу. Полный guard требует cross-service архитектуры: memory-bank discovery в flows (банки идентифицируются флагом `crm_settings.agent_memory_bank`) + scope-aware retrieval. Принято как документированный вектор до отдельного мегаплана.
-2. **Live membership (A3)**: `require_company` проверяет наличие company-контекста и аутентификацию, не живое членство — отозванный член с активной session JWT сохраняет доступ до истечения сессии. Это платформенный вопрос инвалидации сессий (все сервисы, не только scopes), не решается point-fix в CRM.
+1. **RAG pgvector retrieval**: закрыт архитектурно — scope-штампы проецируются в chunk metadata, `rag_visibility_filter` зеркалит `scope_visible` на search-границе, `$exists` исполняется в pgvector. Операционный остаток — обязательный `apps/crm/backfill_rag_scope_stamps.py` на существующих базах: legacy unstamped memory chunks неотличимы от легитимно unstamped non-memory контента и потому остаются видимыми до переиндексации; это операционная дыра, не compatibility fallback. Backfill обязателен перед считанием контура закрытым на конкретной базе.
+2. **Live membership**: закрыто на границе middleware/context creation, а не point-fix в `require_company`. External resolver process-lifetime с positive-only membership cache; positive cache hit проверяется против Redis revocation registry, negative не кэшируется (добавление членства видно на следующем запросе). Internal signed context читает `User`/`Company` fresh и отвергает non-member, кроме явной `runtime_identity`; flow employees — roster members.
 3. **public-флаг переменных (A1)**: мёртв — полное удаление требует миграции ledger-цепочки secret_variables.
 
 ## Запреты

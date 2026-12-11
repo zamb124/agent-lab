@@ -79,6 +79,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp) -> None:
         super().__init__(app)
         self.route_matcher: RouteMatcher = RouteMatcher()
+        # Resolver intentionally process-lifetime: its positive-only caches are
+        # meaningful across requests. Revocation correctness is enforced live
+        # through the Redis revocation registry; negative results are not cached.
+        self.company_resolver: CompanyResolver = CompanyResolver()
 
     def _resolve_error_page_platform_name(self, request: Request) -> str:
         return resolve_brand_or_primary(request.headers.get("host")).platform_name
@@ -96,7 +100,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         di = require_di(request, PlatformDi)
         authz = di.authz_service
-        company_resolver = CompanyResolver()
+        company_resolver = self.company_resolver
         context_factory = ContextFactory(
             namespace_service=di.namespace_service,
             authz_service=authz,
