@@ -25,7 +25,7 @@ alwaysApply: false
 4. Модель материализации: контейнер несёт agent/user affinity (банк памяти агента, personal namespace юзера), штампы — фильтрацию внутри контейнера (session). Артефакты, записанные до введения триумвирата, — agent-scope по placement: это правило канона, не runtime-фолбек.
 5. Честное отсутствие, не деградация: нет initiator — user-артефакты невидимы; нет session в контексте — session-артефакты невидимы никому.
 
-## Семантика по доменам
+## Инварианты
 
 ### Память агента
 
@@ -51,7 +51,7 @@ alwaysApply: false
 
 Цепочка сквозного обучения закрыта композицией покрытий: изоляция experience (strict), фильтры reflect (strict), позитивный путь — unstamped сущности видимы во всех сессиях (матрица scope_visible + recall integration с unstamped фактами), write-path correct-by-construction.
 
-## OpenFGA enforcement
+### OpenFGA enforcement
 
 1. Personal namespace — owner-only канон: при создании пишется только owner tuple (viewer/editor выводятся из owner по схеме FGA), company viewer/editor тюплов не существует. Сущности в personal — TTU-цепь `crm_entity → crm_namespace`: владелец пространства получает персональные viewer/editor тюплы на crm_namespace и видит ВСЕ сущности своего пространства, включая записанные агентами от его имени.
 2. Доступ других к personal пространству — только явными грантами владельца (`crm_grant_tuple` на namespace): канонический путь «несколько агентов работают с пространством Ивана». Employee-агент читает personal собеседника только с грантом; отсутствие гранта — честное отсутствие user-слоя, не ошибка.
@@ -63,7 +63,7 @@ alwaysApply: false
 - `agent`: секрет резолвится любым исполнителем компании.
 - `session` для секретов не существует — секреты не эфемерны; двухэлементное подмножество — честное исключение канона.
 - `ResolutionContext` переменных несёт `user_id` (executor), `initiator_user_id`, `session_id` — перенос измерений триумвирата в движок scoped overrides.
-- Иерархия двух механизмов (не коллизия): scope enum — GATE доступа (кто вообще может резолвить, `executor_can_resolve` до всякой оценки значения), scoped overrides — ВЫБОР значения внутри уже разрешённого доступа. Override НИКОГДА не расширяет доступ: user-scope секрет с override на чужого user_id не резолвится чужим — gate отсекает раньше.
+- Иерархия двух механизмов (не коллизия): scope enum — GATE доступа (кто вообще может резолвить, `executor_can_resolve` до всякой оценки значения), scoped overrides — ВЫБОР значения внутри уже разрешённого доступа. Override НИКОГДА не расширяет доступ: user-scope секрет с override на чужого user_id не резолвится чужим — gate отсекает резолв до выбора значения.
 - Executor в wire не выражается по построению: effective user запроса (session JWT или platform-vouched internal context HMAC) — единственный источник; клиентский user_id в resolve-пайлоаде — privilege escalation, поле отсутствует в контракте.
 - Flow-employee исполнение — намеренная асимметрия делегирования: память читается с subject=инициатор (личный слой собеседника доступен агенту, работающему для него), а секреты резолвятся как executor=employee — user-scope секрет человека НЕ делегируется автоматизации никогда; дать flow доступ к секрету = сделать его agent-scope осознанно. Композиция correct-by-construction: execution_identity переключает контекст (покрыто test_execution_identity), ServiceClient проносит его единственным HMAC-путём, gate отсекает employee≠created_by (покрыто cross-user isolation).
 
@@ -80,8 +80,29 @@ alwaysApply: false
 - Двойной индексации памяти в RAG нет: memory-факты — CRM-сущности со своим recall (FTS/semantic/graph/time по entity), в RAG индексируются только файловые attachments сущностей (`attachment_service` → `index_file` в namespace сущности). Точка правды семантического поиска по фактам — memory recall, не RAG.
 - DataTable — flow-owned структура: скоуп доступа совпадает с доступом к flow (agent-scope по конституции «flow = агент всегда»); session-изоляция таблиц не вводится — строки таблицы перманентны, эфемерность сессии выражается файлами FLOW_SESSION.
 
+## Zero-trust read/write границы (Ф2 мегаплана)
+
+1. Read-path изоляция — во ВСЕХ путях чтения CRM, не только recall: `list_entities`, `search_entities`, `hybrid_search_by_score_desc`, `text_search` фильтруют `artifact_visible_in_context` после FGA `batch_filter_readable` тем же refill-конвейером (пагинация отдаёт limit видимых); item-read — 404 (не 403: существование scope-невидимого не раскрывается); mentions autocomplete фильтрован; graph — canonical placeholder FGA-скрытых. Штамп — граница приватности, не recall-only декорация.
+2. Mutation-ownership write-граница: существующую user/session защиту мутациирует только её владелец (`initiator == subject` для user, session match для session). Голая coherence-валидация пропускала три формы кражи: перезапись `scope:agent` (agent когерентен всегда), удаление штамп-ключей, lateral move `user/victim → user/attacker` (когерентен для attacker'а — initiator==subject!). Echo-сохранение не мутация. Merge никогда не переносит штампы со source на survivor — de-scoping в обход op невыразим по построению.
+3. Bulk create/update — per-item валидация (ValueError-варианты канонических правил: batch не срывается, per-item errors по контракту).
+4. Attribution-coherence: wire `user_id` сущности — только executor или initiator исполнения; произвольный чужой — 400. Employee легитимно атрибутирует инициатору (память о собеседнике).
+
+## Аудированные векторы и follow-ups
+
+1. **RAG pgvector retrieval (аудированный риск, Ф2.3)**: `index_crm_entity` пишет в RAGMetadata только `document_id`/`company_id`/`entity_type` — scope-штампы в pgvector chunks отсутствуют по построению. Cross-service read-path фильтрация entities покрывает CRM-выдачу (ответы — entities с attributes, фильтруемые после загрузки), но прямой RAG search по chunk-text памяти теоретически обходит scope-границу. Полный guard требует cross-service архитектуры: memory-bank discovery в flows (банки идентифицируются флагом `crm_settings.agent_memory_bank`) + scope-aware retrieval. Принято как документированный вектор до отдельного мегаплана.
+2. **Live membership (A3)**: `require_company` проверяет наличие company-контекста и аутентификацию, не живое членство — отозванный член с активной session JWT сохраняет доступ до истечения сессии. Это платформенный вопрос инвалидации сессий (все сервисы, не только scopes), не решается point-fix в CRM.
+3. **public-флаг переменных (A1)**: deprecated, мёртв — полное удаление требует миграции ledger-цепочки secret_variables.
+
 ## Запреты
 
 1. Параллельные механизмы скоупинга: свои флаги видимости, ad-hoc правила доступа к артефактам исполнения вне `scope_visible`. `[без гейта]`
 2. Namespace-шаблоны вида `{bank}-{user_id}` — взрыв пространств; user-scope материализуется существующим personal namespace. `[без гейта]`
 3. Второй источник initiator/session измерений вне `ScopeContext` в read/write путях скоупированных артефактов. `[без гейта]`
+
+## Гейты
+
+- `tests/core/scopes/test_scopes.py` — матрица `scope_visible`, штамповка, инварианты измерений.
+- `tests/crm/test_memory_scope_recall.py` — recall со скоупами триумвирата.
+- `tests/flows/integration/test_memory_capture_scopes.py` — capture-маршрутизация и штампы retain.
+- `tests/scopes/test_memory_trust_boundary.py` — write-граница: wire-поля невыразимы, stamp forgery/mutation/attribution forgery — 400 с живым attacker'ом за ASGI.
+- `tests/scopes/test_memory_read_path_isolation.py` — read-path изоляция: query/list/text/item/mentions не раскрывают чужие штампы member'у компании.
