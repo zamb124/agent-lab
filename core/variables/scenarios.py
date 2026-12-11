@@ -28,7 +28,6 @@ class VariableScenario(StrEnum):
     IDENTITY_VARIABLES = "identity_variables"
     PROMPT_TEMPLATE_RENDER = "prompt_template_render"
     MCP_HEADER_VAR_REF = "mcp_header_var_ref"
-    PUBLIC_AGENT_CARD = "public_agent_card"
     LEDGER_VARIABLES_RESOLVED = "ledger_variables_resolved"
     VERSIONING = "versioning"
 
@@ -52,7 +51,6 @@ VARIABLE_SCENARIO_DESCRIPTIONS: dict[VariableScenario, str] = {
     VariableScenario.IDENTITY_VARIABLES: "user_id/company_id/active_namespace из контекста запроса",
     VariableScenario.PROMPT_TEMPLATE_RENDER: "Рендер {var}/{?var}/{var|default} в промптах",
     VariableScenario.MCP_HEADER_VAR_REF: "@var: в MCP headers",
-    VariableScenario.PUBLIC_AGENT_CARD: "public=true в agent-card A2A",
     VariableScenario.LEDGER_VARIABLES_RESOLVED: "Audit variables_resolved без значений секретов",
     VariableScenario.VERSIONING: "Каждый upsert инкрементит version",
 }

@@ -27,7 +27,13 @@ from core.types import JsonValue, require_json_object, require_json_value
 class VariableEntry(StrictBaseModel):
     value: JsonValue = Field(..., description="Значение переменной")
     secret: bool = Field(default=False, description="Скрывать значение в UI")
-    public: bool = Field(default=False, description="Публичная переменная для agent-card (A2A)")
+    public: bool = Field(
+        default=False,
+        description=(
+            "DEPRECATED, мёртвый флаг: задумывался для agent-card A2A, но ни один consumer "
+            "не читает его ни в одном слое (megaaudit A1). Не используйте — удаляется."
+        ),
+    )
     title: str | None = Field(default=None, description="Заголовок переменной")
     description: str | None = Field(default=None, description="Описание переменной")
     order: int | None = Field(default=None, description="Порядок отображения")
@@ -129,7 +135,13 @@ class PlatformVariable(StrictBaseModel):
             "agent — любой исполнитель компании. Session-скоупа нет: переменные не эфемерны"
         ),
     )
-    public: bool = Field(default=False, description="Публичная переменная для agent-card (A2A)")
+    public: bool = Field(
+        default=False,
+        description=(
+            "DEPRECATED, мёртвый флаг: задумывался для agent-card A2A, но ни один consumer "
+            "не читает его ни в одном слое (megaaudit A1). Не используйте — удаляется."
+        ),
+    )
     created_by: str | None = Field(default=None, description="user_id владельца переменной")
     title: str | None = None
     description: str = ""
