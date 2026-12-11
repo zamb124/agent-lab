@@ -342,23 +342,6 @@ def apply_runtime_memory_write_result(
     state.llm_context_memory_cursor = cursor_map
 
 
-def prune_state_messages_to_memory_cursor_for_runtime(state: ExecutionState) -> int:
-    """Отбрасывает префикс сообщений, уже закрытый всеми memory cursor."""
-    messages = list(state.messages)
-    if len(messages) <= 1:
-        return 0
-    cursor_map = dict(state.llm_context_memory_cursor)
-    if not cursor_map:
-        return 0
-    prune_count = min(cursor_map.values(), default=0)
-    prune_count = min(prune_count, len(messages) - 1)
-    if prune_count <= 0:
-        return 0
-    state.messages = messages[prune_count:]
-    state.llm_context_memory_cursor = {
-        key: max(0, value - prune_count) for key, value in cursor_map.items()
-    }
-    return prune_count
 
 
 class RuntimeExperienceDecision(StrictBaseModel):
@@ -637,7 +620,6 @@ __all__ = [
     "apply_runtime_memory_write_result",
     "build_state_messages_memory_close_decision",
     "memory_cursor_key",
-    "prune_state_messages_to_memory_cursor_for_runtime",
     "resolve_memory_context_source_for_runtime",
     "write_runtime_memory_close",
     "RuntimeExperienceDecision",

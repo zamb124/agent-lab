@@ -1,11 +1,10 @@
-"""Решение о закрытии префикса окна для retain: курсор, идемпотентность, prune."""
+"""Решение о закрытии префикса окна для retain: курсор, идемпотентность."""
 
 from apps.flows.src.runtime.llm_context_memory import (
     RuntimeMemoryWriteResult,
     apply_runtime_memory_write_result,
     build_state_messages_memory_close_decision,
     memory_cursor_key,
-    prune_state_messages_to_memory_cursor_for_runtime,
 )
 from core.llm_context import (
     LLMContextBudget,
@@ -102,7 +101,7 @@ def test_close_decision_requires_namespace() -> None:
     raise AssertionError("empty namespace must raise")
 
 
-def test_cursor_advances_only_forward_and_prune_shifts() -> None:
+def test_cursor_advances_only_forward() -> None:
     state = make_skill_state(flow_id="flow_x", unique_id="u4")
     state.messages = list(_messages())
     apply_runtime_memory_write_result(
@@ -116,14 +115,6 @@ def test_cursor_advances_only_forward_and_prune_shifts() -> None:
         RuntimeMemoryWriteResult(note_id="n2", cursor_key=memory_cursor_key("agent"), next_cursor=1),
     )
     assert state.llm_context_memory_cursor[memory_cursor_key("agent")] == 2
-
-    pruned = prune_state_messages_to_memory_cursor_for_runtime(state)
-    assert pruned == 2
-    assert len(state.messages) == 1
-    assert state.llm_context_memory_cursor[memory_cursor_key("agent")] == 0
-
-    assert prune_state_messages_to_memory_cursor_for_runtime(state) == 0
-    assert len(state.messages) == 1
 
 
 def test_experience_decision_extracts_tools_entities_and_deterministic_key() -> None:

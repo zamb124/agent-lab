@@ -130,12 +130,10 @@ from core.scopes import (
     SCOPE_SESSION_ID_ATTR,
     SCOPE_SUBJECT_USER_ID_ATTR,
     ScopeContext,
-    artifact_scope_from_attributes,
     artifact_visible_in_context,
     initiator_from_context,
     scope_context_for_execution,
     scope_context_from_context,
-    scope_visible,
 )
 from core.tasks import enqueue
 from core.test_scope import MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY, mock_llm_side_effect_enqueue_labels
@@ -2630,11 +2628,7 @@ class EntityService:
         scope_ctx = scope_context_from_context(platform_ctx, company_id=self._get_company_id())
 
         def scope_visible_entity(entity: CRMEntity) -> bool:
-            artifact = artifact_scope_from_attributes(entity.attributes)
-            if artifact is None:
-                # Pre-canon сущности — agent-scope по placement (канон scopes.mdc)
-                return True
-            return scope_visible(artifact, scope_ctx)
+            return EntityService.entity_scope_visible(entity, scope_ctx)
 
         fts_ranked: list[tuple[CRMEntity, float]] = []
         semantic_ranked: list[tuple[CRMEntity, float]] = []
@@ -3167,11 +3161,7 @@ class EntityService:
         scope_ctx = scope_context_from_context(platform_ctx, company_id=self._get_company_id())
 
         def scope_visible_entity(entity: CRMEntity) -> bool:
-            artifact = artifact_scope_from_attributes(entity.attributes)
-            if artifact is None:
-                # Pre-canon сущности — agent-scope по placement (канон scopes.mdc)
-                return True
-            return scope_visible(artifact, scope_ctx)
+            return EntityService.entity_scope_visible(entity, scope_ctx)
 
         fts_ranked: list[tuple[CRMEntity, float]] = []
         semantic_ranked: list[tuple[CRMEntity, float]] = []
