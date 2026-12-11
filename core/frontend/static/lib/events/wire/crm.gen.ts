@@ -1610,14 +1610,6 @@ export interface MemoryRecallRequest {
     "occurred_start"?: string | null | undefined;
     "occurred_end"?: string | null | undefined;
     "include_source"?: boolean | undefined;
-    /**
-     * Человек-собеседник: его personal namespace добавляется в веер чтения
-     */
-    "subject_user_id"?: string | null | undefined;
-    /**
-     * Текущая сессия: session-факты видны только при совпадении штампа
-     */
-    "session_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 

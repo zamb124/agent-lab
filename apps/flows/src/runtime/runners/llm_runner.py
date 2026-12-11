@@ -398,6 +398,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         namespace = placement.namespace if placement is not None else self.memory_namespace
         if namespace is None or namespace.strip() == "":
             raise RuntimeError("memory write requires agent_memory namespace")
+        # Observability деградации приватности (scopes.mdc A4): пользователь просил
+        # user-scope, память ушла в company-visible банк — оператор обязан видеть
+        # частоту и причины fallback, а не молчаливую эрозию приватности.
+        if placement is not None and placement.fallback_reason is not None:
+            logger.warning(
+                "flows.memory_capture_scope_fallback",
+                fallback_reason=placement.fallback_reason,
+                requested_scope=placement.requested_scope,
+                effective_scope=placement.effective_scope,
+                namespace=namespace,
+            )
 
         decision = build_state_messages_memory_close_decision(
             state=state,

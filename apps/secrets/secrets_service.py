@@ -52,6 +52,11 @@ class SecretsService:
         )
         if existing is not None and existing.created_by is not None:
             variable = variable.model_copy(update={"created_by": existing.created_by})
+        # Zero-Guess: user-scope переменная без владельца — зомби, нерезолвимая никем
+        # (executor_can_resolve требует executor == created_by). Невалидное состояние
+        # отвергается при записи, а не молча материализуется (scopes.mdc A2).
+        if scope == "user" and (variable.created_by is None or not variable.created_by.strip()):
+            raise ValueError("user-scope variable requires non-empty created_by owner")
         stored = await SecretVariable.append_version(variable)
         logger.info(
             "secrets.variable_upserted",
