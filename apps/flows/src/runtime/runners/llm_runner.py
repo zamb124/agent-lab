@@ -2124,19 +2124,20 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
         tool = self._resolve_tool_by_call_name(tool_name)
         if not tool:
+            # Галлюцинированное имя — ошибка модели того же класса, что невалидные
+            # аргументы: возвращается модели как данные для самокоррекции (ReAct),
+            # а не роняет волну. Имена вызовов генерирует модель, не автор flow,
+            # поэтому not-found здесь всегда hallucination, а не конфигурация.
             not_found = RuntimeError(
                 "Tool not found. Flow must be fully inline with all tools loaded."
             )
-            enabled, allow_types = self._exception_policy_from_node_config()
-            if should_absorb_exception(not_found, enabled=enabled, allow_types=allow_types):
-                self._record_tool_exception(state, tool_name, tool_call_id, not_found)
-                return [
-                    {
-                        "tool_call_id": tool_call_id,
-                        "content": self._format_tool_error_content(tool_name, not_found),
-                    }
-                ]
-            raise ToolExecutionError(tool_name, not_found)
+            self._record_tool_exception(state, tool_name, tool_call_id, not_found)
+            return [
+                {
+                    "tool_call_id": tool_call_id,
+                    "content": self._format_tool_error_content(tool_name, not_found),
+                }
+            ]
         tool_name = tool.name
 
         nested_flow_tool = tool.is_nested_flow_tool
