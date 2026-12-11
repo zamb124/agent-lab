@@ -19,6 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from core.types import JsonObject
 
 pytestmark = pytest.mark.asyncio
 
@@ -252,4 +253,154 @@ async def test_entities_create_forged_scope_stamp_rejected(
             assert plain.status_code in (200, 201), (
                 f"запись без штампа отвергнута — гейт сломал обычные entities: "
                 f"{plain.status_code} {plain.text[:200]}"
+            )
+
+
+async def _seed_stamped_fact(
+    crm_di,
+    namespace: str,
+    name: str,
+    attributes: JsonObject,
+) -> str:
+    """Precondition: факт со штампом жертвы — service-level, в обход op-валидации.
+
+    Чужие штампы невыразимы через op по построению Ф1 — seed воспроизводит состояние
+    мира, которое mutation-граница обязана защищать, а не подделывает его.
+    """
+    _ = set_context(
+        Context(
+            user=User(user_id="seed-service", name="seed"),
+            active_company=Company(company_id="system", name="system", subdomain=""),
+            session_id=f"seed-{namespace}",
+            channel="test",
+            metadata={},
+        )
+    )
+    try:
+        entity = await crm_di.entity_service.create_entity(
+            entity_type="fact",
+            name=name,
+            description="факт жертвы для mutation abuse",
+            attributes=attributes,
+            namespace=namespace,
+        )
+        return entity.entity_id
+    finally:
+        clear_context()
+
+
+async def test_scope_protection_mutation_requires_ownership(
+    crm_app,
+    crm_di,
+    auth_headers_system,
+    auth_headers_system_user2,
+    system_user2_id: str,
+    unique_id: str,
+    setup_database_before_tests,
+) -> None:
+    """De-scoping/lateral/removal — 400: мутация чужой scope-защиты запрещена (Ф2.4).
+
+    Три формы снятия/перенаправления защиты, которые голая coherence-валидация
+    пропускала: перезапись scope:agent (всегда когерентен), удаление штамп-ключей
+    (early return), lateral move user/victim → user/attacker (когерентен для
+    attacker'а — initiator==subject!). Плюс owner-контроль: victim мутирует
+    собственный штамп свободно.
+    """
+    _ = setup_database_before_tests
+    namespace = f"mutbank-{unique_id}"
+    _ = set_context(
+        Context(
+            user=User(user_id=system_user2_id, name="u2"),
+            active_company=Company(company_id="system", name="system", subdomain=""),
+            session_id=f"seed-{namespace}",
+            channel="test",
+            metadata={},
+        )
+    )
+    try:
+        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+            namespace, None, "agent_memory"
+        )
+    finally:
+        clear_context()
+
+    victim_stamp: JsonObject = {"kind": "world", "scope": "user", "subject_user_id": system_user2_id}
+
+    transport = ASGITransport(app=crm_app)
+    async with crm_app.router.lifespan_context(crm_app):
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system
+        ) as attacker:
+            # de-scoping: перезапись user/victim → agent
+            fact1 = await _seed_stamped_fact(crm_di, namespace, f"mut-descope-{unique_id}", victim_stamp)
+            resp = await attacker.put(
+                f"/crm/api/v1/entities/{fact1}",
+                json={"attributes": {"kind": "world", "scope": "agent"}},
+            )
+            assert resp.status_code == 400, (
+                f"УЯЗВИМОСТЬ de-scoping: attacker снял user-защиту перезаписью agent: "
+                f"{resp.status_code} {resp.text[:200]}"
+            )
+
+            # removal: полное удаление штамп-ключей
+            fact2 = await _seed_stamped_fact(crm_di, namespace, f"mut-remove-{unique_id}", victim_stamp)
+            resp = await attacker.put(
+                f"/crm/api/v1/entities/{fact2}",
+                json={"attributes": {"kind": "world"}},
+            )
+            assert resp.status_code == 400, (
+                f"УЯЗВИМОСТЬ removal: attacker удалил штамп-ключи: "
+                f"{resp.status_code} {resp.text[:200]}"
+            )
+
+            # lateral move: user/victim → user/attacker (когерентен для attacker'а!)
+            fact3 = await _seed_stamped_fact(crm_di, namespace, f"mut-lateral-{unique_id}", victim_stamp)
+            resp = await attacker.put(
+                f"/crm/api/v1/entities/{fact3}",
+                json={"attributes": {"kind": "world", "scope": "user", "subject_user_id": "system"}},
+            )
+            assert resp.status_code == 400, (
+                f"УЯЗВИМОСТЬ lateral: attacker присвоил факт жертвы: "
+                f"{resp.status_code} {resp.text[:200]}"
+            )
+
+            # bulk update — тот же de-scoping через batch-поверхность
+            fact4 = await _seed_stamped_fact(crm_di, namespace, f"mut-bulk-{unique_id}", victim_stamp)
+            resp = await attacker.put(
+                "/crm/api/v1/entities/bulk",
+                json={"items": [{"entity_id": fact4, "updates": {"attributes": {"kind": "world", "scope": "agent"}}}]},
+            )
+            assert resp.status_code == 200, f"bulk envelope: {resp.status_code}"
+            body = resp.json()
+            assert not body.get("updated"), (
+                f"УЯЗВИМОСТЬ bulk de-scoping: batch принял снятие защиты: {body}"
+            )
+            assert body.get("errors"), f"batch обязан вернуть per-item error: {body}"
+
+        # owner-контроль: victim (initiator==self) мутирует собственный штамп — легитимно
+        fact5 = await _seed_stamped_fact(crm_di, namespace, f"mut-owner-{unique_id}", victim_stamp)
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system_user2
+        ) as owner:
+            resp = await owner.put(
+                f"/crm/api/v1/entities/{fact5}",
+                json={"attributes": {"kind": "world", "scope": "agent"}},
+            )
+            assert resp.status_code == 200, (
+                f"владелец не может мутировать свой штамп — гейт сломал легитимную запись: "
+                f"{resp.status_code} {resp.text[:200]}"
+            )
+
+        # echo-контроль: правка description без изменения штампа — не мутация
+        fact6 = await _seed_stamped_fact(crm_di, namespace, f"mut-echo-{unique_id}", victim_stamp)
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system_user2
+        ) as owner:
+            resp = await owner.put(
+                f"/crm/api/v1/entities/{fact6}",
+                json={"description": "обновлено", "attributes": victim_stamp},
+            )
+            assert resp.status_code == 200, (
+                f"echo-сохранение сломано — легитимное редактирование отвергнуто: "
+                f"{resp.status_code} {resp.text[:200]}"
             )

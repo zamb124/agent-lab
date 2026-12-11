@@ -27,6 +27,7 @@ from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.context import get_context, require_active_company
 from core.logging import get_logger
+from core.scopes import artifact_visible_in_context, scope_context_for_execution
 from core.types import JsonObject, require_json_object
 
 logger = get_logger(__name__)
@@ -732,6 +733,16 @@ class GraphService:
             query_namespace=query_namespace,
         )
         readable_ids: set[str] = {e.entity_id for e in readable}
+
+        # Zero-trust: scope-штампованные узлы вне видимости исполнения получают тот же
+        # placeholder, что FGA-скрытые — граф не раскрывает чужую session/user память (scopes.mdc)
+        scope_ctx = scope_context_for_execution(get_context())
+        if scope_ctx is not None:
+            readable_ids = {
+                eid
+                for eid in readable_ids
+                if artifact_visible_in_context(entities_dict[eid].attributes or {}, scope_ctx)
+            }
 
         nodes: list[GraphNode] = []
         for entity_id, entity in entities_dict.items():

@@ -69,6 +69,7 @@ async def test_memory_entity_invisible_cross_company(
     secrets_client,
     auth_headers_system,
     auth_headers_company2,
+    system_user_id: str,
     unique_id: str,
     setup_database_before_tests,
 ) -> None:
@@ -95,7 +96,7 @@ async def test_memory_entity_invisible_cross_company(
                     "namespace": owner_ns,
                     "content": f"Кросс-тенантный факт {unique_id}",
                     "idempotency_key": f"xc-{unique_id}",
-                    "metadata": {"scope": "user"},
+                    "metadata": {"scope": "user", "subject_user_id": system_user_id},
                 },
             )
             assert retain.status_code in (200, 202), f"retain: {retain.status_code} {retain.text[:160]}"

@@ -12,8 +12,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from core.models.context_models import Context
-from core.scopes.models import ArtifactScope, ScopeContext, ScopeDimension
-from core.scopes.stamping import artifact_scope_from_attributes
+from core.scopes.models import ArtifactScope, ScopeContext, ScopeDimension, scope_visible
+from core.scopes.stamping import (
+    SCOPE_ATTR,
+    SCOPE_FLOW_ID_ATTR,
+    SCOPE_SESSION_ID_ATTR,
+    SCOPE_SUBJECT_USER_ID_ATTR,
+    artifact_scope_from_attributes,
+)
 from core.types import JsonValue
 
 _INITIATOR_METADATA_KEY = "initiator_user_id"
@@ -86,4 +92,99 @@ def validate_scope_stamp_coherence(
     raise ValueError(f"unknown scope dimension: {artifact.scope}")
 
 
-__all__ = ["initiator_from_context", "scope_context_from_context", "validate_scope_stamp_coherence"]
+def validate_scope_stamp_mutation(
+    existing_attributes: Mapping[str, JsonValue],
+    incoming_attributes: Mapping[str, JsonValue],
+    context: Context,
+) -> None:
+    """Zero-trust правило мутации: существующую защиту изменяет только её владелец.
+
+    Дополняет coherence-валидацию, которая сама по себе пропускает de-scoping:
+    перезапись чужого session/user штампа на agent (agent когерентен всегда) или
+    полное удаление штамп-ключей снимало бы защиту без всякой проверки, а lateral
+    move user/X → user/attacker когерентен для attacker'а (initiator==subject) —
+    кража через легитимную форму. Поэтому любая мутация существующего user/session
+    штампа (изменение или удаление любого штамп-ключа) требует владения штампом:
+
+    - user-scope: initiator текущего исполнения обязан быть subject существующего штампа;
+    - session-scope: сессия текущего исполнения обязана быть сессией существующего штампа;
+    - agent-scope и отсутствие штампа — защиты нет, мутация свободна (incoming при этом
+      всё равно обязан быть когерентен — проверяется отдельно validate_scope_stamp_coherence).
+
+    Echo (штамп-ключи не изменились) — не мутация: сохранение сущности с полным JSONB
+    attributes не является заявлением скоупа. Внутренний pipeline не проходит через
+    op-границу и не затрагивается.
+    """
+    existing = artifact_scope_from_attributes(existing_attributes)
+    if existing is None or existing.scope == ScopeDimension.AGENT:
+        return
+    if not _stamp_keys_for_comparison(existing_attributes, incoming_attributes):
+        return
+    if existing.scope == ScopeDimension.USER:
+        initiator = initiator_from_context(context)
+        if existing.subject_user_id is not None and existing.subject_user_id == initiator:
+            return
+        raise ValueError(
+            "scope protection mutation forbidden: user-scope stamp is owned by its subject"
+        )
+    if existing.scope == ScopeDimension.SESSION:
+        session = context.session_id or None
+        if existing.session_id is not None and session is not None and existing.session_id == session:
+            return
+        raise ValueError(
+            "scope protection mutation forbidden: session-scope stamp is owned by its session"
+        )
+
+
+def _stamp_keys_for_comparison(
+    existing_attributes: Mapping[str, JsonValue],
+    incoming_attributes: Mapping[str, JsonValue],
+) -> bool:
+    """True — штамп-ключи изменились мутацией (значение или удаление); False — echo."""
+    for key in (SCOPE_ATTR, SCOPE_SUBJECT_USER_ID_ATTR, SCOPE_SESSION_ID_ATTR, SCOPE_FLOW_ID_ATTR):
+        if incoming_attributes.get(key) != existing_attributes.get(key):
+            return True
+    return False
+
+
+def scope_context_for_execution(context: Context | None, *, company_id: str | None = None) -> ScopeContext | None:
+    """ScopeContext пользовательского исполнения; None — внутренний pipeline без user context.
+
+    Внутренний pipeline (consolidation, distillation, system writes) не несёт контекста
+    исполнения — фильтр скоупов к нему не применяется: он читает граф целиком по контракту,
+    а граница приватности стоит на read-путях исполнения (scopes.mdc).
+    """
+    if context is None or not context.user.user_id:
+        return None
+    cid = company_id
+    if cid is None and context.active_company is not None:
+        cid = context.active_company.company_id
+    if cid is None:
+        return None
+    return scope_context_from_context(context, company_id=cid)
+
+
+def artifact_visible_in_context(
+    attributes: Mapping[str, JsonValue],
+    scope_ctx: ScopeContext | None,
+) -> bool:
+    """Видимость scope-штампованного артефакта в контексте исполнения.
+
+    None контекст — внутренний pipeline: фильтр не применяется. Артефакт без штампа —
+    pre-canon: agent-scope по placement, виден всегда.
+    """
+    if scope_ctx is None:
+        return True
+    artifact = artifact_scope_from_attributes(attributes)
+    if artifact is None:
+        return True
+    return scope_visible(artifact, scope_ctx)
+
+
+__all__ = [
+    "artifact_visible_in_context",
+    "initiator_from_context",
+    "scope_context_for_execution",
+    "scope_context_from_context",
+    "validate_scope_stamp_coherence",
+]

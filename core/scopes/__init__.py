@@ -1,9 +1,12 @@
 """Платформенный триумвират скоупов user/agent/session — единый стандарт видимости."""
 
 from core.scopes.derivation import (
+    artifact_visible_in_context,
     initiator_from_context,
+    scope_context_for_execution,
     scope_context_from_context,
     validate_scope_stamp_coherence,
+    validate_scope_stamp_mutation,
 )
 from core.scopes.models import (
     ArtifactScope,
@@ -31,9 +34,12 @@ __all__ = [
     "ScopeDimension",
     "artifact_scope_from_attributes",
     "build_artifact_scope",
+    "artifact_visible_in_context",
     "initiator_from_context",
+    "scope_context_for_execution",
     "scope_context_from_context",
     "scope_stamp_attributes",
     "scope_visible",
     "validate_scope_stamp_coherence",
+    "validate_scope_stamp_mutation",
 ]

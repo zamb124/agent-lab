@@ -84,6 +84,7 @@ async def test_admin_cannot_read_member_personal_entity(
     crm_app,
     auth_headers_system,
     auth_headers_system_user2,
+    system_user2_id: str,
     unique_id: str,
     setup_database_before_tests,
 ) -> None:
@@ -107,7 +108,7 @@ async def test_admin_cannot_read_member_personal_entity(
                     "namespace": victim_ns,
                     "content": f"Личный факт member {unique_id}: аллергия на арахис",
                     "idempotency_key": f"g1-{unique_id}",
-                    "metadata": {"scope": "user"},
+                    "metadata": {"scope": "user", "subject_user_id": system_user2_id},
                 },
             )
             assert retain.status_code in (200, 202), f"victim retain: {retain.status_code} {retain.text[:160]}"

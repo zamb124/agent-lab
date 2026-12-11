@@ -135,8 +135,9 @@ from core.scopes import (
     SCOPE_SESSION_ID_ATTR,
     SCOPE_SUBJECT_USER_ID_ATTR,
     validate_scope_stamp_coherence,
+    validate_scope_stamp_mutation,
 )
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
@@ -1239,6 +1240,11 @@ async def op_entities_item(
         )
     except AuthzDenied as exc:
         raise_forbidden(exc)
+    # Zero-trust видимость: scope-штампованная сущность вне видимости исполнения —
+    # not_found, не forbidden: факт существования чужой session/user памяти не раскрывается
+    scope_ctx = di.entity_service.execution_scope_context_or_none()
+    if not di.entity_service.entity_scope_visible(entity, scope_ctx):
+        raise_not_found(PlatformNotFoundError("Entity not found"))
     if isinstance(filtered, CRMEntity):
         return await build_entity_response(di, filtered)
     return filtered
@@ -1267,8 +1273,9 @@ async def op_entities_update(
         updates["entity_subtype"] = payload.entity_subtype
     # Zero-trust записи: scope-штампы валидируются только когда они МЕНЯЮТСЯ —
     # echo-сохранение существующего штампа при правке сущности не является заявлением
-    # скоупа (attributes — полный JSONB-документ, не merge). Новый/изменённый штамп
-    # обязан быть когерентен propagated identity.
+    # скоупа (attributes — полный JSONB-документ, не merge). Мутация существующей
+    # защиты — только её владельцем (de-scoping/lateral/removal отвергаются),
+    # новый штамп обязан быть когерентен propagated identity (scopes.mdc).
     incoming_attrs = payload.attributes
     if incoming_attrs is not None:
         existing_attrs = entity.attributes or {}
@@ -1276,7 +1283,7 @@ async def op_entities_update(
             incoming_attrs.get(key) != existing_attrs.get(key) for key in _SCOPE_STAMP_KEYS
         )
         if stamp_changed:
-            _validate_write_scope_stamps(incoming_attrs)
+            _validate_scope_mutation(existing_attrs, incoming_attrs)
     try:
         updated = await di.entity_service.update_entity(
             payload.entity_id,
@@ -1433,6 +1440,8 @@ async def op_entities_mentions_search(
         )
     except ValueError as exc:
         _raise_service_error(exc)
+    scope_ctx = di.entity_service.execution_scope_context_or_none()
+    entities = [e for e in entities if di.entity_service.entity_scope_visible(e, scope_ctx)]
     items = await build_entity_responses_with_semantic_index(
         di.crm_rag_provider,
         entities,
@@ -1494,6 +1503,7 @@ async def op_entities_bulk_create(
     errors: list[BulkErrorItem] = []
     for idx, item in enumerate(payload.items):
         try:
+            _validate_write_scope_stamps_value(item.attributes or {})
             entity = await di.entity_service.create_entity(
                 entity_type=item.entity_type,
                 name=item.name,
@@ -1530,6 +1540,21 @@ async def op_entities_bulk_update(
     errors: list[BulkErrorItem] = []
     for idx, item in enumerate(payload.items):
         try:
+            incoming_attrs_raw = item.updates.get("attributes")
+            incoming_attrs = (
+                require_json_object(incoming_attrs_raw, "attributes")
+                if isinstance(incoming_attrs_raw, dict)
+                else None
+            )
+            if incoming_attrs is not None:
+                existing = await di.entity_service.get_entity(item.entity_id)
+                if existing is not None:
+                    existing_attrs = existing.attributes or {}
+                    stamp_changed = any(
+                        incoming_attrs.get(key) != existing_attrs.get(key) for key in _SCOPE_STAMP_KEYS
+                    )
+                    if stamp_changed:
+                        _validate_scope_mutation_value(existing_attrs, incoming_attrs)
             entity = await di.entity_service.update_entity(item.entity_id, item.updates)
             updated_entities.append(entity)
         except ValueError as exc:
@@ -3085,6 +3110,41 @@ def _validate_write_scope_stamps(attributes: JsonObject) -> None:
         _ = validate_scope_stamp_coherence(attributes, context)
     except ValueError as exc:
         raise_invalid(exc)
+
+
+def _validate_scope_mutation(existing_attrs: JsonObject, incoming_attrs: JsonObject) -> None:
+    """Мутация существующей scope-защиты — только владельцем; новый штамп — когерентен.
+
+    Порядок важен: сначала ownership существующего (de-scoping и lateral move отвергаются
+    до проверки формы), затем coherence входящего (подделка чужого измерения).
+    """
+    context = get_context()
+    if context is None:
+        raise_invalid(ValueError("scope-stamped writes require user context"))
+    try:
+        validate_scope_stamp_mutation(existing_attrs, incoming_attrs, context)
+        _ = validate_scope_stamp_coherence(incoming_attrs, context)
+    except ValueError as exc:
+        raise_invalid(exc)
+
+
+def _validate_write_scope_stamps_value(attributes: JsonObject) -> None:
+    """ValueError-вариант для batch-циклов: per-item ошибка, не срыв всего batch."""
+    if not any(key in attributes for key in _SCOPE_STAMP_KEYS):
+        return
+    context = get_context()
+    if context is None:
+        raise ValueError("scope-stamped writes require user context")
+    _ = validate_scope_stamp_coherence(attributes, context)
+
+
+def _validate_scope_mutation_value(existing_attrs: JsonObject, incoming_attrs: JsonObject) -> None:
+    """ValueError-вариант mutation-правила для batch-циклов."""
+    context = get_context()
+    if context is None:
+        raise ValueError("scope-stamped writes require user context")
+    validate_scope_stamp_mutation(existing_attrs, incoming_attrs, context)
+    _ = validate_scope_stamp_coherence(incoming_attrs, context)
 
 
 async def op_memory_retain(

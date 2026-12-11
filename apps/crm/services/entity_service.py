@@ -125,8 +125,15 @@ from core.rag.post_retrieval_rerank import (
 from core.rag.search_options_resolver import resolve_platform_search_options
 from core.rag_indexing_schema import SearchChannelsDefaults
 from core.scopes import (
+    SCOPE_ATTR,
+    SCOPE_FLOW_ID_ATTR,
+    SCOPE_SESSION_ID_ATTR,
+    SCOPE_SUBJECT_USER_ID_ATTR,
+    ScopeContext,
     artifact_scope_from_attributes,
+    artifact_visible_in_context,
     initiator_from_context,
+    scope_context_for_execution,
     scope_context_from_context,
     scope_visible,
 )
@@ -443,6 +450,16 @@ class EntityService:
         if not context or not context.user:
             raise ValueError("No user in context")
         return str(context.user.user_id)
+
+    @staticmethod
+    def execution_scope_context_or_none() -> ScopeContext | None:
+        """ScopeContext текущего исполнения — канон `core.scopes.scope_context_for_execution`."""
+        return scope_context_for_execution(get_context())
+
+    @staticmethod
+    def entity_scope_visible(entity: CRMEntity, scope_ctx: ScopeContext | None) -> bool:
+        """Видимость артефакта в контексте исполнения — канон `core.scopes.artifact_visible_in_context`."""
+        return artifact_visible_in_context(entity.attributes or {}, scope_ctx)
 
     async def _platform_company_entity_ids(self) -> frozenset[str]:
         """ID CRM-сущностей активной платформенной компании (атрибут platform_company_id)."""
@@ -1490,7 +1507,11 @@ class EntityService:
 
         sa = dict(survivor.attributes or {})
         sb = dict(source.attributes or {})
-        all_attr_keys = set(sa.keys()) | set(sb.keys())
+        # Zero-trust: scope-штампы никогда не перетекают со source (scopes.mdc) — иначе merge
+        # в обход op-валидации переносил бы чужое измерение на survivor или снимал защиту
+        # de-scoping'ом. Штамп survivor неизменен merge'ем по построению.
+        scope_stamp_keys = {SCOPE_ATTR, SCOPE_SUBJECT_USER_ID_ATTR, SCOPE_SESSION_ID_ATTR, SCOPE_FLOW_ID_ATTR}
+        all_attr_keys = (set(sa.keys()) | set(sb.keys())) - (scope_stamp_keys - set(sa.keys()))
         conflict_attr_keys: set[str] = set()
         merged_attrs: JsonObject = {}
         for k in sorted(all_attr_keys):
@@ -1877,6 +1898,7 @@ class EntityService:
         readable: list[CRMEntity] = []
         current_cursor = cursor
         db_has_more = True
+        scope_ctx = self.execution_scope_context_or_none()
 
         for _ in range(max_iterations):
             page = await CRMEntity.cursor_page_by_created_at_and_entity_id_desc(
@@ -1897,6 +1919,9 @@ class EntityService:
                 company_id,
                 query_namespace=namespace,
             )
+            # Zero-trust видимость: scope-штампованные артефакты (память) фильтруются
+            # тем же конвейером refill, что FGA — пагинация всегда отдаёт limit видимых
+            filtered = [e for e in filtered if self.entity_scope_visible(e, scope_ctx)]
             readable.extend(filtered)
             db_has_more = repo_has_more
 
@@ -2369,7 +2394,8 @@ class EntityService:
         readable = await self._entity_access.batch_filter_readable(
             entities, user_id, company_id, query_namespace=namespace
         )
-        readable_ids = {e.entity_id for e in readable}
+        scope_ctx = self.execution_scope_context_or_none()
+        readable_ids = {e.entity_id for e in readable if self.entity_scope_visible(e, scope_ctx)}
         return [(e, score) for e, score in results if e.entity_id in readable_ids]
 
     async def hybrid_search_by_score_desc(
@@ -2443,7 +2469,8 @@ class EntityService:
         readable = await self._entity_access.batch_filter_readable(
             entities, user_id, company_id, query_namespace=namespace
         )
-        readable_ids = {e.entity_id for e in readable}
+        scope_ctx = self.execution_scope_context_or_none()
+        readable_ids = {e.entity_id for e in readable if self.entity_scope_visible(e, scope_ctx)}
         return [(e, score, mt) for e, score, mt in results if e.entity_id in readable_ids]
 
     async def text_search(
@@ -2472,7 +2499,8 @@ class EntityService:
         readable = await self._entity_access.batch_filter_readable(
             entities, user_id, company_id, query_namespace=namespace
         )
-        readable_ids = {e.entity_id for e in readable}
+        scope_ctx = self.execution_scope_context_or_none()
+        readable_ids = {e.entity_id for e in readable if self.entity_scope_visible(e, scope_ctx)}
         return [(e, score) for e, score in results if e.entity_id in readable_ids]
 
     _HYBRID_SEMANTIC_MIN_SCORE: ClassVar[float] = 0.1
