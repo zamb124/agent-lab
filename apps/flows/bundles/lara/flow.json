@@ -54,7 +54,6 @@
         "wiki_search",
         "wiki_get_markdown"
       ],
-      "exception_as_response": true,
       "agent_skills": [
         "console-platform",
         "networkle",

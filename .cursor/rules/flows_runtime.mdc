@@ -41,6 +41,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 4. Параллельная волна: `SuperstepStarted` → `NodeScheduled` → activities → `NodeWriteRecorded` (pending delta, projection не меняется) → `SuperstepCommitted` (детерминированный merge pending writes). Projection меняют только boundary-события (`SuperstepCommitted`, `InterruptRaised`, `RetryScheduled`, …); runner и нода не пишут checkpoint напрямую.
 5. `NodeFailed.payload` содержит `recover_sequence` и `preserved_node_writes`; retry после `raise` — через `RetryScheduled` на recoverable boundary, успешные writes волны не повторяются.
 6. `FlowNode` — отдельная durable сессия: parent пишет `ChildWorkflowStarted` и `ChildWorkflowSuspended`/`Completed`/`Failed`; `child_session_id` детерминирован (parent session, branch, `NodeScheduled.sequence`, node, child flow/branch, input hash); resume берёт его из `interrupt_path`/`child_workflows`, а не копию child state.
+7. `exception_as_response` (`node_exception_policy`, `apps/flows/src/runtime/exception_policy.py`) поглощает исключение ноды в `state.execution_exceptions` и завершает ноду результатом `{error, error_type, message}` вместо `raise`: семантика — ошибка как данные для downstream-нод authored flow. На terminal-ноде чата без downstream-обработчика это молчаливое `completed` без ответа и без `.bubble.error` — применение там запрещено; фатальное исключение обязано уходить в `node_failed` → terminal `failed` → видимую ошибку. `FlowInterrupt`/`BreakpointInterrupt`, отмена и системные выходы не поглощаются никогда; пустой `exception_allow_types` при включённом флаге поглощает всё остальное. `[без гейта]`
 
 ### Граф
 
@@ -65,7 +66,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 
 1. Системные поля `FROZEN_STATE_FIELDS` (`apps/flows/src/state/mutation_policy.py`) не меняются пользовательским кодом (CodeNode, inline tool, evaluation) — `FrozenStateFieldError`; остальные поля и extra нода пишет свободно.
 2. Параллельный merge: `messages` — extend, `tool_results` — update; из параллельных tools переносятся только `USER_TOOL_PARALLEL_STATE_MERGE_FIELDS`; системные поля веток не перезаписывают объединённый state. Durable `map` исполняет item partitions внутри одной runtime-ноды, но каждый item оформляется отдельной `map_item` activity с deterministic identity, не зависящей от повторного `NodeScheduled.sequence`; completed item replay возвращает ledger result и не исполняет runner повторно.
-3. `messages` — единый упорядоченный лог с `metadata.node_id` источника; физически сокращает его только async-запись памяти context layer (`prune_state_messages_to_memory_cursor_for_runtime`).
+3. `messages` — единый упорядоченный append-only лог с `metadata.node_id` источника; физически не сокращается — префикс окна закрывается логически курсором `llm_context_memory_cursor`, который продвигает запись памяти context layer (`apply_runtime_memory_write_result`).
 4. Flow UI: документ интерфейса в state не хранится; `apply_flow_ui_action` (`apps/flows/src/flow_ui/action.py`) пишет `fields` по их путям, ставит `ui_action` и `content`; события агента копятся в `queue_ui_events` и забираются `drain_ui_events()`; `ui_slots` пишет только доверенный runtime (`FIELDS_COPY_FROM_RUNTIME_NODE_STATE`) → `flow_ui.mdc`.
 5. Для вложенного flow `current_nodes` сбрасывается в `[]`.
 

@@ -41,7 +41,6 @@
         "local_upload_file",
         "local_download_file"
       ],
-      "exception_as_response": true,
       "agent_skills": [
         "console-platform",
         "networkle",
