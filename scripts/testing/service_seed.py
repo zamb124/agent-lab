@@ -29,7 +29,7 @@ from core.di.platform_ai import bind_ai_platform
 from core.di.platform_brand import bind_brand_resolver
 from core.di.platform_push import bind_push_channels
 from core.di.platform_redis import bind_platform_redis_stores
-from core.di.platform_tokens import bind_token_services
+from core.di.platform_tokens import bind_membership_revocation_registry, bind_token_services
 from core.di.platform_voice import bind_voice_resolver
 from core.di.process import open_di
 from scripts.testing.flows_bundle_seed import seed_testing_bundle
@@ -52,6 +52,7 @@ async def _seed_flows_bundle() -> None:
             bind_brand_resolver,
             bind_ai_platform,
             bind_token_services,
+            bind_membership_revocation_registry,
             bind_push_channels,
             bind_browser_preview_sessions,
             recipe(seed_testing_bundle),
@@ -75,6 +76,7 @@ async def _run_crm(lifecycle: tuple[Recipe, ...]) -> None:
             bind_brand_resolver,
             bind_ai_platform,
             bind_token_services,
+            bind_membership_revocation_registry,
             bind_push_channels,
             *lifecycle,
         ),
