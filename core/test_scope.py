@@ -27,9 +27,14 @@ E2E UI (Playwright): браузер шлёт ``X-Test-Scope`` per xdist-worker
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.config import get_settings, is_testing
 from core.logging.attributes import LOG_TEST_SCOPE
-from core.logging.context import get_log_context
+from core.logging.context import bind_log_context, get_log_context
+
+if TYPE_CHECKING:
+    from core.clients.redis_client import RedisClient
 
 TEST_SCOPE_HEADER = "X-Test-Scope"
 TEST_SCOPE_DEFAULT_ENV = "TEST_SCOPE_DEFAULT"
@@ -50,6 +55,37 @@ def resolve_test_scope() -> str | None:
     if default_scope == "":
         return None
     return default_scope
+
+
+_SESSION_SCOPE_TTL_SECONDS = 6 * 3600
+
+
+def session_test_scope_key(session_id: str) -> str:
+    """Ключ реестра scope сессии; пустой session_id — ошибка."""
+    if not session_id.strip():
+        raise ValueError("session_test_scope_key: session_id must not be empty")
+    return f"test_scope:session:{session_id.strip()}"
+
+
+async def sync_session_test_scope(redis_client: RedisClient, session_id: str) -> None:
+    """Scope — свойство сессии, а не запроса (только TESTING).
+
+    Ingress с заголовком (браузер) запоминает scope сессии; ingress без него
+    (внешний клиент вроде desktop core, коммитящий client_tool_results) восстанавливает
+    scope в лог-контекст — enqueue резюме и MockLLM наследуют scope создателя сессии.
+    Без реестра резюме уезжало в env-fallback ``test_scope_default`` и молча читало
+    чужую/пустую очередь MockLLM. No-op вне TESTING и при пустом session_id.
+    """
+    if not is_testing() or not session_id.strip():
+        return
+    key = session_test_scope_key(session_id)
+    bound = get_log_context().get(LOG_TEST_SCOPE)
+    if isinstance(bound, str) and bound.strip():
+        _ = await redis_client.setex(key, _SESSION_SCOPE_TTL_SECONDS, bound.strip())
+        return
+    stored = await redis_client.get(key)
+    if stored is not None and stored.strip():
+        bind_log_context(**{LOG_TEST_SCOPE: stored.strip()})
 
 
 def side_effect_test_scope(test_scope: str, kind: str) -> str:

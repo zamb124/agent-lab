@@ -629,15 +629,6 @@ async def test_desktop_companion_live_local_tool_roundtrip(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "unresolved: волна исполняется (файл реально изменён, approval-карточка работает), "
-        + "но resume модели не приходит за 20с — capture остаётся 1. Либо product-баг потери "
-        + "client_tool_results для browser-parked волн, либо незакрытый слой harness. "
-        + "Evidence: reports/desktop/.../core-driver.jsonl — decision уходит, результатов нет."
-    ),
-)
 async def test_desktop_companion_device_routing(
     scenario: ScenarioRecorder, desktop: DesktopBridge
 ) -> None:

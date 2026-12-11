@@ -134,6 +134,7 @@ from core.clients.llm.mock_control import (
     setup_mock_control,
 )
 from core.clients.redis_client import RedisClient
+from core.test_scope import sync_session_test_scope
 from core.context import clear_context, get_context, set_context
 from core.files.file_ref import FileRef
 from core.logging import bind_session_agent, get_logger
@@ -604,6 +605,10 @@ class BaseChannel(ABC):
 
         # Сессия агента всегда генерируется на основе context_id
         session_id = self._generate_session_id(context_id)
+
+        # Scope сессии восстанавливается для внешних клиентов без заголовка
+        # (desktop core, коммит client_tool_results) — резюме наследует scope создателя.
+        await sync_session_test_scope(self._redis_client, session_id)
 
         state = await self._get_state(session_id)
 
