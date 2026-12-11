@@ -44,20 +44,18 @@ async def test_desktop_login_without_network_errors_then_recovers(desktop: Deskt
     shell = await open_companion(page, desktop)
 
     # Сети нет: login уходит на мёртвый loopback-порт — настоящий connection refused.
-    # Таймаут попытки — клиентский параметр: сжимаем wall-clock, смысл не меняется.
+    # Pre-flight probe ядра (login.rs probe_host_reachable) обязан отказать БЫСТРО:
+    # никакого открытия браузера на мёртвый URL и минут молчаливого ожидания.
     desktop.login_timeout_secs = 8
     desktop.host = f"http://127.0.0.1:{_dead_port()}"
     try:
         await shell.locator("button.cta").click()
-        # Реальный контракт ядра (разбор core-driver.jsonl): login не проверяет
-        # доступность хоста — браузер открывается на мёртвый URL, approval никогда
-        # не приходит. Строгий инвариант без product-gap: окно НЕ входит ложно,
-        # экран логина жив и интерактивен спустя таймаут ожидания.
-        # product-gap зафиксирован в coverage.yaml: быстрая видимая ошибка сети.
-        await page.wait_for_timeout(4_000)
+        # Строгий инвариант: явная видимая ошибка за секунды, а не после таймаута.
+        # probe — 4с верхняя граница плюс IPC-оборот; 12с запас на сборку example.
+        await expect(shell.locator(".banner.notice")).to_be_visible(timeout=12_000)
         await expect(shell.locator(".bar")).not_to_be_visible()
-        # Попытка умирает по таймауту — кнопка оживает, retry возможен тем же окном.
-        await expect(shell.locator("button.cta")).to_be_enabled(timeout=45_000)
+        # Кнопка оживает сразу после быстрой ошибки — retry возможен тем же окном.
+        await expect(shell.locator("button.cta")).to_be_enabled(timeout=5_000)
     finally:
         desktop.host = live_host
 

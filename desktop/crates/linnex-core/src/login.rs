@@ -27,6 +27,8 @@ pub enum LoginError {
     Io(#[from] std::io::Error),
     #[error("login timed out waiting for browser approval")]
     Timeout,
+    #[error("platform host unreachable: {0}")]
+    HostUnreachable(String),
     #[error("malformed callback: {0}")]
     MalformedCallback(String),
     #[error("callback state mismatch")]
@@ -53,6 +55,24 @@ pub fn handoff_state() -> String {
     uuid::Uuid::new_v4().as_simple().to_string()
 }
 
+/// Pre-flight перед открытием браузера: любой HTTP-ответ — хост жив (даже 404/500),
+/// транспортная ошибка или таймаут — быстрый явный отказ вместо минут мёртвого ожидания.
+async fn probe_host_reachable(host: &str) -> Result<(), LoginError> {
+    let client = http::client().map_err(LoginError::Exchange)?;
+    let result = client
+        .get(format!("{host}/"))
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await;
+    match result {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            tracing::warn!(host, error = %err, "login: platform host unreachable, refusing to open browser");
+            Err(LoginError::HostUnreachable(format!("{host}: {err}")))
+        }
+    }
+}
+
 /// Вход с системным браузером и именем этого устройства.
 pub async fn browser_login(host: &str, timeout: Duration) -> Result<Credentials, LoginError> {
     browser_login_with_opener(host, &device::device_name(), timeout, |url| {
@@ -69,6 +89,7 @@ pub async fn browser_login_with_opener(
     open: impl FnOnce(&str) -> Result<(), LoginError>,
 ) -> Result<Credentials, LoginError> {
     let host = host.trim_end_matches('/');
+    probe_host_reachable(host).await?;
     let (verifier, challenge) = pkce_pair();
     let state = handoff_state();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
