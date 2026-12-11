@@ -37,6 +37,11 @@ const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
 /** Lara — ассистент платформы по умолчанию, пока пользователь не выбрал другого агента. */
 const DEFAULT_AGENT_ID = 'lara';
 
+/** Контекст диалога durable per (пользователь, агент): перезагрузка окна продолжает тот же разговор. */
+function contextStorageKey(userId: string, flowId: string): string {
+    return platformStorageKey('frontend', `companion.context.${userId}.${flowId}`);
+}
+
 type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'chat';
 
 function errorText(error: unknown): string {
@@ -313,6 +318,23 @@ export class CompanionShell extends PlatformElement {
         this._phase = 'chat';
     }
 
+    /** Сохранённый контекст диалога активного агента; пустая строка — клиент создаст новый. */
+    private _persistedContextId(): string {
+        const credentials = this._credentials;
+        if (credentials === null || this._activeFlowId === '') return '';
+        return storageGet(contextStorageKey(credentials.account.user_id, this._activeFlowId)) ?? '';
+    }
+
+    /** Первый кадр чата несёт фактический contextId — фиксируем его для перезапуска окна. */
+    private _onChatReady(event: CustomEvent) {
+        const credentials = this._credentials;
+        const contextId = event.detail?.contextId;
+        if (credentials === null || typeof contextId !== 'string' || contextId === '') return;
+        const source = event.target;
+        if (source instanceof PlatformFlowUI && source.flowId !== this._activeFlowId) return;
+        storageSet(contextStorageKey(credentials.account.user_id, this._activeFlowId), contextId);
+    }
+
     /** Паспорт рабочей папки — переменные хода: промпт знает ОС, shell и границу локальных инструментов. */
     private _flowVariables(): Record<string, unknown> | null {
         const workspace = this._workspace;
@@ -419,10 +441,12 @@ export class CompanionShell extends PlatformElement {
                 theme="auto"
                 locale=${this._locale}
                 platform-ui-origin=${credentials.host}
+                context-id=${this._persistedContextId()}
                 model-picker
                 .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
                 .getExtraMetadataVariables=${() => this._flowVariables()}
                 .clientToolsHandler=${this._clientTools}
+                @flow-ui-ready=${this._onChatReady}
             ></platform-flow-ui></div>`;
     }
 

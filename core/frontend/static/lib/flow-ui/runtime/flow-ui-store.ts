@@ -11,7 +11,7 @@
  */
 
 import { recordField } from '../../events/payload.js';
-import { isSettledTaskState } from '../../a2a/a2a-stream.js';
+import { isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
 import { applyJsonPatch, decodePart, textFromParts } from '../../a2a/parts.js';
@@ -346,14 +346,28 @@ export class FlowUIStore {
     }
 
     /**
-     * Активный Task выполняется: известен, не завершён и не ждёт ввода. Только такой Task
-     * можно отменить. Источник — состояние Task, а не открытость HTTP-стрима: после отмены
+     * Активный Task выполняется: известен, не завершён и не ждёт ввода.
+     * Источник — состояние Task, а не открытость HTTP-стрима: после отмены
      * или перезагрузки стрима может не быть, а Task всё ещё выполняется, и наоборот.
      */
     get taskRunning(): boolean {
         const task = this.task(this.activeTaskId);
         const status = task?.status;
         return task !== null && !isSettledTaskState(
+            isObject(status) ? status.state : undefined,
+        );
+    }
+
+    /**
+     * Активный Task можно отменить: он ещё не в terminal-состоянии. Сервер разрешает
+     * отмену припаркованных interrupts (`input-required`/`auth-required`/`handback`) —
+     * клиентская семантика зеркалит её: волна на client tools или HITL-вопросе остаётся
+     * живой работой, которую пользователь вправе прервать каноничным `tasks/cancel`.
+     */
+    get taskCancellable(): boolean {
+        const task = this.task(this.activeTaskId);
+        const status = task?.status;
+        return task !== null && !isTerminalTaskState(
             isObject(status) ? status.state : undefined,
         );
     }

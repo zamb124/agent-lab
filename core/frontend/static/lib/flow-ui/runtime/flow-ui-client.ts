@@ -585,7 +585,7 @@ export class FlowUIClient {
     }
 
     async cancel() {
-        if (!this.store.taskRunning) throw new Error('flow-ui: no running task to cancel');
+        if (!this.store.taskCancellable) throw new Error('flow-ui: no cancellable task');
         const taskId = this.store.activeTaskId;
         if (taskId === null || taskId.length === 0) {
             throw new Error('flow-ui: running task has no id');
