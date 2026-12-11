@@ -42,10 +42,6 @@ export interface PlatformVariable {
      */
     "scope"?: "user" | "agent" | undefined;
     /**
-     * Публичная переменная для agent-card (A2A)
-     */
-    "public"?: boolean | undefined;
-    /**
      * user_id владельца переменной
      */
     "created_by"?: string | null | undefined;
@@ -66,7 +62,6 @@ export interface ResolvedVariable {
     "version": number;
     "secret": boolean;
     "scope": "user" | "agent";
-    "public": boolean;
     /**
      * False для секрета без доступа у текущего исполнителя — значение не отдаётся
      */
@@ -230,7 +225,6 @@ export interface VariableWriteRequest {
      * Скоуп резолва (scopes.mdc); None — канонический дефолт записи: user для секретов (приватность по умолчанию), agent для несекретных (company-visible конфигурация, как прежде)
      */
     "scope"?: "user" | "agent" | null | undefined;
-    "public"?: boolean | undefined;
     "title"?: string | null | undefined;
     "description"?: string | undefined;
     "order"?: number | null | undefined;

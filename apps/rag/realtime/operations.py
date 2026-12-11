@@ -39,7 +39,6 @@ from core.models import StrictBaseModel
 from core.models.identity_models import Namespace, User
 from core.pagination import OffsetPage
 from core.rag.base_provider import BaseRAGProvider, validate_metadata_filters
-from core.scopes import combine_rag_filters, rag_visibility_filter, scope_context_for_execution
 from core.rag.factory import get_rag_provider
 from core.rag.models import (
     DocumentProcessingStatus,
@@ -59,6 +58,7 @@ from core.rag.post_retrieval_rerank import (
 from core.rag.rag_http_namespace_search import filter_search_request_options
 from core.rag.search_options_resolver import resolve_platform_search_options
 from core.rag.ttl import ensure_ttl_seconds_in_metadata
+from core.scopes import combine_rag_filters, rag_visibility_filter, scope_context_for_execution
 from core.tasks import enqueue
 from core.tracing.operation_span import traced_operation
 from core.websocket import (

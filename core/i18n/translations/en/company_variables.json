@@ -24,7 +24,6 @@
   "access_plain": "Plain",
   "access_secret_private": "Secret (private)",
   "access_secret_shared": "Secret (shared)",
-  "access_public_a2a": "Public (A2A)",
   "badge_version": "v{version}",
   "delete_title": "Delete variable?",
   "delete_message": "Variable \"{key}\" will be permanently deleted.",
@@ -45,7 +44,6 @@
       "var": "Example: var order_mode=premium → depends on another variable."
     },
     "expressions": "Expressions support @var: and @ctx: references. The engine topologically sorts dependencies; cycles raise an error.",
-    "public_a2a": "Public variables appear in the agent-card and are exposed to external A2A clients as type references.",
     "versioning": "Each save creates a new version. History is available in the drawer."
   },
   "editor": {
@@ -61,7 +59,6 @@
     "field_description": "Description",
     "field_order": "Order",
     "field_groups": "Groups (comma-separated)",
-    "field_public": "Public (agent-card A2A)",
     "value_kind_static": "Static",
     "value_kind_expression": "Expression",
     "field_static_value": "Value",

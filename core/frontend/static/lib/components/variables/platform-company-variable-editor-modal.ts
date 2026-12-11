@@ -125,7 +125,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         _description: { state: true },
         _order: { state: true },
         _groups: { state: true },
-        _public: { state: true },
         _secret: { state: true },
         _scope: { state: true },
         _payload: { state: true },
@@ -136,7 +135,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
     declare _description: string;
     declare _order: string;
     declare _groups: string;
-    declare _public: boolean;
     declare _secret: boolean;
     declare _scope: string;
     declare _payload: VariablePayload;
@@ -171,7 +169,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._description = '';
         this._order = '';
         this._groups = '';
-        this._public = false;
         this._secret = false;
         this._scope = 'user';
         this._payload = _defaultPayload();
@@ -197,7 +194,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._description = '';
         this._order = '';
         this._groups = '';
-        this._public = false;
         this._secret = false;
         this._scope = 'user';
         this._payload = _defaultPayload();
@@ -209,7 +205,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._description = typeof item.description === 'string' ? item.description : '';
         this._order = item.order === null || item.order === undefined ? '' : String(item.order);
         this._groups = Array.isArray(item.groups) ? item.groups.map((group) => textValue(group)).join(', ') : '';
-        this._public = Boolean(item.public);
         this._secret = Boolean(item.secret);
         this._scope = typeof item.scope === 'string' ? item.scope : (item.secret ? 'user' : 'agent');
         this._payload = _payloadFromItem(item);
@@ -269,7 +264,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
             payload,
             secret: this._secret,
             scope: this._scope,
-            public: this._public,
             title: this._title.trim() === '' ? null : this._title.trim(),
             description: this._description,
             order,
@@ -376,15 +370,6 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
                         this.isDirty = true;
                     }}
                 ></platform-variable-secret-policy>
-                <div class="field">
-                    <platform-field
-                        type="boolean"
-                        mode="edit"
-                        .label=${this.t('editor.field_public')}
-                        .value=${this._public}
-                        @change=${(e: CustomEvent) => { this._public = Boolean(e.detail.value); this.isDirty = true; }}
-                    ></platform-field>
-                </div>
             </section>
 
             <section class="section">

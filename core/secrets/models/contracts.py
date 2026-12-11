@@ -47,7 +47,6 @@ class VariableWriteRequest(StrictBaseModel):
             "(company-visible конфигурация, как прежде)"
         ),
     )
-    public: bool = False
     title: str | None = None
     description: str = ""
     order: int | None = None

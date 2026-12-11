@@ -16,7 +16,6 @@ def static_variable_write_payload(
     *,
     secret: bool = False,
     scope: str | None = None,
-    public: bool = False,
     description: str = "",
 ) -> dict[str, Any]:
     return {
@@ -30,7 +29,6 @@ def static_variable_write_payload(
         },
         "secret": secret,
         "scope": scope,
-        "public": public,
         "description": description,
     }
 
@@ -42,7 +40,6 @@ async def upsert_static_variable_via_service(
     *,
     secret: bool = False,
     scope: str | None = None,
-    public: bool = False,
 ) -> None:
     from core.secrets.models import VariableWriteRequest
 
@@ -53,7 +50,6 @@ async def upsert_static_variable_via_service(
         ),
         secret=secret,
         scope=scope,  # type: ignore[arg-type]
-        public=public,
     )
     _ = await di.variables_service.upsert(request)
 
@@ -69,7 +65,6 @@ async def upsert_static_variable_via_secrets_http(
     *,
     secret: bool = False,
     scope: str | None = None,
-    public: bool = False,
 ) -> dict[str, Any]:
     response = await secrets_client.post(
         f"{SECRETS_API_PREFIX}/variables",
@@ -78,8 +73,7 @@ async def upsert_static_variable_via_secrets_http(
             value,
             secret=secret,
             scope=scope,
-            public=public,
-        ),
+            ),
     )
     if response.status_code != 200:
         raise AssertionError(

@@ -290,10 +290,6 @@ export interface VariableEntry {
      */
     "secret"?: boolean | undefined;
     /**
-     * Публичная переменная для agent-card (A2A)
-     */
-    "public"?: boolean | undefined;
-    /**
      * Заголовок переменной
      */
     "title"?: string | null | undefined;

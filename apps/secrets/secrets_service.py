@@ -38,7 +38,6 @@ class SecretsService:
             payload=request.payload,
             secret=request.secret,
             scope=scope,
-            public=request.public,
             created_by=created_by,
             title=request.title,
             description=request.description,

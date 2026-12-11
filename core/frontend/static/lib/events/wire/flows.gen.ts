@@ -5075,10 +5075,6 @@ export interface FlowVariableConfig {
      */
     "secret"?: boolean | undefined;
     /**
-     * Публичная переменная для agent-card (A2A)
-     */
-    "public"?: boolean | undefined;
-    /**
      * Заголовок переменной
      */
     "title"?: string | null | undefined;
@@ -5090,6 +5086,10 @@ export interface FlowVariableConfig {
      * Порядок отображения
      */
     "order"?: number | null | undefined;
+    /**
+     * Expose this variable metadata/value reference in the A2A agent card
+     */
+    "public"?: boolean | undefined;
     [key: string]: unknown;
 }
 

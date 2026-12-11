@@ -23,7 +23,6 @@ class StoredSecretRow(Protocol):
     version: int
     secret: bool
     scope: str
-    public: bool
     created_by: str | None
     title: str | None
     description: str
@@ -65,7 +64,6 @@ def platform_variable_from_row(
         payload=variable_value_payload(row, include_secret_values=include_secret_values),
         secret=row.secret,
         scope=_SCOPE_ADAPTER.validate_python(row.scope),
-        public=row.public,
         created_by=row.created_by,
         title=row.title,
         description=row.description,

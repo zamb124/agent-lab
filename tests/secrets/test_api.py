@@ -8,6 +8,7 @@ from core.secrets.models import VariableResolveRequest, VariableWriteRequest
 from core.variables.models import (
     ScopeCondition,
     ScopeField,
+    ScopeOp,
     VariableScopeOverride,
     VariableValueKind,
     VariableValuePayload,
@@ -24,7 +25,6 @@ async def test_upsert_and_get_static_variable(secrets_client, unique_id: str) ->
         payload=VariableValuePayload(
             base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value="hello")
         ),
-        public=True,
         description="test static",
     )
     create_resp = await secrets_client.post(f"{API_PREFIX}/variables", json=payload.model_dump(mode="json"))
@@ -244,7 +244,7 @@ async def test_override_never_expands_scope_gate(
                     value_kind=VariableValueKind.STATIC,
                     value=f"override-{unique_id}",
                     priority=10,
-                    match=[ScopeCondition(field=ScopeField.COMPANY_ID, op="exists")],
+                    match=[ScopeCondition(field=ScopeField.COMPANY_ID, op=ScopeOp.EXISTS)],
                 )
             ],
         ),
@@ -296,3 +296,18 @@ async def test_delete_variable(secrets_client, unique_id: str) -> None:
     assert delete_resp.status_code == 200
     get_resp = await secrets_client.get(f"{API_PREFIX}/variables/{variable_key}")
     assert get_resp.status_code == 404
+
+@pytest.mark.asyncio
+async def test_public_flag_rejected_on_wire(secrets_client, unique_id: str) -> None:
+    """secrets public удалён: legacy wire-поле — strict 400, не deprecated fallback."""
+    variable_key = f"test_public_removed_{unique_id}"
+    body = VariableWriteRequest(
+        variable_key=variable_key,
+        payload=VariableValuePayload(
+            base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value="hello")
+        ),
+    ).model_dump(mode="json")
+    body["public"] = True
+    response = await secrets_client.post(f"{API_PREFIX}/variables", json=body)
+    assert response.status_code == 422
+

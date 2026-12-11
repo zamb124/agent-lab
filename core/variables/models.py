@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
-from typing import Literal, cast
+from typing import Literal, TypeVar, cast
 
 from pydantic import Field
 
@@ -27,13 +27,6 @@ from core.types import JsonValue, require_json_object, require_json_value
 class VariableEntry(StrictBaseModel):
     value: JsonValue = Field(..., description="Значение переменной")
     secret: bool = Field(default=False, description="Скрывать значение в UI")
-    public: bool = Field(
-        default=False,
-        description=(
-            "DEPRECATED, мёртвый флаг: задумывался для agent-card A2A, но ни один consumer "
-            "не читает его ни в одном слое (megaaudit A1). Не используйте — удаляется."
-        ),
-    )
     title: str | None = Field(default=None, description="Заголовок переменной")
     description: str | None = Field(default=None, description="Описание переменной")
     order: int | None = Field(default=None, description="Порядок отображения")
@@ -135,13 +128,6 @@ class PlatformVariable(StrictBaseModel):
             "agent — любой исполнитель компании. Session-скоупа нет: переменные не эфемерны"
         ),
     )
-    public: bool = Field(
-        default=False,
-        description=(
-            "DEPRECATED, мёртвый флаг: задумывался для agent-card A2A, но ни один consumer "
-            "не читает его ни в одном слое (megaaudit A1). Не используйте — удаляется."
-        ),
-    )
     created_by: str | None = Field(default=None, description="user_id владельца переменной")
     title: str | None = None
     description: str = ""
@@ -187,7 +173,6 @@ class ResolvedVariable(StrictBaseModel):
     version: int
     secret: bool
     scope: Literal["user", "agent"]
-    public: bool
     resolvable: bool = Field(
         default=True,
         description="False для секрета без доступа у текущего исполнителя — значение не отдаётся",
@@ -198,29 +183,35 @@ class ResolvedVariable(StrictBaseModel):
     )
 
 
-def normalize_variables_map(raw: Mapping[str, object]) -> VariableMap:
-    """Нормализует scalar/wrapped JSON в строгий VariableMap."""
-    result: VariableMap = {}
+EntryT = TypeVar("EntryT", bound=VariableEntry)
+
+
+def normalize_variables_map_as(raw: Mapping[str, object], entry_type: type[EntryT]) -> dict[str, EntryT]:
+    """Нормализует scalar/wrapped JSON в строгий map выбранного типа entry."""
+    result: dict[str, EntryT] = {}
     for key, entry_raw in raw.items():
-        if isinstance(entry_raw, VariableEntry):
+        if isinstance(entry_raw, entry_type):
             result[key] = entry_raw
             continue
         if isinstance(entry_raw, Mapping):
             entry_mapping = cast(Mapping[str, object], entry_raw)
             if "value" in entry_mapping:
-                result[key] = VariableEntry.model_validate(dict(entry_mapping))
+                result[key] = entry_type.model_validate(dict(entry_mapping))
             else:
                 entry_object = require_json_object(entry_mapping, f"variables.{key}")
-                result[key] = VariableEntry(
+                result[key] = entry_type(
                     value=require_json_value(entry_object, f"variables.{key}"),
-                    public=False,
                 )
             continue
-        result[key] = VariableEntry(
+        result[key] = entry_type(
             value=require_json_value(entry_raw, f"variables.{key}"),
-            public=False,
         )
     return result
+
+
+def normalize_variables_map(raw: Mapping[str, object]) -> VariableMap:
+    """Нормализует scalar/wrapped JSON в строгий VariableMap."""
+    return normalize_variables_map_as(raw, VariableEntry)
 
 
 def variable_map_to_prompt_values(variables: VariableMap) -> dict[str, JsonValue]:

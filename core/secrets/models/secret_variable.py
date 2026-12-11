@@ -60,7 +60,6 @@ class SecretVariable(PlatformModel):
     version: int = DbField(default=1, ge=1)
     secret: bool = DbField(default=False)
     scope: str = DbField(default="user", max_length=16)
-    public: bool = DbField(default=False)
     description: str = DbField(default="", db_type="TEXT")
     groups: list[str] = DbField(default_factory=list, db_type="JSONB")
     created_by: str | None = DbField(default=None, max_length=100)
@@ -138,7 +137,6 @@ class SecretVariable(PlatformModel):
                     version=variable.version,
                     secret=variable.secret,
                     scope=variable.scope,
-                    public=variable.public,
                     resolvable=resolvable,
                     payload=variable.payload if resolvable else None,
                 )
@@ -181,7 +179,6 @@ class SecretVariable(PlatformModel):
                     version=next_version,
                     secret=variable.secret,
                     scope=variable.scope,
-                    public=variable.public,
                     created_by=variable.created_by,
                     title=variable.title,
                     description=variable.description,
@@ -195,7 +192,6 @@ class SecretVariable(PlatformModel):
                 existing.version = next_version
                 existing.secret = variable.secret
                 existing.scope = variable.scope
-                existing.public = variable.public
                 existing.created_by = variable.created_by
                 existing.title = variable.title
                 existing.description = variable.description
@@ -219,7 +215,6 @@ class SecretVariable(PlatformModel):
                     created_at=now,
                     secret=variable.secret,
                     scope=variable.scope,
-                    public=variable.public,
                     created_by=variable.created_by,
                     title=variable.title,
                     description=variable.description,

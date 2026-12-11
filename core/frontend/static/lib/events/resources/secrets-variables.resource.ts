@@ -36,7 +36,6 @@ export interface PlatformVariable extends ResourceItem {
     payload: { base: PlatformVariableValueSpec; scopes: PlatformVariableScopeOverride[] };
     secret: boolean;
     scope: 'user' | 'agent';
-    public: boolean;
     created_by: string | null;
     title: string | null;
     description: string;
@@ -103,7 +102,6 @@ export function mapPlatformVariable(raw: unknown): PlatformVariable {
         },
         secret: Boolean(v.secret),
         scope: v.scope === 'agent' ? 'agent' : 'user',
-        public: Boolean(v.public),
         created_by: typeof v.created_by === 'string' ? v.created_by : null,
         title: typeof v.title === 'string' ? v.title : null,
         description: typeof v.description === 'string' ? v.description : '',

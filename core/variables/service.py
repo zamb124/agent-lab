@@ -73,7 +73,6 @@ class VariablesService:
                     payload=item.payload,
                     secret=item.secret,
                     scope=item.scope,
-                    public=item.public,
                 )
             )
         return definitions
@@ -115,7 +114,6 @@ class VariablesService:
         description: str | None = None,
         *,
         scope: Literal["user", "agent"] | None = None,
-        public: bool = False,
     ) -> PlatformVariable:
         """Создаёт/обновляет static-переменную компании (значение секрета шифруется)."""
         request = VariableWriteRequest(
@@ -125,7 +123,6 @@ class VariablesService:
             ),
             secret=is_secret,
             scope=scope,
-            public=public,
             groups=groups or [],
             description=description or "",
         )

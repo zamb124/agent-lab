@@ -33,7 +33,7 @@ from core.models import StrictBaseModel
 from core.models.platform_model import CompanyScopedModel
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.ui_document.document import FlowUIDocument
-from core.variables.models import VariableEntry, normalize_variables_map
+from core.variables.models import VariableEntry, normalize_variables_map_as
 
 from .enums import MergeMode
 from .flow_speech_settings import FlowSpeechSettings
@@ -98,19 +98,17 @@ class FlowVariableConfig(VariableEntry):
     переменная по тому же ключу перекрывает company-переменную.
     """
 
+    public: bool = Field(
+        default=False,
+        description="Expose this variable metadata/value reference in the A2A agent card",
+    )
+
 
 def normalize_flow_variables_map(
     raw: Mapping[str, JsonValue | FlowVariableConfig],
 ) -> dict[str, FlowVariableConfig]:
     """Нормализует scalar/wrapped JSON в dict[str, FlowVariableConfig]."""
-    normalized = normalize_variables_map(raw)
-    result: dict[str, FlowVariableConfig] = {}
-    for key, entry in normalized.items():
-        if isinstance(entry, FlowVariableConfig):
-            result[key] = entry
-        else:
-            result[key] = FlowVariableConfig.model_validate(entry.model_dump())
-    return result
+    return normalize_variables_map_as(raw, FlowVariableConfig)
 
 
 def normalize_flow_variables_payload(

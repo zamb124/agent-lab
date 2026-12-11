@@ -18,7 +18,6 @@ interface CompanyVariableItem {
     variable_key: string;
     title?: string;
     version?: number | string;
-    public?: boolean;
     secret?: boolean;
     scope?: 'user' | 'agent';
     payload?: {
@@ -77,10 +76,6 @@ function companyVariableItems(items: readonly unknown[]): CompanyVariableItem[] 
                 throw new Error('company variable: version must be a number or string');
             }
             item.version = value.version;
-        }
-        if ('public' in value && value.public !== undefined) {
-            if (typeof value.public !== 'boolean') throw new Error('company variable: public must be boolean');
-            item.public = value.public;
         }
         if ('secret' in value && value.secret !== undefined) {
             if (typeof value.secret !== 'boolean') throw new Error('company variable: secret must be boolean');
@@ -141,9 +136,6 @@ function titleText(value: string | null | undefined): string {
 }
 
 function _accessLabelKey(item: CompanyVariableItem): string {
-    if (item.public) {
-        return 'access_public_a2a';
-    }
     if (item.secret && item.scope === 'agent') {
         return 'access_secret_shared';
     }
@@ -319,7 +311,6 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
                 <h4>${this.t('help.overview')}</h4>
                 <p>${this.t('help.secrets.masked')}</p>
                 <p>${this.t('help.expressions')}</p>
-                <p>${this.t('help.public_a2a')}</p>
                 <p>${this.t('help.versioning')}</p>
                 <h4>${this.t('system_variables.title')}</h4>
                 <p>${this.t('system_variables.hint')}</p>

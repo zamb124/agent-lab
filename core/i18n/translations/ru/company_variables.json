@@ -24,7 +24,6 @@
   "access_plain": "Обычная",
   "access_secret_private": "Секрет (личный)",
   "access_secret_shared": "Секрет (общий)",
-  "access_public_a2a": "Публичная (A2A)",
   "badge_version": "v{version}",
   "delete_title": "Удалить переменную?",
   "delete_message": "Переменная «{key}» будет удалена без возможности восстановления.",
@@ -45,7 +44,6 @@
       "var": "Пример: var order_mode=premium → зависимость от другой переменной."
     },
     "expressions": "Выражения поддерживают @var: и @ctx: ссылки. Движок строит топосорт; циклические зависимости — ошибка.",
-    "public_a2a": "Публичные переменные попадают в agent-card и доступны внешним A2A-клиентам как type reference.",
     "versioning": "Каждое сохранение создаёт новую версию. История доступна в drawer."
   },
   "editor": {
@@ -61,7 +59,6 @@
     "field_description": "Описание",
     "field_order": "Порядок",
     "field_groups": "Группы (через запятую)",
-    "field_public": "Публичная (agent-card A2A)",
     "value_kind_static": "Статическое",
     "value_kind_expression": "Выражение",
     "field_static_value": "Значение",

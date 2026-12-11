@@ -10,7 +10,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": true,
       "title": "Название компании",
       "description": "Статическая company-переменная для @var: в example bundles",
       "scope": "agent"
@@ -25,7 +24,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": false,
       "description": "Контакты поддержки для промптов example_react/example_graph"
     },
     {
@@ -38,7 +36,6 @@
         "scopes": []
       },
       "secret": true,
-      "public": false,
       "description": "Секрет scope=agent: инжектится в runtime flow, не отдаётся в API",
       "scope": "agent"
     },
@@ -52,7 +49,6 @@
         "scopes": []
       },
       "secret": true,
-      "public": false,
       "description": "Приватный секрет: резолвится только для created_by",
       "scope": "user"
     },
@@ -79,7 +75,6 @@
         ]
       },
       "secret": false,
-      "public": false,
       "description": "Scoped override по namespace (sales → Welcome to Sales)"
     },
     {
@@ -105,7 +100,6 @@
         ]
       },
       "secret": false,
-      "public": false,
       "description": "Scoped override по user_id (demo-premium-user → premium)"
     },
     {
@@ -131,7 +125,6 @@
         ]
       },
       "secret": false,
-      "public": false,
       "description": "Scoped override по channel (telegram → telegram-channel)"
     },
     {
@@ -158,7 +151,6 @@
         ]
       },
       "secret": false,
-      "public": false,
       "description": "Scoped override по значению demo_user_tier (premium → premium mode)"
     },
     {
@@ -185,7 +177,6 @@
         ]
       },
       "secret": false,
-      "public": false,
       "description": "Scoped override по order_mode (premium → unlimited)"
     },
     {
@@ -198,7 +189,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": false,
       "description": "Базовый host для демонстрации @var: зависимостей"
     },
     {
@@ -211,7 +201,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": false,
       "description": "Зависимость @var:host — топосорт при резолве"
     },
     {
@@ -224,7 +213,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": false,
       "description": "Expression-переменная со ссылкой @var:company_name"
     },
     {
@@ -237,7 +225,6 @@
         "scopes": []
       },
       "secret": true,
-      "public": false,
       "description": "Placeholder для Google Docs skill (Service Account JSON)",
       "scope": "agent"
     },
@@ -251,7 +238,6 @@
         "scopes": []
       },
       "secret": true,
-      "public": false,
       "description": "Placeholder для Google Docs skill (OAuth Bearer token)",
       "scope": "agent"
     },
@@ -265,7 +251,6 @@
         "scopes": []
       },
       "secret": false,
-      "public": false,
       "description": "Placeholder для Google Docs domain-wide delegation email"
     }
   ]

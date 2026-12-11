@@ -43,7 +43,6 @@ class SecretVariableVersion(PlatformModel):
     created_at: datetime = DbField()
     secret: bool = DbField(default=False)
     scope: str = DbField(default="user", max_length=16)
-    public: bool = DbField(default=False)
     description: str = DbField(default="", db_type="TEXT")
     groups: list[str] = DbField(default_factory=list, db_type="JSONB")
     created_by: str | None = DbField(default=None, max_length=100)
