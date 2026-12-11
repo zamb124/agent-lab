@@ -725,11 +725,19 @@ class A2AChannel(BaseChannel):
 
             await self.create_task(prepared)
             projected = await self._projected_task(prepared.task_id)
-            yield (
-                prior
-                if prior is not None
-                else await self._submitted_task_snapshot(prepared.task_id, grant=share_grant)
-            )
+            if prior is not None:
+                # Resume-кадр обязан нести сообщение хода в history, как snapshot нового
+                # task: события стрима history не несут, и без этого клиент никогда не
+                # видит committed-форму сообщения возобновлённого хода.
+                first_frame = Task()
+                first_frame.CopyFrom(prior)
+                if not any(
+                    item.message_id == params.message.message_id for item in first_frame.history
+                ):
+                    first_frame.history.add().CopyFrom(params.message)
+            else:
+                first_frame = await self._submitted_task_snapshot(prepared.task_id, grant=share_grant)
+            yield first_frame
             if _this_send_finished_in_process(prior, projected):
                 # In-process enqueue (sync_tools) finishes before the live
                 # listener reads Redis: Pub/Sub is not a queue and drops.
