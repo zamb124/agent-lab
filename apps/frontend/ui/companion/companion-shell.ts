@@ -10,7 +10,7 @@ import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-u
 import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
 import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
-import { storageGet, storageSet } from '@platform/lib/utils/platform-storage.js';
+import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import {
     desktopEvents,
@@ -34,12 +34,24 @@ const DESKTOP_TEXT: Readonly<Record<'ru' | 'en', Readonly<Record<DesktopTextKey,
 };
 
 const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
+const THEME_STORAGE_KEY = platformStorageKey('frontend', 'companion.theme');
+/** Ручной выбор темы окна; отсутствие ключа — следовать системе. */
+type ThemeMode = 'system' | 'light' | 'dark';
 /** Lara — ассистент платформы по умолчанию, пока пользователь не выбрал другого агента. */
 const DEFAULT_AGENT_ID = 'lara';
 
-/** Контекст диалога durable per (пользователь, агент): перезагрузка окна продолжает тот же разговор. */
-function contextStorageKey(userId: string, flowId: string): string {
-    return platformStorageKey('frontend', `companion.context.${userId}.${flowId}`);
+/** Контексты диалогов durable per (пользователь, агент): перезагрузка окна продолжает тот же разговор.
+ *  Пары «user/flow» живут внутри JSON-карты: схема ключа platformStorageKey не допускает дефисы слагов. */
+const CONTEXTS_STORAGE_KEY = platformStorageKey('frontend', 'companion.contexts');
+
+function readContextMap(): Record<string, string> {
+    const raw = storageGetJson(CONTEXTS_STORAGE_KEY);
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const map: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (typeof value === 'string') map[key] = value;
+    }
+    return map;
 }
 
 type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'chat';
@@ -62,6 +74,7 @@ export class CompanionShell extends PlatformElement {
         _approvals: { state: true },
         _permissionMode: { state: true },
         _installedVersion: { state: true },
+        _themeMode: { state: true },
     };
 
     declare private _phase: ShellPhase;
@@ -76,6 +89,7 @@ export class CompanionShell extends PlatformElement {
     declare private _approvals: ApprovalRequest[];
     declare private _permissionMode: PermissionMode;
     declare private _installedVersion: string;
+    declare private _themeMode: ThemeMode;
     private readonly _locale: 'ru' | 'en';
     private _clientTools: ClientToolsHandler | null = null;
     private readonly _unlisten: (() => void)[] = [];
@@ -95,6 +109,7 @@ export class CompanionShell extends PlatformElement {
         this._approvals = [];
         this._permissionMode = 'ask';
         this._installedVersion = '';
+        this._themeMode = 'system';
         this._locale = resolveInitialUiLocale() === 'en' ? 'en' : 'ru';
     }
 
@@ -216,8 +231,32 @@ export class CompanionShell extends PlatformElement {
     }
 
     private readonly _applyScheme = () => {
-        document.documentElement.dataset.theme = this._lightScheme.matches ? 'light' : 'dark';
+        const stored = storageGet(THEME_STORAGE_KEY);
+        const override: ThemeMode = stored === 'light' || stored === 'dark' ? stored : 'system';
+        this._themeMode = override;
+        document.documentElement.dataset.theme = override === 'system'
+            ? this._lightScheme.matches ? 'light' : 'dark'
+            : override;
     };
+
+    private _cycleTheme() {
+        const order: readonly ThemeMode[] = ['system', 'light', 'dark'];
+        const next = order[(order.indexOf(this._themeMode) + 1) % order.length];
+        if (next === undefined) throw new Error('companion: theme cycle out of range');
+        if (next === 'system') storageRemove(THEME_STORAGE_KEY);
+        else storageSet(THEME_STORAGE_KEY, next);
+        this._applyScheme();
+    }
+
+    private _renderThemeToggle(): TemplateResult {
+        const label = this._themeMode === 'light'
+            ? this._text('theme_light')
+            : this._themeMode === 'dark'
+                ? this._text('theme_dark')
+                : this._text('theme_system');
+        return html`<button class="chip theme" title=${this._text('theme_toggle_hint')}
+            @click=${() => this._cycleTheme()}>${label}</button>`;
+    }
 
     private _text(key: DesktopTextKey, vars: Readonly<Record<string, string>> = {}): string {
         return DESKTOP_TEXT[this._locale][key].replace(/\{(\w+)\}/g, (match: string, name: string) => vars[name] ?? match);
@@ -322,7 +361,7 @@ export class CompanionShell extends PlatformElement {
     private _persistedContextId(): string {
         const credentials = this._credentials;
         if (credentials === null || this._activeFlowId === '') return '';
-        return storageGet(contextStorageKey(credentials.account.user_id, this._activeFlowId)) ?? '';
+        return readContextMap()[`${credentials.account.user_id}/${this._activeFlowId}`] ?? '';
     }
 
     /** Первый кадр чата несёт фактический contextId — фиксируем его для перезапуска окна. */
@@ -332,7 +371,9 @@ export class CompanionShell extends PlatformElement {
         if (credentials === null || typeof contextId !== 'string' || contextId === '') return;
         const source = event.target;
         if (source instanceof PlatformFlowUI && source.flowId !== this._activeFlowId) return;
-        storageSet(contextStorageKey(credentials.account.user_id, this._activeFlowId), contextId);
+        const map = readContextMap();
+        map[`${credentials.account.user_id}/${this._activeFlowId}`] = contextId;
+        storageSetJson(CONTEXTS_STORAGE_KEY, map);
     }
 
     /** Паспорт рабочей папки — переменные хода: промпт знает ОС, shell и границу локальных инструментов. */
@@ -376,6 +417,7 @@ export class CompanionShell extends PlatformElement {
             <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._login()}>
                 ${this._loginBusy ? this._text('login_waiting') : this._text('login_cta')}
             </button>
+            ${this._renderThemeToggle()}
         </div>`;
     }
 
@@ -431,6 +473,7 @@ export class CompanionShell extends PlatformElement {
                 <button class="chip" @click=${() => void this._pickWorkspace()}>
                     ${workspace === null ? this._text('workspace_pick') : this._text('workspace_change')}
                 </button>
+                ${this._renderThemeToggle()}
                 <button class="chip" @click=${() => void this._logout()}>${this._text('logout')}</button>
             </div>
             <div class="chat"><platform-flow-ui

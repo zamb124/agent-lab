@@ -36,6 +36,7 @@ describe('companion-shell', () => {
     afterEach(() => {
         delete window.__TAURI__;
         window.localStorage.clear();
+        delete document.documentElement.dataset.theme;
     });
 
     it('показывает экран входа без сессии и не трогает агентов', async () => {
@@ -107,7 +108,7 @@ describe('companion-shell', () => {
             git_branch: null,
             workspace_has_agents_md: false,
         });
-        // Порядок чипов шапки — контракт shell: агенты, выбор папки, выход.
+        // Порядок чипов шапки — контракт shell: агенты, выбор папки, тема, выход.
         const pickButton = shell.renderRoot.querySelectorAll('.bar .chip')[1] as HTMLElement;
         pickButton.click();
         await waitUntil(() => q(shell.renderRoot, '.bar .path:not(.muted)') !== null, 'path did not update');
@@ -180,5 +181,44 @@ describe('companion-shell', () => {
         (q(shell.renderRoot, '.banner.mode') as HTMLElement).click();
         await waitUntil(() => mock.callsTo('set_permission_mode').length === 1, 'mode reset not invoked');
         expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'ask' });
+    });
+
+    it('тема по умолчанию системная и следует prefers-color-scheme', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        const systemLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+        expect(document.documentElement.dataset.theme).to.equal(systemLight ? 'light' : 'dark');
+        expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
+        expect(q(shell.renderRoot, '.chip.theme')!.textContent!.trim().length > 0).to.equal(true);
+    });
+
+    it('цикл переключателя: системная → светлая → тёмная → системная, выбор персистентен', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, '.chip.theme') !== null, 'theme toggle missing');
+        const toggle = () => (q(shell.renderRoot, '.chip.theme') as HTMLElement).click();
+        toggle();
+        await waitUntil(() => document.documentElement.dataset.theme === 'light', 'light override did not apply');
+        expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal('light');
+        toggle();
+        await waitUntil(() => document.documentElement.dataset.theme === 'dark', 'dark override did not apply');
+        expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal('dark');
+        toggle();
+        const systemLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+        await waitUntil(
+            () => document.documentElement.dataset.theme === (systemLight ? 'light' : 'dark'),
+            'system mode did not resume',
+        );
+        expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
+    });
+
+    it('сохранённая тёмная тема применяется при старте и доступна в чате', async () => {
+        window.localStorage.setItem('platform:frontend:companion.theme', 'dark');
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        expect(document.documentElement.dataset.theme).to.equal('dark');
+        expect(q(shell.renderRoot, '.bar .chip.theme') !== null).to.equal(true);
     });
 });
