@@ -106,7 +106,7 @@ async def _setup_create(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_resolve(ctx: LiveCtx) -> JsonObject:
     _ = ctx
-    return {"user_id": None, "namespace": None, "channel": "identity"}
+    return {"namespace": None, "channel": "identity"}
 
 
 _CASES: dict[str, OpCase] = {

@@ -47,14 +47,14 @@ async def test_capability_files_read_corpus_file(
     frontend_di,
     system_user_id: str,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
     entry: CorpusFile,
 ) -> None:
     """files.read capability на каждом файле корпуса через реальное хранилище."""
     require_s3_configured()
     require_heic_entry_supported(entry.relative_path)
     if entry.uses_vision_llm:
-        mock_llm_with_queue([_MOCK_VISION_TEXT])
+        await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
     _ = require_corpus_bytes(entry)
     file_ref = await store_corpus_in_files_service(
@@ -87,14 +87,14 @@ async def test_capability_files_read_corpus_file(
 async def test_read_file_tool_corpus_file(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
     entry: CorpusFile,
 ) -> None:
     """read_file tool на каждом файле корпуса через ExecutionState.files."""
     require_s3_configured()
     require_heic_entry_supported(entry.relative_path)
     if entry.uses_vision_llm:
-        mock_llm_with_queue([_MOCK_VISION_TEXT])
+        await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
     _ = require_corpus_bytes(entry)
     file_ref = await store_corpus_in_files_service(

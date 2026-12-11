@@ -46,6 +46,7 @@ _helpers/           чистые функции сервиса, резолвер
 ### i18n
 
 - Пользовательский текст — только `this.t(key, vars?, namespace?)`; захардкоженный текст, в том числе кириллица в литералах, запрещён. `[без гейта]`
+- Публичные тексты (лендинг, продуктовые страницы, бандлы маркетинга) — живой текст по `.cursor/skills/marketer/references/human-text.md`: голос инженера, без стоп-оборотов, проверка человечности GigaCheck до мерджа. `[без гейта]`
 - Namespace — `static i18nNamespace = '<ns>'` строкой или `PlatformApp.defaultI18nNamespace`; `I18nNs` в `pages/`, `modals/` запрещён; без namespace `t()` бросает.
 - Ключ добавляется в `core/i18n/translations/ru/<ns>.json` и `en/<ns>.json` в том же изменении; паритет ru≡en для не-toast ключа `[без гейта]`. Динамический ключ (`t('a.' + status)`) запрещён: конечный статус — отдельный ключ и ветка кода. `[без гейта]`
 - Бандл сервиса содержит `routes.<routeKey>` (подпись top-bar и breadcrumbs) и `bottom_nav.<itemKey>`; общие ключи — `platform.json`, `common.json`, ошибки границы — `platform:errors.*` → `architecture.mdc` § Ошибки границы. `[без гейта]`

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol
+
+from pydantic import TypeAdapter
 
 from core.secrets.crypto import decrypt_secret
 from core.types import JsonObject, require_json_object
 from core.variables.models import PlatformVariable, VariableValuePayload
 
 _MASKED_PAYLOAD = VariableValuePayload()
+_SCOPE_ADAPTER: TypeAdapter[Literal["user", "agent"]] = TypeAdapter(Literal["user", "agent"])
 
 
 class StoredSecretRow(Protocol):
@@ -61,7 +64,7 @@ def platform_variable_from_row(
         version=row.version,
         payload=variable_value_payload(row, include_secret_values=include_secret_values),
         secret=row.secret,
-        scope=cast(Literal["user", "agent"], row.scope),
+        scope=_SCOPE_ADAPTER.validate_python(row.scope),
         public=row.public,
         created_by=row.created_by,
         title=row.title,

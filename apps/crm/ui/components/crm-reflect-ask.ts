@@ -340,6 +340,8 @@ export class CRMReflectAsk extends PlatformElement {
                     <input
                         class="ask-input"
                         type="text"
+                        data-canon="composer"
+                        aria-label=${this.t('reflect_ask.placeholder')}
                         .value=${this._question}
                         placeholder=${this.t('reflect_ask.placeholder')}
                         ?disabled=${this._phase === 'thinking'}

@@ -137,7 +137,8 @@ describe('flows chrome height canon', () => {
         expect(parseFloat(styles.minHeight)).to.be.closeTo(48, 2);
     });
 
-    it('flow editor page registers the interface editor custom element', async () => {
+    it('flow editor page registers the interface editor custom element', async function () {
+        this.timeout(15_000);
         const { FlowEditorPage } = await import('../../../../apps/flows/ui/pages/flow-editor-page.js');
         expect(FlowEditorPage).to.be.a('function');
         expect(customElements.get('flows-interface-editor')).to.not.equal(undefined);

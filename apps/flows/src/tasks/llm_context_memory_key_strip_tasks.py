@@ -42,8 +42,6 @@ def _strip_node_tree(nodes: dict[str, JsonObject] | None) -> bool:
         return False
     changed = False
     for node in nodes.values():
-        if not isinstance(node, dict):
-            continue
         llm_context = node.get("llm_context")
         if isinstance(llm_context, dict) and _strip_llm_context_dict(llm_context):
             changed = True
@@ -87,7 +85,7 @@ async def llm_context_memory_key_strip(*, di: Di) -> JsonObject:
     for company in companies:
         if company.owner_user_id:
             owner_by_company[company.company_id] = company.owner_user_id
-        metadata = company.metadata if isinstance(company.metadata, dict) else {}
+        metadata = company.metadata
         ai = metadata.get(_COMPANY_AI_METADATA_KEY)
         if not isinstance(ai, dict):
             continue
@@ -118,8 +116,8 @@ async def llm_context_memory_key_strip(*, di: Di) -> JsonObject:
                     continue
                 if definition.resource_type != ResourceType.LLM_CONTEXT:
                     continue
-                config = definition.config if isinstance(definition.config, dict) else None
-                if config is None or not _strip_llm_context_dict(config):
+                config = definition.config
+                if not _strip_llm_context_dict(config):
                     continue
                 definition.config = config
                 _ = await ResourceDefinition.set(definition)

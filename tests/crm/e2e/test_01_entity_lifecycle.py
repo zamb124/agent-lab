@@ -166,22 +166,22 @@ class TestEntityLifecycle:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         """Получение списка всех entities"""
-        test_user_id = f"test_user_{unique_id}"
-
         for i in range(3):
-            _ = await crm_client.post("/crm/api/v1/entities", json={
+            create_resp = await crm_client.post("/crm/api/v1/entities", json={
                 "entity_type": "note",
                 "name": f"Note {i} {unique_id}",
-                "user_id": test_user_id,
+                "user_id": system_user_id,
             }, headers=auth_headers_system)
+            assert create_resp.status_code == 200
 
         list_resp = await crm_client.post(
             "/crm/api/v1/entities/query",
             json={
                 "limit": 100,
-                "filters": {"field": "user_id", "op": "$eq", "value": test_user_id},
+                "filters": {"field": "user_id", "op": "$eq", "value": system_user_id},
             },
             headers=auth_headers_system,
         )
@@ -191,7 +191,7 @@ class TestEntityLifecycle:
         assert len(entities) >= 3
 
         for entity in entities:
-            assert object_str(entity.get("user_id"), field="user_id") == test_user_id
+            assert object_str(entity.get("user_id"), field="user_id") == system_user_id
 
     @pytest.mark.asyncio
     async def test_list_entities_with_type_filter(
@@ -199,25 +199,18 @@ class TestEntityLifecycle:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         """Список с фильтрацией по типу"""
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
 
-        _ = await crm_client.post("/crm/api/v1/entities", json={
-            "entity_type": "note",
-            "name": f"Meeting {unique_id}",
-            "user_id": test_user_id,
-        }, headers=auth_headers_system)
-        _ = await crm_client.post("/crm/api/v1/entities", json={
-            "entity_type": "task",
-            "name": f"Task {unique_id}",
-            "user_id": test_user_id,
-        }, headers=auth_headers_system)
-        _ = await crm_client.post("/crm/api/v1/entities", json={
-            "entity_type": "note",
-            "name": f"Call {unique_id}",
-            "user_id": test_user_id,
-        }, headers=auth_headers_system)
+        for entity_type, name in (("note", "Meeting"), ("task", "Task"), ("note", "Call")):
+            create_resp = await crm_client.post("/crm/api/v1/entities", json={
+                "entity_type": entity_type,
+                "name": f"{name} {unique_id}",
+                "user_id": test_user_id,
+            }, headers=auth_headers_system)
+            assert create_resp.status_code == 200
 
         list_resp = await crm_client.post(
             "/crm/api/v1/entities/query",
@@ -242,9 +235,10 @@ class TestEntityLifecycle:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         """Список с фильтрацией по подтипу"""
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
         meeting_subtype = f"meeting_{unique_id}"
 
         create_subtype_resp = await crm_client.post("/crm/api/v1/entity-types", json={
@@ -255,18 +249,14 @@ class TestEntityLifecycle:
         }, headers=auth_headers_system)
         assert create_subtype_resp.status_code == 200
 
-        _ = await crm_client.post("/crm/api/v1/entities", json={
-            "entity_type": "note",
-            "entity_subtype": meeting_subtype,
-            "name": f"Meeting 1 {unique_id}",
-            "user_id": test_user_id,
-        }, headers=auth_headers_system)
-        _ = await crm_client.post("/crm/api/v1/entities", json={
-            "entity_type": "note",
-            "entity_subtype": meeting_subtype,
-            "name": f"Meeting 2 {unique_id}",
-            "user_id": test_user_id,
-        }, headers=auth_headers_system)
+        for name_part in ("Meeting 1", "Meeting 2"):
+            create_resp = await crm_client.post("/crm/api/v1/entities", json={
+                "entity_type": "note",
+                "entity_subtype": meeting_subtype,
+                "name": f"{name_part} {unique_id}",
+                "user_id": test_user_id,
+            }, headers=auth_headers_system)
+            assert create_resp.status_code == 200
 
         list_resp = await crm_client.post(
             "/crm/api/v1/entities/query",

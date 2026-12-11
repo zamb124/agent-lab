@@ -275,6 +275,12 @@ def _classify_text_marker(path: Path, line: str) -> tuple[Decision, str, str]:
             "TaskIQ retry middleware",
             "default max_retries when task labels omit explicit retry budget",
         )
+    if rel == "apps/flows/src/runtime/llm_context_memory.py":
+        return (
+            "domain_strategy",
+            "memory capture routing",
+            "user-scope capture пишется в банк агента со штампом capture_fallback_reason — осознанная деградация по scopes.mdc",
+        )
     if rel == "apps/flows/src/code_templates.py":
         return (
             "domain_strategy",

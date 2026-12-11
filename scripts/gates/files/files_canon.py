@@ -78,28 +78,29 @@ def _check_docs_placement_coverage() -> list[str]:
     return errors
 
 
-FLOW_UI_HOST = (
-    REPO_ROOT
-    / "core"
-    / "frontend"
-    / "static"
-    / "lib"
-    / "flow-ui"
-    / "components"
-    / "platform-flow-ui.ts"
-)
+FLOW_UI_ROOT = REPO_ROOT / "core" / "frontend" / "static" / "lib" / "flow-ui"
+
+FLOW_UI_HOST = FLOW_UI_ROOT / "components" / "platform-flow-ui.ts"
+
+FLOW_UI_SESSION_UPLOAD = FLOW_UI_ROOT / "runtime" / "session-file-upload.ts"
 
 
 def _check_flow_ui_no_base64_upload() -> list[str]:
-    """platform-flow-ui must upload files via resolvePlatformFileRefs, not base64."""
+    """Flow UI upload: host делегирует uploadSessionFiles, который резолвит refs — не base64."""
     errors: list[str] = []
-    text = FLOW_UI_HOST.read_text(encoding="utf-8")
-    if "_fileToBase64Part" in text:
-        errors.append("platform-flow-ui.ts: _fileToBase64Part must be removed")
-    if "readAsDataURL" in text:
-        errors.append("platform-flow-ui.ts: readAsDataURL file upload path forbidden")
-    if "resolvePlatformFileRefs" not in text:
-        errors.append("platform-flow-ui.ts: must use resolvePlatformFileRefs for outbound files")
+    for path in sorted(FLOW_UI_ROOT.rglob("*.ts")):
+        text = path.read_text(encoding="utf-8")
+        rel = path.relative_to(REPO_ROOT)
+        if "_fileToBase64Part" in text:
+            errors.append(f"{rel}: _fileToBase64Part must be removed")
+        if "readAsDataURL" in text:
+            errors.append(f"{rel}: readAsDataURL file upload path forbidden")
+    host_text = FLOW_UI_HOST.read_text(encoding="utf-8")
+    if "uploadSessionFiles" not in host_text:
+        errors.append("platform-flow-ui.ts: outbound files must delegate to uploadSessionFiles")
+    upload_text = FLOW_UI_SESSION_UPLOAD.read_text(encoding="utf-8")
+    if "resolvePlatformFileRefs" not in upload_text:
+        errors.append("session-file-upload.ts: must use resolvePlatformFileRefs for outbound files")
     return errors
 
 

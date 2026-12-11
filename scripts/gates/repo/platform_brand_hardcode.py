@@ -175,6 +175,12 @@ def _scan_i18n_brand_literals() -> list[str]:
     for path in translations_root.rglob("*.json"):
         if path.name.startswith("_"):
             continue
+        if path.name == "desktop.json":
+            # Строки бинарного продукта Linnex Desktop: бренд compile-time
+            # (tauri.conf.json → build.rs → brand::PRODUCT_NAME), бандл вшит
+            # в ui-dist приложения и рендерится до входа и без сети —
+            # не deployment-branded контент (configuration.mdc § Исключения).
+            continue
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
         except UnicodeDecodeError:

@@ -408,7 +408,7 @@ k8s-cluster-reset:
 k8s-health:
 	@CHECK_PUBLIC="$${CHECK_PUBLIC:-1}" PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/cluster-health.sh
 
-# Бэкап Postgres: backups/dump-<ts>.sql.gz. С S3=s3://... отправляет в Selectel.
+# Бэкап Postgres: $HOME/backups/platform/dump-<ts>.sql.gz. С S3=s3://... отправляет в Selectel.
 k8s-backup:
 	@PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/backup-postgres.sh $(if $(S3),--s3 $(S3),)
 
@@ -416,7 +416,7 @@ k8s-backup:
 k8s-reset-databases:
 	@CONFIRM="$${CONFIRM:-0}" PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/reset-service-databases.sh
 
-# Восстановление: make k8s-restore FILE=backups/dump-...sql.gz [YES=1 — без подтверждения]
+# Восстановление: make k8s-restore FILE=$HOME/backups/platform/dump-...sql.gz [YES=1 — без подтверждения]
 k8s-restore:
 	@if [ -z "$(FILE)" ]; then echo "Usage: make k8s-restore FILE=<path/to/dump.sql.gz>"; exit 1; fi
 	@PLATFORM_NS=$(K8S_NAMESPACE) YES="$${YES:-0}" bash deploy/scripts/restore-postgres.sh $(FILE)
@@ -518,7 +518,7 @@ help:
 	@echo "  make k8s-openfga-bootstrap [APPLY=0] - Bootstrap OpenFGA (default APPLY=1: Secret openfga-ids + helm pin)"
 	@echo "  make k8s-openfga-backfill - SQL/KV roster → OpenFGA tuples в поде (после wipe store / смены ключей)"
 	@echo "  make k8s-health          - Полная проверка кластера (deploy/scripts/cluster-health.sh)"
-	@echo "  make k8s-backup [S3=s3://...] - pg_dumpall в backups/ (опционально в Selectel S3)"
+	@echo "  make k8s-backup [S3=s3://...] - pg_dumpall в $HOME/backups/platform/ (опционально в Selectel S3)"
 	@echo "  make k8s-restore FILE=<path>  - Восстановление дампа в pod postgres-0"
 	@echo ""
 	@echo "============================================================================"

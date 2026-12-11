@@ -313,9 +313,11 @@ async def test_list_and_get_message_with_attachment_and_stub(
 async def test_list_messages_local_only_empty_without_sync(
     mail_service: MailService,
     recording_mail_port: RecordingMailServerPort,
+    mail_member_context,
     unique_id: str,
 ) -> None:
     company_id = f"mailhdr_{unique_id}"
+    _ = await mail_member_context(company_id=company_id, user_id=f"mailsvc_user_{unique_id}")
     _ = await mail_service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
             mail_domain=f"{unique_id}.example.com",
@@ -330,7 +332,7 @@ async def test_list_messages_local_only_empty_without_sync(
     binding = await mail_service.bind_mailbox(
         MailboxBindingCreatePayload(
             kind=MailboxBindingKind.USER,
-            user_id="test_user",
+            user_id=f"mailsvc_user_{unique_id}",
             local_part=f"cara.{unique_id}",
             password="mailbox-pass-3",
             provision=False,

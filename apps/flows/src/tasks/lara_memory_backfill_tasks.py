@@ -10,6 +10,7 @@ Backfill памяти Lara для существующих компаний.
 from pathlib import Path
 
 from apps.flows.di import Di
+from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.tasks.task_names import TASK_LARA_MEMORY_BACKFILL
 from core.context import clear_context, set_context
@@ -37,8 +38,6 @@ async def lara_memory_backfill(
     Идемпотентно: повторный запуск — no-op. Кастомизация защищена правилом
     «ключ memory есть — не трогаем ничего».
     """
-    from apps.flows.src.models.flow_config import FlowConfig
-
     company_context = Context(
         user=User(user_id="system", name="System", groups=["admin"]),
         host="system",

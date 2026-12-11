@@ -120,9 +120,10 @@ class TestFilteringSearch:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         today = date.today().isoformat()
-        test_user_id = f"user_{unique_id}"
+        test_user_id = system_user_id
         _ = await crm_client.post(
             "/crm/api/v1/entities",
             json={

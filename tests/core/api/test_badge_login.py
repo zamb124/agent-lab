@@ -22,7 +22,11 @@ from core.models.identity_models import User, UserBadge
 from core.models.identity_models.contracts import AuthProvider
 
 _COMPANY = "system"
-_MEMBER = "test_user"
+
+
+def _member_uid(unique_id: str) -> str:
+    """Уникальный сотрудник system на тест — shared user_id запрещён (testing.mdc)."""
+    return f"badge_user_{unique_id}"
 _BADGE_PATH = "/frontend/api/auth/login/badge"
 _ME_PATH = "/frontend/api/auth/me"
 
@@ -44,8 +48,8 @@ async def _ensure_company_member(user_id: str, company_id: str, roles: list[str]
 
 
 @pytest.fixture(autouse=True)
-async def _system_member() -> None:
-    await _ensure_company_member(_MEMBER, _COMPANY, ["member"])
+async def _system_member(unique_id: str) -> None:
+    await _ensure_company_member(_member_uid(unique_id), _COMPANY, ["member"])
 
 
 class TestUserBadgeModel:
@@ -56,10 +60,10 @@ class TestUserBadgeModel:
     ) -> None:
         """Повторная привязка того же кода тому же сотруднику — no-op."""
         first = await UserBadge.bind(
-            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_member_uid(unique_id)
         )
         second = await UserBadge.bind(
-            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_member_uid(unique_id)
         )
         assert second.badge_id == first.badge_id
 
@@ -68,7 +72,7 @@ class TestUserBadgeModel:
     ) -> None:
         """Код занят чужим сотрудником — badge_conflict, без тихого перехвата."""
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"CNF-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"CNF-{unique_id}", user_id=_member_uid(unique_id)
         )
         with pytest.raises(PlatformConflictError) as exc:
             _ = await UserBadge.bind(
@@ -78,15 +82,15 @@ class TestUserBadgeModel:
             )
         assert exc.value.error_code == "badge_conflict"
 
-    async def test_bind_empty_code_then_conflict(self) -> None:
+    async def test_bind_empty_code_then_conflict(self, unique_id: str) -> None:
         with pytest.raises(PlatformConflictError) as exc:
-            _ = await UserBadge.bind(company_id=_COMPANY, code="  ", user_id=_MEMBER)
+            _ = await UserBadge.bind(company_id=_COMPANY, code="  ", user_id=_member_uid(unique_id))
         assert exc.value.error_code == "badge_empty"
 
     async def test_unbind_removes_badge(self, unique_id: str) -> None:
         """Отозванный бейдж больше не резолвится."""
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"RVK-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"RVK-{unique_id}", user_id=_member_uid(unique_id)
         )
         deleted = await UserBadge.unbind(_COMPANY, f"RVK-{unique_id}")
         assert deleted == 1
@@ -101,7 +105,7 @@ class TestBadgeService:
     ) -> None:
         """Бейдж члена компании → SESSION JWT и активная компания."""
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"BDG-{unique_id}", user_id=_member_uid(unique_id)
         )
 
         result = await frontend_di.badge_service.login_badge(
@@ -111,10 +115,10 @@ class TestBadgeService:
         )
 
         assert result.success is True
-        assert result.user is not None and result.user.user_id == _MEMBER
+        assert result.user is not None and result.user.user_id == _member_uid(unique_id)
         assert result.session is not None
         assert result.session.provider == AuthProvider.BADGE
-        assert result.session.user_id == _MEMBER
+        assert result.session.user_id == _member_uid(unique_id)
         assert result.token is not None and result.token.count(".") == 2
         assert result.user.active_company_id == _COMPANY
 
@@ -239,7 +243,7 @@ class TestBadgeLoginRest:
         """Полный цикл: POST → куки → JWT реально открывает auth-роут."""
         _ = frontend_di
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"RST-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"RST-{unique_id}", user_id=_member_uid(unique_id)
         )
         resp = await frontend_client.post(
             _BADGE_PATH,
@@ -249,9 +253,9 @@ class TestBadgeLoginRest:
 
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["user_id"] == _MEMBER
+        assert body["user_id"] == _member_uid(unique_id)
         assert body["company_id"] == _COMPANY
-        assert body["display_name"] == _MEMBER
+        assert body["display_name"] == _member_uid(unique_id)
         cookies = resp.headers.get_list("set-cookie")
         assert any(c.startswith("session_id=") for c in cookies)
         assert any(c.startswith("auth_token=") for c in cookies)
@@ -269,7 +273,7 @@ class TestBadgeLoginRest:
             },
         )
         assert authed.status_code == 200, authed.text
-        assert authed.json()["user_id"] == _MEMBER
+        assert authed.json()["user_id"] == _member_uid(unique_id)
 
     async def test_login_on_stock_service_then_cookies(
         self, stock_app, stock_di, unique_id: str
@@ -277,7 +281,7 @@ class TestBadgeLoginRest:
         """Тот же роут живёт на stock-процессе — терминал бьёт в свой порт."""
         _ = stock_di
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"STK-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"STK-{unique_id}", user_id=_member_uid(unique_id)
         )
         async with AsyncClient(
             transport=ASGITransport(app=stock_app),
@@ -288,7 +292,7 @@ class TestBadgeLoginRest:
                 json={"code": f"STK-{unique_id}"},
             )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["user_id"] == _MEMBER
+        assert resp.json()["user_id"] == _member_uid(unique_id)
         cookies = resp.headers.get_list("set-cookie")
         assert any(c.startswith("auth_token=") for c in cookies)
 
@@ -311,7 +315,7 @@ class TestBadgeLoginRest:
         бейджей строго тенантный, утечки между компаниями нет."""
         _ = frontend_di
         _ = await UserBadge.bind(
-            company_id=_COMPANY, code=f"XCO-{unique_id}", user_id=_MEMBER
+            company_id=_COMPANY, code=f"XCO-{unique_id}", user_id=_member_uid(unique_id)
         )
         resp = await frontend_client.post(
             _BADGE_PATH,
@@ -381,18 +385,18 @@ class TestBadgeAdminRest:
         """Золотой путь консоли: admin привязал бейдж → сотрудник вошёл."""
         bind = await frontend_client.post(
             _BADGES_PATH,
-            json={"user_id": _MEMBER, "code": f"E2E-{unique_id}"},
+            json={"user_id": _member_uid(unique_id), "code": f"E2E-{unique_id}"},
             headers=auth_headers_system,
         )
         assert bind.status_code == 200, bind.text
         badge = bind.json()
         assert badge["code"] == f"E2E-{unique_id}"
-        assert badge["user_id"] == _MEMBER
-        assert badge["user_name"] == _MEMBER
+        assert badge["user_id"] == _member_uid(unique_id)
+        assert badge["user_name"] == _member_uid(unique_id)
 
         listed = await frontend_client.get(
             _BADGES_PATH,
-            params={"user_id": _MEMBER},
+            params={"user_id": _member_uid(unique_id)},
             headers=auth_headers_system,
         )
         assert listed.status_code == 200, listed.text
@@ -427,7 +431,7 @@ class TestBadgeAdminRest:
     ) -> None:
         _ = await frontend_client.post(
             _BADGES_PATH,
-            json={"user_id": _MEMBER, "code": f"DUP-{unique_id}"},
+            json={"user_id": _member_uid(unique_id), "code": f"DUP-{unique_id}"},
             headers=auth_headers_system,
         )
         outsider_id = f"member-{unique_id}"
@@ -507,7 +511,7 @@ class TestBadgeAdminRest:
         """Member без admin-роли не управляет бейджами — Check `company` admin."""
         resp = await frontend_client.post(
             _BADGES_PATH,
-            json={"user_id": _MEMBER, "code": f"NADM-{unique_id}"},
+            json={"user_id": _member_uid(unique_id), "code": f"NADM-{unique_id}"},
             headers=auth_headers_system_user2,
         )
         assert resp.status_code == 403, resp.text
@@ -517,6 +521,6 @@ class TestBadgeAdminRest:
     ) -> None:
         resp = await frontend_client.post(
             _BADGES_PATH,
-            json={"user_id": _MEMBER, "code": f"NOAUTH-{unique_id}"},
+            json={"user_id": _member_uid(unique_id), "code": f"NOAUTH-{unique_id}"},
         )
         assert resp.status_code in (401, 403), resp.text

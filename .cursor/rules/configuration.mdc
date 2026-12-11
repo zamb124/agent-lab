@@ -53,8 +53,9 @@ alwaysApply: false
 
 ## Исключения
 
-- Исключение: `os.environ` читают `core/config/loader.py` (сборка Settings), `core/config/testing.py` (`TESTING` и `PYTEST_CURRENT_TEST`), `child_process_env` (`core/utils/process_env.py`), entrypoint без Settings (`apps/sandbox/guest/examples/`, `apps/sandbox/guest/shim/pid1.py`, `apps/test_a2a_sample/`) и тесты. Ratchet `os_environ` эти пути не считает.
+- Исключение: `os.environ` читают `core/config/loader.py` (сборка Settings), `core/config/testing.py` (`TESTING` и `PYTEST_CURRENT_TEST`), `child_process_env` (`core/utils/process_env.py`), entrypoint без Settings (`apps/sandbox/guest/examples/`, `apps/test_a2a_sample/`) и тесты. Ratchet `os_environ` эти пути не считает.
 - Исключение: `calls.turn_secret` — единственный путь секрета в allowlist `scripts/gates/repo/conf_secrets.py`.
+- Исключение: `core/i18n/translations/*/desktop.json` — строки бинарного продукта Linnex Desktop с брендом compile-time (`productName` в `desktop/src-tauri/tauri.conf.json` → `build.rs` → `brand::PRODUCT_NAME`); бандл вшит в ui-dist приложения и рендерится до входа и без сети, интерполяция `{platformName}` невозможна архитектурно. Allowlist — `scripts/gates/repo/platform_brand_hardcode.py`.
 - Исключение: сборка `state.variables` из секции `variables` flow (`FlowFactory._resolve_variables`) кладёт `None` для отсутствующей переменной компании. `[без гейта]`
 
 ## Гейты

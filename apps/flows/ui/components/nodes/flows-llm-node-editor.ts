@@ -1532,18 +1532,26 @@ export class FlowsLlmNodeEditor extends PlatformElement {
 
     _renderMemoryEmptyCard() {
         return html`
-            <button
-                type="button"
+            <article
+                role="button"
+                tabindex="0"
                 class="memory-empty-card"
                 data-memory-attach
+                aria-label=${this.t('llm_node_editor.memory_empty_title')}
                 @click=${() => this._onAttachMemory()}
+                @keydown=${(event: KeyboardEvent) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        this._onAttachMemory();
+                    }
+                }}
             >
                 <span class="memory-empty-title">
                     <platform-icon name="brain" size="16"></platform-icon>
                     ${this.t('llm_node_editor.memory_empty_title')}
                 </span>
                 <span class="memory-empty-body">${this.t('llm_node_editor.memory_empty_body')}</span>
-            </button>
+            </article>
         `;
     }
 

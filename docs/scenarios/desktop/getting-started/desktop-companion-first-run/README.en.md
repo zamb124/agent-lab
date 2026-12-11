@@ -1,35 +1,35 @@
 # Linnex Desktop first run: sign in, workspace and agent picker
 
-**Purpose:** connect the desktop companion to your company, choose the folder the agent may work with, and open the agent chat.
+**Purpose:** connect Linnex Desktop to your company, choose the folder the agent may work with, and open the agent chat.
 
-**Problems solved:** the agent sees nothing outside the chosen folder — you control the access boundary from the first launch; sign-in goes through the browser, no password is stored in the app.
+**Problems solved:** sign-in goes through the browser and no password is stored in the app; the agent sees nothing outside the chosen folder and touches no files without one.
 
-**Result:** the companion is authorized, the workspace folder is selected, and the agent chat is ready.
+**Result:** the app is connected, the workspace folder is selected and the agent chat is ready.
 
 ## Step 1. Sign-in screen
 
-After installation the Linnex icon lives in the system tray. The first launch opens the sign-in window: no password is stored in the app — click «Sign in via browser», confirm on the platform page, and the browser returns you to the companion automatically via a linnex:// link.
+After installation the Linnex Desktop window opens by itself. Click “Sign in with browser”: the platform page opens, you confirm with one click, and the app connects on its own. Closing the window hides the app to the tray — it keeps working and reopens from the icon.
 
 ![Sign-in screen](desktop-companion-first-run--01-01-login-screen.png)
 
-## Step 2. Workspace folder prompt
+## Step 2. Chat is open, no folder selected
 
-Right after sign-in the companion asks for a workspace folder. This is the security boundary: the agent reads and modifies files only inside it, and escaping the boundary is blocked in the app core, not by convention.
+Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent does not touch files on your computer — the header line reminds you. The response model is picked in the composer: “Company model” is your company’s setting.
 
-![Workspace folder prompt](desktop-companion-first-run--02-02-workspace-picker.png)
+![Chat is open, no folder selected](desktop-companion-first-run--02-02-chat-without-workspace.png)
 
-## Step 3. Lara ready instantly
+## Step 3. Workspace folder selected
 
-Nothing else to configure: the companion opens a chat with Lara — the platform's primary agent — right away. She already works with both company services (tasks, documents, mail, CRM) and the files in your workspace folder. Just write what you need done. The companion chat is the very same platform component with zero copies: same feed, files, voice and approval cards. When the agent wants to run a command or modify a file, the companion shows an approval card with a diff — nothing happens without your consent.
+The header now shows the chosen folder path. The app remembers it: the next launch keeps the same folder, and the agent still cannot leave it.
 
-![Lara ready instantly](desktop-companion-first-run--03-03-lara-chat-ready.png)
+![Workspace folder selected](desktop-companion-first-run--03-03-workspace-selected.png)
 
-## Step 4. Switching agents
+## Step 4. Agent picker
 
-Want a different agent? The Agents button above the chat opens the catalog: every company agent you have access to — the same list as in the web platform. Any agent you create in the flows editor can run here: it gets both corporate services and your workspace folder. The search box filters by name and description. The companion remembers your last choice — the next launch opens your agent.
+The Agents button lists your company’s agents. Pick one and the chat opens with it; the app remembers the last choice.
 
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+**Result demonstration.** The screen shows the company agent catalog and the selected workspace folder.
 
-**Summary.** You can repeat the route and verify its result in the interface.
+**Summary.** The app is connected, the folder is selected and the agent is ready.
 
-![Switching agents](desktop-companion-first-run--04-04-agent-picker.png)
+![Agent picker](desktop-companion-first-run--04-04-agent-picker.png)

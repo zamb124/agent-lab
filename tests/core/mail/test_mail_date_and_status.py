@@ -136,9 +136,11 @@ async def test_list_folders_includes_unseen_counts(
 async def test_mark_message_unseen(
     mail_service: MailService,
     recording_mail_port: RecordingMailServerPort,
+    mail_member_context,
     unique_id: str,
 ) -> None:
     company_id = f"mailuns_{unique_id}"
+    _ = await mail_member_context(company_id=company_id, user_id=f"mailuns_user_{unique_id}")
     _ = await mail_service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
             mail_domain=f"{unique_id}.example.com",
@@ -153,7 +155,7 @@ async def test_mark_message_unseen(
     binding = await mail_service.bind_mailbox(
         MailboxBindingCreatePayload(
             kind=MailboxBindingKind.USER,
-            user_id="test_user",
+            user_id=f"mailuns_user_{unique_id}",
             local_part=f"uns.{unique_id}",
             password="mailbox-pass",
             provision=False,

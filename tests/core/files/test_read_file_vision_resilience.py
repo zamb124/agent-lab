@@ -102,13 +102,13 @@ def test_prepare_visual_payload_compression_modes(compression: CompressionMode) 
 async def test_read_image_vision_heic_from_corpus(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
 
     entry = next(entry for entry in CORPUS if entry.relative_path == "img/DA-1p.heic")
     require_heic_entry_supported(entry.relative_path)
-    mock_llm_with_queue(["MOCK_VISION"])
+    await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 
@@ -139,11 +139,11 @@ async def test_read_image_vision_heic_from_corpus(
 async def test_read_image_vision_shrink_on_error_flag_accepted(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
-    mock_llm_with_queue(["MOCK_VISION"])
+    await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 

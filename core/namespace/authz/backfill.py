@@ -59,14 +59,14 @@ async def backfill_platform_namespace_authz(*, limit: int | None = None) -> tupl
             # и гарантируем owner tuple, из которого FGA выводит viewer/editor.
             obj = AuthzObject.platform_namespace(row.company_id, row.name)
             existing = await authz.list_tuples(obj)
-            legacy = [
+            company_member_tuples = [
                 item
                 for item in existing
                 if item.relation in (AuthzRelation.VIEWER, AuthzRelation.EDITOR)
                 and item.subject == AuthzSubject.company_member(row.company_id)
             ]
-            if legacy:
-                await authz.delete(legacy)
+            if company_member_tuples:
+                await authz.delete(company_member_tuples)
             await authz.write(
                 [
                     platform_namespace_company_link(row.company_id, row.name),

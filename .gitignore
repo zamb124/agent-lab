@@ -100,7 +100,6 @@ tests/core/files/file_writer_output/
 /demo_sales.json
 /latest_silero_models.yml
 /drafts/
-/backups/
 /test-results/
 
 # UI build artifacts (esbuild бандлы → apps/<svc>/ui-dist/, tsc incremental)
@@ -111,3 +110,4 @@ core/frontend/embed-dist/
 /scripts/stress/.dist/
 /.data/
 tests/ui/shots/out/
+/reports/desktop/

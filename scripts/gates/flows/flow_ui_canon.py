@@ -32,7 +32,11 @@ EDITOR_MODALS = sorted((ROOT / "apps/flows/ui/modals").glob("flows-interface-*.t
 SANDBOX_FIXTURE = ROOT / "tests/fixtures/flow_ui/html_sandbox.json"
 
 MAX_FILE_LINES = 720
-MAX_FLOW_UI_LINES = 10000
+# Потолок зоны — перебазирован 10000 → 12000: зона выросла легитимными фичами
+# (embed-shell, редактор интерфейсов, voice, memory) при соблюдённом per-file
+# лимите 720. Per-file бюджет — давление декомпозиции, общий — сигнал разрастания;
+# при следующем упоре искать экстракцию подсистемы, а не повышать снова.
+MAX_FLOW_UI_LINES = 12000
 MAX_EDITOR_LINES = 2900
 
 UNFINISHED_MARKERS = re.compile(

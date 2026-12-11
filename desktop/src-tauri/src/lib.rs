@@ -18,11 +18,15 @@ pub fn run() -> Result<(), tauri::Error> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Плагин одного экземпляра регистрируется первым: повторный запуск открывает уже работающее окно.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             lifecycle::show_main_window(app);
-        }))
+        }));
+    // Embedded W3C WebDriver-сервер (:4445) — только тестовые сборки `--features e2e`.
+    #[cfg(feature = "e2e")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {

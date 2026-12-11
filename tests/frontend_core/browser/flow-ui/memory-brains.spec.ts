@@ -116,6 +116,27 @@ describe('flow-ui-memory-brains', () => {
         expect(empty!.textContent).to.contain('не использовалась');
     });
 
+    it('панель уходит в top layer и не клипуется transformed/overflow-контейнером чата', async () => {
+        const wrapper = await fixture<HTMLElement>(html`<div style="transform:translateY(90px);height:120px;overflow:hidden">
+            <flow-ui-memory-brains .banks=${BANKS} .events=${EVENTS} locale="ru"></flow-ui-memory-brains>
+        </div>`);
+        const el = wrapper.querySelector<FlowUiMemoryBrains>('flow-ui-memory-brains');
+        expect(el).to.not.equal(null);
+        await elementUpdated(el!);
+        el!.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!.click();
+        await elementUpdated(el!);
+        const layer = el!.shadowRoot!.querySelector<HTMLElement>('.memory-layer');
+        const panel = el!.shadowRoot!.querySelector<HTMLElement>('.panel');
+        const head = el!.shadowRoot!.querySelector<HTMLElement>('.panel-head');
+        expect(layer?.matches(':popover-open'), 'native popover open').to.equal(true);
+        const panelBox = panel!.getBoundingClientRect();
+        const headBox = head!.getBoundingClientRect();
+        expect(panelBox.top).to.be.closeTo(0, 1);
+        expect(headBox.top).to.be.at.least(panelBox.top - 1);
+        expect(headBox.height).to.be.greaterThan(45);
+        expect(panelBox.bottom).to.be.at.most(window.innerHeight + 1);
+    });
+
     it('networkle-ссылка только когда профиль её передал', async () => {
         const el = await brainsFixture();
         el.networkleHref = (ns: string) => `/crm/graph?ns=${ns}`;

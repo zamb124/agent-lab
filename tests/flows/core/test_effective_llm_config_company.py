@@ -198,7 +198,7 @@ async def test_user_selection_wins_over_company_override_for_chat(
         "billing_resource_name": effective.billing_resource_name,
     } == {
         "source": "user_selection",
-        "provider": "custom",
+        "provider": "custom_openai_compatible",
         "model": "corp-chat",
         "base_url": "https://llm.example.test/v1",
         "api_key": "sk-corp",

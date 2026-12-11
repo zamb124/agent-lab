@@ -28,6 +28,7 @@ from typing import ClassVar, Literal, TypeAlias, overload, override
 
 from a2a.types import Artifact, Message, Part
 from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER
+from pydantic import TypeAdapter
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.contracts import (
@@ -197,6 +198,8 @@ from core.variables.service import VariablesService
 from core.worktracker.models import WorkItem, WorkItemState
 
 logger = get_logger(__name__)
+
+_LLM_CAPABILITY_ADAPTER: TypeAdapter[LLMCapability] = TypeAdapter(LLMCapability)
 NodeInputs: TypeAlias = JsonObject
 NodeRunResult: TypeAlias = ExecutionState | JsonValue
 
@@ -1631,20 +1634,11 @@ class LlmNode(BaseNode):
                     raise ValueError(
                         f"llm_capability: expected one of {sorted(LLM_CAPABILITY_VALUES)}, got {raw_capability!r}"
                     )
-                match raw_capability:
-                    case (
-                        "llm_chat"
-                        | "llm_summarize"
-                        | "llm_format_markdown"
-                        | "llm_codegen"
-                        | "llm_vision"
-                        | "image_gen"
-                    ):
-                        llm_capability = raw_capability
-                    case _:
-                        raise ValueError(
-                            f"llm_capability: expected one of {sorted(LLM_CAPABILITY_VALUES)}, got {raw_capability!r}"
-                        )
+                if raw_capability not in LLM_CAPABILITY_VALUES:
+                    raise ValueError(
+                        f"llm_capability: expected one of {sorted(LLM_CAPABILITY_VALUES)}, got {raw_capability!r}"
+                    )
+                llm_capability = _LLM_CAPABILITY_ADAPTER.validate_python(raw_capability)
         resources = {
             key: ResourceReference.model_validate(value)
             for key, value in _config_resource_refs(self.config).items()

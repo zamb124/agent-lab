@@ -48,12 +48,12 @@ async def test_read_file_auto_detects_lane(
     expected_lane: ReadLane,
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == relative_path)
     if entry.uses_vision_llm or expected_lane == ReadLane.VISION:
-        mock_llm_with_queue(["MOCK_VISION"])
+        await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
@@ -69,11 +69,11 @@ async def test_read_file_auto_detects_lane(
 async def test_read_file_on_image_auto_uses_vision(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
-    mock_llm_with_queue(["MOCK_VISION"])
+    await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(

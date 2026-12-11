@@ -13,20 +13,22 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import cast
 
 from playwright.async_api import Locator, Page, expect
 
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import JsonObject, JsonValue, require_json_object
+from tests.ui.desktop.evidence import CoreTrafficLogger
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
-DEVICE_NAME = "Linnex Desktop · e2e · playwright"
 APPROVAL_EVENT = "desktop://approval-request"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
 LOGIN_TIMEOUT_SECONDS = 120
@@ -78,6 +80,54 @@ MOCK_TAURI_JS = r"""
 })();
 """
 
+A2A_PROBE_JS = r"""
+(() => {
+    const entries = [];
+    const shorten = (value, depth = 0) => {
+        if (typeof value === 'string') return value.length > 180 ? `${value.slice(0, 180)}…` : value;
+        if (value === null || typeof value !== 'object') return value;
+        if (depth >= 4) return Array.isArray(value) ? `[array:${value.length}]` : '[object]';
+        if (Array.isArray(value)) return value.slice(0, 12).map((item) => shorten(item, depth + 1));
+        const output = {};
+        for (const [key, item] of Object.entries(value).slice(0, 24)) output[key] = shorten(item, depth + 1);
+        return output;
+    };
+    window.__linnex_a2a_probe = entries;
+    document.addEventListener('flow-ui-a2a-frame', (event) => {
+        const detail = event.detail ?? {};
+        entries.push({
+            kind: 'frame',
+            at: Math.round(performance.now()),
+            contextId: detail.contextId ?? null,
+            frame: shorten(detail.frame),
+        });
+    }, true);
+    document.addEventListener('flow-ui-error', (event) => {
+        const detail = event.detail ?? {};
+        const error = detail.error;
+        entries.push({
+            kind: 'error',
+            at: Math.round(performance.now()),
+            error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        });
+    }, true);
+    for (const name of ['flow-ui-submit-start', 'flow-ui-submit-end']) {
+        document.addEventListener(name, (event) => {
+            entries.push({ kind: name, at: Math.round(performance.now()), detail: shorten(event.detail ?? {}) });
+        }, true);
+    }
+})();
+"""
+
+
+async def a2a_probe_entries(page: Page) -> list[JsonObject]:
+    """Компактный журнал A2A-кадров, собранный test-only listener'ом в странице."""
+    value = cast(object, await page.evaluate("() => window.__linnex_a2a_probe ?? []"))
+    if not isinstance(value, list):
+        raise RuntimeError(f"a2a probe must be a list, got {value!r}")
+    entries = cast(list[object], value)
+    return [require_json_object(entry, "a2a probe entry") for entry in entries]
+
 
 class CoreError(RuntimeError):
     """Ошибка ядра: окно получает её как отказ IPC, как от Rust."""
@@ -96,12 +146,17 @@ async def build_core_driver() -> Path:
 class CoreDriver:
     """Процесс `core_stdio`: запросы по одному; строки `approval`/`open_url` приходят во время запроса."""
 
-    def __init__(self, process: asyncio.subprocess.Process) -> None:
-        self._process = process
-        self._lock = asyncio.Lock()
+    def __init__(
+        self,
+        process: asyncio.subprocess.Process,
+        traffic: CoreTrafficLogger | None = None,
+    ) -> None:
+        self._process: asyncio.subprocess.Process = process
+        self._lock: asyncio.Lock = asyncio.Lock()
+        self._traffic: CoreTrafficLogger | None = traffic
 
     @classmethod
-    async def start(cls, home: Path) -> CoreDriver:
+    async def start(cls, home: Path, traffic: CoreTrafficLogger | None = None) -> CoreDriver:
         env = {
             key: value for key, value in os.environ.items() if key.upper() not in _PROXY_VARIABLES
         }
@@ -114,12 +169,14 @@ class CoreDriver:
             stdout=asyncio.subprocess.PIPE,
             env=env,
         )
-        return cls(process)
+        return cls(process, traffic)
 
     def _write(self, payload: JsonObject) -> None:
         stdin = self._process.stdin
         if stdin is None:
             raise RuntimeError("core driver stdin is closed")
+        if self._traffic is not None:
+            self._traffic.log("out", payload)
         stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
 
     async def _read(self) -> JsonObject:
@@ -129,7 +186,10 @@ class CoreDriver:
         line = await stdout.readline()
         if not line:
             raise RuntimeError(f"core driver exited with {await self._process.wait()}")
-        return require_json_object(json.loads(line), "core driver line")
+        message = require_json_object(cast(object, json.loads(line)), "core driver line")
+        if self._traffic is not None:
+            self._traffic.log("in", message)
+        return message
 
     async def call(
         self,
@@ -169,45 +229,87 @@ class DesktopBridge:
         *,
         host: str,
         workspace: Path,
+        device_name: str,
         approve_login: Callable[[str], Awaitable[None]],
     ) -> None:
-        self.page = page
-        self.driver = driver
-        self.host = host
-        self.workspace = workspace
-        self.permission_mode = "ask"
+        self.page: Page = page
+        self.driver: CoreDriver = driver
+        self.host: str = host
+        self.workspace: Path = workspace
+        self.device_name: str = device_name
+        self.permission_mode: str = "ask"
+        self.login_timeout_secs: int = LOGIN_TIMEOUT_SECONDS
         self.tray_labels: tuple[str, str] | None = None
-        self.restarted = False
+        self.restarted: bool = False
         self.approval_requests: list[JsonObject] = []
-        self._approve_login = approve_login
+        self.console_messages: list[str] = []
+        self.console_allowlist: list[re.Pattern[str]] = [
+            # Шум окружения harness, не поведение продукта: companion.html отдаётся
+            # статикой платформы без service worker и без части ассетов SPA.
+            re.compile(r"bad HTTP response code \(404\)"),
+            re.compile(r"Failed to register a ServiceWorker"),
+        ]
+        self._approve_login: Callable[[str], Awaitable[None]] = approve_login
         self._decisions: dict[str, asyncio.Future[str]] = {}
+        self._pump_task: asyncio.Task[None] | None = None
+        self._signed_in: bool = False
+        self.traffic_logger: CoreTrafficLogger | None = None
+        # Режим — сериализованный ресурс: в ядре приложения события обрабатываются
+        # строго по очереди. Без lock pump-итерация со стale-снимком режима откатывает
+        # законный allow_all после approve_always (см. журнал плана — клоббер баннера).
+        self._wave_lock: asyncio.Lock = asyncio.Lock()
+
+    def allow_console_error(self, pattern: str) -> None:
+        """Разрешает конкретную console error — regex с осмысленной причиной в тесте."""
+        self.console_allowlist.append(re.compile(pattern))
+
+    def unexpected_console_errors(self) -> list[str]:
+        return [
+            message
+            for message in self.console_messages
+            if not any(pattern.search(message) for pattern in self.console_allowlist)
+        ]
 
     async def handle(self, command: str, args_json: str) -> str:
-        args = require_json_object(json.loads(args_json), f"{command} args")
+        args = require_json_object(cast(object, json.loads(args_json)), f"{command} args")
         try:
             value = await self._dispatch(command, args)
         except CoreError as error:
+            self._log_shell(command, {"error": str(error)})
             return json.dumps({"error": str(error)}, ensure_ascii=False)
+        except Exception as error:  # noqa: BLE001 — неожиданное тоже в журнал, потом raise
+            self._log_shell(command, {"error": f"unexpected: {type(error).__name__}: {error}"})
+            raise
+        self._log_shell(command, {"ok": True})
         return json.dumps({"ok": value}, ensure_ascii=False)
+
+    def _log_shell(self, command: str, outcome: JsonObject) -> None:
+        """Журнал IPC-команд окна — без этого виден только driver-трафик ниже."""
+        logger = self.traffic_logger
+        if logger is not None:
+            logger.log("shell", {"command": command, **outcome})
 
     async def _dispatch(self, command: str, args: JsonObject) -> JsonValue:
         match command:
             case "get_session":
                 return await self.driver.call({"op": "session"})
             case "login":
-                return await self.driver.call(
+                credentials = await self.driver.call(
                     {
                         "op": "login",
                         "host": self.host,
-                        "device_name": DEVICE_NAME,
-                        "timeout_secs": LOGIN_TIMEOUT_SECONDS,
+                        "device_name": self.device_name,
+                        "timeout_secs": self.login_timeout_secs,
                     },
                     self._interact,
                 )
+                self._signed_in = True
+                return credentials
             case "logout":
+                self._signed_in = False
                 return await self.driver.call({"op": "logout"})
             case "get_device_name":
-                return DEVICE_NAME
+                return self.device_name
             case "get_workspace":
                 return await self.driver.call({"op": "workspace"})
             case "pick_workspace_folder":
@@ -218,20 +320,21 @@ class DesktopBridge:
                 self.permission_mode = str(args["mode"])
                 return None
             case "execute_local_tools":
-                reply = require_json_object(
-                    await self.driver.call(
-                        {
-                            "op": "wave",
-                            "flow_id": args["flowId"],
-                            "context_id": args["contextId"],
-                            "permission_mode": self.permission_mode,
-                            "calls": args["calls"],
-                        },
-                        self._interact,
-                    ),
-                    "wave reply",
-                )
-                await self._sync_permission_mode(str(reply["permission_mode"]))
+                async with self._wave_lock:
+                    reply = require_json_object(
+                        await self.driver.call(
+                            {
+                                "op": "wave",
+                                "flow_id": args["flowId"],
+                                "context_id": args["contextId"],
+                                "permission_mode": self.permission_mode,
+                                "calls": args["calls"],
+                            },
+                            self._interact,
+                        ),
+                        "wave reply",
+                    )
+                    await self._sync_permission_mode(str(reply["permission_mode"]))
                 return reply["results"]
             case "resolve_approval":
                 self._decisions.pop(str(args["toolCallId"])).set_result(str(args["decision"]))
@@ -249,31 +352,64 @@ class DesktopBridge:
 
     async def dispatch_pending(self) -> int:
         """Один проход фонового цикла приложения: волны сессий браузера без исполнителя."""
-        reply = require_json_object(
-            await self.driver.call(
-                {
-                    "op": "dispatch_pending",
-                    "device_name": DEVICE_NAME,
-                    "permission_mode": self.permission_mode,
-                },
-                self._interact,
-            ),
-            "dispatch reply",
-        )
-        await self._sync_permission_mode(str(reply["permission_mode"]))
+        async with self._wave_lock:
+            reply = require_json_object(
+                await self.driver.call(
+                    {
+                        "op": "dispatch_pending",
+                        "device_name": self.device_name,
+                        "permission_mode": self.permission_mode,
+                    },
+                    self._interact,
+                ),
+                "dispatch reply",
+            )
+            await self._sync_permission_mode(str(reply["permission_mode"]))
         dispatched = reply["dispatched"]
         if not isinstance(dispatched, int):
             raise RuntimeError(f"dispatch_pending: dispatched must be int, got {dispatched!r}")
         return dispatched
 
+    def start_dispatch_pump(self) -> None:
+        """Фоновый цикл подхвата волн — аналог loop'а ядра в настоящем приложении.
+
+        Без него волны, припаркованные сервером из чата, никогда не доезжают до
+        исполнения: в harness нет ядерного таймера, pump эмулирует его. Ошибки
+        (offline, нет логина) проглатываются — настоящее ядро тоже просто ждёт.
+        """
+        if self._pump_task is not None:
+            return
+        self._pump_task = asyncio.get_running_loop().create_task(self._pump_loop())
+
+    async def stop_dispatch_pump(self) -> None:
+        if self._pump_task is None:
+            return
+        _ = self._pump_task.cancel()
+        try:
+            _ = await self._pump_task
+        except asyncio.CancelledError:
+            pass
+        self._pump_task = None
+
+    async def _pump_loop(self) -> None:
+        while True:
+            if self._signed_in:
+                try:
+                    _ = await self.dispatch_pending()
+                except CoreError:
+                    pass  # сеть мертва — ядро в приложении молча ждёт
+                except Exception:  # noqa: BLE001 — pump не должен умирать никогда
+                    pass
+            await asyncio.sleep(0.25)
+
     async def _sync_permission_mode(self, mode: str) -> None:
         if mode == self.permission_mode:
             return
         self.permission_mode = mode
-        _ = await self.page.evaluate(
+        _ = cast(object, await self.page.evaluate(
             "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
             [PERMISSION_MODE_EVENT, mode],
-        )
+        ))
 
     async def _interact(self, message: JsonObject) -> JsonObject | None:
         if "approval" in message:
@@ -281,10 +417,10 @@ class DesktopBridge:
             decision: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             self._decisions[str(request["tool_call_id"])] = decision
             self.approval_requests.append(request)
-            _ = await self.page.evaluate(
+            _ = cast(object, await self.page.evaluate(
                 "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
                 [APPROVAL_EVENT, request],
-            )
+            ))
             return {"decision": await decision}
         if "open_url" in message:
             await self._approve_login(str(message["open_url"]))
@@ -294,8 +430,8 @@ class DesktopBridge:
 
 async def open_companion(page: Page, bridge: DesktopBridge) -> Locator:
     """Окно с мостом к ядру; возвращает `companion-shell`."""
-    await page.expose_function("__linnex_ipc", bridge.handle)
-    await page.add_init_script(MOCK_TAURI_JS)
+    _ = cast(object, await page.expose_function("__linnex_ipc", bridge.handle))  # pyright: ignore[reportUnknownMemberType]
+    _ = cast(object, await page.add_init_script(MOCK_TAURI_JS))
     _ = await page.goto(
         f"{bridge.host}/static/frontend/companion.html", wait_until="domcontentloaded"
     )
@@ -308,11 +444,18 @@ def browser_login_approver(page: Page) -> Callable[[str], Awaitable[None]]:
     """Пользователь в браузере: открывает ссылку входа устройства и подтверждает её."""
 
     async def approve(url: str) -> None:
-        auth_page = await page.context.new_page()
-        _ = await auth_page.goto(url, wait_until="domcontentloaded")
-        await auth_page.locator("desktop-auth-page platform-button").click()
-        await auth_page.wait_for_url("http://127.0.0.1:*/**", timeout=30_000)
-        await auth_page.close()
+        # Страница не открылась (мёртвый хост, нет сети) = пользователь так и не
+        # подтвердил вход — login обязан дожить до своего timeout. Бросок здесь
+        # разрывает op на полпути: lock освобождается, а сиротливый поздний ответ
+        # ядра съедает следующий вызов (misrouting, разбор в журнале плана).
+        try:
+            auth_page = await page.context.new_page()
+            _ = await auth_page.goto(url, wait_until="domcontentloaded")
+            await auth_page.locator("desktop-auth-page platform-button").click()
+            await auth_page.wait_for_url("http://127.0.0.1:*/**", timeout=30_000)
+            await auth_page.close()
+        except Exception:  # noqa: BLE001 — см. выше: отсутствие approval, не крах
+            return
 
     return approve
 
@@ -321,13 +464,13 @@ def make_mock_workspace() -> Path:
     """Реальная temp-папка «рабочего стола» пользователя с типичными файлами."""
     root = Path(tempfile.mkdtemp(prefix="linnex-desktop-test-"))
     (root / "documents").mkdir()
-    (root / "documents" / "отчёт.txt").write_text(
+    _ = (root / "documents" / "отчёт.txt").write_text(
         "Продажи за квартал выросли на 12%.\n", encoding="utf-8"
     )
-    (root / "documents" / "notes.md").write_text(
+    _ = (root / "documents" / "notes.md").write_text(
         "# Заметки\n\n- позвонить поставщику\n", encoding="utf-8"
     )
-    (root / "data.csv").write_text("sku;qty\nA-1;10\n", encoding="utf-8")
+    _ = (root / "data.csv").write_text("sku;qty\nA-1;10\n", encoding="utf-8")
     return root
 
 
@@ -335,18 +478,26 @@ def cleanup_mock_workspace(root: Path) -> None:
     shutil.rmtree(root)
 
 
-async def purge_client_tool_dispatch_index() -> None:
-    """Снимает записи dispatch-индекса client-tools перед сценарием.
+async def clear_user_client_tool_index(*, company_id: str, user_id: str) -> None:
+    """Снимает записи dispatch-индекса client-tools только этого пользователя.
 
-    Зомби-волны упавших прогонов — легитимное durable-состояние (interrupt жив),
-    но их записи в индексе не должны подхватываться окном следующего теста:
-    исполнение зомби резюмит чужую волну и снимает FIFO очереди MockLLM текущего
-    scope — перекрёстное отравление сценариев одного воркера.
+    Индекс сервера scoped per (company_id, user_id), поэтому xdist-воркеры не
+    пересекаются: чужие волны чужих компаний здесь не трогаются — глобальная
+    чистка `client_tools:*` выстреливала в параллельные тесты и запрещена.
+    Зомби-волны упавших прогонов этого же пользователя (компания воркера стабильна
+    между прогонами) — легитимное durable-состояние, но их исполнение резюмит
+    чужую волну и снимает FIFO очереди MockLLM текущего scope; перед сценарием,
+    который поллит pending-волны, индекс своего пользователя начинается чистым.
     """
     redis_client = RedisClient(get_settings().database.redis_url)
+    user_key = f"client_tools:pending:user:{company_id}:{user_id}"
     try:
-        for key in await redis_client.scan_keys("client_tools:*"):
-            await redis_client.delete(key)
+        task_ids = await redis_client.smembers(user_key)
+        keys = [user_key]
+        for task_id in sorted(task_ids):
+            keys.append(f"client_tools:pending:task:{task_id}")
+            keys.append(f"client_tools:claim:{task_id}")
+        _ = await redis_client.delete(*keys)
     finally:
         await redis_client.close()
 

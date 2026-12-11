@@ -143,6 +143,8 @@ async def _ui_e2e_company_resources(
         (ui_e2e_company_id(), ui_e2e_subdomain()),
         (ui_e2e_company2_id(), ui_e2e_subdomain_company2()),
     ):
+        with _temporary_company_context(company_id, subdomain=subdomain):
+            await crm_di.company_init_service.initialize_company(company_id)
         init_result = await init_company_resources(
             company_id=company_id,
             company_name=f"UI E2E {company_id}",
@@ -153,8 +155,6 @@ async def _ui_e2e_company_resources(
             raise AssertionError(
                 f"init_company_resources failed for {company_id}: {init_result}"
             )
-        with _temporary_company_context(company_id, subdomain=subdomain):
-            await crm_di.company_init_service.initialize_company(company_id)
 
 
 async def _open_browser_context(

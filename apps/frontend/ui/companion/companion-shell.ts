@@ -22,8 +22,8 @@ import {
     type PermissionMode,
     type WorkspaceInfo,
 } from '@platform/lib/utils/tauri-desktop-bridge.js';
-import desktopEn from '../../../../core/i18n/translations/en/desktop.json';
-import desktopRu from '../../../../core/i18n/translations/ru/desktop.json';
+import desktopEn from '../../../../core/i18n/translations/en/desktop.json' with { type: 'json' };
+import desktopRu from '../../../../core/i18n/translations/ru/desktop.json' with { type: 'json' };
 
 type DesktopTextKey = keyof typeof desktopRu;
 

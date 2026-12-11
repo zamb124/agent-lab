@@ -1,31 +1,35 @@
 # Approving agent actions in Linnex Desktop
 
-**Purpose:** control every sensitive agent action on your computer.
+**Purpose:** control the changes the agent makes on your computer.
 
-**Problems solved:** the agent never runs commands or modifies files silently — every destructive action requires your explicit consent.
+**Problems solved:** the agent never edits files or runs commands silently — you see the exact diff before execution.
 
-**Result:** you see the command or the change diff before execution and decide — approve or reject.
+**Result:** a change applies only with your consent; auto mode toggles with one click.
 
 ## Step 1. Approval card
 
-When the agent wants to run a command or modify a file, a card appears over the chat: tool name and the exact change diff or command text. Execution is blocked until you decide. Approve allows this one action; Reject sends the refusal back and the agent adjusts its plan.
+When the agent wants to change a file or run a command, a card appears over the window: the tool and the exact change diff. Execution pauses until you decide. Allow permits one action; Reject sends the refusal back and the agent adjusts its plan.
 
 ![Approval card](desktop-companion-approval--01-01-approval-card.png)
 
-## Step 2. Check the starting screen
+## Step 2. Turn on auto mode
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+“Allow everything until restart” turns on auto mode for the current session. The next single change can still be allowed on its own.
 
-![Check the starting screen](desktop-companion-approval--02-02-approved.png)
+![Turn on auto mode](desktop-companion-approval--02-02-allow-everything.png)
 
-## Step 3. Find the main controls
+## Step 3. Auto mode indicator
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+“Allow everything until restart” turns on auto mode: the agent acts without pauses and the Auto mode bar in the header reminds you. Changes to sensitive files (keys, .env) still ask. Clicking the bar restores approvals; restarting the app resets the mode.
 
-## Step 4. Always-allow mode indicator
+![Auto mode indicator](desktop-companion-approval--03-03-always-mode-badge.png)
 
-After Always allow, an Auto mode badge appears in the header: the agent runs actions without interruptions until the session ends. Handy when you work from the platform browser UI while the laptop executes. The badge is both an indicator and a switch: one click restores approvals, and restarting the app resets the mode.
+## Step 4. Approvals restored
 
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+The auto-mode bar is gone: the next file change asks for permission again.
 
-**Summary.** You can repeat the route and verify its result in the interface.
+**Result demonstration.** The file on disk has changed and the window header no longer shows auto mode.
+
+**Summary.** The file changed only with your consent and approvals stay under control.
+
+![Approvals restored](desktop-companion-approval--04-04-approvals-restored.png)

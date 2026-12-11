@@ -89,8 +89,8 @@ make k8s-health
 ## 6. Бэкап и восстановление Postgres
 
 ```bash
-make k8s-backup                              # → backups/dump-<ts>.sql.gz
-make k8s-restore FILE=backups/dump-<ts>.sql.gz
+make k8s-backup                              # → $HOME/backups/platform/dump-<ts>.sql.gz
+make k8s-restore FILE=$HOME/backups/platform/dump-<ts>.sql.gz
 ```
 
 ## 7. Что НЕ нужно делать

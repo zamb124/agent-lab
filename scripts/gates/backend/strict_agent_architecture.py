@@ -63,7 +63,7 @@ UI_CODE_AGENT_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "apps/flows/ui/components/nodes/flows-code-agent-editor.ts",
         (
-            'data-testid="code-agent-import-git"',
+            'data-testid="code-agent-import-source"',
             'data-testid="code-agent-file"',
             'data-testid="code-agent-rebuild"',
             'data-testid="code-agent-logs"',

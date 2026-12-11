@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from core.scopes.models import ArtifactScope, ScopeDimension
+from core.types import JsonValue
 
 SCOPE_ATTR = "scope"
 SCOPE_SUBJECT_USER_ID_ATTR = "subject_user_id"
@@ -33,7 +34,7 @@ def scope_stamp_attributes(artifact: ArtifactScope) -> dict[str, str]:
     return stamp
 
 
-def artifact_scope_from_attributes(attributes: Mapping[str, object]) -> ArtifactScope | None:
+def artifact_scope_from_attributes(attributes: Mapping[str, JsonValue]) -> ArtifactScope | None:
     """Штамп из атрибутов артефакта; None — артефакт до эпохи скоупов.
 
     Невалидное значение scope — ошибка автора записи, не читателя: Zero-Guess

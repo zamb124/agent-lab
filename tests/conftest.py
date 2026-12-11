@@ -1522,7 +1522,7 @@ async def test_agent(app, di):
         flow_id="test_agent",
         name="Test Agent",
         entry="main",
-        nodes={"main": {"node_type": "llm_node", "prompt": "Test prompt", "next": None}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Test prompt"}},
     )
     await FlowConfig.create_version(agent)
     yield agent

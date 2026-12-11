@@ -85,7 +85,6 @@ async def test_context_budget_rejects_required_skill_index(
             "rag_tokens": 8,
             "tool_result_tokens": 8,
         },
-        "memory": "off",
         "retrieval": {"mode": "off", "rerank": False},
         "compaction": "off",
         "cache": "off",

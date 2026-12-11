@@ -206,9 +206,11 @@ async def test_recording_port_select_exact_name_only(
 async def test_ensure_standard_folders_creates_missing(
     mail_service: MailService,
     recording_mail_port: RecordingMailServerPort,
+    mail_member_context,
     unique_id: str,
 ) -> None:
     company_id = f"mailfolders_{unique_id}"
+    _ = await mail_member_context(company_id=company_id, user_id=f"mailfolders_user_{unique_id}")
     _ = await mail_service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
             mail_domain=f"{unique_id}.example.com",
@@ -227,7 +229,7 @@ async def test_ensure_standard_folders_creates_missing(
     binding = await mail_service.bind_mailbox(
         MailboxBindingCreatePayload(
             kind=MailboxBindingKind.USER,
-            user_id="test_user",
+            user_id=f"mailfolders_user_{unique_id}",
             local_part=f"alice.{unique_id}",
             password="mailbox-pass-1",
             provision=True,
@@ -265,9 +267,11 @@ async def test_ensure_standard_folders_creates_missing(
 async def test_list_messages_404_on_unknown_exact_folder(
     mail_service: MailService,
     recording_mail_port: RecordingMailServerPort,
+    mail_member_context,
     unique_id: str,
 ) -> None:
     company_id = f"mailfolders404_{unique_id}"
+    _ = await mail_member_context(company_id=company_id, user_id=f"mailfolders_user_{unique_id}")
     _ = await mail_service.upsert_connection(
         CompanyMailConnectionUpsertPayload(
             mail_domain=f"{unique_id}.example.com",
@@ -286,7 +290,7 @@ async def test_list_messages_404_on_unknown_exact_folder(
     binding = await mail_service.bind_mailbox(
         MailboxBindingCreatePayload(
             kind=MailboxBindingKind.USER,
-            user_id="test_user",
+            user_id=f"mailfolders_user_{unique_id}",
             local_part=f"bob.{unique_id}",
             password="mailbox-pass-1",
             provision=True,
@@ -384,7 +388,7 @@ async def test_send_multipart_html_and_attachment(
     unique_id: str,
 ) -> None:
     company_id = f"mailhtml_{unique_id}"
-    user_id = "test_user"
+    user_id = f"mailhtml_user_{unique_id}"
     _ = await mail_member_context(company_id=company_id, user_id=user_id)
     _ = await mail_service.upsert_connection(
         CompanyMailConnectionUpsertPayload(

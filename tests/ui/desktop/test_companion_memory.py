@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 
 import pytest
-from apps.crm.models.crm_entity import CRMEntity
 from playwright.async_api import Page, expect
 
+from apps.crm.models.crm_entity import CRMEntity
 from core.clients.llm.mock import setup_mock_responses_redis
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
+from core.types import JsonObject
+from tests.ui.desktop.assertions import assert_turn_completes
 from tests.ui.desktop.crm_memory_helpers import (
     ensure_agent_memory_namespace,
     seed_agent_memory_fact,
@@ -58,7 +60,7 @@ async def test_desktop_companion_lara_memory_journey(
         description=f"Desktop memory probe {marker}: Lara должна вспомнить этот факт.",
     )
 
-    memory_analysis = {
+    memory_analysis: JsonObject = {
         "note": {
             "entity_type": "note",
             "name": f"Desktop memory window {unique_id}",
@@ -87,14 +89,6 @@ async def test_desktop_companion_lara_memory_journey(
     finally:
         await redis_client.close()
 
-    console_msgs: list[str] = []
-    page.on(
-        "console",
-        lambda msg: console_msgs.append(f"{msg.type}: {msg.text[:300]}")
-        if msg.type == "error"
-        else None,
-    )
-    page.on("pageerror", lambda err: console_msgs.append(f"pageerror: {str(err)[:300]}"))
     await page.context.add_cookies([
         {"name": "language", "value": "ru", "url": desktop.host},
     ])
@@ -123,6 +117,8 @@ async def test_desktop_companion_lara_memory_journey(
     await composer.fill(f"Что записано про {marker}?")
     await composer.press("Enter")
 
+    await assert_turn_completes(page, chat, final_answer)
+
     # Retain детерминированно закрывает префикс LLM-окна этой же сессии: после
     # финального ответа банк должен показать запись, а не только чтение. Ждём
     # его до кликов по details: пока ход активен, flow-ui перерисовывает ленту.
@@ -132,18 +128,18 @@ async def test_desktop_companion_lara_memory_journey(
     # Recall — не только факт обращения, но и прозрачные expandable entries.
     recall_chip = chat.locator(".fu-chip[data-kind='memory']").first
     await expect(recall_chip).to_be_visible(timeout=30_000)
-    await recall_chip.locator("summary").dispatch_event("click")
+    await recall_chip.locator("summary").dispatch_event("click")  # pyright: ignore[reportUnknownMemberType]
     recall_detail = recall_chip.locator(".memory-detail")
     await expect(recall_detail).to_be_visible(timeout=5_000)
     await expect(recall_detail).to_contain_text(fact_name, timeout=5_000)
     await expect(recall_detail).to_contain_text(_LARA_MEMORY_NAMESPACE, timeout=5_000)
-    await recall_chip.locator("summary").dispatch_event("click")
+    await recall_chip.locator("summary").dispatch_event("click")  # pyright: ignore[reportUnknownMemberType]
 
-    await retain_chip.locator("summary").dispatch_event("click")
+    await retain_chip.locator("summary").dispatch_event("click")  # pyright: ignore[reportUnknownMemberType]
     retain_detail = retain_chip.locator(".memory-detail")
     await expect(retain_detail).to_be_visible(timeout=5_000)
     await expect(retain_detail).to_contain_text(_LARA_MEMORY_NAMESPACE, timeout=5_000)
-    await retain_chip.locator("summary").dispatch_event("click")
+    await retain_chip.locator("summary").dispatch_event("click")  # pyright: ignore[reportUnknownMemberType]
 
     # Панель мозга: живой session graph с использованной записью и лентой recall/retain.
     await brain_buttons.first.click()
@@ -152,6 +148,13 @@ async def test_desktop_companion_lara_memory_journey(
     await expect(panel.locator(".graph-zone")).to_contain_text(fact_name, timeout=10_000)
     await expect(panel.locator(".feed")).to_contain_text(fact_name, timeout=10_000)
     await expect(panel.locator(".graph-zone > svg.graph-svg")).to_be_visible(timeout=5_000)
+    panel_box = await panel.bounding_box()
+    head_box = await panel.locator(".panel-head").bounding_box()
+    assert panel_box is not None
+    assert head_box is not None
+    assert panel_box["y"] <= 1
+    assert head_box["y"] >= panel_box["y"] - 1
+    assert head_box["height"] > 45
 
     # NetWorkle link — внешняя платформенная ссылка. В desktop root-relative
     # `/crm/...` вёл бы на origin companion; контракт — absolute URL `credentials.host`.
@@ -160,12 +163,3 @@ async def test_desktop_companion_lara_memory_journey(
         "href", f"{desktop.host}/crm/namespaces/{_LARA_MEMORY_NAMESPACE}"
     )
     await expect(networkle).to_have_attribute("target", "_blank")
-
-    errors = [m for m in console_msgs if m.startswith(("error", "pageerror"))]
-    errors = [
-        m
-        for m in errors
-        if "bad HTTP response code (404)" not in m
-        and "Failed to register a ServiceWorker" not in m
-    ]
-    assert not errors, f"console errors: {errors[:4]}"

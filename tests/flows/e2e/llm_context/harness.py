@@ -28,7 +28,6 @@ def context_config(
     profile: str | None = None,
     mode: str | None = None,
     retrieval_mode: str | None = None,
-    memory: str | None = None,
     compaction: str | None = None,
     max_input_tokens: int = 4_096,
     active_window_tokens: int = 20,
@@ -38,7 +37,7 @@ def context_config(
 ) -> dict[str, Any]:
     """Собирает llm_context patch.
 
-    Если задан ``profile``, mode/memory/retrieval/compaction не подставляются
+    Если задан ``profile``, mode/retrieval/compaction не подставляются
     по умолчанию — иначе они перетирают named profile при deep-merge.
     """
     config: dict[str, Any] = {
@@ -57,7 +56,6 @@ def context_config(
         config["profile"] = profile
     else:
         config["mode"] = mode if mode is not None else "smart"
-        config["memory"] = memory if memory is not None else "session"
         config["retrieval"] = {
             "mode": retrieval_mode if retrieval_mode is not None else "hybrid",
             "top_k": 4,
@@ -66,8 +64,6 @@ def context_config(
         config["compaction"] = compaction if compaction is not None else "auto"
     if mode is not None and profile is not None:
         config["mode"] = mode
-    if memory is not None:
-        config["memory"] = memory
     if retrieval_mode is not None:
         config["retrieval"] = {"mode": retrieval_mode, "top_k": 4, "rerank": False}
     if compaction is not None:

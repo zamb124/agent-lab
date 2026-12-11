@@ -134,8 +134,9 @@ class TestTasksManagement:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
         namespace = f"g_{unique_id}"
         for i in range(3):
             _ = await crm_client.post("/crm/api/v1/entities", json={
@@ -168,8 +169,9 @@ class TestTasksManagement:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
         namespace = f"g_{unique_id}"
         _ = await crm_client.post("/crm/api/v1/entities", json={
             "entity_type": "task",

@@ -88,9 +88,9 @@ INLINE_CUSTOM_COMPLETE = {
 }
 
 
-async def run_flow_state(flow: Flow | None, state: ExecutionState) -> ExecutionState:
+async def run_flow_state(flow: Flow | None, state: ExecutionState, di) -> ExecutionState:
     assert flow is not None
-    return await run_flow(di=flow.di, flow=flow, state=state)
+    return await run_flow(di=di, flow=flow, state=state)
 
 
 def make_flow_state(flow_id: str, content: str | None = None) -> ExecutionState:
@@ -98,6 +98,7 @@ def make_flow_state(flow_id: str, content: str | None = None) -> ExecutionState:
         flow_id=flow_id,
         unique_id=f"{flow_id}-{time.time_ns()}",
         content=content,
+        user_id="test_user",
     )
 
 
@@ -129,11 +130,11 @@ class TestAutoModeWithoutReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Привет! Я готов помочь."
         assert not result.reasoning_history
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -165,11 +166,11 @@ class TestAutoModeWithoutReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="7+3?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "10" in result["response"]
         assert not result.reasoning_history
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -202,11 +203,11 @@ class TestAutoModeWithoutReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Посчитай 2+2 и 4*3",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "12" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -254,11 +255,11 @@ class TestAutoModeWithReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сколько 5+5?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "10" in result["response"]
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1
@@ -314,11 +315,11 @@ class TestAutoModeWithReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="10+10?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "20" in result["response"]
         assert result.reasoning_history
         assert len(result.reasoning_history) == 2
@@ -362,11 +363,11 @@ class TestAutoModeWithReason:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Вопрос",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Ответ на вопрос"
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1
@@ -404,11 +405,11 @@ class TestExplicitModeWithExitOnly:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сделай",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Готово!"
         assert not result.reasoning_history
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -441,11 +442,11 @@ class TestExplicitModeWithExitOnly:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="8*8?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "64" in result["response"]
         assert not result.reasoning_history
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -478,11 +479,11 @@ class TestExplicitModeWithExitOnly:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Теперь правильно!"
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -527,11 +528,11 @@ class TestExplicitModeWithExitOnly:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Выполни",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "выполнены" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -579,11 +580,11 @@ class TestExplicitModeWithReasonAndExit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сделай",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Готово!"
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1
@@ -639,11 +640,11 @@ class TestExplicitModeWithReasonAndExit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
-            user_id=f"test-user-{unique_id}",
+            user_id="test_user",
             session_id=f"{flow_id}:{context_id}",
             content="15-5?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "10" in result["response"]
         assert result.reasoning_history
         assert len(result.reasoning_history) == 2
@@ -689,11 +690,11 @@ class TestExplicitModeWithReasonAndExit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Правильный ответ"
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1
@@ -735,11 +736,11 @@ class TestCustomReasonAndExitTools:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
-            user_id=f"test-user-{unique_id}",
+            user_id="test_user",
             session_id=f"{flow_id}:{context_id}",
             content="3*3?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "9" in result["response"]
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1
@@ -775,11 +776,11 @@ class TestCustomReasonAndExitTools:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
-            user_id=f"test-user-{unique_id}",
+            user_id="test_user",
             session_id=f"{flow_id}:{context_id}",
             content="6/2?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "3" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -822,11 +823,11 @@ class TestCustomReasonAndExitTools:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
-            user_id=f"test-user-{unique_id}",
+            user_id="test_user",
             session_id=f"{flow_id}:{context_id}",
             content="100/4?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "25" in result["response"]
         assert result.reasoning_history
         assert len(result.reasoning_history) == 2
@@ -854,11 +855,11 @@ class TestEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Простой ответ"
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -893,11 +894,11 @@ class TestEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert "Auto-injected" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -924,11 +925,11 @@ class TestEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Текстовый ответ без finish"
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -970,11 +971,11 @@ class TestEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="test_user",
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Вопрос",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow_state(flow, state, di)
         assert result["response"] == "Прямой ответ"
         assert result.reasoning_history
         assert len(result.reasoning_history) == 1

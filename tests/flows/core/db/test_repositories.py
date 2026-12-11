@@ -82,7 +82,6 @@ class TestFlowRepository:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Test",
-                    "next": None
                 }
             },
         )
@@ -106,7 +105,7 @@ class TestFlowRepository:
             "flow_id": flow_id,
             "name": "Dedup",
             "entry": "main",
-            "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "next": None}},
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "Test"}},
         }
         await FlowConfig.create_version(FlowConfig.model_validate(base))
         try:

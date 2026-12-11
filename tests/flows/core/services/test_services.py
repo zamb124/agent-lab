@@ -43,7 +43,6 @@ class TestFlowFactory:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Test prompt",
-                    "next": None
                 }
             },
         )
@@ -85,7 +84,6 @@ class TestFlowFactory:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Test",
-                    "next": None
                 }
             },
             variables={
@@ -119,7 +117,6 @@ class TestFlowFactory:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Test",
-                    "next": None,
                 }
             },
             variables={
@@ -154,7 +151,6 @@ class TestFlowFactory:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Created",
-                    "next": None
                 }
             },
         )

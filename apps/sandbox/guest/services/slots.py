@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import inspect
 import os
 import shutil
 import socket
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -156,7 +155,7 @@ async def _run_docker(*args: str) -> tuple[int, str]:
     return proc.returncode, text
 
 
-type DockerLineSink = Callable[[str], object] | None
+type DockerLineSink = Callable[[str], Awaitable[None]] | None
 
 
 async def _run_docker_streaming(
@@ -188,16 +187,12 @@ async def _run_docker_streaming(
                 continue
             chunks.append(stripped)
             if on_line is not None:
-                result = on_line(stripped)
-                if inspect.isawaitable(result):
-                    await result
+                await on_line(stripped)
     if pending.strip() != "":
         chunks.append(pending.strip())
         if on_line is not None:
-            result = on_line(pending.strip())
-            if inspect.isawaitable(result):
-                await result
-    await proc.wait()
+            await on_line(pending.strip())
+    _ = await proc.wait()
     if proc.returncode is None:
         raise RuntimeError("docker process has no return code")
     return proc.returncode, "\n".join(chunks)

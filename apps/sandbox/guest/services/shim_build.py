@@ -22,6 +22,7 @@ from core.capabilities.runtime_executables import (
     runtime_executable_required_message,
 )
 from core.logging import get_logger
+from core.utils.process_env import child_process_env
 
 logger = get_logger(__name__)
 
@@ -114,18 +115,15 @@ async def _compile_shim(
         if target.is_file():
             return
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp_target = target.parent / f".shim-build-{os.getpid()}"
-        env = dict(os.environ)
-        env["CGO_ENABLED"] = "0"
-        env["GOOS"] = goos
-        env["GOARCH"] = goarch
+        staging_binary = target.parent / f".shim-build-{os.getpid()}"
+        env = child_process_env({"CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch})
         _ = env.setdefault("GOFLAGS", "-mod=mod")
         process = await asyncio.create_subprocess_exec(
             go_bin,
             "build",
             "-trimpath",
             "-o",
-            str(tmp_target),
+            str(staging_binary),
             ".",
             cwd=str(_SHIM_SOURCE_DIR),
             env=env,
@@ -137,8 +135,8 @@ async def _compile_shim(
             raise RuntimeError(
                 f"shim go build failed ({goos}/{goarch}): {output.decode('utf-8', errors='replace')}"
             )
-        tmp_target.chmod(tmp_target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        os.replace(tmp_target, target)
+        staging_binary.chmod(staging_binary.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        os.replace(staging_binary, target)
         logger.info(
             "guest.shim.compiled",
             goos=goos,

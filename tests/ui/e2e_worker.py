@@ -53,6 +53,11 @@ def ui_e2e_test_scope() -> str:
     return f"test_e2e_{ui_e2e_worker_id()}"
 
 
+def ui_e2e_owner_user_id() -> str:
+    """Owner worker-компании — персона `ui_page_system` и входа desktop companion."""
+    return f"ui_owner_{ui_e2e_worker_id()}"
+
+
 def ui_e2e_hitl_queue_slug(base_slug: str) -> str:
     return f"{base_slug}_{ui_e2e_worker_id()}"
 

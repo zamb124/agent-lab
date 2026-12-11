@@ -56,16 +56,16 @@ async def _drop_legacy_company_tuples(
     for company_id, name in personal:
         obj = AuthzObject.crm_namespace(company_id, name)
         existing = await authz.list_tuples(obj)
-        legacy = [
+        company_member_tuples = [
             item
             for item in existing
             if item.relation in (AuthzRelation.VIEWER, AuthzRelation.EDITOR)
             and item.subject == AuthzSubject.company_member(company_id)
         ]
-        if legacy:
-            await authz.delete(legacy)
-            dropped += len(legacy)
-    logger.info("crm.namespace.backfill.legacy_company_tuples_dropped", tuples=dropped)
+        if company_member_tuples:
+            await authz.delete(company_member_tuples)
+            dropped += len(company_member_tuples)
+    logger.info("crm.namespace.backfill.company_member_tuples_dropped", tuples=dropped)
     return dropped
 
 

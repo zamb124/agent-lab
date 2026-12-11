@@ -44,11 +44,11 @@ def _state_with(file_ref: FileRef) -> ExecutionState:
 async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/single_table.pdf")
-    mock_llm_with_queue([_MOCK_VISION])
+    await mock_llm_redis([{"type": "text", "content": _MOCK_VISION}] * 4)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
 
@@ -72,7 +72,7 @@ async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
 async def test_read_file_pdf_text_only_stays_text_lane(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/DA-1p.pdf")
@@ -102,7 +102,7 @@ async def test_read_file_pdf_text_only_stays_text_lane(
 async def test_read_file_pdf_text_and_embedded_image_merged(
     frontend_di,
     unique_id: str,
-    mock_llm_with_queue,
+    mock_llm_redis,
 ) -> None:
     require_s3_configured()
     spec = FileCreateSpec.model_validate(
@@ -119,7 +119,7 @@ async def test_read_file_pdf_text_and_embedded_image_merged(
         content_type="application/pdf",
     )
     file_ref = FileRef.model_validate(record)
-    mock_llm_with_queue([_MOCK_VISION])
+    await mock_llm_redis([{"type": "text", "content": _MOCK_VISION}] * 8)
     state = _state_with(file_ref)
 
     payload = require_json_object(

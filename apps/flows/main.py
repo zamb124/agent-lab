@@ -44,7 +44,6 @@ from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
 from core.api.integrations import set_flow_resume_handler  # noqa: E402
 from core.app import create_service_app  # noqa: E402
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir  # noqa: E402
-from core.clients.llm.mock import get_or_create_global_mock_llm  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
@@ -142,12 +141,6 @@ async def boot_flows(
     # Тяжёлый company/MCP init в HTTP-процессе flows запрещён (healthcheck + ownership).
     # Каталог и системные данные в тест-контуре сеет один процесс —
     # scripts.testing.service_seed в stack up. Воркеры сами не сеют.
-
-    if is_testing():
-        logger.info("flows.llm.testing")
-
-        _ = get_or_create_global_mock_llm("mock-gpt-4", redis_client=redis_client)
-        logger.info("flows.mockllm.redis.taskiq.worker")
 
     # Telegram Dev Polling (только в development)
     if settings.server.env == "development" and not is_testing():

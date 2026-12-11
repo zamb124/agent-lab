@@ -138,7 +138,7 @@ apps/<svc>/
 
 `sdk/` — `platform` → `sdk.mdc`. `scripts/gates/backend/sdk_isolation.py`.
 
-`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `sandbox`, `scheduler`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
+`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `sandbox`, `scheduler`, `scopes`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
 
 ## Типизация
 
@@ -258,6 +258,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `sdk.mdc` | CLI `platform` |
 | `figma.mdc` | Figma через Desktop Bridge |
 | `namespace.mdc` | kind company_workspace/personal/technical |
+| `scopes.mdc` | триумвират user/agent/session артефактов исполнения |
 | `files.mdc` | chunked Files API; `file_id` |
 | `office.mdc` | Documents; id — `file_id` |
 | `rag.mdc` | один индекс по `file_id`; один реранк |

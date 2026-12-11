@@ -1,0 +1,163 @@
+# Матрица покрытия Linnex Desktop — реестр «фича → тесты по слоям».
+#
+# Гейт scripts/gates/desktop/coverage_matrix.py: каждая фича покрыта минимум на одном
+# слое, каждый nodeid существует в pytest-дереве / spec-файле. Новая фича без строки —
+# красный lint. Слои: l2 — компонентный WTR, l3 — harnessed E2E (Chromium↔ядро↔стек),
+# l4 — настоящее окно Tauri, unit — cargo/vitest.
+#
+# Корнер-кейсы — отдельные строки: падение продукта у пользователя именно там.
+
+features:
+  login:
+    title: "Вход, выход, сессия"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
+    corners:
+      - name: "logout возвращает экран входа"
+        l2: [tests/frontend_core/browser/companion/companion-shell.spec.ts]
+      - name: "платформа недоступна при входе — ошибка + recovery при появлении сети"
+        l3:
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_login_without_network_errors_then_recovers
+      - name: "истёкшая сессия — повторный вход"
+        l3: []
+        status: planned
+
+  workspace:
+    title: "Рабочая папка"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
+    corners:
+      - name: "чат работает без папки, local_* возвращают агенту ошибку"
+        l3: []
+        status: planned
+      - name: "папка удалена между запусками"
+        l3: []
+        status: planned
+
+  agents:
+    title: "Каталог агентов и переключение"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
+
+  models:
+    title: "Выбор модели (инцидент-регрессия: инлайн-поиск, не нативный select)"
+    l2:
+      - tests/frontend_core/browser/flow-ui/model-picker.spec.ts
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
+    corners:
+      - name: "выбор persist per-agent и уходит в metadata.llm_selection"
+        l3: []
+        status: planned
+
+  chat_contract:
+    title: "Ход диалога — строгий инвариант terminal+visible (инцидент «нет ответа»)"
+    l3:
+      - tests/ui/desktop/test_companion_memory.py::test_desktop_companion_lara_memory_journey
+    corners:
+      - name: "синтаксическая ошибка тула / невалидные аргументы — волна закрывается ошибкой, UI не висит"
+        l3: []
+        status: planned
+      - name: "модель недоступна/падает — error bubble + typing снят, не висит"
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_turn_surfaces_model_error
+      - name: "отмена хода пользователем — PRODUCT GAP: в companion-shell нет cancel-контрола, фича отсутствует"
+        status: product-gap
+      - name: "перезагрузка окна во время хода — durable state восстановлен"
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_reload_during_wave_keeps_state
+      - name: "повторный submit во время typing не теряется"
+        l3: []
+        status: planned
+
+  local_tools_files:
+    title: "Файловые операции — read/list/edit/write/shell, типы и границы"
+    unit:
+      - desktop/crates/linnex-core/src/local_tools.rs
+      - desktop/crates/linnex-core/src/workspace_jail.rs
+    l3:
+      - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_read_list_edit_types
+    corners:
+      - name: "jail escape, бинарный, несуществующий, битый regex, write за пределы"
+        l3:
+          - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_negative_paths
+      - name: "windows-1251 encoding, BOM, большой файл truncation"
+        l3:
+          - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_encodings_and_truncation
+      - name: "symlink escape"
+        unit: [desktop/crates/linnex-core/src/workspace_jail.rs]
+
+  approvals:
+    title: "Подтверждения действий"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_approval_flow
+    corners:
+      - name: "approve_always переключает permission mode — второй write без карточки"
+        l3:
+          - tests/ui/desktop/test_companion_approvals.py::test_desktop_approve_always_stops_asking
+      - name: "approval expired — карточка исчезает, вызов отменён"
+        l3: []
+        status: planned
+      - name: "sensitive файл спрашивает всегда, даже в allow_all"
+        l3:
+          - tests/ui/desktop/test_companion_approvals.py::test_desktop_sensitive_file_asks_even_in_allow_all
+      - name: "deny закрывает волну rejected-исходом, файл не создан"
+        l3:
+          - tests/ui/desktop/test_companion_approvals.py::test_desktop_approval_deny_closes_turn
+
+  device_routing:
+    title: "Подхват волн браузерных сессий фоном"
+    l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_device_routing
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_live_local_tool_roundtrip
+
+  memory:
+    title: "Память Lara — recall/retain/панель (инцидент-регрессия: не срезается сверху)"
+    l2:
+      - tests/frontend_core/browser/flow-ui/memory-brains.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_memory.py::test_desktop_companion_lara_memory_journey
+
+  permission_modes:
+    title: "Режимы подтверждений ask/allow_edit/allow_all"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+
+  offline:
+    title: "Потеря сети — UI и ядро деградируют явно"
+    corners:
+      - name: "сеть пропала/вернулась посреди сессии — ход не висит, диалог живёт"
+        l3:
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_turn_during_network_loss_does_not_hang
+      - name: "платформа недоступна для фонового dispatch — цикл живёт, ошибки в лог"
+        l3: []
+        status: planned
+
+  window_shell:
+    title: "Трей, single-instance, hide-to-tray, updater-баннер (только настоящее окно)"
+    l2:
+      - tests/frontend_core/browser/companion/companion-shell.spec.ts
+    corners:
+      - name: "инвариант 6 — закрытие в трей, второй запуск открывает то же окно"
+        l4: []
+        status: planned
+      - name: "update-installed — баннер, restart"
+        l4: []
+        status: planned
+
+  updater:
+    status: planned
+    title: "Автообновление — манифест, подпись, install, relaunch"
+    corners:
+      - name: "full-cycle v1→v2 на локальном update-сервере"
+        l4: []
+        status: planned

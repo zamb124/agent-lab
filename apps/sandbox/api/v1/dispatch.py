@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Request, WebSocket
 from fastapi.responses import Response
 
@@ -34,6 +36,46 @@ def _forward_headers(request: Request) -> dict[str, str]:
     return headers
 
 
+# hop-by-hop и framing-заголовки не переживают reverse proxy: тело пересобирается.
+_DROP_RESPONSE_HEADERS = frozenset(
+    {"content-length", "transfer-encoding", "connection", "content-encoding", "keep-alive"}
+)
+
+
+def _public_origin(request: Request) -> str:
+    return f"{request.url.scheme}://{request.url.netloc}"
+
+
+def _rewrite_location(
+    location: str,
+    *,
+    child_url: str,
+    request: Request,
+) -> str:
+    """Location дочернего процесса → публичный адрес фасада (поведение reverse proxy).
+
+    Без переписывания клиент получает внутренний loopback-адрес workload-процесса
+    и уходит мимо супервизора. Публичный префикс выводится из пути запроса:
+    ``/{public_segment}/api/{version}`` общий у фасада и ребёнка, различается
+    только первый сегмент — суффикс после ``/api/{version}/`` совпадает.
+    """
+    child_parts = urlsplit(child_url)
+    child_origin = f"{child_parts.scheme}://{child_parts.netloc}"
+    if not location.startswith(child_origin):
+        return location
+    child_path = urlsplit(location).path
+    marker = "/api/v1/"
+    if marker not in child_path or marker not in request.url.path:
+        return location
+    child_suffix = child_path.split(marker, 1)[1]
+    public_prefix = request.url.path.split(marker, 1)[0]
+    rewritten = f"{_public_origin(request)}{public_prefix}{marker}{child_suffix}"
+    query = urlsplit(location).query
+    if query:
+        rewritten = f"{rewritten}?{query}"
+    return rewritten
+
+
 async def _forward(
     request: Request,
     *,
@@ -49,11 +91,17 @@ async def _forward(
         headers=_forward_headers(request),
         params=list(request.query_params.multi_items()),
     )
-    media_type = response.headers.get("content-type")
+    out_headers: dict[str, str] = {}
+    for key, value in response.headers.items():
+        if key.lower() in _DROP_RESPONSE_HEADERS:
+            continue
+        if key.lower() == "location":
+            value = _rewrite_location(value, child_url=url, request=request)
+        out_headers[key] = value
     return Response(
         content=response.content,
         status_code=response.status_code,
-        media_type=media_type,
+        headers=out_headers,
     )
 
 

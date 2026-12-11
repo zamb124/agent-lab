@@ -1,0 +1,184 @@
+/**
+ * Компонентные контракты companion-shell: состояния окна против границы IPC.
+ * Поведение ядра здесь не проверяется — оно покрыто L3/L4; здесь — то, что shell
+ * рендерит правильные экраны, передаёт правильные props и отвечает на события окна.
+ */
+
+import { elementUpdated, expect, fixture, html, waitUntil } from '../helpers/render.js';
+import '../../../../apps/frontend/ui/companion/companion-shell.js';
+import type { CompanionShell } from '../../../../apps/frontend/ui/companion/companion-shell.js';
+import { TauriIpcMock, agentFixture, credentialsFixture } from './tauri-ipc-mock.js';
+
+function q(root: ParentNode, selector: string): Element | null {
+    return root.querySelector(selector);
+}
+
+async function renderShell(): Promise<{ shell: CompanionShell; mock: TauriIpcMock }> {
+    const mock = new TauriIpcMock();
+    mock.respond('set_tray_labels', null);
+    mock.respond('get_device_name', 'test-device');
+    mock.respond('get_permission_mode', 'ask');
+    mock.install();
+    const shell = await fixture<CompanionShell>(html`<companion-shell></companion-shell>`);
+    return { shell, mock };
+}
+
+function enterChat(mock: TauriIpcMock): void {
+    mock.respond('get_session', credentialsFixture());
+    mock.respond('get_workspace', null);
+    mock.respond('list_agents', [
+        agentFixture('lara', 'Lara', 'Ассистент'),
+        agentFixture('workspace-agent', 'Workspace'),
+    ]);
+}
+
+describe('companion-shell', () => {
+    afterEach(() => {
+        delete window.__TAURI__;
+        window.localStorage.clear();
+    });
+
+    it('показывает экран входа без сессии и не трогает агентов', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        expect(q(shell.renderRoot, 'platform-flow-ui')).to.equal(null);
+        expect(mock.callsTo('set_tray_labels').length).to.equal(1);
+        const tray = mock.callsTo('set_tray_labels')[0]!;
+        expect(typeof tray.args.open).to.equal('string');
+        expect((tray.args.open as string).length > 0).to.equal(true);
+    });
+
+    it('ошибка bootstrap — экран ошибки с повтором', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', new Error('core unavailable'));
+        await waitUntil(() => q(shell.renderRoot, '.error') !== null, 'error screen did not render');
+        expect(q(shell.renderRoot, '.error')!.textContent).to.contain('core unavailable');
+        mock.respond('get_session', null);
+        (q(shell.renderRoot, '.error + .cta') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'retry did not reach login screen');
+    });
+
+    it('сессия есть — чат открывается с Lara по умолчанию и пикером модели', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        const chat = q(shell.renderRoot, 'platform-flow-ui')!;
+        expect(chat.getAttribute('flow-id')).to.equal('lara');
+        // Инцидент-регрессия: выбор модели — пикер компонента, атрибут обязателен.
+        expect(chat.hasAttribute('model-picker')).to.equal(true);
+        expect(chat.getAttribute('platform-ui-origin')).to.equal('http://platform.test');
+        expect(chat.getAttribute('base-url')).to.equal('http://platform.test/flows');
+    });
+
+    it('последний выбранный агент восстанавливается из storage', async () => {
+        window.localStorage.setItem('platform:frontend:companion.agent', 'workspace-agent');
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
+    });
+
+    it('пикер фильтрует агентов и открывает выбранного', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        (q(shell.renderRoot, '.bar .chip') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, '.agent') !== null, 'picker did not open');
+        expect(shell.renderRoot.querySelectorAll('.agent').length).to.equal(2);
+        const search = q(shell.renderRoot, '.search') as HTMLInputElement;
+        search.value = 'worksp';
+        search.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+        await elementUpdated(shell);
+        expect(shell.renderRoot.querySelectorAll('.agent').length).to.equal(1);
+        (q(shell.renderRoot, '.agent') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not reopen');
+        expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
+    });
+
+    it('без папки — напоминание в шапке; выбор папки обновляет путь', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, '.bar .path.muted') !== null, 'muted path missing');
+        mock.respond('pick_workspace_folder', {
+            workspace_folder: '/tmp/workspace',
+            os_platform: 'macos',
+            default_shell: 'zsh',
+            git_branch: null,
+            workspace_has_agents_md: false,
+        });
+        // Порядок чипов шапки — контракт shell: агенты, выбор папки, выход.
+        const pickButton = shell.renderRoot.querySelectorAll('.bar .chip')[1] as HTMLElement;
+        pickButton.click();
+        await waitUntil(() => q(shell.renderRoot, '.bar .path:not(.muted)') !== null, 'path did not update');
+        expect(q(shell.renderRoot, '.bar .path')!.textContent!.trim()).to.equal('/tmp/workspace');
+    });
+
+    it('logout очищает состояние и возвращает экран входа', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        mock.respond('logout', null);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        const logoutButton = [...shell.renderRoot.querySelectorAll('.bar .chip')].at(-1) as HTMLElement;
+        logoutButton.click();
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not return');
+        expect(q(shell.renderRoot, 'platform-flow-ui')).to.equal(null);
+        expect(mock.callsTo('logout').length).to.equal(1);
+    });
+
+    it('клик входа вызывает команду login и ведёт в чат', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        mock.respond('login', credentialsFixture());
+        mock.respond('get_workspace', null);
+        mock.respond('list_agents', [agentFixture('lara', 'Lara')]);
+        (q(shell.renderRoot, 'button.cta') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open after login');
+        expect(mock.callsTo('login').length).to.equal(1);
+    });
+
+    it('карточка подтверждения: approve резолвит и убирает карточку', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        mock.respond('resolve_approval', null);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        mock.emit('desktop://approval-request', {
+            tool_call_id: 'call-1',
+            name: 'local_shell',
+            arguments: { command: 'rm -rf build' },
+            preview: null,
+        });
+        await waitUntil(() => q(shell.renderRoot, '.approval .card') !== null, 'approval card missing');
+        expect(q(shell.renderRoot, '.card pre')!.textContent).to.contain('rm -rf build');
+        (q(shell.renderRoot, '.card .allow') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, '.approval') === null, 'card did not close');
+        const resolves = mock.callsTo('resolve_approval');
+        expect(resolves.length).to.equal(1);
+        expect(resolves[0]!.args).to.deep.equal({ toolCallId: 'call-1', decision: 'approve' });
+    });
+
+    it('событие update-installed — баннер перезапуска с командой restart_app', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        mock.respond('restart_app', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        mock.emit('desktop://update-installed', '1.2.3');
+        await waitUntil(() => q(shell.renderRoot, '.banner.update') !== null, 'update banner missing');
+        expect(q(shell.renderRoot, '.banner.update span')!.textContent).to.contain('1.2.3');
+        (q(shell.renderRoot, '.banner.update .chip') as HTMLElement).click();
+        await waitUntil(() => mock.callsTo('restart_app').length === 1, 'restart_app not invoked');
+    });
+
+    it('режим allow_all — баннер, клик возвращает ask', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        mock.respond('set_permission_mode', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        mock.emit('desktop://permission-mode', 'allow_all');
+        await waitUntil(() => q(shell.renderRoot, '.banner.mode') !== null, 'mode banner missing');
+        (q(shell.renderRoot, '.banner.mode') as HTMLElement).click();
+        await waitUntil(() => mock.callsTo('set_permission_mode').length === 1, 'mode reset not invoked');
+        expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'ask' });
+    });
+});

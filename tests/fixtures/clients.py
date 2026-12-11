@@ -68,6 +68,8 @@ def patch_service_clients_asgi(
     from core.config.base import BaseSettings
     from core.internal_context_headers import (
         HEADER_COMPANY_ID,
+        HEADER_INITIATOR_USER_ID,
+        HEADER_SESSION_ID,
         HEADER_SIGNATURE,
         HEADER_USER_ID,
         build_internal_context_headers,
@@ -155,6 +157,8 @@ def patch_service_clients_asgi(
                     build_internal_context_headers(
                         company_id=context_company_id,
                         user_id=context_user_id,
+                        initiator_user_id=headers.get(HEADER_INITIATOR_USER_ID),
+                        session_id=headers.get(HEADER_SESSION_ID),
                     )
                 )
         try:

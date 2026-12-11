@@ -53,9 +53,10 @@ class TestHistoricalNotes:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         """Заметки отображаются в хронологическом порядке"""
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
         dates = [
             (date.today() - timedelta(days=2)).isoformat(),
             (date.today() - timedelta(days=1)).isoformat(),
@@ -92,9 +93,10 @@ class TestHistoricalNotes:
         crm_client: AsyncClient,
         unique_id: str,
         auth_headers_system: dict[str, str],
+        system_user_id: str,
     ) -> None:
         """Фильтрация по диапазону исторических дат"""
-        test_user_id = f"test_user_{unique_id}"
+        test_user_id = system_user_id
         start_date = (date.today() - timedelta(days=60)).isoformat()
         end_date = (date.today() - timedelta(days=30)).isoformat()
 

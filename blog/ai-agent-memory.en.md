@@ -1,111 +1,109 @@
 ---
-title: "The anatomy of agent memory: how it is written, read, and corrected"
-summary: "An engineering walkthrough of agent memory in {platformName}: a graph instead of a vector archive, consolidation through the note-processing pipeline, hybrid recall with four retrieval arms, and supersession without deletion. Real numbers from the code, screenshots from a live stack."
-date: 2026-02-10
-updated: 2026-02-10
+title: "How we store, read, and fix agent memory in {platformName}"
+summary: "An engineering walkthrough of agent memory in {platformName}: a graph of typed records in Networkle, consolidation through the note-processing pipeline, hybrid recall over four channels, and supersession without deletion. Real numbers and formulas from the code, screenshots from a live stack."
+date: 2026-02-13
+updated: 2026-12-11
 author: "{platformName} Team"
-tags: [ai-agents, memory, crm, flows, architecture]
+tags: [ai-agents, memory, networkle, flows, architecture]
 cover: cover.png
 ---
 
-Memory is what separates a working agent from a demo agent. Without it every dialogue starts from a blank page, and by the second week of negotiations with a client that becomes a catastrophe. This article describes the memory design in {platformName} as thoroughly as internal engineering documents usually do: the data model, the write path, the read path, and error correction — with real numbers from the code and screenshots of a live stack. No marketing promises, only mechanics.
+When an agent has been negotiating with a client for two weeks, the dialogue no longer fits the context window. Even when it formally does, the model's attention to the middle of long contexts degrades, and a fact the client mentioned ten days ago physically goes unnoticed.
 
-## Why the obvious solutions do not work
+There are effectively three memory designs on the market, and all three share one root. The conversation window overflows and grows linearly in cost. A vector archive turns within a month into a dump of paraphrased copies, where the outdated is indistinguishable from the current and a record cannot be corrected — only appended with yet another copy. Model-generated summaries lose not facts but sources: a month later there is no way to reconstruct where "the client is not ready for a budget" came from, an email or the model's imagination during yet another recompression. Everywhere records are untyped, unlinked, and owned by no one in particular, so we started from the data model rather than the retrieval method.
 
-The first idea that comes to mind is keeping the entire conversation in the context window. It breaks twice: the window grows linearly more expensive with dialogue length, and the model's attention to the middle of long contexts degrades — a fact from the middle of a month of negotiations is physically "not noticed" by the model.
+In {platformName} we keep agent memory as a graph of typed records in Networkle — our graph-based service for storing entities and information. Writing goes through the same processing pipeline that handles managers' notes. Reading is hybrid search, and mistakes are corrected by supersession in which the old version never disappears. Everything below is at the level of constants and formulas from the code, including the places where the system breaks — and there are plenty of those.
 
-The second idea is a vector archive: store chunks of dialogues in an embedding store and retrieve by proximity. This is what most demos do. The archive quickly turns into a dump: the same thought lies there in dozens of paraphrased copies, outdated facts are indistinguishable from current ones, and a record cannot be corrected — only supplemented with yet another one. Worse, a human cannot open such memory and check what the agent "thinks" about a client.
+## Records and edges
 
-The third is model-generated summaries: periodically compressing history into text. Provenance is lost: after a month it is impossible to tell where "the client is not ready for a budget" came from — an email, or the model's imagination during yet another recompression.
+An agent memory bank is an ordinary space in Networkle created from the `agent_memory` template. In the examples below it is called `sales-assistant-memory`, the memory of a sales assistant.
 
-We arrived at a different design: memory is a graph of typed records inside the CRM, writing goes through a processing pipeline, reading is hybrid search across four independent channels, and corrections happen through supersession without deletion. Let us take each part apart.
+There are three record types. A fact is a statement about the world: "at TekhnoDar decisions are made collectively", "Dmitry Kozlov asks for materials before Thursday". Facts have an `experience` subtype — records of the agent's own actions: "sent Dmitry the calculation for 24 stores". The difference matters: facts about the world are learned from outside, while experience is the agent's biography, and it is assembled through a different path, more on that below. An observation is a working hypothesis with a note about the basis of confidence: "TekhnoDar responds faster to emails with numbers, verified three times". An observation can be refuted, a fact cannot, and the pipeline distinguishes between them during extraction. A mental model is a crystallized answer to a recurring question: "how to sell to TekhnoDar — with numbers and cost of ownership". When memory is read, models always go to the top of the response.
 
-## The data model: three kinds of records and typed edges
-
-An agent memory bank is an ordinary space in Networkle — our graph-based service for storing entities and information — created from the `agent_memory` template. In our example it is called `sales-assistant-memory` — the memory of a sales assistant. Records come in three types.
-
-**Fact** — a statement about the world: "At TekhnoDar decisions are made collectively", "Dmitry Kozlov asks for materials before Thursday". Facts have an `experience` subtype — records of the agent's own actions: "Sent Dmitry the calculation for 24 stores". The difference is fundamental: facts about the world are learned from outside, while experience is the agent's biography.
-
-**Observation** — a working hypothesis with a confidence note: "TekhnoDar responds faster to emails with numbers — verified three times". An observation honestly differs from a fact in that it can be refuted.
-
-**Mental model** — a crystallized answer to a recurring question: "How to sell to TekhnoDar? With numbers and cost of ownership". This is the densest experience the agent has, and when memory is read, models always go to the top of the response — more on that below.
-
-Records are connected by typed edges: `supports` — from an observation to its evidence fact, `supersedes` — from a new formulation to the one it replaces, `related_to` — associative links. Edges carry weight and confidence, and both participate in read-time scoring.
+Records are connected by typed edges: `supports` leads from an observation to its evidence fact, `supersedes` from a new formulation to the one it replaces, `related_to` links associatively. An edge carries weight and confidence, and both participate in read-time scoring — we will show the exact formula shortly.
 
 ![The memory bank feed: mental models and observations are ordinary graph entities that can be opened and edited by hand](memory-feed.png "The sales assistant's memory bank in Networkle: every record is a card with a type, text, and relations")
 
-Why a graph inside the CRM rather than a dedicated store? This is one of the least obvious decisions in the system. The CRM already hosts note processing, deduplication, OpenFGA permissions, and the card and graph UI. Memory placed there gets all of this machinery for free — and, more importantly, a human looks at the agent's memory with the same eyes they use for managers' working notes. A separate store would mean a second, stripped-down copy of this entire contour.
+The store could have been a separate one, and that was the obvious path. But Networkle already hosts note processing, deduplication, OpenFGA permissions, and the card and graph UI. Memory placed there gets all of this without a single line of code, and a human looks at it with the same eyes they use for managers' working notes. A separate store would have meant a second, stripped-down copy of the entire contour plus an integration someone would have to maintain.
 
-## Writing: a turn becomes a note, a note becomes graph
+## How a turn closes into a note
 
-The write path begins after the agent's turn completes — importantly, not inside the LLM loop. The runtime renders the closed prefix of the context window (pairs of "role: text") and sends it to the bank as a short note. Writing runs as a durable activity: if retain fails, the turn that already answered is not rolled back — memory catches up later.
+The write path begins after the agent's turn completes, outside the LLM loop. The runtime renders the closed prefix of the context window into "role: text" pairs and sends it to the bank as a short note titled `LLM window <session_id>`. Writing runs as a durable `memory_write` activity in the workflow ledger: if retain fails, the turn that already answered is not rolled back, and when execution restarts the activity replays from the journal without writing again.
 
-Two engineering details without which this falls apart under retries. First, idempotency: the write key is a sha256 of `session_id, node_id, cursor, content`, so retrying the same window chunk does not create a second note. Second, a per-node cursor `agent-memory:{node_id}`: the runtime stores in the execution state a mark of which part of the window has already been written, and the next turn writes only the delta. Otherwise every turn would rewrite the entire history.
+Idempotency here rests on a deterministically assembled key:
 
-Now the interesting part. The agent's note enters the same processing pipeline that handles managers' notes in the CRM — the same extraction LLM, the same entity-type and relationship-type prompts. But in a memory bank the pipeline takes an extra step that ordinary spaces do not have: before analyzing, it reads the relevant memory.
+```python
+digest = hashlib.sha256(
+    f"{state.session_id}:{node_id}:{cursor}:{next_cursor}:{content}".encode()
+).hexdigest()
+```
 
-The mechanics are these. The new note's text (the first 2000 characters) is sent as a recall query with a narrow budget — `narrow`, 8 candidates, graph depth of 1 hop. The facts and observations found are injected into the extraction prompt as `known_entities` — "here is what you already know". The bank's mission — a formulation of what this memory is for — goes into the prompt prefix. The result: extraction does not breed duplicates but extends the graph, linking new material to existing nodes with `supports` and `supersedes` edges through the canonical deduplication mechanism. Memory consolidation — what other systems assign to a dedicated "curator agent" — happens here by filling the main analysis pipeline, without a second agent and without a second logic.
+Retrying the same window chunk does not create a second note — Networkle looks up the existing one by the `memory_retain_idempotency_key` attribute and returns it.
+
+The second detail is the cursor. The execution state (`llm_context_memory_cursor`) keeps a per-node mark `agent-memory:{node_id}` recording which part of the window has already been written, and the next turn writes only the delta. But the important part is that the cursor works in the opposite direction too. The runtime periodically drops the window prefix that every cursor has passed: it takes the minimum across them, and messages before that mark leave the model's context. So in our design memory carries the load of context compression: what has been written to the bank no longer has to sit in the tokens of every turn — when needed, it comes back through recall.
+
+The note then enters the same processing pipeline that handles managers' notes: the same extraction LLM, the same entity-type and relationship-type prompts. There is one difference, and it is the decisive one. In a memory bank the pipeline reads memory itself before analyzing: the new note's text (the first 2000 characters) goes into recall as a query with a narrow budget, 8 candidates and a graph depth of 1 hop. The facts and observations found are injected into the extraction prompt as `known_entities` — "here is what you already know" — together with the entities of the user and the company. The bank's mission, a formulation of what this memory is for, goes into the prompt prefix. Extraction stops breeding duplicates and starts extending the graph: new material gets linked to existing nodes with `supports` and `supersedes` edges through the canonical deduplication mechanism. What other systems assign to a dedicated curator agent happens here by filling the main pipeline, without a second agent and without a second logic.
 
 ![The relations tab of an observation: a Supersedes edge points to the replaced formulation, a Related edge to the budget fact](memory-entity-card.png "This is what consolidation looks like: the new observation is linked to its evidence fact and marks which old record it supersedes")
 
-The experience contour works separately. Everything in a turn's execution journal is already structured: tool names, ids of the entities the calls touched. The runtime extracts them without any model and writes an experience fact with `related_to` edges to the affected entities. LLM extraction is unnecessary here in principle — and this is the only honest way: the agent's biography cannot be trusted to a model's interpretation, it must be assembled from factual logs.
+The experience contour is built differently, and there is a hard reason for that. Everything in a turn's execution journal is already structured: tool names sit in `metadata.tool_calls`, and the ids of the entities the calls touched are collected recursively from arguments and results under `entity_id`/`entity_ids` keys. The runtime extracts them without any model, adds the first 400 characters of the agent's answer, and writes an experience fact with `related_to` edges to the affected entities. The agent's biography cannot depend on how a model interprets its own actions — it is assembled from logs.
 
-## Reading: four hands of one request
+## How memory is read
 
-Recall is hybrid search over the graph, and its design deserves a close look. A single recall call launches four independent "hands":
+Recall is hybrid search over the graph, and it is easiest to show on a single query. Take the one in the debugger screenshot below: "What matters to TekhnoDar when choosing a platform?" The query is executed by four independent channels — in the code they are literally called arms. Why four mediocre arms instead of one good one? Their errors are different and barely correlate, which is exactly what the fusion needs.
 
-**Full-text.** Ordinary Postgres FTS ranked by `ts_rank`. Finds exact formulations — names, terms, numbers.
+The full-text arm is ordinary Postgres FTS ranked by `ts_rank`. It finds the records where "TekhnoDar" and "platform" appear verbatim, and that is where its job ends.
 
-**Semantics.** Vector proximity over embeddings. There is a subtlety here that we met in practice: vector similarity is never zero. However garbage the query is, a nearest vector always exists, and without a cutoff it takes the hand's first place — the fusion passes noise off as memory. That is why the semantic hand has an honest floor: a score below 0.1 discards the candidate entirely.
+The semantic arm looks for what is close in meaning — say, "painful previous adoption", where the word "platform" never appears. It comes with a subtlety that trips up nearly everyone building hybrid search. Vector similarity is never zero: however garbage the query is, a nearest vector always exists, and without a cutoff it takes the arm's first place. Our arm has a floor: a score below 0.1 discards the candidate entirely. The number can be argued with; the floor itself is mandatory.
 
-**Graph.** Starting from the entities found by the first two hands, the graph hand expands one or two hops. An edge's score is computed as `confidence / (1 + weight) / hop`: confidence in the relation lifts the neighbor, the edge weight acts as path cost, and each hop attenuates. So the agent recalls not only what was asked about but also what relates to it — TekhnoDar's budget pulls along the story of their burned previous CRM adoption, because an edge connects them.
+The graph arm expands one or two hops out from the entities the first two found. The edge score:
 
-**Time.** Memory records carry `occurred_start` and `occurred_end` — when the event happened, not when it was written down. If the query includes a time window ("what happened last week"), the fourth hand selects records overlapping the window, with linearly decaying scores.
+```python
+hop_weight = edge.confidence / (1.0 + max(edge.weight, 0.0)) / hop
+```
 
-The hands' width and depth depend on the query budget: `narrow` — 8 candidates and 1 hop, `standard` — 16 and 2, `wide` — 32 and 2.
+Confidence in the relation lifts the neighbor, the weight acts as path cost, each hop attenuates. In our query TekhnoDar's budget is connected by an edge to the story of their burned adoption — and the edge drags it into the output even though nobody asked about adoption. The effect everything was built for.
 
-Then the four hands are fused with RRF — reciprocal rank fusion with k=60: a record's score is the sum of `1/(60 + rank)` across all hands where it appeared. Why RRF rather than score normalization? Because the hands' scales are incommensurable: `ts_rank` lives in one unit system, cosine similarity in another, graph score in a third — there is no honest way to normalize them, but ranks can be compared. A side benefit: a record found by several hands at once is honestly amplified.
+The fourth arm stays silent in this query: there is no time window in it. When there is one ("what happened last week"), it selects records whose `occurred_start`/`occurred_end` overlap the window — when the event happened in reality, not when it was written down. The score decays linearly from freshest to oldest. Width and depth of all arms are set by the budget: `narrow` — 8 candidates and 1 hop, `standard` — 16 and 2, `wide` — 32 and 2.
 
-After fusion, three final passes. Same-name deduplication — the analysis sometimes creates copies of a fact as different entities; only exact matches of the normalized name merge, no fuzzy: namesakes with different spelling remain different records, and that is deliberate. Cross-encoder reranking over a pool of `width × 2` candidates. And the superseded-observation filter — covered in the next section.
+The fusion is the one place in the system where we invented nothing. RRF, reciprocal rank fusion with k=60, the canonical configuration from the original paper: a record's score is the sum of `1/(60 + rank)` across all arms where it appeared. Normalizing the scores themselves is impossible — the scales are incommensurable, `ts_rank` lives in one unit system, cosine similarity in another, graph score in a third. Ranks, though, can be compared. A record found by several arms amplifies itself, with no tuner weights.
+
+After fusion there are three passes. First, same-name merging: the analysis sometimes creates copies of a fact as different entities, and three identical rows in the output are always noise. Only exact matches of the normalized name plus type merge, no fuzzy matching — fuzzy would merge two different "Alexandrovs" into one, and that is an error you cannot unwind later. Then cross-encoder reranking over a pool of `width × 2` candidates (the model runs in-process, on our own inference) and the superseded-observation filter, covered in the corrections section.
 
 ![The recall debugger in the flow editor: records matched by the probe query, with their types and arrival channels](memory-recall-debugger.png "Probing 'What matters to TekhnoDar when choosing a platform?' before the agent runs: facts and observations with the record type and arrival channel")
 
-Two more details in response assembly. Mental models always go first — crystallized experience matters more than raw facts. And the token-budget trimming is honest: a record's cost is counted as content tokens plus name tokens plus 16 tokens of per-item overhead, source excerpts included; the default budget is 2048 tokens. Observations include `evidence_entity_ids` in the response — ids of evidence facts along `supports` edges — and with the `include_source` flag, a piece of the original note up to 1200 characters. The agent answers not "I remember that" but "I remember that, and here is where from".
+When the response is assembled, mental models go first — crystallized experience outweighs raw facts. The token-budget trimming counts a record's cost as content tokens plus name tokens plus 16 tokens of per-item overhead, source excerpts included; the default budget is 2048 tokens, and at least one record always makes it into the response. Observations include `evidence_entity_ids` — the ids of evidence facts along `supports` edges — and with the `include_source` flag, a piece of the original note up to 1200 characters. In the dialogue the agent grounds itself in sources: "I remember, and here is where it came from". In the runtime itself the memory block is additionally capped at 4000 characters and enters the context with priority 10, with the bank's mission repeated in its first line.
 
 ## Correcting without erasing
 
-A month ago the agent recorded the observation "First impression: TekhnoDar is not ready for a budget". Then it turned out a budget of up to 1 million rubles had been allocated, with the CFO in the loop. What should memory do?
+A month ago the agent recorded the observation "first impression: TekhnoDar is not ready for a budget". Then it turned out a budget of up to 1 million rubles had been allocated, with the CFO in the loop. Deleting the old record means losing history: for a week the agent wrote emails based on the old impression, and without it the logic of those emails cannot be reconstructed. Keeping both means the agent will be confused.
 
-Deleting the old record means losing history: a week ago the agent wrote emails based on the old impression, and without it their logic cannot be reconstructed. Keeping both means the agent will be confused. Our option: the new formulation supersedes the old one with a `supersedes` edge. At read time, an observation with an incoming `supersedes` edge is dropped — only the current version enters recall. Everything remains in the graph: you can see how the understanding of the deal changed over time.
+Our option: the new formulation supersedes the old one with a `supersedes` edge, which extraction places itself when it spots a contradiction among the `known_entities`. At read time an observation with an incoming `supersedes` edge is dropped, so only the current version enters recall. Everything remains in the graph, and a human in Networkle can see how the understanding of the deal changed.
 
-Contradictions the pipeline cannot resolve itself go to a human — the Networkle feed shows a suggestion of type `memory_contradiction` linking both records. The revision is done by a person, by hand. This is a deliberate decision, and it can be argued with: we believe an agent should not silently rewrite its own past. The cost — a bank of a few hundred records produces a couple of such suggestions a week, and someone has to triage them.
+Here a correction to the first version of this very article — back then we wrote that only the contradictions "the pipeline cannot resolve itself" go to a human. That was wrong, and it is good that it was wrong. A `memory_contradiction` card in the suggestions feed is created for every `supersedes` edge applied in a bank: a human double-checks the machine's decision after the fact and can restore the old formulation or rewrite both. The cards are idempotent per observation pair, so the feed has no duplicates. This costs human time — a bank of a few hundred records yields a couple of such cards a week, and someone has to work through them. The decision can be argued with, and we argue among ourselves: on the one hand an agent should not rewrite its own past unsupervised, on the other — as banks grow we will need triage, and we do not yet know what kind.
 
 ![The memory graph: client clusters stitched together by generalizing mental models — 33 records and 54 relations](memory-graph-3d.png "Three client clusters connected by the model 'A pilot removes the fear of adoption' — memory that generalizes experience across deals")
 
-## Whose memory is it: the scopes triad
+## Whose memory it is
 
-One question remains that most memory implementations pass over in silence: whose memory it is and who can see it. In {platformName} every record carries a triad of scopes — agent, user, session.
+The sales assistant is corresponding in parallel with Dmitry from TekhnoDar and a buyer from another company. "Dmitry responds faster to emails with numbers" is memory about Dmitry, and it has no business in the dialogue with the other buyer. That is why it lives not in the shared bank but in Dmitry's personal space: it enters the read fan only when he himself is the counterpart — `subject_user_id` is what does this. The shared material accumulates in the agent's bank, and facts stamped with a session are visible inside it alone — execution filters them by the request's `session_id` through `scope_visible`.
 
-Here is how it works. The bank in the examples above is agent-level memory: shared across all of its dialogues. But at recall time the counterpart's personal space (`subject_user_id`) is added to the fan of spaces — that is where memory about the specific person lives: their preferences, their history. Finally, facts stamped with a session are eternal but visible only inside their session — execution filters them by the request's `session_id` through `scope_visible`. And the readability of every record is additionally checked with OpenFGA permissions inside each recall hand — memory does not punch through the access perimeter.
+Accidental leakage is half the problem; the other half is deliberate. The easiest way to read someone else's memory is to slip their identifier into the request: where the scope is passed as a parameter, that is one line of curl. Here no such parameter exists — scopes are carried by a propagation envelope under HMAC from service to service, and there is nothing for the client to forge. On top of that every record is checked with OpenFGA permissions right inside the recall arms.
 
-The practical meaning: the agent does not mix one counterpart with another, facts from a private conversation do not surface in someone else's dialogue, and the agent's general expertise accumulates in the shared bank.
+## Memory on the canvas and in the chat
 
-## Memory as a resource on the canvas
+Memory sits on the flow canvas as an ordinary resource next to the LLM nodes. Connected — the node has memory. Not connected — it does not, and that is a principled stance: memory does not appear on an agent by itself, someone has to place it on the diagram by hand. The most interesting setting is `freshness_days` — if the agent need not remember beyond two weeks, the freshness window is set right here, and the temporal arm from the previous section is always at work. Several banks on one agent are distinguished by space names (`memory.<slug>` in the context registry), and two memories do not hang on one node — that is a configuration error.
 
-Wiring memory in looks mundane, and that is its honesty: on the flow canvas it is a resource with an explicit space name, sitting next to the LLM nodes. The resource merges across the flow, branch, and node layers by the general resource rules; a node without the resource has no memory at all, and two different memories on one node are a configuration error. There can be several banks: multi-bank is an intended scenario, and context sources are unambiguously distinguished by space names.
+![The 'Sales Assistant' flow canvas: the memory resource next to the intake, search, and draft-reply nodes](memory-resource-canvas.png "Memory on the diagram is the same kind of resource as a model or a knowledge base; the entire configuration is in plain sight")
 
-![The 'Sales Assistant' flow canvas: the memory resource next to the intake, search, and draft-reply nodes](memory-resource-canvas.png "Memory on the diagram — the same kind of resource as a model or a knowledge base: no hidden magic outside the canvas")
+The fact of recall itself is streamed into the execution's A2A channel: the chat shows a live "agent is recalling" chip with the number of hits, a per-channel breakdown, the three best records, and the duration in milliseconds. There is a less visible detail too. Inside a single node run the agent loop rebuilds the context on every iteration with the same query, so the chip is deduplicated — the user sees one per query rather than a stack of identical ones. Memory writes are visible in the stream just as reads are.
 
-The final touch of transparency: the fact of recall is streamed into the execution's A2A channel — the chat shows a live "agent is recalling" chip with the matched records. The user does not have to guess where the agent got what it says.
+## The price and the places where it breaks
 
-## The honest price
+Writing is not free: every note is an extraction model call plus a recall before it. On an active agent this is a noticeable share of its token budget, and for one-shot operations like "translate this text" memory is dead weight. Our current criterion is simple: if the agent will meet the counterpart even once more, memory pays off.
 
-Now for what this costs and where it does not work.
+Writing is not instant. The processing pipeline is asynchronous, and a fact becomes available for recall seconds to minutes after the turn. Within one dialogue this hardly matters — the window cursor covers it — but two parallel dialogues with the same client can briefly see different memory. We judged this acceptable and have not yet found a reason to reconsider, though we keep the "client writes to the messenger and to email at the same time" case in mind.
 
-Writing is not free: every note is an extraction model call plus a recall before it. On an active agent this is a noticeable share of its token budget, and for one-shot operations — "translate this text", "merge this table" — memory is dead weight. Our current criterion: if the agent will meet the counterpart even once more, memory already pays off.
+Memory quality is bound by extraction quality. The pipeline sometimes writes a fact too broadly or attaches an edge to the wrong node, and on demo data this is visible to the naked eye. That is why the cards are open to humans, and why contradiction suggestions run in production rather than sitting in a roadmap.
 
-Writing is not instant. The processing pipeline is asynchronous, and a fact becomes available for recall seconds to minutes after the turn. Within one dialogue this does not matter — the window cursor covers it — but two parallel dialogues with the same client can briefly see different memory. We consider this acceptable and have not yet found a reason to reconsider.
-
-Memory quality is bound by extraction quality. The pipeline sometimes writes a fact too broadly or attaches an edge to the wrong node — on demo data this is visible to the naked eye. That is exactly why the cards are open to humans, and why contradiction suggestions exist as a mechanism rather than a roadmap item.
-
-The next step is yours: open the demo, find the memory bank in Networkle, and try to break recall with a question the agent has no answer to yet. What does it answer — and what did you expect? We are genuinely curious: recall on empty ground is the most delicate part of the system.
+If you want to stress-test the system, here is the experiment we find most interesting: open the demo, find the memory bank in Networkle, and try to break recall with a question the agent has no answer to yet. Recall on empty ground is the most delicate part of the system, and we know less about it than about everything else combined.

@@ -21,6 +21,7 @@ import { flowUIGlyph } from '../utils/glyph.js';
 import { markdownToHtml } from '../../utils/markdown.js';
 import { flowUIText, hitlComposerSendLabel } from '../utils/text.js';
 import { conversationStyles } from './flow-ui-conversation.styles.js';
+import './flow-ui-model-picker.js';
 
 const COMPOSER_MAX_PX = 200;
 
@@ -68,16 +69,16 @@ function composerField(event: Event): HTMLTextAreaElement {
     return target;
 }
 
-function selectField(event: Event): HTMLSelectElement {
-    const target = event.target;
-    if (!(target instanceof HTMLSelectElement)) {
-        throw new Error('flow-ui conversation: model picker target must be a select');
+function modelPickerSelection(event: Event): LLMSelection | null {
+    if (!(event instanceof CustomEvent) || !isPlainRecord(event.detail)) {
+        throw new Error('flow-ui conversation: model-select detail must be an object');
     }
-    return target;
-}
-
-function sameSelection(left: LLMSelection, right: LLMSelection): boolean {
-    return left.provider === right.provider && left.model === right.model;
+    const selection = event.detail.selection;
+    if (selection === null) return null;
+    if (!isPlainRecord(selection) || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
+        throw new Error('flow-ui conversation: model selection must be {provider, model} or null');
+    }
+    return { provider: selection.provider, model: selection.model };
 }
 
 function fileInput(event: Event): HTMLInputElement {
@@ -438,24 +439,9 @@ export class FlowUIConversation extends LitElement {
 
     /** Модель следующего хода: пустой выбор — модель, которую задала компания. */
     private _modelPicker(host: FlowUiConversationHost, busy: boolean) {
-        const locale = this._locale;
-        const label = flowUIText(locale, 'model_picker');
-        const selected = host.llmSelection;
-        return html`<select data-canon="combobox" class="composer-model" aria-label=${label} title=${label} ?disabled=${busy}
-            @change=${(event: Event) => {
-                const index = Number(selectField(event).value);
-                if (index === -1) {
-                    host.selectLlm(null);
-                    return;
-                }
-                const option = host.modelOptions[index];
-                if (option === undefined) throw new Error(`flow-ui conversation: unknown model option ${index}`);
-                host.selectLlm(option.selection);
-            }}>
-            <option value="-1" ?selected=${selected === null}>${flowUIText(locale, 'model_default')}</option>
-            ${host.modelOptions.map((option: FlowUiModelOption, index: number) => html`<option value=${String(index)}
-                ?selected=${selected !== null && sameSelection(option.selection, selected)}>${option.label}</option>`)}
-        </select>`;
+        return html`<flow-ui-model-picker class="composer-model" locale=${this._locale}
+            .platformUiOrigin=${host.platformUiOrigin} .options=${host.modelOptions} .selected=${host.llmSelection}
+            ?disabled=${busy} @model-select=${(event: Event) => host.selectLlm(modelPickerSelection(event))}></flow-ui-model-picker>`;
     }
 
     /** В редакторе композер показывается целиком, но инертен: WYSIWYG без отправки. */

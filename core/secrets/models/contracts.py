@@ -15,7 +15,7 @@ from core.variables.models import PlatformVariable, ResolvedVariable, VariableVa
 def executor_can_resolve(variable: PlatformVariable, executor_user_id: str | None) -> bool:
     """Единая scope-семантика резолва (scopes.mdc): agent — любой исполнитель компании,
     user — только владелец created_by. Правило одно для секретов и несекретных —
-    миграция 0002 отображает legacy shared_for_execution/company-visible поведение
+    миграция 0002 отображает pre-scope поведение shared_for_execution/company-visible
     в scope без потери семантики.
     """
     if variable.scope == "agent":

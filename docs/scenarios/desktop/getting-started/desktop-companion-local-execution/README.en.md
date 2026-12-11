@@ -1,31 +1,35 @@
-# Agent works with your computer files
+# The agent works with files on your computer
 
-**Purpose:** the agent reads, edits and creates files directly on your computer — inside the workspace folder you chose.
+**Purpose:** the agent reads and edits files right on your computer — inside the workspace folder.
 
-**Problems solved:** no manual uploads — the agent works with files in place: reports, spreadsheets, code, notes. Escaping the workspace boundary is blocked in the core.
+**Problems solved:** no uploads to the chat, and leaving the folder is blocked in the app core.
 
-**Result:** changes happen in real files on disk, every action is visible in the feed and requires approval.
+**Result:** changes land in real files on disk after your approval.
 
-## Step 1. Agent reads your files
+## Step 1. The agent reads your files
 
-When the agent needs your data, it reads it straight from the workspace folder — no manual upload. The feed shows which file it opens and why. The folder in the window header is a boundary reminder: nothing outside it is reachable.
+Reading files inside the workspace folder needs no approval: the agent opens a report, spreadsheet or code in place, without uploading it. The folder in the header is the boundary: nothing outside it is reachable.
 
-![Agent reads your files](desktop-companion-local-execution--01-01-agent-reads-files.png)
+![The agent reads your files](desktop-companion-local-execution--01-01-agent-reads-files.png)
 
-## Step 2. Check the starting screen
+## Step 2. Approval before editing
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Before changing a file the window shows the exact diff: what was and what will be. Click Allow and the change lands in the file on disk.
 
-![Check the starting screen](desktop-companion-local-execution--02-02-file-changed-on-disk.png)
+![Approval before editing](desktop-companion-local-execution--02-02-approval-before-edit.png)
 
-## Step 3. Approval before editing
+## Step 3. Allow one change
 
-Before modifying a file, the companion shows a card with the exact diff: what was and what will be. Execution pauses until you decide. Allow permits one action; Always allow in this session lets the agent work without interruptions — the mode stays visible in the header and lifts with one click; Reject sends the refusal back and the agent adjusts its plan.
+Allow applies only this diff. The next file change stops again and shows its own card.
 
-## Step 4. Changes land in real files
+![Allow one change](desktop-companion-local-execution--03-03-allow-one-change.png)
 
-Agent edits apply to real files on disk — the report, spreadsheet or code changes in place. Before a sensitive change you see the diff in the approval card, and every result goes back to the agent with the exact description of the change.
+## Step 4. The change lands in the real file
 
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+The edit landed in the real file and the agent got an exact description of the change. An attempt to leave the workspace folder is rejected by the app core and returned to the agent as an error.
 
-**Summary.** You can repeat the route and verify its result in the interface.
+**Result demonstration.** The edit is already in the file on disk, and the header still shows only the workspace folder.
+
+**Summary.** The agent works with files in place and only inside the chosen folder.
+
+![The change lands in the real file](desktop-companion-local-execution--04-04-file-changed-on-disk.png)

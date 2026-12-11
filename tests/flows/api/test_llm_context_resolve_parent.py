@@ -28,7 +28,8 @@ async def test_resolve_parent_returns_platform_defaults(client, unique_id):
     assert isinstance(body["resolved"].get("profile"), str)
     assert body["resolved"]["profile"] in body["profiles"]
     assert "mode" in body["resolved"]
-    assert "memory" in body["resolved"]
+    assert "compaction" in body["resolved"]
+    assert "cache" in body["resolved"]
     assert "retrieval" in body["resolved"]
     assert "budget" in body["resolved"]
 
@@ -43,7 +44,7 @@ async def test_resolve_parent_applies_inline_resource(client, unique_id):
                 "ctx": {
                     "resource_type": "llm_context",
                     "config": {
-                        "memory": "session",
+                        "mode": "agent",
                         "retrieval": {"mode": "hybrid", "top_k": 17},
                     },
                 },
@@ -53,7 +54,7 @@ async def test_resolve_parent_applies_inline_resource(client, unique_id):
     )
     assert response.status_code == 200, response.text
     resolved = response.json()["resolved"]
-    assert resolved["memory"] == "session"
+    assert resolved["mode"] == "agent"
     assert resolved["retrieval"]["mode"] == "hybrid"
     assert resolved["retrieval"]["top_k"] == 17
 
@@ -65,7 +66,7 @@ async def test_resolve_parent_applies_shared_resource(client, unique_id, di):
         resource_id=resource_id,
         resource_type=ResourceType.LLM_CONTEXT,
         name="Ctx",
-        config={"memory": "off", "retrieval": {"mode": "off", "top_k": 3}},
+        config={"compaction": "force", "retrieval": {"mode": "off", "top_k": 3}},
     )
     await ResourceDefinition.set(definition)
     try:
@@ -81,7 +82,7 @@ async def test_resolve_parent_applies_shared_resource(client, unique_id, di):
         )
         assert response.status_code == 200, response.text
         resolved = response.json()["resolved"]
-        assert resolved["memory"] == "off"
+        assert resolved["compaction"] == "force"
         assert resolved["retrieval"]["mode"] == "off"
         assert resolved["retrieval"]["top_k"] == 3
     finally:
@@ -113,7 +114,7 @@ async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
             "flow_resources": {
                 "ctx": {
                     "resource_type": "llm_context",
-                    "config": {"memory": "session", "retrieval": {"mode": "hybrid", "top_k": 99}},
+                    "config": {"mode": "agent", "retrieval": {"mode": "hybrid", "top_k": 99}},
                 },
             },
             "node_resources": {},
@@ -126,7 +127,7 @@ async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
             "flow_resources": {
                 "ctx": {
                     "resource_type": "llm_context",
-                    "config": {"memory": "session", "retrieval": {"mode": "hybrid", "top_k": 99}},
+                    "config": {"mode": "agent", "retrieval": {"mode": "hybrid", "top_k": 99}},
                 },
             },
             "node_resources": {},

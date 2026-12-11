@@ -97,6 +97,9 @@ COMMON_TEST_ENV: dict[str, str] = {
     # DevInterServiceProxy: браузер на :9021 с путём /flows/... → flows_service_url (см. integrations.mdc).
     "SERVER__ENV": "test",
     "SERVER__DEFAULT_TENANT_ID": "test_tenant",
+    # В TESTING генерация картинок идёт через MockLLM — фича обязана быть включена
+    # независимо от машинного conf.local.json разработчика (ENV выше его в каскаде).
+    "IMAGE_GEN__ENABLED": "true",
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
     "SERVER__RAG_SERVICE_URL": "http://localhost:9002",
     "SERVER__CRM_SERVICE_URL": "http://localhost:9003",

@@ -3,7 +3,7 @@
 # Запускать локально с настроенным kubectl или с master ноды.
 #
 # Использование:
-#   bash deploy/scripts/backup-postgres.sh                        # → backups/dump-<ts>.sql.gz
+#   bash deploy/scripts/backup-postgres.sh                        # → $HOME/backups/platform/dump-<ts>.sql.gz
 #   bash deploy/scripts/backup-postgres.sh --out /tmp/dump.sql.gz # явный путь
 #   bash deploy/scripts/backup-postgres.sh --s3 s3://shvedzilla/backups/   # + загрузка в S3
 #
@@ -39,8 +39,11 @@ done
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -z "$OUT_PATH" ]; then
-  mkdir -p backups
-  OUT_PATH="backups/dump-${TIMESTAMP}.sql.gz"
+  # Дефолт — вне репозитория: дамп не должен попадать в git-дерево
+  # даже случайно (repo_hygiene). Машина оператора — хозяин дампов.
+  BACKUP_DIR="$HOME/backups/platform"
+  mkdir -p "$BACKUP_DIR"
+  OUT_PATH="$BACKUP_DIR/dump-${TIMESTAMP}.sql.gz"
 fi
 
 log_section "Backup Postgres → $OUT_PATH"

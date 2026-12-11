@@ -26,14 +26,14 @@ def test_resource_definition_returns_llm_context_patch() -> None:
         resource_id="ctx_agent",
         resource_type=ResourceType.LLM_CONTEXT,
         name="Agent context",
-        config={"budget": "large", "memory": "session"},
+        config={"budget": "large", "compaction": "force"},
     )
 
     typed = definition.get_typed_config()
 
     assert isinstance(typed, LLMContextPatch)
     assert typed.budget == "large"
-    assert typed.memory == "session"
+    assert typed.compaction == "force"
 
 
 def test_rag_resource_config_is_strictly_typed() -> None:

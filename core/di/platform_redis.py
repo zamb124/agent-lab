@@ -8,6 +8,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
+from core.clients.llm.mock import get_global_mock_llm, get_or_create_global_mock_llm
+from core.clients.redis_client import RedisClient
+from core.config.models import DatabaseConfig
+from core.config.testing import is_testing
 from core.di.kit import recipe
 from core.events.redis_client import (
     PlatformEventsRedis,
@@ -34,6 +38,34 @@ from core.tasks.session_lock import (
     install_session_lock,
     reset_session_lock,
 )
+
+
+@recipe
+async def bind_mock_llm_redis(database: DatabaseConfig) -> AsyncIterator[None]:
+    """TESTING: привязка процессного MockLLM к Redis — очереди ``mock_llm_redis`` и capture.
+
+    Без привязки мок в сервисном процессе немой: отвечает дефолтом, не видит
+    ``mock_llm:responses:<scope>`` и не пишет capture. До унификации исполнения
+    LLM-вызовы capability жили в flows (привязка была вручную в main); фабрика
+    ставит recipe каждому сервису — одинаково в sandbox и везде.
+
+    Клиент свой, а не DI-графовый: sandbox и часть лёгких сервисов не несут
+    RedisClient в графе, а мок нужен в любом процессе, где звучит LLM. Соединение
+    ленивое — вне TESTING recipe пуст. Мок реестра один на процесс (``mock-gpt-4`` —
+    TESTING подменяет любую модель): если привязка уже есть (pytest поднимает
+    несколько приложений в одном процессе) — повторная не нужна.
+    """
+    if not is_testing() or get_global_mock_llm("mock-gpt-4") is not None:
+        yield
+        return
+    if database.redis_url.strip() == "":
+        raise ValueError("bind_mock_llm_redis: database.redis_url is required in TESTING")
+    client = RedisClient(database.redis_url)
+    _ = get_or_create_global_mock_llm("mock-gpt-4", redis_client=client)
+    try:
+        yield
+    finally:
+        await client.close()
 
 
 @recipe

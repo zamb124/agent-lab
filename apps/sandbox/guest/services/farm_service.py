@@ -513,7 +513,7 @@ class GuestFarmService:
 
         try:
             await _log_build_line(
-                f"сборка образа запущена: язык {getattr(body.language, "value", str(body.language))}, дерево {digest_hex[:12]}"
+                f"сборка образа запущена: язык {body.language.value}, дерево {digest_hex[:12]}"
             )
             image_digest, image_bytes = await asyncio.wait_for(
                 build_docker_image(

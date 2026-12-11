@@ -25,6 +25,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
     app,
     rag_app,
     di: FlowsDi,
+    crm_di,
     unique_id: str,
     mock_llm_capture,
     mock_llm_with_queue,
@@ -60,6 +61,10 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
         edges=[Edge(from_node="agent", to_node=None)],
         resources={
             "ctx": {"resource_type": "llm_context", "config": context_config()},
+            "mem": {
+                "resource_type": "agent_memory",
+                "config": {"namespace": f"mem-{flow_id}"},
+            },
             "kb": {
                 "resource_type": "rag",
                 "config": rag_config(
@@ -116,6 +121,9 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
         di=di,
         resource_id=shared_ctx_id,
         config=context_config(rag_tokens=900),
+    )
+    _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+        f"mem-{flow_id}", None, "agent_memory"
     )
     await FlowConfig.create_version(flow_config)
     indexed_namespaces = [*namespaces.values(), shared_namespace]

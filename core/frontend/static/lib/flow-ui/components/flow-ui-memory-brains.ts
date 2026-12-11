@@ -121,15 +121,20 @@ export class FlowUiMemoryBrains extends LitElement {
             box-shadow: 0 1px 4px rgba(109,40,217,.5);
             z-index: 2;
         }
+        .memory-layer {
+            position: fixed; inset: 0; width: 100vw; height: 100vh;
+            max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+            background: transparent; overflow: visible;
+        }
         .panel-backdrop {
-            position: fixed; inset: 0; z-index: 40;
+            position: absolute; inset: 0; z-index: 40;
             background: color-mix(in srgb, #0f0a1e 32%, transparent);
             backdrop-filter: blur(2px);
             animation: fade-in .18s ease-out;
         }
         @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
         .panel {
-            position: fixed; top: 0; right: 0; bottom: 0; z-index: 41;
+            position: absolute; top: 0; right: 0; bottom: 0; z-index: 41;
             width: min(400px, 92vw);
             background: linear-gradient(160deg, rgba(30,20,54,.97), rgba(17,12,34,.98));
             border-left: 1px solid rgba(139,92,246,.28);
@@ -219,6 +224,13 @@ export class FlowUiMemoryBrains extends LitElement {
             }
         }
         return [...byKey.values()].slice(0, 12);
+    }
+
+    override updated() {
+        const layer = this.renderRoot.querySelector<HTMLElement>('.memory-layer');
+        if (layer !== null && !layer.matches(':popover-open') && typeof layer.showPopover === 'function') {
+            layer.showPopover();
+        }
     }
 
     private _toggle(index: number) {
@@ -317,21 +329,23 @@ export class FlowUiMemoryBrains extends LitElement {
         if (!this._open) return nothing;
         const bank = this.banks[Math.min(this._selected, this.banks.length - 1)]!;
         return html`
-            <div class="panel-backdrop" @click=${this._close}></div>
-            <div class="panel" role="dialog" aria-label=${bank.name}>
-                <div class="panel-head">
-                    ${BRAIN_SVG}
-                    <div class="panel-title">
-                        ${bank.name}
-                        <div class="panel-sub">${flowUIText(this.locale, 'memory_panel_subtitle')}</div>
+            <div class="memory-layer" popover="manual">
+                <div class="panel-backdrop" @click=${this._close}></div>
+                <div class="panel" role="dialog" aria-label=${bank.name}>
+                    <div class="panel-head">
+                        ${BRAIN_SVG}
+                        <div class="panel-title">
+                            ${bank.name}
+                            <div class="panel-sub">${flowUIText(this.locale, 'memory_panel_subtitle')}</div>
+                        </div>
+                        <button class="close-btn" @click=${this._close} aria-label="close">✕</button>
                     </div>
-                    <button class="close-btn" @click=${this._close} aria-label="close">✕</button>
+                    <div class="graph-zone">${this._renderGraph(bank)}</div>
+                    ${this._renderFeed(bank)}
+                    ${this.networkleHref !== null ? html`<a class="networkle-link" href=${this.networkleHref(bank.namespace)} target="_blank" rel="noopener">
+                        ${flowUIText(this.locale, 'memory_panel_open_networkle')} →
+                    </a>` : nothing}
                 </div>
-                <div class="graph-zone">${this._renderGraph(bank)}</div>
-                ${this._renderFeed(bank)}
-                ${this.networkleHref !== null ? html`<a class="networkle-link" href=${this.networkleHref(bank.namespace)} target="_blank" rel="noopener">
-                    ${flowUIText(this.locale, 'memory_panel_open_networkle')} →
-                </a>` : nothing}
             </div>`;
     }
 

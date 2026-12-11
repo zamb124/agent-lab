@@ -59,7 +59,7 @@ from core.di.platform import redis_client as redis_client_recipe
 from core.di.platform_ai import bind_ai_platform
 from core.di.platform_brand import bind_brand_resolver
 from core.di.platform_push import bind_push_channels
-from core.di.platform_redis import bind_platform_redis_stores
+from core.di.platform_redis import bind_mock_llm_redis, bind_platform_redis_stores
 from core.di.platform_tokens import bind_token_services
 from core.di.platform_voice import bind_voice_resolver
 from core.di.process import open_di
@@ -305,6 +305,8 @@ def create_service_app(
                         bind_push_channels,
                         *lifecycle,
                     )
+                # MockLLM+Redis — каждому сервису в TESTING, независимо от redis-графа.
+                process_lifecycle = (bind_mock_llm_redis, *process_lifecycle)
                 di = await stack.enter_async_context(
                     open_di(
                         di_class,

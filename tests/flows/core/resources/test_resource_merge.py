@@ -147,13 +147,13 @@ def test_merge_shared_llm_context_deep_merges_nested_patch() -> None:
     out = merge_shared_definition_config_with_patch(
         ResourceType.LLM_CONTEXT,
         {"profile": "agent", "retrieval": {"top_k": 24, "rerank": True}},
-        {"retrieval": {"rerank": False}, "memory": "node"},
+        {"retrieval": {"rerank": False}, "cache": "provider_hints"},
     )
 
     assert out == {
         "profile": "agent",
         "retrieval": {"top_k": 24, "rerank": False},
-        "memory": "node",
+        "cache": "provider_hints",
     }
 
 

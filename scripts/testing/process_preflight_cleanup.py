@@ -268,6 +268,12 @@ def main() -> int:
         return 0
 
     killed, alive = _terminate(candidates, grace_seconds=args.grace_seconds)
+    for _ in range(4):
+        leftovers = _collect_candidates()
+        if not leftovers:
+            break
+        round_killed, alive = _terminate(leftovers, grace_seconds=args.grace_seconds)
+        killed += round_killed
     time.sleep(0.25)
     runtime_dirs_removed = _cleanup_runtime_dirs(candidates)
     markers_removed = _cleanup_markers()
