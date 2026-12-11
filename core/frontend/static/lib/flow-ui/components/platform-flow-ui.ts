@@ -368,7 +368,7 @@ export class PlatformFlowUI extends LitElement {
     private async _loadModelOptions(client: FlowUIClient) {
         const options = await client.listChatModels();
         this._modelOptions = options;
-        this._llmSelection = resolveLlmCatalogSelection(options);
+        this._llmSelection = resolveLlmCatalogSelection(this.flowId, options);
     }
 
     get modelOptions(): FlowUiModelOption[] {
@@ -382,7 +382,7 @@ export class PlatformFlowUI extends LitElement {
     /** `null` — модель компании по умолчанию. */
     selectLlm(selection: LLMSelection | null) {
         this._llmSelection = selection;
-        persistLlmSelection(selection);
+        persistLlmSelection(this.flowId, selection);
     }
 
     _onStoreChange() {
