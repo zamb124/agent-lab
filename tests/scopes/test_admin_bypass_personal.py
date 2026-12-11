@@ -29,6 +29,34 @@ async def _ensure_personal_via_frontend(client: AsyncClient) -> str:
     return name
 
 
+async def _seed_memory_donor_bank(crm_di, unique_id: str) -> None:
+    """Precondition: банк из agent_memory template — donor типов памяти для lazy materialization.
+
+    Production получает donor'а из company init; тестовая system-компания — нет,
+    поэтому retain в personal падал 500 order-dependent (типы появлялись, только если
+    другой тест успевал их материализовать раньше в общей pytest-сессии).
+    """
+    from core.context import clear_context, set_context
+    from core.models.context_models import Context
+    from core.models.identity_models import Company, User
+
+    _ = set_context(
+        Context(
+            user=User(user_id="seed-service", name="seed"),
+            active_company=Company(company_id="system", name="system", subdomain=""),
+            session_id=f"seed-donor-{unique_id}",
+            channel="test",
+            metadata={},
+        )
+    )
+    try:
+        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+            f"donor-bank-{unique_id}", None, "agent_memory"
+        )
+    finally:
+        clear_context()
+
+
 async def test_admin_cannot_search_member_personal_namespace(
     rag_app,
     frontend_app,
@@ -82,6 +110,7 @@ async def test_admin_cannot_search_member_personal_namespace(
 async def test_admin_cannot_read_member_personal_entity(
     frontend_app,
     crm_app,
+    crm_di,
     auth_headers_system,
     auth_headers_system_user2,
     system_user2_id: str,
@@ -90,6 +119,8 @@ async def test_admin_cannot_read_member_personal_entity(
 ) -> None:
     """Admin → direct read заметки в personal member'а → 403/404. Positive: владелец читает."""
     _ = setup_database_before_tests
+    # precondition: donor-типы памяти (lazy materialization в retain клонирует из donor'а)
+    await _seed_memory_donor_bank(crm_di, unique_id)
     ftransport = ASGITransport(app=frontend_app)
     async with frontend_app.router.lifespan_context(frontend_app):
         async with AsyncClient(

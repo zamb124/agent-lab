@@ -21,6 +21,34 @@ async def crm_app(service_processes):
 
 
 @pytest.mark.asyncio
+async def _seed_memory_donor_bank(crm_di, unique_id: str) -> None:
+    """Precondition: банк из agent_memory template — donor типов памяти для lazy materialization.
+
+    Production получает donor'а из company init; тестовая system-компания — нет,
+    поэтому retain в personal падал 500 order-dependent (типы появлялись, только если
+    другой тест успевал их материализовать раньше в общей pytest-сессии).
+    """
+    from core.context import clear_context, set_context
+    from core.models.context_models import Context
+    from core.models.identity_models import Company, User
+
+    _ = set_context(
+        Context(
+            user=User(user_id="seed-service", name="seed"),
+            active_company=Company(company_id="system", name="system", subdomain=""),
+            session_id=f"seed-donor-{unique_id}",
+            channel="test",
+            metadata={},
+        )
+    )
+    try:
+        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+            f"donor-bank-{unique_id}", None, "agent_memory"
+        )
+    finally:
+        clear_context()
+
+
 async def test_agent_scope_secret_invisible_cross_company(
     secrets_client,
     secrets_app,
@@ -67,6 +95,7 @@ async def test_memory_entity_invisible_cross_company(
     frontend_app,
     crm_app,
     secrets_client,
+    crm_di,
     auth_headers_system,
     auth_headers_company2,
     system_user_id: str,
@@ -75,6 +104,10 @@ async def test_memory_entity_invisible_cross_company(
 ) -> None:
     """Заметка памяти system-компании не читается caller'ом company2 — tenancy выше любого scope."""
     _ = setup_database_before_tests
+    # precondition: donor-типы памяти в компании — lazy materialization в retain клонирует
+    # из любого namespace с типами (в production — банк агента из company init).
+    # Иначе retain в personal order-dependent падает 500 на отсутствии donor'а.
+    await _seed_memory_donor_bank(crm_di, unique_id)
     # seed: owner system-компании retain в свой personal (допустимая цель записи)
     ftransport = ASGITransport(app=frontend_app)
     async with frontend_app.router.lifespan_context(frontend_app):
