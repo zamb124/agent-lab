@@ -32,8 +32,8 @@ features:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
     corners:
       - name: "чат работает без папки, local_* возвращают агенту ошибку"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_local_tool_without_workspace_closes_turn
       - name: "папка удалена между запусками"
         l3: []
         status: planned
@@ -63,19 +63,22 @@ features:
       - tests/ui/desktop/test_companion_memory.py::test_desktop_companion_lara_memory_journey
     corners:
       - name: "синтаксическая ошибка тула / невалидные аргументы — волна закрывается ошибкой, UI не висит"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_turn_survives_invalid_tool_arguments
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_turn_survives_unknown_tool
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_turn_survives_local_tool_jail_error
       - name: "модель недоступна/падает — error bubble + typing снят, не висит"
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_turn_surfaces_model_error
-      - name: "отмена хода пользователем — PRODUCT GAP: в companion-shell нет cancel-контрола, фича отсутствует"
-        status: product-gap
+      - name: "отмена хода пользователем — A2A tasks/cancel, parked-волна умирает cancelled"
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_cancel_turn_interrupts_wave
       - name: "перезагрузка окна во время хода — durable state восстановлен"
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_reload_during_wave_keeps_state
       - name: "повторный submit во время typing не теряется"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_submit_during_typing_is_not_lost
 
   local_tools_files:
     title: "Файловые операции — read/list/edit/write/shell, типы и границы"

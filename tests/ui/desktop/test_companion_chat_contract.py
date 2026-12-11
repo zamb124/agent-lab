@@ -151,6 +151,70 @@ async def test_desktop_second_turn_settles_cleanly(desktop: DesktopBridge, uniqu
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_desktop_local_tool_without_workspace_closes_turn(desktop: DesktopBridge, unique_id: str) -> None:
+    """Чат без выбранной папки: local_* возвращают агенту структурированную ошибку, ход закрывается.
+
+    Инвариант 7 desktop.mdc: чат работает без папки. Ядро (wave.rs) отвечает
+    агенту ошибкой «workspace folder is not selected» вместо исполнения — модель
+    восстанавливается текстовым ответом, UI не висит. Намеренно НЕ вызываем
+    set_workspace: состояние по умолчанию — папка не выбрана.
+    """
+    final_answer = f"no-workspace-final-{unique_id}"
+    await _queue([
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
+        {"type": "text", "content": final_answer},
+    ])
+    page = desktop.page
+    shell = await open_companion(page, desktop)
+    await shell.locator("button.cta").click()
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    # Папка не выбрана: шапка показывает напоминание — это часть контракта.
+    await expect(shell.locator(".bar .path.muted")).to_be_visible(timeout=15_000)
+    chat = shell.locator("platform-flow-ui").first
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    await expect(composer).to_be_visible(timeout=45_000)
+    await composer.fill("запиши файл x.txt")
+    await composer.press("Enter")
+
+    await assert_turn_completes(desktop.page, chat, final_answer, timeout_seconds=60)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
+async def test_desktop_submit_during_typing_is_not_lost(desktop: DesktopBridge, unique_id: str) -> None:
+    """Submit во время typing блокируется, текст не теряется: после хода — отправляется.
+
+    Контракт композера единый для кнопки и Enter: пока ход активен (turnActive/
+    streaming), отправка блокируется и набранный текст ОСТАЁТСЯ в composer. До
+    фикса Enter обходил disabled-кнопку: клиент бросал «a turn is already
+    streaming», а поле уже было очищено — сообщение терялось молча.
+    """
+    first_answer = f"typing-first-{unique_id}"
+    second_answer = f"typing-second-{unique_id}"
+    await _queue([
+        {"type": "text", "content": first_answer},
+        {"type": "text", "content": second_answer},
+    ])
+    chat, composer = await _open_signed_in_chat(desktop)
+    await composer.fill("первый вопрос")
+    await composer.press("Enter")
+    # Ход активен (typing): Enter не отправляет, текст остаётся в composer.
+    await expect(chat.locator(".typing")).to_be_visible(timeout=30_000)
+    await composer.fill("второй вопрос")
+    await composer.press("Enter")
+    await expect(composer).to_have_value("второй вопрос")
+
+    await assert_turn_completes(desktop.page, chat, first_answer, timeout_seconds=90)
+    # Ход завершён — тот же непотерянный текст уходит вторым сообщением.
+    await composer.press("Enter")
+    await expect(composer).to_have_value("")
+    await assert_turn_completes(desktop.page, chat, second_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
 @pytest.mark.timeout(240)
 async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, unique_id: str) -> None:
     """Пользователь останавливает ход посреди исполнения волны — волна умирает, диалог жив.

@@ -229,13 +229,19 @@ export class FlowUIConversation extends LitElement {
     }
 
     private async _send() {
+        // Тот же гейт, что у кнопки send: ход активен — отправка блокируется,
+        // текст остаётся в composer. Enter обязан подчиняться ей же, иначе
+        // сообщение теряется молча: клиент бросает «a turn is already streaming»,
+        // а поле уже очищено.
+        const host = this.host;
+        if (host && !host.editing && (host.store.turnActive || host.store.streaming)) return;
         const text = this._text.trim();
         const files = this._files;
         if (text === '' && files.length === 0) return;
         this._text = '';
         this._files = [];
         this._stickToBottom = true;
-        if (this.host) await this.host.sendText(text, files);
+        if (host) await host.sendText(text, files);
     }
 
     private _onKeydown(event: KeyboardEvent) {
