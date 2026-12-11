@@ -36,6 +36,7 @@ TEST_SCOPE_DEFAULT_ENV = "TEST_SCOPE_DEFAULT"
 TEST_SCOPE_STATIC_E2E = "test_e2e_static"
 MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY = "crm_summary"
 MOCK_LLM_SIDE_EFFECT_NOTE_MARKDOWN = "note_markdown"
+MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE = "note_analyze"
 
 
 def resolve_test_scope() -> str | None:

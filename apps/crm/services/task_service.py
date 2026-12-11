@@ -49,6 +49,7 @@ from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from core.models.identity_models.contracts import NamespaceKind
 from core.tasks import enqueue
+from core.test_scope import MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE, mock_llm_side_effect_enqueue_labels
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -460,6 +461,7 @@ class TaskService:
                 namespace=namespace_name,
                 mode="process",
                 config=NoteProcessingConfig(),
+                extra_labels=mock_llm_side_effect_enqueue_labels(MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE),
             )
         except ActiveTaskExistsError:
             return await self._retain_active_analysis_task_id(note.entity_id, namespace_name)
@@ -491,6 +493,7 @@ class TaskService:
         namespace: str,
         mode: str,
         config: NoteProcessingConfig,
+        extra_labels: dict[str, str] | None = None,
     ) -> CRMTask:
         note = await self._entity_service.get_entity(note_id)
         if note is None:
@@ -548,6 +551,7 @@ class TaskService:
                 config_payload=config.model_dump(mode="json"),
                 mode=mode,
                 background_kind="crm_task",
+                extra_labels=extra_labels,
             )
             taskiq_id = str(task.task_id)
         except Exception as exc:
