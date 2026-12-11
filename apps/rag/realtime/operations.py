@@ -31,7 +31,7 @@ from core.ai.platform_config import require_ai_platform
 from core.ai.rerank_client import AIRerankerClientError
 from core.authz.models import AuthzObject
 from core.billing.service import BillingService
-from core.context import require_active_company, require_context
+from core.context import get_context, require_active_company, require_context
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.models import FileRecord
 from core.logging import get_logger
@@ -39,6 +39,7 @@ from core.models import StrictBaseModel
 from core.models.identity_models import Namespace, User
 from core.pagination import OffsetPage
 from core.rag.base_provider import BaseRAGProvider, validate_metadata_filters
+from core.scopes import combine_rag_filters, rag_visibility_filter, scope_context_for_execution
 from core.rag.factory import get_rag_provider
 from core.rag.models import (
     DocumentProcessingStatus,
@@ -47,6 +48,7 @@ from core.rag.models import (
     RAGGlobalSearchRequest,
     RAGIngestTextResponse,
     RAGMetadata,
+    RAGMetadataFilter,
     RAGNamespaceSearchRequest,
     RAGSearchOptions,
 )
@@ -481,6 +483,20 @@ async def op_search_defaults(
     )
 
 
+def _scope_visible_filters(filters: RAGMetadataFilter | None) -> RAGMetadataFilter | None:
+    """Retrieval-граница скоупов: visibility-фильтр поверх клиентского.
+
+    Исполнение с пользовательским контекстом не читает chunk'и чужих user/session
+    фактов — фильтр сужает выдачу pgvector до видимых по ``scope_visible`` ещё в SQL,
+    а не после гидрации. Внутренний pipeline (контекст без пользователя) фильтра
+    не получает по контракту ``scope_context_for_execution``.
+    """
+    scope_ctx = scope_context_for_execution(get_context())
+    if scope_ctx is None:
+        return filters
+    return combine_rag_filters(filters, rag_visibility_filter(scope_ctx))
+
+
 async def op_search_namespace(
     payload: RagNamespaceSearchPayload,
     *,
@@ -517,7 +533,7 @@ async def op_search_namespace(
                 namespace_id=payload.namespace_id,
                 query=payload.query,
                 limit=payload.limit,
-                filters=payload.filters,
+                filters=_scope_visible_filters(payload.filters),
                 search_options=resolved_search_options,
             )
             results = await apply_rerank_after_retrieve_by_score_desc(
@@ -569,7 +585,7 @@ async def op_search_global(
             namespace_ids=payload.namespace_ids,
             query=payload.query,
             limit=payload.limit,
-            filters=payload.filters,
+            filters=_scope_visible_filters(payload.filters),
             search_options=resolved_search_options,
         )
         results = await apply_rerank_after_retrieve_grouped_by_score_desc(

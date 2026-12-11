@@ -19,6 +19,7 @@ from core.scopes.stamping import (
     SCOPE_SESSION_ID_ATTR,
     SCOPE_SUBJECT_USER_ID_ATTR,
     artifact_scope_from_attributes,
+    artifact_scope_is_protected,
 )
 from core.types import JsonValue
 
@@ -116,7 +117,7 @@ def validate_scope_stamp_mutation(
     op-границу и не затрагивается.
     """
     existing = artifact_scope_from_attributes(existing_attributes)
-    if existing is None or existing.scope == ScopeDimension.AGENT:
+    if existing is None or not artifact_scope_is_protected(existing):
         return
     if not _stamp_keys_for_comparison(existing_attributes, incoming_attributes):
         return
@@ -171,7 +172,8 @@ def artifact_visible_in_context(
     """Видимость scope-штампованного артефакта в контексте исполнения.
 
     None контекст — внутренний pipeline: фильтр не применяется. Артефакт без штампа —
-    pre-canon: agent-scope по placement, виден всегда.
+    доменный контент вне scope-модели (бизнес-сущности CRM, wiki, файлы): его видимость
+    определяется контейнером и FGA, scope-фильтр к нему неприменим по построению.
     """
     if scope_ctx is None:
         return True
@@ -181,9 +183,55 @@ def artifact_visible_in_context(
     return scope_visible(artifact, scope_ctx)
 
 
+def rag_visibility_filter(scope_ctx: ScopeContext) -> dict[str, JsonValue]:
+    """Metadata-фильтр видимости для RAG retrieval — зеркало ``scope_visible`` в where-форме.
+
+    Единственная каноническая формулировка retrieval-правила; применяется на search-границе
+    и объединяется с клиентским фильтром через ``$and``, так что клиент не может ослабить
+    приватность. Ветки ``$or``:
+
+    - штампа нет — доменный контент вне scope-модели (wiki, файлы, бизнес-документы);
+    - agent — виден любому исполнению компании, а tenancy уже гарантирована namespace'ом;
+    - user — только субъекту-инициатору; без инициатора ветка не строится вовсе;
+    - session — только той же сессии; без session_id ветка не строится вовсе.
+
+    Контекст без инициатора и сессии (cron, A2A без человека) получает честный минимум:
+    unstamped + agent — чужие приватные chunk'и для такого исполнения не существуют.
+    """
+    branches: list[dict[str, JsonValue]] = [
+        {SCOPE_ATTR: {"$exists": False}},
+        {SCOPE_ATTR: ScopeDimension.AGENT.value},
+    ]
+    if scope_ctx.initiator_user_id:
+        branches.append(
+            {SCOPE_ATTR: ScopeDimension.USER.value, SCOPE_SUBJECT_USER_ID_ATTR: scope_ctx.initiator_user_id}
+        )
+    if scope_ctx.session_id:
+        branches.append(
+            {SCOPE_ATTR: ScopeDimension.SESSION.value, SCOPE_SESSION_ID_ATTR: scope_ctx.session_id}
+        )
+    return {"$or": branches}
+
+
+def combine_rag_filters(
+    client_filter: Mapping[str, JsonValue] | None,
+    visibility_filter: Mapping[str, JsonValue],
+) -> dict[str, JsonValue]:
+    """Клиентский metadata-фильтр, суженный visibility-фильтром через ``$and``.
+
+    Порядок не commutative по смыслу: visibility — обязательная граница, клиентский —
+    опциональное сужение внутри неё. Клиент без фильтра получает чистую visibility-форму.
+    """
+    if not client_filter:
+        return dict(visibility_filter)
+    return {"$and": [dict(client_filter), dict(visibility_filter)]}
+
+
 __all__ = [
     "artifact_visible_in_context",
+    "combine_rag_filters",
     "initiator_from_context",
+    "rag_visibility_filter",
     "scope_context_for_execution",
     "scope_context_from_context",
     "validate_scope_stamp_coherence",

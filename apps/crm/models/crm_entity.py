@@ -18,6 +18,8 @@ from core.models.platform_model import PlatformModel
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.models import RAGMetadata
+from core.scopes.models import ScopeDimension
+from core.scopes.stamping import artifact_scope_from_attributes, scope_stamp_attributes
 from core.types import (
     JsonObject,
     JsonValue,
@@ -385,6 +387,58 @@ class CRMEntity(PlatformModel):
             source_entity_id=from_entity_id,
         ).update(using="crm", source_entity_id=to_entity_id)
         return updated
+
+    @classmethod
+    async def list_scope_stamped_batch_by_entity_id_asc(
+        cls,
+        *,
+        after_entity_id: str | None = None,
+        limit: int = 500,
+    ) -> list[CRMEntity]:
+        """Пакет сущностей, несущих scope-штамп, keyset-пагинацией по entity_id.
+
+        Backfill retrieval-штампов обходит индексируемое население без OFFSET:
+        индексные метаданные переписываются из текущих attributes, поэтому выборка
+        обязана быть полной и дешёвой — фильтр по наличию ключа `scope` в jsonb.
+        """
+        table = cls.get_table_name()
+        if limit < 1:
+            raise ValueError("limit is required")
+        if after_entity_id is None:
+            fetched = await execute_raw(
+                f"SELECT row_to_json({table}) AS item FROM {table}"
+                " WHERE attributes ? 'scope' ORDER BY entity_id LIMIT $1",
+                [limit],
+                using="crm",
+            )
+        else:
+            fetched = await execute_raw(
+                f"SELECT row_to_json({table}) AS item FROM {table}"
+                " WHERE attributes ? 'scope' AND entity_id > $1 ORDER BY entity_id LIMIT $2",
+                [after_entity_id, limit],
+                using="crm",
+            )
+        return [crm_entity_from_row(row) for row in fetched]
+
+    @classmethod
+    async def list_protected_scope_copies_by_entity_id_asc(cls) -> list[CRMEntity]:
+        """Копии (source_entity_id не null), несущие user/session scope-штамп.
+
+        Такие строки — zombie-наследие эпохи до guard'а access request: защищённый
+        штамп ссылается на subject/session исходной компании, которых в компании
+        копии не существует, поэтому строка невидима всем её членам навсегда.
+        Единственное корректное обращение с ними — удаление backfill'ом; читатели
+        домена их не обслуживают.
+        """
+        table = cls.get_table_name()
+        fetched = await execute_raw(
+            f"SELECT row_to_json({table}) AS item FROM {table}"
+            " WHERE source_entity_id IS NOT NULL AND attributes->>'scope' IN ($1, $2)"
+            " ORDER BY entity_id",
+            [ScopeDimension.USER.value, ScopeDimension.SESSION.value],
+            using="crm",
+        )
+        return [crm_entity_from_row(row) for row in fetched]
 
     @classmethod
     async def cursor_page_by_created_at_and_entity_id_desc(
@@ -820,12 +874,24 @@ def _index_text(entity: CRMEntity) -> str:
 
 
 def _rag_metadata(entity: CRMEntity) -> RAGMetadata:
-    return {
+    """Metadata chunk'ов сущности в vector index — включая scope-штампы.
+
+    Штампы сущности проецируются в metadata плоско теми же ключами, что в attributes
+    (`scope`/`subject_user_id`/`session_id`/`flow_id`): retrieval-граница строит по ним
+    visibility-фильтр (`rag_visibility_filter`), и chunk-текст приватного факта не покидает
+    index для чужого исполнения. Сущность без штампа — доменный контент: ключи отсутствуют,
+    ветка `$exists: false` фильтра пропускает её по контейнерным правилам.
+    """
+    metadata: RAGMetadata = {
         "document_id": entity.entity_id,
         "company_id": entity.company_id,
         "entity_type": entity.entity_type,
         "ttl_seconds": 0,
     }
+    stamp = artifact_scope_from_attributes(entity.attributes or {})
+    if stamp is not None:
+        metadata.update(scope_stamp_attributes(stamp))
+    return metadata
 
 
 async def index_crm_entity(rag: BaseRAGProvider, entity: CRMEntity, *, replace: bool) -> None:

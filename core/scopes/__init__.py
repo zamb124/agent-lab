@@ -2,7 +2,9 @@
 
 from core.scopes.derivation import (
     artifact_visible_in_context,
+    combine_rag_filters,
     initiator_from_context,
+    rag_visibility_filter,
     scope_context_for_execution,
     scope_context_from_context,
     validate_scope_stamp_coherence,
@@ -20,8 +22,10 @@ from core.scopes.stamping import (
     SCOPE_SESSION_ID_ATTR,
     SCOPE_SUBJECT_USER_ID_ATTR,
     artifact_scope_from_attributes,
+    artifact_scope_is_protected,
     build_artifact_scope,
     scope_stamp_attributes,
+    strip_scope_stamp_attributes,
 )
 
 __all__ = [
@@ -33,13 +37,17 @@ __all__ = [
     "ScopeContext",
     "ScopeDimension",
     "artifact_scope_from_attributes",
+    "artifact_scope_is_protected",
     "build_artifact_scope",
     "artifact_visible_in_context",
+    "combine_rag_filters",
     "initiator_from_context",
+    "rag_visibility_filter",
     "scope_context_for_execution",
     "scope_context_from_context",
     "scope_stamp_attributes",
     "scope_visible",
+    "strip_scope_stamp_attributes",
     "validate_scope_stamp_coherence",
     "validate_scope_stamp_mutation",
 ]

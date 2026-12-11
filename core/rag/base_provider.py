@@ -36,7 +36,7 @@ from core.types import JsonValue
 logger = get_logger(__name__)
 _LOGICAL_OPERATORS: frozenset[str] = frozenset({"$and", "$or"})
 _COMPARISON_OPERATORS: frozenset[str] = frozenset(
-    {"$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin"}
+    {"$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists"}
 )
 
 
@@ -85,7 +85,7 @@ def validate_metadata_filters(filters: RAGMetadataFilter) -> None:
     """
     Валидация фильтра метаданных в формате Chroma-like ``where``.
 
-    Поддерживаемые операторы: ``$eq/$ne/$gt/$gte/$lt/$lte/$in/$nin`` и логические ``$and/$or``.
+    Поддерживаемые операторы: ``$eq/$ne/$gt/$gte/$lt/$lte/$in/$nin/$exists`` и логические ``$and/$or``.
     """
 
     def _validate_node(node: JsonValue, path: str) -> None:
@@ -127,6 +127,11 @@ def validate_metadata_filters(filters: RAGMetadataFilter) -> None:
                     if not _is_number(op_value):
                         raise ValueError(
                             f"RAG filters: {field_name}.{op} supports only number"
+                        )
+                elif op == "$exists":
+                    if not isinstance(op_value, bool):
+                        raise ValueError(
+                            f"RAG filters: {field_name}.$exists supports only boolean"
                         )
                 elif op in {"$in", "$nin"}:
                     _validate_in_values(field_name, op, op_value)

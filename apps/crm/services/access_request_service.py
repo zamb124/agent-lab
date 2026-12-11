@@ -16,10 +16,37 @@ from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.logging import get_logger
 from core.models.identity_models import User
 from core.rag import BaseRAGProvider
+from core.scopes import (
+    artifact_scope_from_attributes,
+    artifact_scope_is_protected,
+    strip_scope_stamp_attributes,
+)
 from core.types import JsonObject
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
+
+
+def _require_shareable_entity(entity: CRMEntity) -> None:
+    """Cross-company копирование защищённого штампом факта семантически не определено.
+
+    user/session-scope факт привязан к человеку или сессии исходной компании:
+    копия в чужой компании была бы невидима всем её членам навсегда (zombie),
+    а снятие штампа при копировании — молчаливой деclassification приватного
+    факта. Единственный честный путь шаринга — владелец осознанно re-scope'ит
+    факт в agent до заявки; тогда копия наследует уже публичную внутри компании
+    форму.
+    """
+    stamp = artifact_scope_from_attributes(entity.attributes or {})
+    if stamp is not None and artifact_scope_is_protected(stamp):
+        raise ValueError(
+            "scoped private fact cannot be copied cross-company: the owner may re-scope it to agent scope first"
+        )
+
+
+def _is_protected_entity(entity: CRMEntity) -> bool:
+    stamp = artifact_scope_from_attributes(entity.attributes or {})
+    return stamp is not None and artifact_scope_is_protected(stamp)
 
 
 class AccessRequestService:
@@ -98,6 +125,7 @@ class AccessRequestService:
         entity = await CRMEntity.get(entity_id)
         if not entity:
             raise PlatformNotFoundError("Entity not found", error_code='not_found')
+        _require_shareable_entity(entity)
 
         # Создаем запрос
         access_request = AccessRequest(
@@ -151,6 +179,8 @@ class AccessRequestService:
         original = await CRMEntity.get(access_request.resource_id)
         if not original:
             raise PlatformNotFoundError("Original entity not found", error_code='not_found')
+        # Заявка могла быть создана до простановки штампа — guard обязателен и здесь.
+        _require_shareable_entity(original)
 
         # Копируем entity
         if access_request.include_dependencies:
@@ -220,18 +250,27 @@ class AccessRequestService:
         external_rels: list[JsonObject] = []
         for rel in relationships:
             target_entity = await CRMEntity.get(rel.target_entity_id)
-            if target_entity:
-                external_rels.append(
-                    {
-                        "type": rel.relationship_type,
-                        "direction": "outgoing",
-                        "target_name": target_entity.name,
-                        "target_type": target_entity.entity_type,
-                        # НЕТ target_entity_id - это другая компания!
-                    }
-                )
+            if not target_entity:
+                continue
+            # Защищённый сосед не упоминается даже именем: metadata текстом —
+            # тот же cross-company канал, что и копия, утечка имени приватного
+            # факта эквивалентна утечке факта о его существовании.
+            if _is_protected_entity(target_entity):
+                continue
+            external_rels.append(
+                {
+                    "type": rel.relationship_type,
+                    "direction": "outgoing",
+                    "target_name": target_entity.name,
+                    "target_type": target_entity.entity_type,
+                    # НЕТ target_entity_id - это другая компания!
+                }
+            )
 
-        copy_attributes = dict(original.attributes) if original.attributes else {}
+        # Копия — новый артефакт целевой компании: штамп оригинала не наследуется
+        # (см. strip_scope_stamp_attributes). Корень гарантированно не protected —
+        # guard на create/approve, так что strip не снимает чью-либо защиту.
+        copy_attributes = strip_scope_stamp_attributes(original.attributes or {})
         if external_rels:
             copy_attributes["external_relationships"] = external_rels
 
@@ -295,7 +334,7 @@ class AccessRequestService:
             description=original.description,
             status=original.status,
             tags=list(original.tags) if original.tags else [],
-            attributes=dict(original.attributes) if original.attributes else {},
+            attributes=strip_scope_stamp_attributes(original.attributes or {}),
             note_date=original.note_date,
             attachment_ids=[],
             source_entity_id=original.entity_id,
@@ -325,6 +364,11 @@ class AccessRequestService:
         for rel in relationships:
             target_entity = await CRMEntity.get(rel.target_entity_id)
             if not target_entity:
+                continue
+            # Защищённый узел не пересекает границу компании ни копией, ни ребром:
+            # dependency-копирование переносит то, что шарибельно, а приватное
+            # остаётся у владельца — иначе zombie-копия, невидимая target-компании.
+            if _is_protected_entity(target_entity):
                 continue
 
             # Если уже скопирована - используем существующую

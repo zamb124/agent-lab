@@ -2324,6 +2324,8 @@ async def op_access_requests_create(
         raise_not_found(exc)
     except AuthzDenied as exc:
         raise_forbidden(exc)
+    except ValueError as exc:
+        raise_invalid(exc)
     return AccessRequestResponse.model_validate(row)
 
 
@@ -2367,6 +2369,8 @@ async def op_access_requests_update(
         raise_conflict(exc)
     except AuthzDenied as exc:
         raise_forbidden(exc)
+    except ValueError as exc:
+        raise_invalid(exc)
     return AccessRequestResponse.model_validate(row)
 
 

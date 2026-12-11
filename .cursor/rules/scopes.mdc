@@ -86,6 +86,8 @@ alwaysApply: false
 2. Mutation-ownership write-граница: существующую user/session защиту мутациирует только её владелец (`initiator == subject` для user, session match для session). Голая coherence-валидация пропускала три формы кражи: перезапись `scope:agent` (agent когерентен всегда), удаление штамп-ключей, lateral move `user/victim → user/attacker` (когерентен для attacker'а — initiator==subject!). Echo-сохранение не мутация. Merge никогда не переносит штампы со source на survivor — de-scoping в обход op невыразим по построению.
 3. Bulk create/update — per-item валидация (ValueError-варианты канонических правил: batch не срывается, per-item errors по контракту).
 4. Attribution-coherence: wire `user_id` сущности — только executor или initiator исполнения; произвольный чужой — 400. Employee легитимно атрибутирует инициатору (память о собеседнике).
+5. Cross-company копирование (access request): user/session-scope сущность не копируется — заявка на неё отвергается при создании и при approve. Защищённый сосед не пересекает границу ни копией, ни ребром dependency-графа, ни именем в `external_relationships` metadata. Штамп-ключи при копировании снимаются (`strip_scope_stamp_attributes`): копия — новый артефакт целевой компании, а не продолжение штампа оригинала.
+6. Шаринг приватного факта — re-scope владельцем, не грант: FGA-грант CAN_VIEW на user/session-scope сущность не пробивает scope-фильтр и не должен — защищённый штамп строже любого гранта. Владелец, желающий поделиться фактом, осознанно ослабляет его штамп (mutation-ownership разрешает subject мутировать собственную защиту) — после чего факт шарибелен обычными механизмами, включая access request.
 
 ### Аудированные векторы и принятые ограничения
 

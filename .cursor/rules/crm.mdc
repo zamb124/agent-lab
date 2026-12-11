@@ -63,6 +63,7 @@ alwaysApply: false
 
 - Права — только OpenFGA на `crm_entity` и `crm_namespace` через `AccessGrantService` и `CrmEntityAccessService` (`apps/crm/services/`); SQL-таблицы грантов нет; создание и удаление сущности, access request и инициализация компании пишут tuples fail-closed → `authorization.mdc § Канон`.
 - Грант даёт доступ к оригиналу; access request копирует сущность в другую компанию (shallow — сущность и связи текстом, deep — связанные до `max_depth`), approve — FGA `CAN_SHARE` на сущности. `[без гейта]`
+- Access request на user/session-scope сущность отвергается при создании и approve (копия в чужой компании — zombie по построению); защищённые соседи исключаются из dependency-графа и metadata; штампы при копировании снимаются. Шаринг приватного факта — re-scope владельцем, не грант → `scopes.mdc § Zero-trust`.
 - Public — только на сущности (`user:*#viewer`) с проекцией `EntityType.public_fields`. `[без гейта]`
 
 ### Журнал задач и инициализация

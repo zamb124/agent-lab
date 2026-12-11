@@ -80,12 +80,41 @@ def build_artifact_scope(
     )
 
 
+def artifact_scope_is_protected(artifact: ArtifactScope) -> bool:
+    """Штамп несёт привязанную к человеку или сессии защиту владения.
+
+    user/session-scope приватны по построению; agent-scope защиты не несёт —
+    видимость артефакта определяется контейнером. Единственная каноническая
+    формулировка правила: mutation-валидация, cross-company копирование и
+    любые новые потребители опираются на неё, а не на перечисление измерений.
+    """
+    return artifact.scope != ScopeDimension.AGENT
+
+
+def strip_scope_stamp_attributes(attributes: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """Атрибуты без штамп-ключей — для рождения нового артефакта из существующего.
+
+    Копия в другой компании или контексте — новый артефакт со своей скоуп-историей,
+    а не продолжение штампа оригинала: перенос ключей создавал бы zombie (чужой
+    subject/session не существует в новом контексте) или шум (agent-штамп без
+    flow-affinity). Существующий артефакт так не редактируется — снятие защиты
+    с живого артефакта это мутация под validate_scope_stamp_mutation, не strip.
+    """
+    return {
+        key: value
+        for key, value in attributes.items()
+        if key not in (SCOPE_ATTR, SCOPE_SUBJECT_USER_ID_ATTR, SCOPE_SESSION_ID_ATTR, SCOPE_FLOW_ID_ATTR)
+    }
+
+
 __all__ = [
     "SCOPE_ATTR",
     "SCOPE_FLOW_ID_ATTR",
     "SCOPE_SESSION_ID_ATTR",
     "SCOPE_SUBJECT_USER_ID_ATTR",
     "artifact_scope_from_attributes",
+    "artifact_scope_is_protected",
+    "strip_scope_stamp_attributes",
     "build_artifact_scope",
     "scope_stamp_attributes",
 ]

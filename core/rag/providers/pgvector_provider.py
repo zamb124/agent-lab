@@ -150,6 +150,12 @@ def _metadata_filter_sql(binder: _Binder, node: RAGMetadataFilter) -> str:
 
 
 def _metadata_operator_sql(binder: _Binder, key: str, operator: str, op_value: JsonValue) -> str:
+    if operator == "$exists":
+        if not isinstance(op_value, bool):
+            raise ValueError(f"RAG filters: {key}.$exists supports only boolean")
+        key_placeholder = binder.add(key)
+        presence = f"(metadata ? {key_placeholder})"
+        return presence if op_value else f"(NOT {presence})"
     if operator == "$eq":
         return _metadata_compare(binder, key, op_value, "=")
     if operator == "$ne":
