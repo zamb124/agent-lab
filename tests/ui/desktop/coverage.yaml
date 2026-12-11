@@ -35,8 +35,8 @@ features:
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_local_tool_without_workspace_closes_turn
       - name: "папка удалена между запусками"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_workspace_folder_deleted_closes_turn
 
   agents:
     title: "Каталог агентов и переключение"

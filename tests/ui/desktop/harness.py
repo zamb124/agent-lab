@@ -475,7 +475,8 @@ def make_mock_workspace() -> Path:
 
 
 def cleanup_mock_workspace(root: Path) -> None:
-    shutil.rmtree(root)
+    # Тест вправе удалить папку из-под ядра (corner «папка удалена») — cleanup идемпотентен.
+    shutil.rmtree(root, ignore_errors=True)
 
 
 async def clear_user_client_tool_index(*, company_id: str, user_id: str) -> None:

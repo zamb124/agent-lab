@@ -54,12 +54,15 @@ pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, PrefsError> {
 }
 
 /// Выбранная рабочая папка и jail над ней; исчезнувшая папка — ошибка, пользователь выберет новую.
-pub fn workspace() -> Result<Option<(WorkspaceInfo, WorkspaceJail)>, String> {
+/// Папка выбрана, но недоступна (удалена, отмонтирована) — jail деградирует в None,
+/// а не в Err: execute_wave отвечает агенту ошибкой на каждый вызов и волна закрывается,
+/// вместо молчаливого зависания всего dispatch-канала. Выбор пользователя в prefs
+/// сохраняется — папка может вернуться (съёмный диск, сетевая шара).
+pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, String> {
     let Some(folder) = load().map_err(|err| err.to_string())?.workspace_folder else {
         return Ok(None);
     };
-    let jail = WorkspaceJail::new(&folder)
-        .map_err(|err| format!("workspace folder {}: {err}", folder.display()))?;
+    let jail = WorkspaceJail::new(&folder).ok();
     Ok(Some((workspace_info(&folder), jail)))
 }
 

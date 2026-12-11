@@ -8,6 +8,8 @@ terminal state и лента UI. Класс багов «ход завис на�
 
 from __future__ import annotations
 
+import shutil
+
 import pytest
 from playwright.async_api import expect
 
@@ -211,6 +213,32 @@ async def test_desktop_submit_during_typing_is_not_lost(desktop: DesktopBridge, 
     await composer.press("Enter")
     await expect(composer).to_have_value("")
     await assert_turn_completes(desktop.page, chat, second_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_desktop_workspace_folder_deleted_closes_turn(desktop: DesktopBridge, unique_id: str) -> None:
+    """Папка удалена из-под выбранного workspace: ход закрывается, UI не висит.
+
+    Папка выбрана, затем удалена с диска (сценарий «между запусками», в harness
+    достаточно удаления mid-session: jail строится заново на каждую волну).
+    Ядро обязано вернуть агенту ошибку вместо исполнения — модель отвечает
+    текстом, ход доезжает до terminal.
+    """
+    final_answer = f"deleted-folder-final-{unique_id}"
+    await _queue([
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
+        {"type": "text", "content": final_answer},
+    ])
+    chat, composer = await _open_signed_in_chat(desktop)
+    # Папка удалена из-под выбранного workspace — честное удаление с диска.
+    shutil.rmtree(desktop.workspace)
+
+    await composer.fill("запиши файл x.txt")
+    await composer.press("Enter")
+
+    await assert_turn_completes(desktop.page, chat, final_answer, timeout_seconds=60)
 
 
 @pytest.mark.asyncio

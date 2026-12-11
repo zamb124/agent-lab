@@ -183,7 +183,7 @@ async fn route_browser_waves(app: AppHandle) {
                 continue;
             }
         };
-        // Исчезнувшая папка — не повод исполнять волну без неё: ждём, пока пользователь выберет новую.
+        // Исчезнувшая папка — не зависание: jail деградирует в None, волна получает ошибки и закрывается.
         let workspace = match prefs::workspace() {
             Ok(workspace) => workspace,
             Err(err) => {
@@ -191,7 +191,7 @@ async fn route_browser_waves(app: AppHandle) {
                 continue;
             }
         };
-        let jail = workspace.as_ref().map(|(_, jail)| jail);
+        let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
         if let Err(err) = routing::dispatch_pending(&api, &host, jail, &device_name).await {
             tracing::warn!(%err, "browser waves dispatch failed");
         }

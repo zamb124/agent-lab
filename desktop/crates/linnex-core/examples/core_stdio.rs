@@ -140,7 +140,7 @@ async fn handle(request: Request, stdin: &Stdin) -> Result<Value, String> {
             };
             let results = execute_wave(
                 &host,
-                workspace.as_ref().map(|(_, jail)| jail),
+                workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
                 Some(&transfer),
                 &calls,
             )
@@ -160,7 +160,7 @@ async fn handle(request: Request, stdin: &Stdin) -> Result<Value, String> {
             let dispatched = routing::dispatch_pending(
                 &api,
                 &host,
-                workspace.as_ref().map(|(_, jail)| jail),
+                workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
                 &device_name,
             )
             .await?;
