@@ -100,14 +100,6 @@ async def test_desktop_turn_survives_local_tool_jail_error(desktop: DesktopBridg
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "product-bug: падение модели оставляет ход висящим без терминальной ошибки "
-        + "(evidence: A2A тишина 92с, пиксельная копия инцидента на failure.png). "
-        + "Фикс — llm_node error path; после починки xfail strict взорвётся XPASS."
-    ),
-)
 async def test_desktop_turn_surfaces_model_error(desktop: DesktopBridge) -> None:
     """Модель падает с ошибкой (недоступна) — ход обязан завершиться ошибкой, не вечным typing.
 
@@ -132,15 +124,88 @@ async def test_desktop_turn_surfaces_model_error(desktop: DesktopBridge) -> None
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_desktop_second_turn_settles_cleanly(desktop: DesktopBridge, unique_id: str) -> None:
+    """Два обычных хода подряд в одном диалоге — второй завершается чисто, без вечного typing.
+
+    Базовый контракт multi-turn без единого инструмента: optimistic `pending` второго
+    сообщения обязан схлопнуться в serverный ход, typing погаснуть, оба ответа видеться
+    в ленте в порядке следования. Изолирует класс багов рендеринга многоходовых диалогов
+    от механики cancel/инструментов: если красный здесь — баг общий для всех multi-turn.
+    """
+    first_answer = f"first-{unique_id}"
+    second_answer = f"second-{unique_id}"
+    await _queue([
+        {"type": "text", "content": first_answer},
+        {"type": "text", "content": second_answer},
+    ])
+    chat, composer = await _open_signed_in_chat(desktop)
+    await composer.fill("первый вопрос")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, first_answer, timeout_seconds=90)
+
+    await composer.fill("второй вопрос")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, second_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
 @pytest.mark.timeout(240)
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "product-bug: ход не durable при обрыве SSE — после reload волна никогда не "
-        + "паркуется сервером (dispatched:0 на 90с evidence). durable ledger обязан "
-        + "переживать переподключение; после починки xfail strict взорвётся XPASS."
-    ),
-)
+async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, unique_id: str) -> None:
+    """Пользователь останавливает ход посреди исполнения волны — волна умирает, диалог жив.
+
+    Отмена идёт единственным каноничным путём: кнопка stop в flow-ui → A2A `tasks/cancel` →
+    terminal canceled в леджере. Сценарий — активное исполнение: в allow_all волна пишет
+    файлы один за другим, пользователь жмёт stop после первого. Инварианты: typing снят,
+    незавершённые write никогда не исполняются (зомби-окно даёт сам follow-up ход),
+    диалог продолжает отвечать.
+    """
+    followup_answer = f"after-cancel-{unique_id}"
+    await _queue([
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-1.txt", "content": "1"}},
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-2.txt", "content": "2"}},
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-3.txt", "content": "3"}},
+        {"type": "text", "content": "не должно доехать"},
+    ])
+    chat, composer = await _open_signed_in_chat(desktop)
+    desktop.permission_mode = "allow_all"
+    await composer.fill("создай три файла")
+    await composer.press("Enter")
+
+    # Ждём первый write — волна реально исполняется; кнопка stop активна.
+    stop = chat.locator("flow-ui-task-controls button.task-run-control")
+    await expect(stop).to_be_visible(timeout=30_000)
+    for _ in range(120):
+        if (desktop.workspace / "wave-1.txt").exists():
+            break
+        await desktop.page.wait_for_timeout(500)
+    assert (desktop.workspace / "wave-1.txt").exists(), "волна не начала исполняться"
+    await stop.click()
+
+    # Инвариант 1: ход терминален — typing снят, не вечное ожидание.
+    typing = chat.locator('[data-canon="typing"], .typing')
+    await expect(typing.first).not_to_be_visible(timeout=30_000)
+    # Инвариант 2: отмена убила волну — хвост write не исполняется. Зомби-окно 8с покрывает
+    # два полных цикла волны (pump → execute → commit → resume в соседних тестах — 2-4с):
+    # сломанная отмена за это время неизбежно продолжила бы очередь.
+    for _ in range(16):
+        assert not (desktop.workspace / "wave-2.txt").exists(), (
+            "отменённая волна не имеет права исполняться"
+        )
+        await desktop.page.wait_for_timeout(500)
+    assert not (desktop.workspace / "wave-3.txt").exists(), "зомби-волна дошла до wave-3"
+    # Инвариант 3: диалог не заклинен — следующее сообщение получает ответ. Re-queue после
+    # доказанного зомби-окна: остаток FIFO заменяется, follow-up не наследует хвост волны.
+    await _queue([{"type": "text", "content": followup_answer}])
+    await composer.fill("ты ещё здесь?")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, followup_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
 async def test_desktop_reload_during_wave_keeps_state(desktop: DesktopBridge, unique_id: str) -> None:
     """Перезагрузка окна во время исполнения волны — durable state, ничего не теряется.
 
