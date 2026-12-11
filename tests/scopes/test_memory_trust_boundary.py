@@ -404,3 +404,86 @@ async def test_scope_protection_mutation_requires_ownership(
                 f"echo-сохранение сломано — легитимное редактирование отвергнуто: "
                 f"{resp.status_code} {resp.text[:200]}"
             )
+
+
+async def test_attribution_forgery_rejected(
+    crm_app,
+    crm_di,
+    auth_headers_system,
+    system_user2_id: str,
+    unique_id: str,
+    setup_database_before_tests,
+) -> None:
+    """A5: entity create с чужим user_id — 400; self-атрибуция легитимна.
+
+    Attribution forgery: клиентское user_id атрибутировало сущность произвольной
+    жертве — victim выглядел бы автором контента attacker'а, а pipeline (voice
+    resolution, work items) уходил бы в чужое измерение.
+    """
+    _ = setup_database_before_tests
+    namespace = f"attrbank-{unique_id}"
+    _ = set_context(
+        Context(
+            user=User(user_id=system_user2_id, name="u2"),
+            active_company=Company(company_id="system", name="system", subdomain=""),
+            session_id=f"seed-{namespace}",
+            channel="test",
+            metadata={},
+        )
+    )
+    try:
+        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+            namespace, None, "agent_memory"
+        )
+    finally:
+        clear_context()
+
+    transport = ASGITransport(app=crm_app)
+    async with crm_app.router.lifespan_context(crm_app):
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver", headers=auth_headers_system
+        ) as attacker:
+            forged = await attacker.post(
+                "/crm/api/v1/entities",
+                json={
+                    "entity_type": "fact",
+                    "name": f"attr-forged-{unique_id}",
+                    "description": "атрибутировано жертве",
+                    "namespace": namespace,
+                    "attributes": {"kind": "world"},
+                    "user_id": system_user2_id,
+                },
+            )
+            assert forged.status_code == 400, (
+                f"УЯЗВИМОСТЬ attribution: чужой user_id принят: "
+                f"{forged.status_code} {forged.text[:200]}"
+            )
+
+            honest = await attacker.post(
+                "/crm/api/v1/entities",
+                json={
+                    "entity_type": "fact",
+                    "name": f"attr-honest-{unique_id}",
+                    "description": "self-атрибуция",
+                    "namespace": namespace,
+                    "attributes": {"kind": "world"},
+                },
+            )
+            assert honest.status_code in (200, 201), (
+                f"честное создание сломано: {honest.status_code} {honest.text[:200]}"
+            )
+
+            bulk = await attacker.post(
+                "/crm/api/v1/entities/bulk",
+                json={"items": [{
+                    "entity_type": "fact",
+                    "name": f"attr-bulk-{unique_id}",
+                    "namespace": namespace,
+                    "attributes": {"kind": "world"},
+                    "user_id": system_user2_id,
+                }]},
+            )
+            assert bulk.status_code in (200, 201), f"bulk envelope: {bulk.status_code}"
+            body = bulk.json()
+            assert not body.get("created"), f"УЯЗВИМОСТЬ bulk attribution: {body}"
+            assert body.get("errors"), f"batch обязан вернуть per-item error: {body}"

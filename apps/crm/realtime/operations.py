@@ -134,6 +134,7 @@ from core.scopes import (
     SCOPE_FLOW_ID_ATTR,
     SCOPE_SESSION_ID_ATTR,
     SCOPE_SUBJECT_USER_ID_ATTR,
+    initiator_from_context,
     validate_scope_stamp_coherence,
     validate_scope_stamp_mutation,
 )
@@ -1196,6 +1197,7 @@ async def op_entities_create(
     _ = user
     _ = _company_scope()
     _validate_write_scope_stamps(payload.attributes or {})
+    _validate_attribution_coherence(payload.user_id)
     try:
         entity = await di.entity_service.create_entity(
             entity_type=payload.entity_type,
@@ -1504,6 +1506,7 @@ async def op_entities_bulk_create(
     for idx, item in enumerate(payload.items):
         try:
             _validate_write_scope_stamps_value(item.attributes or {})
+            _validate_attribution_coherence_value(item.user_id)
             entity = await di.entity_service.create_entity(
                 entity_type=item.entity_type,
                 name=item.name,
@@ -3145,6 +3148,43 @@ def _validate_scope_mutation_value(existing_attrs: JsonObject, incoming_attrs: J
         raise ValueError("scope-stamped writes require user context")
     validate_scope_stamp_mutation(existing_attrs, incoming_attrs, context)
     _ = validate_scope_stamp_coherence(incoming_attrs, context)
+
+
+def _validate_attribution_coherence(user_id: str | None) -> None:
+    """Zero-trust атрибуция: клиентский user_id — только executor или initiator исполнения.
+
+    Без правки wire-модели (echo-совместимость trusted producers), но подделка чужой
+    атрибуции отвергается: employee легитимно атрибутирует инициатору (память о
+    собеседнике), произвольный чужой user_id — 400 (scopes.mdc).
+    """
+    if user_id is None or not user_id.strip():
+        return
+    context = get_context()
+    if context is None:
+        raise_invalid(ValueError("attributed writes require user context"))
+    allowed = {context.user.user_id}
+    initiator = initiator_from_context(context)
+    if initiator is not None:
+        allowed.add(initiator)
+    if user_id.strip() not in allowed:
+        raise_invalid(
+            ValueError("attribution forgery: user_id must be the executor or the execution initiator")
+        )
+
+
+def _validate_attribution_coherence_value(user_id: str | None) -> None:
+    """ValueError-вариант атрибуции для batch-циклов."""
+    if user_id is None or not user_id.strip():
+        return
+    context = get_context()
+    if context is None:
+        raise ValueError("attributed writes require user context")
+    allowed = {context.user.user_id}
+    initiator = initiator_from_context(context)
+    if initiator is not None:
+        allowed.add(initiator)
+    if user_id.strip() not in allowed:
+        raise ValueError("attribution forgery: user_id must be the executor or the execution initiator")
 
 
 async def op_memory_retain(
