@@ -12,11 +12,14 @@
 from __future__ import annotations
 
 import asyncio
+from typing import cast
 
 import httpx2 as httpx
 import pytest
 from playwright.async_api import ConsoleMessage, Locator, Page, expect
 
+from core.ai.models.model_record import AIModelRecord
+from core.ai.providers import AICapability
 from core.clients.llm.mock import (
     read_mock_llm_capture,
     setup_mock_responses_redis,
@@ -778,7 +781,7 @@ async def test_desktop_companion_device_routing(
     # Resume после коммита результатов занимает секунды: волна исполняется в ядре,
     # результаты едут на сервер, сервер резюмит flow — polling вместо one-shot чтения.
     redis_client = RedisClient(get_settings().database.redis_url)
-    capture: list[object] = []
+    capture: list[JsonObject] = []
     try:
         for _ in range(40):
             capture = await read_mock_llm_capture(redis_client, scope)
@@ -819,3 +822,91 @@ async def test_desktop_companion_device_routing(
         ),
         focus=None,
     )
+
+
+@pytest.mark.asyncio
+async def test_desktop_model_picker_selection_reaches_turn_llm(desktop: DesktopBridge) -> None:
+    """Выбор модели в пикере persist per-agent и уходит в metadata.llm_selection хода.
+
+    Corner матрицы model_picker. Каталог тестового стека пуст по умолчанию — сидируем
+    две chat-модели openrouter, как sync делает в проде; выбор не-default beta доказывает
+    сквозную проводку. Точки наблюдения — контракт corner'а: localStorage per-flowId и
+    тело SendStreamingMessage на проводе. Применение модели сервером в testing-режиме
+    принципиально ненаблюдаемо через capture: фабрика переписывает любое имя на mock-gpt-4
+    (llm.testing_model_replaced) — покрыто API-тестом test_a2a_turn_metadata и unit-резолвером.
+    """
+    seeded: list[AIModelRecord] = []
+    for model_id in ("e2e-model-alpha", "e2e-model-beta"):
+        record = AIModelRecord(
+            provider="openrouter",
+            model_id=model_id,
+            capabilities=(AICapability.LLM_CHAT,),
+        )
+        _ = await AIModelRecord.set(record)
+        seeded.append(record)
+    scope = ui_e2e_test_scope()
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        _ = await start_mock_llm_capture(redis_client, scope)
+        await setup_mock_responses_redis(
+            redis_client,
+            [{"type": "text", "content": "Модель выбрана и применена."}],
+            test_scope=scope,
+        )
+        shell = await _sign_in_with_workspace(desktop)
+        page = desktop.page
+        chat = shell.locator("platform-flow-ui").first
+        # Перехват исходящих кадров: metadata хода читаем на проводе, как её шлёт клиент.
+        await page.evaluate(
+            """() => {
+                window.__linnex_fetch_tap = [];
+                const orig = window.fetch;
+                window.fetch = async function(...args) {
+                    try {
+                        const body = args[1] && args[1].body;
+                        if (typeof body === 'string' && body.includes('SendStreamingMessage')) {
+                            window.__linnex_fetch_tap.push(body);
+                        }
+                    } catch (e) {}
+                    return orig.apply(this, args);
+                };
+            }"""
+        )
+        # Пикер настоящий: trigger в shadow DOM, playwright пирсит его нативно.
+        trigger = chat.locator("flow-ui-model-picker button.trigger").first
+        await expect(trigger).to_be_visible(timeout=30_000)
+        await trigger.click()
+        beta = chat.locator("flow-ui-model-picker .option", has_text="e2e-model-beta").first
+        await expect(beta).to_be_visible(timeout=10_000)
+        await beta.click()
+        composer = chat.locator('textarea[data-canon="composer"]').first
+        await composer.fill("привет")
+        await composer.press("Enter")
+        # Ход завершается: mock-ответ виден в ленте — выбор не ломает ход.
+        feed_text = chat.locator("flow-ui-conversation").first
+        await expect(feed_text).to_contain_text("Модель выбрана и применена.", timeout=45_000)
+        # persist per-agent: selection записана под ключом flowId агента (контракт llm-selection).
+        stored = cast(
+            "str | None",
+            await page.evaluate(
+                "() => window.localStorage.getItem('platform:core:flow_ui.llm_selection')"
+            ),
+        )
+        assert stored is not None, "selection не персистирован в localStorage"
+        stored_map = parse_json_value(stored, "llm_selection storage")
+        assert isinstance(stored_map, dict), f"storage должен быть map per-agent: {stored!r}"
+        agent_key = next(iter(stored_map), "")
+        assert agent_key != "" and "e2e-model-beta" in str(stored_map[agent_key]), (
+            f"selection не персистирован per-agent: {stored!r}"
+        )
+        # уходит в metadata.llm_selection: кадр SendStreamingMessage на проводе несёт выбор.
+        tap = cast("list[object]", await page.evaluate("() => window.__linnex_fetch_tap ?? []"))
+        assert len(tap) > 0, "SendStreamingMessage кадр не перехвачен"
+        body = str(tap[-1])
+        assert '"llm_selection":{"provider":"openrouter","model":"e2e-model-beta"}' in body, (
+            f"metadata.llm_selection не ушла на провод: {body[:400]!r}"
+        )
+    finally:
+        await redis_client.close()
+        for record in seeded:
+            _ = await AIModelRecord.objects.filter(ai_model_id=record.ai_model_id).delete()

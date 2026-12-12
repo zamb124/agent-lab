@@ -55,8 +55,8 @@ features:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
     corners:
       - name: "выбор persist per-agent и уходит в metadata.llm_selection"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_scenarios.py::test_desktop_model_picker_selection_reaches_turn_llm
 
   chat_contract:
     title: "Ход диалога — строгий инвариант terminal+visible (инцидент «нет ответа»)"
