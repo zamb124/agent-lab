@@ -386,20 +386,25 @@ class DesktopBridge:
                 if self.execution_offline:
                     raise CoreError("transport", "chaos: машина offline — исполнение невозможно")
                 async with self._wave_lock:
-                    reply = require_json_object(
-                        await self.driver.call(
-                            {
-                                "op": "wave",
+                    wave_call = {
+                        "op": "wave",
                                 "flow_id": args["flowId"],
                                 "context_id": args["contextId"],
                                 "permission_mode": self.permission_mode,
                                 "calls": args["calls"],
-                            },
+                    }
+                    reply = require_json_object(
+                        await self.driver.call(
+                            wave_call,
                             self._interact,
                         ),
                         "wave reply",
                     )
-                    await self._sync_permission_mode(str(reply["permission_mode"]))
+                    # Sync-back только при эскалации (approve→allow_all внутри волны):
+                    # эхо отправленного режима — no-op семантически, а протухшее эхо
+                    # pump-итерации, стартовавшей до смены режима, не должно затирать её.
+                    if str(reply["permission_mode"]) != str(wave_call["permission_mode"]):
+                        await self._sync_permission_mode(str(reply["permission_mode"]))
                 return reply["results"]
             case "resolve_approval":
                 self._decisions.pop(str(args["toolCallId"])).set_result(str(args["decision"]))
@@ -418,18 +423,20 @@ class DesktopBridge:
     async def dispatch_pending(self) -> int:
         """Один проход фонового цикла приложения: волны сессий браузера без исполнителя."""
         async with self._wave_lock:
+            sent_mode = self.permission_mode
             reply = require_json_object(
                 await self.driver.call(
                     {
                         "op": "dispatch_pending",
                         "device_name": self.device_name,
-                        "permission_mode": self.permission_mode,
+                        "permission_mode": sent_mode,
                     },
                     self._interact,
                 ),
                 "dispatch reply",
             )
-            await self._sync_permission_mode(str(reply["permission_mode"]))
+            if str(reply["permission_mode"]) != sent_mode:
+                await self._sync_permission_mode(str(reply["permission_mode"]))
         dispatched = reply["dispatched"]
         if not isinstance(dispatched, int):
             raise RuntimeError(f"dispatch_pending: dispatched must be int, got {dispatched!r}")
