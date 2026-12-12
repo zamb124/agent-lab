@@ -68,8 +68,8 @@ def kill_leftover_native_apps() -> None:
         # Бандл-копии updater-тестов живут в pytest tmp и держат тот же lock/порт;
         # установленное приложение пользователя — /Applications, не pytest-овский путь.
         is_debug_binary = tokens[0] == binary_str
-        is_pytest_bundle = (
-            tokens[0].endswith(".app/Contents/MacOS/linnex-agent-app") and "pytest" in tokens[0]
+        is_pytest_bundle = tokens[0].endswith(".app/Contents/MacOS/linnex-agent-app") and (
+            "pytest" in tokens[0] or "/tmp/" in tokens[0]
         )
         if not is_debug_binary and not is_pytest_bundle:
             continue
@@ -94,6 +94,14 @@ async def start_native_app(
     инфраструктурная ошибка с явной инструкцией, а не молчаливый skip: тест обязан быть
     красным, если движок не собран.
     """
+    if binary == BINARY:
+        # e2e и non-e2e сборки пишут в один путь: любой чужой cargo build затирает
+        # WebDriver-фичу. Инкрементальная пересборка тёплая — тест самовосстанавливается.
+        build = await asyncio.create_subprocess_exec(
+            "cargo", "build", "--locked", "-p", "linnex-agent-app", "--features", "e2e", cwd=REPO_ROOT / "desktop"
+        )
+        if await build.wait() != 0:
+            raise RuntimeError("cargo build -p linnex-agent-app --features e2e failed")
     if not binary.exists():
         raise RuntimeError(
             f"native binary не собран: {binary}. Выполните: cd desktop && cargo build -p linnex-agent-app --features e2e"

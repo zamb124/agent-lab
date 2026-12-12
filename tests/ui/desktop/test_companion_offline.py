@@ -168,6 +168,9 @@ async def test_desktop_dispatch_survives_platform_outage(desktop: DesktopBridge,
         # жива — машина offline целиком: и pump (прокси), и shell-driven исполнение.
         proxy.break_network()
         desktop.set_execution_offline(True)
+        # Ошибка первого исполнения в браузере — ожидаемый шум сценария: ход обрывается
+        # chaos-отказом на глазах у пользователя, волна доезжает позже штатным pump'ом.
+        desktop.allow_console_error(r"chaos: машина offline")
 
         await composer.fill("запиши файл")
         await composer.press("Enter")

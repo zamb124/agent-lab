@@ -7,12 +7,27 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
 
 from tests.ui.desktop.native import start_native_app
+from tests.ui.desktop.webdriver import WebDriver, WebDriverElement
 from tests.ui.harness import AppUI
+
+
+
+async def _wait_element(driver: WebDriver, selector: str, timeout: float = 30.0) -> WebDriverElement:
+    """Окно рендерит companion не мгновенно: poll до появления элемента в DOM."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        try:
+            return await driver.find(selector)
+        except Exception:
+            if asyncio.get_running_loop().time() > deadline:
+                raise
+            await asyncio.sleep(0.5)
 
 
 @pytest.mark.asyncio
@@ -26,7 +41,7 @@ async def test_native_window_opens_and_shows_login(frontend_ui: AppUI, tmp_path:
     """
     app = await start_native_app(frontend_ui.origin, tmp_path)
     try:
-        shell = await app.driver.find("companion-shell")
+        shell = await _wait_element(app.driver, "companion-shell")
         assert await shell.visible(), "companion-shell не виден в настоящем окне"
         # Первый запуск без сессии: кнопка входа присутствует внутри shell.
         html = await app.driver.execute(
