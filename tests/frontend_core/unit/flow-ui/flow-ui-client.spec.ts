@@ -143,6 +143,14 @@ function fakeServer() {
             }
             return handler({}, init, body);
         }
+        if (typeof url === 'string' && url.includes('/api/v1/client-tools/')) {
+            const verb = url.slice(url.lastIndexOf('/') + 1);
+            const handler = handlers[`client-tools/${verb}`];
+            if (handler === undefined) {
+                throw new Error(`no client-tools handler for ${verb}`);
+            }
+            return handler(typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {}, init, body);
+        }
         const handler = handlers.share;
         if (handler === undefined) {
             throw new Error('no share handler');
@@ -586,5 +594,168 @@ describe('FlowUIClient tail, cancel, context and share', () => {
         const embed = new FlowUIClient({ baseUrl: 'https://p/flows', embedId: 'e1' });
         await embed.open();
         await expect(embed.createShare()).rejects.toThrow(/share requires flowId/);
+    });
+});
+
+
+describe('FlowUIClient client-tools claim choreography', () => {
+
+    function clientToolsInterruptFrame(taskId: string, contextId: string) {
+        return statusFrame(taskId, 'TASK_STATE_INPUT_REQUIRED', {
+            contextId,
+            message: {
+                messageId: 'int-1',
+                role: 'ROLE_AGENT',
+                parts: [{ text: 'working' }],
+                metadata: {
+                    platform_interrupt: {
+                        question: 'Выполнить на компьютере?',
+                        body: {
+                            kind: 'client_tools',
+                            question: 'Выполнить на компьютере?',
+                            calls: [{ tool_call_id: 'c1', name: 'local_write', arguments: { path: 'a.txt' }, node_id: 'main' }],
+                        },
+                    },
+                },
+            },
+        });
+    }
+
+    function claimResult(granted: boolean) {
+        return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other' });
+    }
+
+    it('claims the wave server-side before executing and does not release a completed wave', async () => {
+        const server = fakeServer();
+        const order: string[] = [];
+        server.handlers['client-tools/claim'] = () => {
+            order.push('claim');
+            return claimResult(true);
+        };
+        server.handlers['client-tools/release'] = () => {
+            order.push('release');
+            return jsonResponse({ released: true });
+        };
+        const executions: string[] = [];
+        const clientTools = {
+            deviceName: 'dev-1',
+            execute: async () => {
+                order.push('execute');
+                executions.push('c1');
+                return [{ tool_call_id: 'c1', result: 'done' }];
+            },
+        };
+        const client = createClient({ clientTools });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const message = submittedMessage(params);
+            if (message.taskId === undefined) {
+                return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            }
+            return sseResponse([statusFrame(String(message.taskId), 'TASK_STATE_COMPLETED', { contextId: String(message.contextId) })], init.signal);
+        };
+
+        await client.send({ text: 'запиши файл' });
+        await flush();
+
+        // Claim строго до исполнения: взаимное исключение с pump'ом — серверный SET NX.
+        expect(order.slice(0, 2)).toEqual(['claim', 'execute']);
+        expect(executions).toEqual(['c1']);
+        const claimCalls = server.calls.filter((call) => typeof call.url === 'string' && call.url.includes('client-tools/claim'));
+        expect(claimCalls).toHaveLength(1);
+        // Результаты уехали вторым ходом в ту же задачу, волна завершена.
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
+        expect(dig(server.rpcCalls('SendStreamingMessage')[1], 'body', 'params', 'message', 'taskId')).toBe('t1');
+        // Завершённая волна не release'ится: она ушла из индекса, протухший claim собирает TTL.
+        expect(order).not.toContain('release');
+    });
+
+    it('backs off without executing when the server refuses the claim', async () => {
+        const server = fakeServer();
+        server.handlers['client-tools/claim'] = () => claimResult(false);
+        let executed = 0;
+        const client = createClient({
+            clientTools: {
+                deviceName: 'dev-1',
+                execute: async () => {
+                    executed += 1;
+                    return [{ tool_call_id: 'c1', result: 'done' }];
+                },
+            },
+        });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const message = submittedMessage(params);
+            return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+        };
+
+        await client.send({ text: 'запиши файл' });
+        await flush();
+
+        // Отказ claim'а — волна у другого исполнителя: не исполняем и не коммитим результаты.
+        expect(executed).toBe(0);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+    });
+
+    it('releases the claim when execution fails mid-drain', async () => {
+        const server = fakeServer();
+        server.handlers['client-tools/claim'] = () => claimResult(true);
+        const releases: unknown[] = [];
+        server.handlers['client-tools/release'] = (payload) => {
+            releases.push(payload);
+            return jsonResponse({ released: true });
+        };
+        const client = createClient({
+            clientTools: {
+                deviceName: 'dev-1',
+                execute: async () => {
+                    throw new Error('machine died mid-wave');
+                },
+            },
+        });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const message = submittedMessage(params);
+            return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+        };
+
+        await expect(client.send({ text: 'запиши файл' })).rejects.toThrow(/machine died/);
+        await flush();
+
+        // Незавершённый drain отпускает claim: волна parked, её подхватит recovery.
+        expect(releases).toHaveLength(1);
+        expect(dig(releases[0], 'task_id')).toBe('t1');
+        expect(dig(releases[0], 'device_name')).toBe('dev-1');
+    });
+
+    it('executes without any claim when the surface has no device identity', async () => {
+        const server = fakeServer();
+        server.handlers['client-tools/claim'] = () => {
+            throw new Error('claim must not be called for null deviceName');
+        };
+        let executed = 0;
+        const client = createClient({
+            clientTools: {
+                deviceName: null,
+                execute: async () => {
+                    executed += 1;
+                    return [{ tool_call_id: 'c1', result: 'done' }];
+                },
+            },
+        });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const message = submittedMessage(params);
+            if (message.taskId === undefined) {
+                return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            }
+            return sseResponse([statusFrame(String(message.taskId), 'TASK_STATE_COMPLETED', { contextId: String(message.contextId) })], init.signal);
+        };
+
+        await client.send({ text: 'запиши файл' });
+        await flush();
+
+        expect(executed).toBe(1);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
     });
 });
