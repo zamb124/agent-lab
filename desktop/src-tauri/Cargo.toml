@@ -30,3 +30,8 @@ tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 
 [features]
 e2e = ["dep:tauri-plugin-wdio-webdriver"]
+
+# serde_json используется развёрткой tauri::generate_context! — макрос ссылается
+# на crate root, статический анализ machete этого не видит.
+[package.metadata.cargo-machete]
+ignored = ["serde_json"]
