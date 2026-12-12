@@ -29,8 +29,12 @@ class WriteOptions(BaseModel):
         description="Максимальный размер одного изображения по HTTP",
     )
     http_timeout_seconds: float = Field(default=30.0, gt=0, description="Таймаут HTTP для картинок")
-    pdf_max_image_width_pt: float = Field(default=400.0, gt=0, description="Макс. ширина картинки в PDF (pt)")
-    docx_image_width_inches: float = Field(default=5.0, gt=0, description="Ширина вставки в DOCX (дюймы)")
+    pdf_max_image_width_pt: float = Field(
+        default=400.0, gt=0, description="Макс. ширина картинки в PDF (pt)"
+    )
+    docx_image_width_inches: float = Field(
+        default=5.0, gt=0, description="Ширина вставки в DOCX (дюймы)"
+    )
 
 
 class FileWriteResult(BaseModel):

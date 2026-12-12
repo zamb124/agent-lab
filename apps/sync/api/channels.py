@@ -14,6 +14,10 @@ from apps.sync.models.channels import (
     ChannelUpdate,
 )
 from apps.sync.realtime.operations import (
+    ChannelCompanyGrantsListPayload,
+    ChannelCompanyGrantsUpdatePayload,
+    ChannelInvitesGetPayload,
+    ChannelInvitesUpdatePayload,
     ChannelsAddMemberPayload,
     ChannelsListMembersPayload,
     ChannelsListPayload,
@@ -21,6 +25,10 @@ from apps.sync.realtime.operations import (
     ChannelsNotificationSettingsUpdatePayload,
     ChannelsTypingPayload,
     ChannelsUpdatePayload,
+    op_channel_company_grants_list,
+    op_channel_company_grants_update,
+    op_channel_invites_get,
+    op_channel_invites_update,
     op_channels_add_member,
     op_channels_create,
     op_channels_list,
@@ -29,6 +37,14 @@ from apps.sync.realtime.operations import (
     op_channels_notification_settings_update,
     op_channels_typing,
     op_channels_update,
+)
+from apps.sync.services.channel_invite_service import (
+    ChannelCompanyGrantsRead,
+    ChannelInviteRead,
+    ChannelInviteUpdate,
+)
+from apps.sync.services.channel_invite_service import (
+    ChannelCompanyGrantsUpdate as CompanyGrantsUpdateBody,
 )
 from core.context import require_context
 from core.pagination import ListResponse, OffsetPage
@@ -59,9 +75,7 @@ async def create_channel(di: Di, body: ChannelCreate) -> ChannelRead:
 
 
 @router.patch("/{channel_id}", response_model=ChannelRead)
-async def update_channel(
-    di: Di, channel_id: str, body: ChannelUpdate
-) -> ChannelRead:
+async def update_channel(di: Di, channel_id: str, body: ChannelUpdate) -> ChannelRead:
     user = require_context().user
     return await op_channels_update(
         ChannelsUpdatePayload(channel_id=channel_id, body=body),
@@ -97,19 +111,17 @@ async def mark_channel_read(di: Di, channel_id: str) -> None:
 
 
 @router.post("/{channel_id}/typing", status_code=204)
-async def typing_channel(
-    di: Di, channel_id: str, body: ChannelsTypingPayload
-) -> None:
+async def typing_channel(di: Di, channel_id: str, body: ChannelsTypingPayload) -> None:
     if body.channel_id != channel_id:
-        raise WsCommandError("ws_invalid_payload", "channel_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload", "channel_id mismatch", error_code="ws_invalid_payload"
+        )
     user = require_context().user
     await op_channels_typing(body, user=user, di=di)
 
 
 @router.get("/{channel_id}/members", response_model=ListResponse[ChannelMemberRead])
-async def list_channel_members(
-    channel_id: str, di: Di
-) -> ListResponse[ChannelMemberRead]:
+async def list_channel_members(channel_id: str, di: Di) -> ListResponse[ChannelMemberRead]:
     user = require_context().user
     return await op_channels_list_members(
         ChannelsListMembersPayload(channel_id=channel_id),
@@ -119,14 +131,54 @@ async def list_channel_members(
 
 
 @router.post("/{channel_id}/members", status_code=201, response_model=ChannelMemberRead)
-async def add_member(
-    channel_id: str, body: ChannelMemberAdd, di: Di
-) -> ChannelMemberRead:
+async def add_member(channel_id: str, body: ChannelMemberAdd, di: Di) -> ChannelMemberRead:
     user = require_context().user
     return await op_channels_add_member(
-        ChannelsAddMemberPayload(
-            channel_id=channel_id, user_id=body.user_id, role=body.role
-        ),
+        ChannelsAddMemberPayload(channel_id=channel_id, user_id=body.user_id, role=body.role),
+        user=user,
+        di=di,
+    )
+
+
+@router.get("/{channel_id}/invite", response_model=ChannelInviteRead)
+async def get_channel_invite(di: Di, channel_id: str) -> ChannelInviteRead:
+    user = require_context().user
+    return await op_channel_invites_get(
+        ChannelInvitesGetPayload(channel_id=channel_id),
+        user=user,
+        di=di,
+    )
+
+
+@router.put("/{channel_id}/invite", response_model=ChannelInviteRead)
+async def update_channel_invite(
+    di: Di, channel_id: str, body: ChannelInviteUpdate
+) -> ChannelInviteRead:
+    user = require_context().user
+    return await op_channel_invites_update(
+        ChannelInvitesUpdatePayload(channel_id=channel_id, body=body),
+        user=user,
+        di=di,
+    )
+
+
+@router.get("/{channel_id}/company-grants", response_model=ChannelCompanyGrantsRead)
+async def list_channel_company_grants(di: Di, channel_id: str) -> ChannelCompanyGrantsRead:
+    user = require_context().user
+    return await op_channel_company_grants_list(
+        ChannelCompanyGrantsListPayload(channel_id=channel_id),
+        user=user,
+        di=di,
+    )
+
+
+@router.put("/{channel_id}/company-grants", response_model=ChannelCompanyGrantsRead)
+async def update_channel_company_grants(
+    di: Di, channel_id: str, body: CompanyGrantsUpdateBody
+) -> ChannelCompanyGrantsRead:
+    user = require_context().user
+    return await op_channel_company_grants_update(
+        ChannelCompanyGrantsUpdatePayload(channel_id=channel_id, body=body),
         user=user,
         di=di,
     )

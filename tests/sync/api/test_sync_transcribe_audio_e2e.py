@@ -53,9 +53,7 @@ def _audio_content_block(file_payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _upload_voice_and_send(
-    token: str, channel_id: str
-) -> tuple[str, dict[str, Any]]:
+async def _upload_voice_and_send(token: str, channel_id: str) -> tuple[str, dict[str, Any]]:
     wav = minimal_wav_silence(duration_sec=0.05)
     async with http_frontend(token) as frontend_http:
         up = await chunked_upload_file(
@@ -102,8 +100,11 @@ async def test_transcribe_audio_rest_marks_done_via_worker(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="trrest",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="trrest",
             channel_name="trrest_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
@@ -125,9 +126,13 @@ async def test_transcribe_audio_rest_marks_done_via_worker(
         await wait_frame(
             ws_user2,
             type_="sync/message/updated",
-            where=lambda p: p.get("message_id") == message_id and any(
-                c["type"] == "file/audio" and c.get("data", {}).get("transcription_status") == "processing"
-                for c in p.get("contents", [])
+            where=lambda p: (
+                p.get("message_id") == message_id
+                and any(
+                    c["type"] == "file/audio"
+                    and c.get("data", {}).get("transcription_status") == "processing"
+                    for c in p.get("contents", [])
+                )
             ),
             timeout=10.0,
         )
@@ -135,9 +140,13 @@ async def test_transcribe_audio_rest_marks_done_via_worker(
         done_frame = await wait_frame(
             ws_user2,
             type_="sync/message/updated",
-            where=lambda p: p.get("message_id") == message_id and any(
-                c["type"] == "file/audio" and c.get("data", {}).get("transcription_status") == "done"
-                for c in p.get("contents", [])
+            where=lambda p: (
+                p.get("message_id") == message_id
+                and any(
+                    c["type"] == "file/audio"
+                    and c.get("data", {}).get("transcription_status") == "done"
+                    for c in p.get("contents", [])
+                )
             ),
             timeout=60.0,
         )
@@ -168,8 +177,11 @@ async def test_transcribe_audio_via_ws_command_succeeds(
     """WS-команда `sync/messages/transcribe_audio_requested` → reply succeeded → push done."""
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="trws",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="trws",
             channel_name="trws_ch",
         )
     message_id, _ = await _upload_voice_and_send(sync_auth_token, channel_id)
@@ -199,9 +211,13 @@ async def test_transcribe_audio_via_ws_command_succeeds(
         done = await wait_frame(
             ws_owner,
             type_="sync/message/updated",
-            where=lambda p: p.get("message_id") == message_id and any(
-                c["type"] == "file/audio" and c.get("data", {}).get("transcription_status") == "done"
-                for c in p.get("contents", [])
+            where=lambda p: (
+                p.get("message_id") == message_id
+                and any(
+                    c["type"] == "file/audio"
+                    and c.get("data", {}).get("transcription_status") == "done"
+                    for c in p.get("contents", [])
+                )
             ),
             timeout=60.0,
         )

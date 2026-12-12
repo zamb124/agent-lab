@@ -1069,11 +1069,34 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         except Exception as exc:
             return SyncTaskResult(error=exc)
 
+    import contextvars as _contextvars
+
+    _process_flow_nesting: _contextvars.ContextVar[int] = _contextvars.ContextVar(
+        "sync_tools_process_flow_nesting", default=0
+    )
+    _process_flow_deferred: _contextvars.ContextVar[list | None] = _contextvars.ContextVar(
+        "sync_tools_process_flow_deferred", default=None
+    )
+
     async def sync_agent_kiq(**kwargs):
-        """Выполняет agent task синхронно."""
+        """Выполняет agent task синхронно.
+
+        Внешний вызов каскада владеет deferred-очередью вложенных process_flow:
+        дренирует её FIFO после возврата process_flow_task — session lock уже
+        освобождён телом задачи, как в проде, где nested enqueue подбирает другой
+        worker. Inline-исполнение вложенных внутри родителя воспроизводило circular
+        wait (handoff ре-ентерит lock предка), fire-and-forget create_task —
+        недетерминированный порядок потребления mock LLM. Drain даёт обе гарантии:
+        детерминированный FIFO-каскад внутри запроса и отсутствие взаимных блокировок.
+        """
         from core.context import get_context, set_context
 
         saved_context = get_context()
+        owns_queue = _process_flow_deferred.get() is None
+        queue_token = None
+        if owns_queue:
+            queue_token = _process_flow_deferred.set([])
+        nesting_token = _process_flow_nesting.set(_process_flow_nesting.get() + 1)
         try:
             if "context_data" not in kwargs:
                 mock_ctx = Context(
@@ -1085,12 +1108,23 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
                 )
                 kwargs["context_data"] = mock_ctx.model_dump()
             result = await flow_tasks.process_flow_task(**kwargs)
-            return SyncTaskResult(result)
+            outcome = SyncTaskResult(result)
         except Exception as exc:
-            return SyncTaskResult(error=exc)
+            outcome = SyncTaskResult(error=exc)
         finally:
+            _process_flow_nesting.reset(nesting_token)
             if saved_context:
                 set_context(saved_context)
+        if owns_queue:
+            deferred = _process_flow_deferred.get()
+            try:
+                while deferred:
+                    nested_kwargs = deferred.pop(0)
+                    await sync_agent_kiq(**nested_kwargs)
+            finally:
+                if queue_token is not None:
+                    _process_flow_deferred.reset(queue_token)
+        return outcome
 
     async def _sync_call(task_func, *args, **kwargs):
         try:
@@ -1222,6 +1256,15 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         if di_class is not None:
             kwargs["di"] = await service_processes.di(di_class)
         if handler is sync_agent_kiq:
+            if _process_flow_nesting.get() > 0:
+                # Вложенный enqueue из исполняющегося flow: откладывается в FIFO-очередь
+                # внешнего вызова и исполняется после завершения текущей задачи —
+                # продакшн-семантика fire-and-forget в брокер с детерминированным
+                # порядком подбора (см. sync_agent_kiq).
+                deferred = _process_flow_deferred.get()
+                if deferred is not None:
+                    deferred.append(dict(kwargs))
+                    return SyncTaskResult(result=None)
             return await sync_agent_kiq(**kwargs)
         if handler is sync_tool_kiq:
             return await sync_tool_kiq(*args, **kwargs)

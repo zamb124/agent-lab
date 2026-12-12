@@ -216,7 +216,6 @@ async def calendar_sync_tick(
     if not settings.database.shared_url:
         raise ValueError("database.shared_url is required for calendar sync task")
 
-
     start_tick = datetime.now(timezone.utc)
     start_at = start_tick - timedelta(days=config.lookback_days)
     end_at = _add_months(start_tick, config.lookahead_months)
@@ -364,10 +363,14 @@ async def calendar_sync_meeting_reminder_tick(
         action_url = event.deep_link
         if action_url is None or action_url == "":
             if SYNC_LINK_TOKEN_META not in event.metadata:
-                raise ValueError(f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata.")
+                raise ValueError(
+                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
+                )
             token = event.metadata[SYNC_LINK_TOKEN_META]
             if token == "":
-                raise ValueError(f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata.")
+                raise ValueError(
+                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
+                )
             action_url = await di.short_link_service.mint_sync_call_join(
                 token, event.end_at, event.company_id
             )

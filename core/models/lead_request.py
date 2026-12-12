@@ -37,6 +37,13 @@ class LeadRequest(PlatformModel):
     job_title: str | None = DbField(default=None, max_length=200)
     headcount_range: str = DbField(max_length=16)
     interested_products: list[str] = DbField(db_type="JSONB")
+    utm_source: str | None = DbField(default=None, max_length=200)
+    utm_medium: str | None = DbField(default=None, max_length=200)
+    utm_campaign: str | None = DbField(default=None, max_length=200)
+    utm_term: str | None = DbField(default=None, max_length=200)
+    utm_content: str | None = DbField(default=None, max_length=200)
+    referer_host: str | None = DbField(default=None, max_length=200)
+    landing_path: str | None = DbField(default=None, max_length=500)
     created_at: datetime = DbField(db_index=True)
 
     @classmethod
@@ -53,6 +60,13 @@ class LeadRequest(PlatformModel):
         headcount_range: str,
         interested_products: list[str],
         created_at: datetime,
+        utm_source: str | None = None,
+        utm_medium: str | None = None,
+        utm_campaign: str | None = None,
+        utm_term: str | None = None,
+        utm_content: str | None = None,
+        referer_host: str | None = None,
+        landing_path: str | None = None,
     ) -> Self:
         if lead_request_id.strip() == "" or contact_name.strip() == "":
             raise ValueError("lead request id and contact name are required")
@@ -72,6 +86,13 @@ class LeadRequest(PlatformModel):
             job_title=job_title,
             headcount_range=headcount_range,
             interested_products=interested_products,
+            utm_source=utm_source,
+            utm_medium=utm_medium,
+            utm_campaign=utm_campaign,
+            utm_term=utm_term,
+            utm_content=utm_content,
+            referer_host=referer_host,
+            landing_path=landing_path,
             created_at=created_at,
         )
         _ = await cls.set(row)

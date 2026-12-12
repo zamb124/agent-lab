@@ -177,6 +177,7 @@
     "col_phone": "Phone",
     "col_company": "Company",
     "col_message": "Message",
+    "col_source": "Source",
     "empty_title": "No leads yet",
     "empty_description": "When users submit the landing form — leads will appear here",
     "forbidden_title": "Access denied",
@@ -184,7 +185,9 @@
     "reload": "Reload",
     "load_more": "Load more",
     "toast_submitted": "Request submitted",
-    "toast_submit_failed": "Failed to submit request"
+    "toast_submit_failed": "Failed to submit request",
+    "source_direct": "Direct visit",
+    "source_landing": "Landing page"
   },
   "crawl_report_page": {
     "title": "Crawl report",

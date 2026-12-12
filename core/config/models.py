@@ -2538,7 +2538,7 @@ class PublicSiteConfig(BaseModel):
 
     telegram_community_url: str | None = None
     yandex_metrika_id: str | None = None
-    google_analytics_measurement_id: str | None = None
+    google_tag_manager_container_id: str | None = None
 
 
 class GeoIpConfig(BaseModel):

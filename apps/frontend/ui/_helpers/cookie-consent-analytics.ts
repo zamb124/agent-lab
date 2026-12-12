@@ -3,9 +3,10 @@
  */
 
 /**
+ * Маршрутная классификация сюда не входит: принадлежность к LANDING_ROUTE_KEYS
+ * проверяет вызывающий — это владение роутера, а не consent-логики.
+ *
  * @param {{
- *   routeKey: string,
- *   isLandingRoute: boolean,
  *   hydrated: boolean,
  *   analyticsAllowed: boolean,
  *   consentTextVersion: string,
@@ -17,12 +18,6 @@
 export function canInjectPublicAnalytics(params: Record<string, unknown>) {
     if (!params || typeof params !== 'object') {
         throw new Error('canInjectPublicAnalytics: params required');
-    }
-    if (typeof params.routeKey !== 'string' || params.routeKey === '') {
-        throw new Error('canInjectPublicAnalytics: routeKey required');
-    }
-    if (typeof params.isLandingRoute !== 'boolean') {
-        throw new Error('canInjectPublicAnalytics: isLandingRoute boolean required');
     }
     if (typeof params.hydrated !== 'boolean') {
         throw new Error('canInjectPublicAnalytics: hydrated boolean required');
@@ -39,7 +34,6 @@ export function canInjectPublicAnalytics(params: Record<string, unknown>) {
     if (typeof params.analyticsConfigured !== 'boolean') {
         throw new Error('canInjectPublicAnalytics: analyticsConfigured boolean required');
     }
-    if (!params.isLandingRoute) return false;
     if (!params.hydrated) return false;
     if (!params.analyticsConfigured) return false;
     if (!params.analyticsAllowed) return false;

@@ -23,7 +23,7 @@ async def test_public_site_bundle_contains_legal_and_marketing(frontend_client: 
     assert isinstance(payload["marketing"], dict)
     assert "telegram_community_url" in payload["marketing"]
     assert "yandex_metrika_id" in payload["marketing"]
-    assert "google_analytics_measurement_id" in payload["marketing"]
+    assert "google_tag_manager_container_id" in payload["marketing"]
     assert isinstance(payload["cookie_consent_text_version"], str)
     assert payload["cookie_consent_text_version"]
     assert isinstance(payload["analytics_configured"], bool)

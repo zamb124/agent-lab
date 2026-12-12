@@ -177,6 +177,7 @@
     "col_phone": "Телефон",
     "col_company": "Компания",
     "col_message": "Сообщение",
+    "col_source": "Источник",
     "empty_title": "Пока нет заявок",
     "empty_description": "Когда пользователи оставят заявку через лендинг — она появится здесь",
     "forbidden_title": "Доступ запрещён",
@@ -184,7 +185,9 @@
     "reload": "Обновить",
     "load_more": "Загрузить ещё",
     "toast_submitted": "Заявка отправлена",
-    "toast_submit_failed": "Не удалось отправить заявку"
+    "toast_submit_failed": "Не удалось отправить заявку",
+    "source_direct": "Прямой заход",
+    "source_landing": "Страница входа"
   },
   "crawl_report_page": {
     "title": "Отчёт по краулеру",

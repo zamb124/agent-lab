@@ -406,15 +406,13 @@ class CRMEntity(PlatformModel):
             raise ValueError("limit is required")
         if after_entity_id is None:
             fetched = await execute_raw(
-                f"SELECT row_to_json({table}) AS item FROM {table}"
-                " WHERE attributes ? 'scope' ORDER BY entity_id LIMIT $1",
+                f"SELECT row_to_json({table}) AS item FROM {table} WHERE attributes ? 'scope' ORDER BY entity_id LIMIT $1",
                 [limit],
                 using="crm",
             )
         else:
             fetched = await execute_raw(
-                f"SELECT row_to_json({table}) AS item FROM {table}"
-                " WHERE attributes ? 'scope' AND entity_id > $1 ORDER BY entity_id LIMIT $2",
+                f"SELECT row_to_json({table}) AS item FROM {table} WHERE attributes ? 'scope' AND entity_id > $1 ORDER BY entity_id LIMIT $2",
                 [after_entity_id, limit],
                 using="crm",
             )
@@ -432,9 +430,7 @@ class CRMEntity(PlatformModel):
         """
         table = cls.get_table_name()
         fetched = await execute_raw(
-            f"SELECT row_to_json({table}) AS item FROM {table}"
-            " WHERE source_entity_id IS NOT NULL AND attributes->>'scope' IN ($1, $2)"
-            " ORDER BY entity_id",
+            f"SELECT row_to_json({table}) AS item FROM {table} WHERE source_entity_id IS NOT NULL AND attributes->>'scope' IN ($1, $2) ORDER BY entity_id",
             [ScopeDimension.USER.value, ScopeDimension.SESSION.value],
             using="crm",
         )

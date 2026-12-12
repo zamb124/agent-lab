@@ -227,7 +227,7 @@ class SpeechToChatPoll:
     ) -> SpeechToChatPollOutcome:
         """Определяет, ставить ли следующий тик TaskIQ и с обычной или увеличенной задержкой."""
         try:
-            call = await SyncCall.require_company_call(call_id, company_id)
+            call = await SyncCall.require_call(call_id)
         except PlatformNotFoundError:
             return SpeechToChatPollOutcome(schedule_next=False)
 
@@ -239,8 +239,6 @@ class SpeechToChatPoll:
         channel_entity = await SyncChannel.get(call.channel_id)
         if channel_entity is None:
             raise ValueError(f"Channel {call.channel_id} not found.")
-        if channel_entity.company_id != company_id:
-            raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
         if not channel_entity.speech_to_chat_enabled:
             return SpeechToChatPollOutcome(schedule_next=False)
 
@@ -280,7 +278,7 @@ class SpeechToChatPoll:
             _ = await self._redis.eval(_SPEECH_TO_CHAT_POLL_LOCK_RELEASE_LUA, 1, lock_key, token)
 
     async def _run_speech_to_chat_poll_cycle_inner(self, *, call_id: str, company_id: str) -> bool:
-        call = await SyncCall.require_company_call(call_id, company_id)
+        call = await SyncCall.require_call(call_id)
         if call.status != "active":
             return False
         if call.livekit_room_name is None or call.livekit_room_name == "":
@@ -289,8 +287,6 @@ class SpeechToChatPoll:
         channel_entity = await SyncChannel.get(call.channel_id)
         if channel_entity is None:
             raise ValueError(f"Channel {call.channel_id} not found.")
-        if channel_entity.company_id != company_id:
-            raise ValueError(f"Channel {call.channel_id} does not belong to the company.")
         if not channel_entity.speech_to_chat_enabled:
             return False
 
@@ -401,9 +397,7 @@ class SpeechToChatPoll:
                                 egress_id=egress_id,
                             )
 
-                    rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(
-                        call_id, company_id
-                    )
+                    rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
                     for row in rows:
                         await self.process_new_files_for_egress_row(
                             row=row,
@@ -424,7 +418,7 @@ class SpeechToChatPoll:
         room_name: str,
         actor_user_id: str,
     ) -> None:
-        rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id, company_id)
+        rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
         if len(rows) == 0:
             return
         if actor_user_id.strip() == "":
@@ -483,7 +477,7 @@ class SpeechToChatPoll:
             if secs > 0:
                 total_track_minutes += max(1, int(math.ceil(secs / 60.0)))
         if total_track_minutes > 0:
-            call_entity = await SyncCall.require_company_call(call_id, company_id)
+            call_entity = await SyncCall.require_call(call_id)
             await trace_livekit_egress_segmented_usage(
                 company_id=company_id,
                 user_id=call_entity.created_by_user_id,
@@ -492,7 +486,7 @@ class SpeechToChatPoll:
                 billed_minutes=total_track_minutes,
             )
 
-        await SyncCallSpeechEgressTrack.delete_for_call(call_id, company_id)
+        await SyncCallSpeechEgressTrack.delete_for_call(call_id)
         logger.info(
             "sync.speech_to_chat",
             call_id=call_id,
@@ -800,7 +794,7 @@ async def _post_segment_file_as_message(
         )
     file_owner = participant
     if not is_openfga_user_subject_id(participant.user_id):
-        call = await SyncCall.require_company_call(call_id, row.company_id)
+        call = await SyncCall.require_call(call_id)
         owner = await User.get(call.created_by_user_id)
         if owner is None:
             raise ValueError(f"call creator not found: {call.created_by_user_id}")

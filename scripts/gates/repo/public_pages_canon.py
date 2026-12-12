@@ -3,7 +3,7 @@
 
 Инварианты:
 1. Каждый ``PublicPage.path`` в ``apps/frontend/seo/pages.py`` имеет маршрут
-   в ``FRONTEND_ROUTES`` (apps/frontend/ui/app/frontend-app.ts).
+   в ``FRONTEND_ROUTES`` (apps/frontend/ui/app/frontend-routes.ts).
 2. Каждый публичный маршрут лендинга (``LANDING_ROUTE_KEYS``, без параметров)
    присутствует в ``PUBLIC_PAGES`` — новая маркетинговая страница без записи
    в реестре не попадёт в sitemap/llms/снапшоты.
@@ -21,22 +21,22 @@
    и ``blog-post`` синкают document meta сами (``PublicDocumentMetaSyncController``),
    app-level ``_syncPublicHtmlMeta`` их пропускает; на остальных публичных
    роутах флаг запрещён — иначе мету не пишет никто.
-9. Cookie banner покрывает каждый ``PUBLIC_ROUTE_KEYS`` без отдельного
-   расходящегося списка публичных маршрутов.
+9. Cookie banner работает на производном ``PUBLIC_ROUTE_KEYS`` из
+   ``frontend-routes.ts`` (импорт и ``.has(``) и не объявляет собственный
+   список маршрутов — расходящаяся копия классификации невозможна конструктивно.
 """
 
 from __future__ import annotations
 
 import re
 import sys
-from pathlib import Path
 
 from pydantic import TypeAdapter
 
 from core.types import JsonObject
 from scripts.gates.kit import REPO_ROOT, report
+from scripts.gates.spa_routes import SpaRoute, landing_route_keys, parse_spa_routes
 
-FRONTEND_APP_TS = REPO_ROOT / "apps" / "frontend" / "ui" / "app" / "frontend-app.ts"
 COOKIE_BANNER_TS = (
     REPO_ROOT
     / "apps"
@@ -49,19 +49,7 @@ COOKIE_BANNER_TS = (
 ROUTE_CONFIG = REPO_ROOT / "core" / "middleware" / "auth" / "route_config.py"
 TRANSLATIONS = REPO_ROOT / "core" / "i18n" / "translations"
 
-_ROUTE_OBJECT_RE: re.Pattern[str] = re.compile(r"\{\s*key:\s*'([^']+)'([^}]*)\}")
-_ROUTE_PATH_FIELD_RE: re.Pattern[str] = re.compile(r"path:\s*'([^']*)'")
-_LANDING_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
-    r"LANDING_ROUTE_KEYS\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
-)
-_PUBLIC_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
-    r"PUBLIC_ROUTE_KEYS\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
-)
-_COOKIE_KEYS_BLOCK_RE: re.Pattern[str] = re.compile(
-    r"PUBLIC_BANNER_ROUTES\s*=\s*new Set\(\[([^\]]+)\]", re.DOTALL
-)
 _ROUTE_RULE_RE: re.Pattern[str] = re.compile(r'RouteRule\("([^"]+)"[^)]*auth_required=False')
-_KEY_RE: re.Pattern[str] = re.compile(r"'([^']+)'")
 _JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
 
 # Виды страниц, чьи компоненты сами пишут document meta —
@@ -72,32 +60,18 @@ _SELF_MANAGED_EXTRA_ROUTES = ("blog-post",)
 
 
 def _spa_routes() -> dict[str, tuple[str, bool]]:
-    """route_key → (path, ownsDocumentMeta)."""
-    text = FRONTEND_APP_TS.read_text(encoding="utf-8")
-    routes: dict[str, tuple[str, bool]] = {}
-    for match in _ROUTE_OBJECT_RE.finditer(text):
-        key = match.group(1)
-        body = match.group(2)
-        path_match = _ROUTE_PATH_FIELD_RE.search(body)
-        routes[key] = (path_match.group(1) if path_match else "", "ownsDocumentMeta" in body)
-    return routes
+    """route_key → (path, ownsDocumentMeta) из общего парсера реестра."""
+    return {
+        key: (route.path, route.owns_document_meta) for key, route in parse_spa_routes().items()
+    }
 
 
-def _landing_route_paths(routes: dict[str, tuple[str, bool]]) -> set[str]:
-    text = FRONTEND_APP_TS.read_text(encoding="utf-8")
-    block = _LANDING_KEYS_BLOCK_RE.search(text)
-    if block is None:
-        raise RuntimeError("frontend-app.ts: не найден LANDING_ROUTE_KEYS")
-    key_list: list[str] = _KEY_RE.findall(block.group(1))
-    keys = set(key_list)
+def _landing_route_paths(
+    spa_routes: dict[str, SpaRoute], routes: dict[str, tuple[str, bool]]
+) -> set[str]:
+    """Пути маркетингового поддерева landing без параметризованных роутов."""
+    keys = landing_route_keys(spa_routes)
     return {routes[key][0] for key in keys if key in routes and ":" not in routes[key][0]}
-
-
-def _route_key_set(path: Path, pattern: re.Pattern[str], name: str) -> set[str]:
-    block = pattern.search(path.read_text(encoding="utf-8"))
-    if block is None:
-        raise RuntimeError(f"{path}: не найден {name}")
-    return set(_KEY_RE.findall(block.group(1)))
 
 
 def _anonymous_patterns() -> list[str]:
@@ -133,9 +107,8 @@ def main() -> int:
     routes = _spa_routes()
     spa_paths = {path for path, _owns in routes.values()}
     public_paths = {page.path for page in PUBLIC_PAGES}
-    landing_paths = _landing_route_paths(routes)
-    public_route_keys = _route_key_set(FRONTEND_APP_TS, _PUBLIC_KEYS_BLOCK_RE, "PUBLIC_ROUTE_KEYS")
-    cookie_route_keys = _route_key_set(COOKIE_BANNER_TS, _COOKIE_KEYS_BLOCK_RE, "PUBLIC_BANNER_ROUTES")
+    registry = parse_spa_routes()
+    landing_paths = _landing_route_paths(registry, routes)
     patterns = _anonymous_patterns()
 
     route_bundles = {loc: _i18n_bundle(loc, "frontend") for loc in ("ru", "en")}
@@ -184,10 +157,13 @@ def main() -> int:
         if rule not in patterns:
             errors.append(f"нет анонимного RouteRule '{rule}' для английского зеркала")
 
-    for key in sorted(public_route_keys - cookie_route_keys):
-        errors.append(f"PUBLIC_ROUTE_KEYS.{key}: cookie banner не подключён")
-    for key in sorted(cookie_route_keys - public_route_keys):
-        errors.append(f"PUBLIC_BANNER_ROUTES.{key}: маршрут не публичный")
+    banner_src = COOKIE_BANNER_TS.read_text(encoding="utf-8")
+    if "PUBLIC_ROUTE_KEYS" not in banner_src or "frontend-routes" not in banner_src:
+        errors.append("cookie banner не импортирует общий PUBLIC_ROUTE_KEYS из frontend-routes")
+    if "PUBLIC_ROUTE_KEYS.has(" not in banner_src:
+        errors.append("cookie banner не классифицирует маршруты через PUBLIC_ROUTE_KEYS.has(")
+    if re.search(r"new Set\(\[\s*'[a-z-]+'", banner_src):
+        errors.append("cookie banner объявляет собственный список маршрутов — дрейф копии классификации")
 
     expected_self_managed = {
         page.route_key for page in PUBLIC_PAGES if page.kind in _SELF_MANAGED_META_KINDS

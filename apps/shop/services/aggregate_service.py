@@ -91,7 +91,7 @@ class AggregateService:
         city: str | None = None,
         limit: int = 20,
         offset: int = 0,
-    ) -> OffsetPage[dict[str, object]]:
+    ) -> OffsetPage[JsonObject]:
         """Поиск товара по всем published-витринам: name/description + pg_trgm.
 
         Подстрока ILIKE ловит точные вхождения, оператор ``%`` — опечатки;
@@ -122,7 +122,7 @@ class AggregateService:
             }
             for sid, s in by_shop.items()
         }
-        items: list[dict[str, object]] = [
+        items: list[JsonObject] = [
             {
                 "product_id": row.product_id,
                 "name": row.name,

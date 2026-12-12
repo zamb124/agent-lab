@@ -66,6 +66,7 @@ from core.sandbox.guest.models import (
     GuestEnsureLeaseResponse,
     GuestExecutorKind,
     GuestInvokeKind,
+    GuestLanguage,
     GuestLease,
     GuestLeaseCapError,
     GuestLogLine,
@@ -513,7 +514,7 @@ class GuestFarmService:
 
         try:
             await _log_build_line(
-                f"сборка образа запущена: язык {body.language.value}, дерево {digest_hex[:12]}"
+                f"сборка образа запущена: язык {GuestLanguage(body.language).value}, дерево {digest_hex[:12]}"
             )
             image_digest, image_bytes = await asyncio.wait_for(
                 build_docker_image(

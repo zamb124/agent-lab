@@ -42,9 +42,7 @@ async def test_sync_list_namespaces_excludes_personal_and_technical(
     )
     try:
         sync_ns = sync_di.namespace_service
-        _ = await sync_ns.ensure_personal_namespace(
-            owner_id, display_name=owner.name
-        )
+        _ = await sync_ns.ensure_personal_namespace(owner_id, display_name=owner.name)
         tech = f"office-catalog-sync-{unique_id}"
         _ = await sync_ns.get_or_create(
             tech,

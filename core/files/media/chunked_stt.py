@@ -299,9 +299,7 @@ async def transcribe_audio_with_chunking(
     chunk_channels = mt.chunk_channels
 
     if stt_client is None:
-        stt_client = await create_voice_stt_client(
-            company_id=company_id, override=speech_override
-        )
+        stt_client = await create_voice_stt_client(company_id=company_id, override=speech_override)
 
     last_provider = ""
 

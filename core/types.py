@@ -73,6 +73,9 @@ class ASGIScope(TypedDict, total=False):
     scheme: NotRequired[str]
     query_string: NotRequired[bytes]
     subprotocols: NotRequired[list[str]]
+    client: NotRequired[tuple[str, int] | None]
+    server: NotRequired[tuple[str, int] | None]
+    root_path: NotRequired[str]
 
 
 class ASGIWebSocketConnectMessage(TypedDict):
@@ -90,8 +93,17 @@ class ASGIWebSocketReceiveMessage(TypedDict, total=False):
     text: str | None
 
 
+class ASGIHTTPRequestMessage(TypedDict, total=False):
+    type: Required[Literal["http.request"]]
+    body: bytes
+    more_body: bool
+
+
 ASGIReceiveMessage: TypeAlias = (
-    ASGIWebSocketConnectMessage | ASGIWebSocketDisconnectMessage | ASGIWebSocketReceiveMessage
+    ASGIHTTPRequestMessage
+    | ASGIWebSocketConnectMessage
+    | ASGIWebSocketDisconnectMessage
+    | ASGIWebSocketReceiveMessage
 )
 
 
@@ -115,8 +127,22 @@ class ASGIWebSocketSendTextMessage(TypedDict):
     text: str
 
 
+class ASGIHTTPResponseStartMessage(TypedDict, total=False):
+    type: Required[Literal["http.response.start"]]
+    status: int
+    headers: list[tuple[bytes, bytes]]
+
+
+class ASGIHTTPResponseBodyMessage(TypedDict, total=False):
+    type: Required[Literal["http.response.body"]]
+    body: bytes
+    more_body: bool
+
+
 ASGISendMessage: TypeAlias = (
-    ASGIWebSocketAcceptMessage
+    ASGIHTTPResponseStartMessage
+    | ASGIHTTPResponseBodyMessage
+    | ASGIWebSocketAcceptMessage
     | ASGIWebSocketCloseMessage
     | ASGIWebSocketSendBytesMessage
     | ASGIWebSocketSendTextMessage

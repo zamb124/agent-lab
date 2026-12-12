@@ -120,8 +120,28 @@ class LeadCreateBody(BaseModel):
     job_title: str | None = Field(default=None, max_length=200)
     headcount_range: Literal["1_49", "50_199", "200_499", "500_plus"]
     interested_products: list[ProductKey] = Field(min_length=1)
+    utm_source: str | None = Field(default=None, max_length=200)
+    utm_medium: str | None = Field(default=None, max_length=200)
+    utm_campaign: str | None = Field(default=None, max_length=200)
+    utm_term: str | None = Field(default=None, max_length=200)
+    utm_content: str | None = Field(default=None, max_length=200)
+    referer_host: str | None = Field(default=None, max_length=200)
+    landing_path: str | None = Field(default=None, max_length=500)
 
-    @field_validator("email", "phone", "organization_name", "comment", "job_title")
+    @field_validator(
+        "email",
+        "phone",
+        "organization_name",
+        "comment",
+        "job_title",
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "referer_host",
+        "landing_path",
+    )
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if value is None:

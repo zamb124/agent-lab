@@ -212,7 +212,11 @@ class FilesService:
 
     async def place(self, file_id: str, placement: DocumentPlacement) -> PlaceResult:
         record = await self.get(file_id)
-        kind = FileSourceKind(record.source_kind) if record.source_kind else FileSourceKind.OFFICE_DOCUMENT
+        kind = (
+            FileSourceKind(record.source_kind)
+            if record.source_kind
+            else FileSourceKind.OFFICE_DOCUMENT
+        )
         return await self._tree.place(
             record,
             source_kind=kind,
@@ -263,7 +267,9 @@ class FilesService:
         if record.company_id is None or record.company_id == "":
             raise ValueError("file has no company")
         digest = hashlib.sha256(data).hexdigest()
-        replacement_key = object_key(record.company_id, record.file_id, digest[:16], record.original_name)
+        replacement_key = object_key(
+            record.company_id, record.file_id, digest[:16], record.original_name
+        )
         s3 = await FileGate().client_for_storage_id(record.storage_id, record=record)
         _ = await s3.upload_bytes(
             data=data,

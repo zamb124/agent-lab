@@ -172,7 +172,7 @@ class SyncCallRecordingService:
         company_id: str,
         actor_user_id: str,
     ) -> CallRecordingRead | None:
-        active = await SyncCallRecording.active_for_call(call.call_id, company_id)
+        active = await SyncCallRecording.active_for_call(call.call_id)
         if active is None or active.started_by_user_id != actor_user_id:
             return None
         return await stop_and_finalize_recording(
@@ -192,7 +192,8 @@ class SyncCallRecordingService:
         company_id: str,
         user_id: str,
     ) -> CallRecordingRead:
-        call = await SyncCall.require_company_call(call_id, company_id)
+        call = await SyncCall.require_call(call_id)
+        company_id = call.company_id
         if call.status == "ended":
             raise WsCommandError(
                 "forbidden",
@@ -215,7 +216,7 @@ class SyncCallRecordingService:
             AuthzObject.sync_channel(call.channel_id), user_id=user_id
         ):
             raise WsCommandError("forbidden", "No access to the call.", error_code="forbidden")
-        active = await SyncCallRecording.active_for_call(call_id, company_id)
+        active = await SyncCallRecording.active_for_call(call_id)
         if active is not None:
             raise WsCommandError(
                 "forbidden", "Recording is already running.", error_code="forbidden"
@@ -308,12 +309,13 @@ class SyncCallRecordingService:
         company_id: str,
         user_id: str,
     ) -> CallRecordingRead:
-        call = await SyncCall.require_company_call(call_id, company_id)
+        call = await SyncCall.require_call(call_id)
+        company_id = call.company_id
         if not await self._authz.can_view(
             AuthzObject.sync_channel(call.channel_id), user_id=user_id
         ):
             raise WsCommandError("forbidden", "No access to the call.", error_code="forbidden")
-        active = await SyncCallRecording.active_for_call(call_id, company_id)
+        active = await SyncCallRecording.active_for_call(call_id)
         if active is None:
             raise WsCommandError("not_found", "Active recording not found.", error_code="not_found")
         is_meeting_admin = call.created_by_user_id == user_id

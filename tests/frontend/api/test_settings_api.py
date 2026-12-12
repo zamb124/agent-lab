@@ -244,7 +244,6 @@ class TestSettingsAPI:
 
         payload = {
             "profile": "agent",
-            "memory": "session",
             "retrieval": {"mode": "hybrid", "top_k": 24, "rerank": True},
             "budget": "large",
             "cache": "provider_hints",

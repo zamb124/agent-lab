@@ -27,7 +27,9 @@ class FileExtractCache:
     def __init__(self, redis_client: RedisClient) -> None:
         self._redis: RedisClient = redis_client
 
-    async def load_extract(self, *, file_id: str | None, checksum: str | None) -> FileExtract | None:
+    async def load_extract(
+        self, *, file_id: str | None, checksum: str | None
+    ) -> FileExtract | None:
         key = extract_cache_key(file_id=file_id, checksum=checksum)
         if key is None:
             return None
@@ -44,7 +46,9 @@ class FileExtractCache:
         key = extract_cache_key(file_id=extract.file_id, checksum=extract.source_checksum)
         if key is None:
             return
-        stored = await self._redis.set(key, extract.model_dump_json(), ttl=_EXTRACT_CACHE_TTL_SECONDS)
+        stored = await self._redis.set(
+            key, extract.model_dump_json(), ttl=_EXTRACT_CACHE_TTL_SECONDS
+        )
         if not stored:
             logger.warning("files.extract_cache", key=key)
 

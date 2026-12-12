@@ -356,6 +356,33 @@ class BaseEmitter(ABC):
 
         await self._publish(event)
 
+    async def emit_input_required(
+        self,
+        response: str,
+        *,
+        handoff_continue: bool = False,
+        message_id: str | None = None,
+    ) -> None:
+        """Публикует input-required без interrupt-объекта (conversational park)."""
+        meta: JsonObject = {}
+        if handoff_continue:
+            meta["platform_handoff_continue"] = True
+        event = TaskStatusUpdateEvent(
+            task_id=self.state.task_id,
+            context_id=self.state.context_id,
+            status=make_task_status(
+                TaskState.TASK_STATE_INPUT_REQUIRED,
+                message=self._create_message(
+                    response,
+                    metadata=meta or None,
+                    message_id=message_id,
+                ),
+            ),
+        )
+        if meta:
+            _apply_struct_metadata(event.metadata, meta)
+        await self._publish(event)
+
     async def emit_cancelled(self) -> None:
         """Публикует событие отмены выполнения."""
         event = TaskStatusUpdateEvent(

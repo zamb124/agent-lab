@@ -21,6 +21,11 @@ class CompanyInvitePayload(StrictBaseModel):
     jwt: ShortLinkPayloadField
 
 
+class SyncChannelInvitePayload(StrictBaseModel):
+    link_token: ShortLinkPayloadField
+    company_id: ShortLinkPayloadField
+
+
 class FlowPreviewEmbedPayload(StrictBaseModel):
     handoff_id: ShortLinkPayloadField
 
@@ -32,6 +37,7 @@ class FlowUISessionSharePayload(StrictBaseModel):
 ShortLinkPayload: TypeAlias = (
     SyncCallJoinPayload
     | CompanyInvitePayload
+    | SyncChannelInvitePayload
     | FlowPreviewEmbedPayload
     | FlowUISessionSharePayload
 )

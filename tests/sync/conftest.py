@@ -256,7 +256,6 @@ def company_id(unique_id: str) -> str:
     return f"test_company_{unique_id}"
 
 
-
 @pytest.fixture()
 def sync_user_repository(sync_database: None) -> None:
     """Shared БД для записей User в sync-тестах."""

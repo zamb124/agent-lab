@@ -120,16 +120,16 @@ async def render_file_result(
         stop_reason=StopReason.COMPLETE,
         page_summarizations_used=False,
         results=[],
-        continuation=Continuation(file_id=file_id, next_page_start=0, has_more=False, next_actions=[]),
+        continuation=Continuation(
+            file_id=file_id, next_page_start=0, has_more=False, next_actions=[]
+        ),
         nested_mode=args.nested_mode,
         recursive=args.recursive,
         nested=nested_for_result,
     )
 
     if pages_total > 0 and args.page_start >= pages_total:
-        warnings.append(
-            f"page_start={args.page_start} за пределами pages_total={pages_total}"
-        )
+        warnings.append(f"page_start={args.page_start} за пределами pages_total={pages_total}")
         return base.model_copy(
             update={"warnings": warnings, "stop_reason": StopReason.OUT_OF_RANGE, "complete": False}
         )

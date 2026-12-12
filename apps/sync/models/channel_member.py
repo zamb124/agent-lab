@@ -14,11 +14,15 @@ from core.models.platform_model import PlatformModel
 class SyncChannelMember(PlatformModel):
     """Строка ``sync_channel_members``, алиас ``sync``, ``__global_model__``.
 
-    В базе ключ — пара ``(channel_id, user_id)``. Oxyde хранит один ``db_pk`` —
-    ``channel_id``. Строку читают и пишут фильтром ``channel_id`` и ``user_id``:
+    В базе ключ — пара ``(channel_id, user_id)``, глобально уникальная: строка
+    одна на участника независимо от его домашней компании. Инвариант —
+    ``company_id`` строки всегда tenant-владелец канала (``sync_channels.company_id``),
+    не компания пользователя. Oxyde хранит один ``db_pk`` — ``channel_id``.
+    Строку читают и пишут фильтром ``channel_id`` и ``user_id``:
     ``save`` и PK-CRUD ``get``/``set``/``delete_by_id`` задели бы остальных участников канала.
     ``channel_id`` ссылается на ``sync_channels.channel_id`` ON DELETE CASCADE.
-    В ``0001`` первичный ключ остаётся составным.
+    В ``0001`` первичный ключ остаётся составным. Строка — зеркало настроек
+    участника, не ACL: доступ решает только OpenFGA.
     """
 
     __database_alias__: ClassVar[str | None] = "sync"
@@ -42,13 +46,10 @@ class SyncChannelMember(PlatformModel):
     async def list_unordered_user_ids(
         cls,
         channel_id: str,
-        *,
-        company_id: str,
     ) -> list[str]:
-        """user_id участников канала в компании. Порядка нет. Чужой канал — []."""
+        """user_id материализованных участников канала. Порядка нет. Нет строк — []."""
         rows = await cls.objects.filter(
             channel_id=channel_id,
-            company_id=company_id,
         ).all()
         return [row.user_id for row in rows]
 
@@ -60,16 +61,15 @@ class SyncChannelMember(PlatformModel):
         *,
         company_id: str,
     ) -> None:
-        """Создаёт строку участника, если её нет. Существующую не меняет. Та же пара в другой компании — ValueError."""
+        """Создаёт строку участника, если её нет. Существующую не меняет.
+
+        ``company_id`` — tenant-владелец канала, не компания пользователя.
+        """
         existing = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
         ).get_or_none()
         if existing is not None:
-            if existing.company_id != company_id:
-                raise ValueError(
-                    f"Member row belongs to another company: channel_id={channel_id}."
-                )
             return
         row = cls(
             channel_id=channel_id,
@@ -84,21 +84,17 @@ class SyncChannelMember(PlatformModel):
         cls,
         channel_id: str,
         user_id: str,
-        *,
-        company_id: str,
     ) -> bool:
-        """Удаляет участника канала в компании. Нет строки — False. Удалена одна строка — True."""
+        """Удаляет строку участника канала. Нет строки — False. Удалена одна строка — True."""
         existing = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
-            company_id=company_id,
         ).get_or_none()
         if existing is None:
             return False
         deleted = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
-            company_id=company_id,
         ).delete()
         return deleted == 1
 
@@ -108,26 +104,11 @@ class SyncChannelMember(PlatformModel):
         channel_id: str,
         user_id: str,
         at: datetime,
-        *,
-        company_id: str,
     ) -> None:
-        """Пишет last_read_at участника в компании. Нет строки или чужая компания — ValueError."""
-        existing = await cls.objects.filter(
-            channel_id=channel_id,
-            user_id=user_id,
-        ).get_or_none()
-        if existing is None:
-            raise ValueError(
-                f"Channel member not found: channel_id={channel_id}, user_id={user_id}."
-            )
-        if existing.company_id != company_id:
-            raise ValueError(
-                f"Member row belongs to another company: channel_id={channel_id}."
-            )
+        """Пишет last_read_at участника. Нет строки — ValueError."""
         updated = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
-            company_id=company_id,
         ).update(using="sync", last_read_at=at)
         if updated != 1:
             raise ValueError(
@@ -139,14 +120,11 @@ class SyncChannelMember(PlatformModel):
         cls,
         channel_id: str,
         user_id: str,
-        *,
-        company_id: str,
     ) -> bool:
-        """Флаг notifications_muted участника в компании. Нет строки — ValueError."""
+        """Флаг notifications_muted участника. Нет строки — ValueError."""
         row = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
-            company_id=company_id,
         ).get_or_none()
         if row is None:
             raise ValueError(
@@ -160,23 +138,11 @@ class SyncChannelMember(PlatformModel):
         channel_id: str,
         user_id: str,
         muted: bool,
-        *,
-        company_id: str,
     ) -> None:
-        """Пишет notifications_muted участника в компании. Нет строки — ValueError. Обновление не одной строки — ValueError."""
-        existing = await cls.objects.filter(
-            channel_id=channel_id,
-            user_id=user_id,
-            company_id=company_id,
-        ).get_or_none()
-        if existing is None:
-            raise ValueError(
-                f"Channel member not found: channel_id={channel_id}, user_id={user_id}."
-            )
+        """Пишет notifications_muted участника. Нет строки — ValueError. Обновление не одной строки — ValueError."""
         updated = await cls.objects.filter(
             channel_id=channel_id,
             user_id=user_id,
-            company_id=company_id,
         ).update(using="sync", notifications_muted=muted)
         if updated != 1:
             raise ValueError(
@@ -188,20 +154,34 @@ class SyncChannelMember(PlatformModel):
         cls,
         channel_id: str,
         viewer_user_id: str,
-        *,
-        company_id: str,
     ) -> datetime | None:
         """last_read_at одного другого участника канала. Нет другого участника — None. Какой именно, если их несколько, не задано."""
-        rows = await cls.objects.filter(
-            channel_id=channel_id,
-            company_id=company_id,
-        ).exclude(user_id=viewer_user_id).limit(1).all()
+        rows = (
+            await cls.objects.filter(
+                channel_id=channel_id,
+            )
+            .exclude(user_id=viewer_user_id)
+            .limit(1)
+            .all()
+        )
         if len(rows) == 0:
             return None
         last_read_at = rows[0].last_read_at
         if last_read_at is not None and last_read_at.tzinfo is None:
             last_read_at = last_read_at.replace(tzinfo=UTC)
         return last_read_at
+
+    @classmethod
+    async def find_membership(
+        cls,
+        channel_id: str,
+        user_id: str,
+    ) -> Self | None:
+        """Строка участника канала. Нет строки — None."""
+        return await cls.objects.filter(
+            channel_id=channel_id,
+            user_id=user_id,
+        ).get_or_none()
 
     @classmethod
     async def list_all_by_channel_id_and_user_id_asc(cls, *, limit: int | None) -> list[Self]:

@@ -93,9 +93,7 @@ async def test_speech_to_chat_guest_segment_posts_message(
 ) -> None:
     """Гость не является OpenFGA user: файл сегмента принадлежит админу встречи, сообщение — гостю."""
     _ = op_context
-    channel_id = await create_test_topic_channel(
-        op_user, di, unique_id, name_suffix="s2cguest"
-    )
+    channel_id = await create_test_topic_channel(op_user, di, unique_id, name_suffix="s2cguest")
     call = await op_calls_invite(
         CallsInvitePayload(channel_id=channel_id),
         user=op_user,
@@ -167,9 +165,7 @@ async def test_speech_to_chat_without_call_id_raises(
     unique_id: str,
 ) -> None:
     _ = op_context
-    channel_id = await create_test_topic_channel(
-        op_user, di, unique_id, name_suffix="s2cnocall"
-    )
+    channel_id = await create_test_topic_channel(op_user, di, unique_id, name_suffix="s2cnocall")
     company_id = op_user.active_company_id
     if company_id == "":
         raise AssertionError("op_user.active_company_id обязателен")

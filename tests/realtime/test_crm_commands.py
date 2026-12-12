@@ -354,6 +354,14 @@ async def _setup_memory_recall(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_namespaces_reflect(ctx: LiveCtx) -> JsonObject:
+    created = await _create_namespace(ctx)
+    return {
+        "namespace": _str_field(created, "name"),
+        "query": f"Что известно о пространстве {ctx.unique_id}?",
+    }
+
+
 async def _setup_namespace_update(ctx: LiveCtx) -> JsonObject:
     created = await _create_namespace(ctx)
     return {
@@ -968,6 +976,10 @@ _CASES: dict[str, OpCase] = {
     "crm/memory/recall_requested": _op(
         "POST", f"{_API}/memory/recall", "body_minus_path", _setup_memory_recall,
         same=True, compare="marker_row", marker_field="name",
+    ),
+    "crm/namespaces/reflect_requested": _op(
+        "POST", f"{_API}/namespaces/reflect", "body_minus_path", _setup_namespaces_reflect,
+        same=True,
     ),
     "crm/namespaces/update_requested": _op(
         "PUT", f"{_API}/namespaces/{{name}}", "body_minus_path", _setup_namespace_update, same=False,

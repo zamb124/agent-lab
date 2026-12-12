@@ -613,10 +613,10 @@ async def test_llm_node_runner_documents_catalog_tools(
     runner = LlmNodeRunner(
         node_config=node_config,
         tools=[
-            documents_list_catalog,
-            documents_find,
-            documents_read,
-            documents_get_link,
+            documents_list_catalog.with_dependencies(_PEER_CLIENTS),
+            documents_find.with_dependencies(_PEER_CLIENTS),
+            documents_read.with_dependencies(_PEER_CLIENTS),
+            documents_get_link.with_dependencies(_PEER_CLIENTS),
         ],
         llm=mock_llm,
         prompt="Browse nested Documents catalogs with catalog tools.",

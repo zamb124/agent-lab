@@ -86,8 +86,10 @@ def read_pages_for_layout(
 
     ext = Path(file_name).suffix.lower()
     on_row_boundary = ext in _ROW_DELIMITED_EXTENSIONS
-    joined = "\n\n".join(page.text for page in result.pages) if len(result.pages) > 1 else (
-        result.pages[0].text if result.pages else ""
+    joined = (
+        "\n\n".join(page.text for page in result.pages)
+        if len(result.pages) > 1
+        else (result.pages[0].text if result.pages else "")
     )
     windows = _split_into_windows(joined, page_size=page_size, on_row_boundary=on_row_boundary)
     pages: list[ReadPage] = []

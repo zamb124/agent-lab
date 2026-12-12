@@ -7258,6 +7258,90 @@
             "type": "array",
             "minItems": 1,
             "title": "Interested Products"
+          },
+                    "utm_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Source"
+          },
+                    "utm_medium": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Medium"
+          },
+                    "utm_campaign": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Campaign"
+          },
+                    "utm_term": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Term"
+          },
+                    "utm_content": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utm Content"
+          },
+                    "referer_host": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referer Host"
+          },
+                    "landing_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Path"
           }
         },
         "additionalProperties": false,
@@ -11847,7 +11931,7 @@
             ],
             "title": "Yandex Metrika Id"
           },
-          "google_analytics_measurement_id": {
+          "google_tag_manager_container_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -11856,7 +11940,7 @@
                 "type": "null"
               }
             ],
-            "title": "Google Analytics Measurement Id"
+            "title": "Google Tag Manager Container Id"
           }
         },
         "type": "object",

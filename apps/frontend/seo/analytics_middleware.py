@@ -20,6 +20,7 @@ from apps.frontend.seo.analytics import (
     locale_of,
     referer_host,
     surface_of,
+    utm_of,
     visitor_id,
 )
 from core.geoip import GeoIpResolver, get_geoip_resolver
@@ -41,7 +42,7 @@ def _client_ip(scope: ASGIScope) -> str:
     if forwarded:
         return forwarded.split(",", 1)[0].strip()
     client = scope.get("client")
-    if isinstance(client, tuple) and client and isinstance(client[0], str):
+    if isinstance(client, tuple) and client:
         return client[0]
     return ""
 
@@ -88,6 +89,7 @@ class SeoAnalyticsMiddleware:
             visitor = ""
         else:
             visitor = visitor_id(ip, ua, salt)
+        utm = utm_of(scope.get("query_string", b""))
         logger.info(
             "seo.visit",
             surface=surface,
@@ -99,5 +101,10 @@ class SeoAnalyticsMiddleware:
             bot=is_bot,
             referer=referer_host(_header(scope, b"referer")),
             visitor=visitor,
+            utm_source=utm.get("utm_source", ""),
+            utm_medium=utm.get("utm_medium", ""),
+            utm_campaign=utm.get("utm_campaign", ""),
+            utm_term=utm.get("utm_term", ""),
+            utm_content=utm.get("utm_content", ""),
         )
         await self._app(scope, receive, send)

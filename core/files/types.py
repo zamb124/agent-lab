@@ -121,9 +121,7 @@ FILE_TYPE_REGISTRY: tuple[FileTypeEntry, ...] = (
         FileCategory.SPREADSHEET,
     ),
     # --- PRESENTATION ---
-    FileTypeEntry(
-        ".ppt", ("application/vnd.ms-powerpoint",), FileCategory.PRESENTATION
-    ),
+    FileTypeEntry(".ppt", ("application/vnd.ms-powerpoint",), FileCategory.PRESENTATION),
     FileTypeEntry(
         ".pptx",
         ("application/vnd.openxmlformats-officedocument.presentationml.presentation",),
@@ -167,7 +165,9 @@ FILE_TYPE_REGISTRY: tuple[FileTypeEntry, ...] = (
     FileTypeEntry(".webm", ("video/webm",), FileCategory.VIDEO),
     FileTypeEntry(".3gp", ("video/3gpp",), FileCategory.VIDEO),
     # --- ARCHIVE ---
-    FileTypeEntry(".zip", ("application/zip", "application/x-zip-compressed"), FileCategory.ARCHIVE),
+    FileTypeEntry(
+        ".zip", ("application/zip", "application/x-zip-compressed"), FileCategory.ARCHIVE
+    ),
     FileTypeEntry(".rar", ("application/x-rar-compressed",), FileCategory.ARCHIVE),
     FileTypeEntry(".7z", ("application/x-7z-compressed",), FileCategory.ARCHIVE),
     FileTypeEntry(".tar", ("application/x-tar",), FileCategory.ARCHIVE),

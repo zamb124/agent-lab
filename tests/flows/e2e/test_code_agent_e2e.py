@@ -762,6 +762,7 @@ async def test_llm_node_then_code_agent(
         [
             {"type": "text", "content": llm_text},
             {"type": "text", "content": llm_text},
+            {"type": "text", "content": f"summary-{unique_id}"},
         ]
     )
     create = await flows_client_http.post(
@@ -817,7 +818,12 @@ async def test_code_agent_guest_llm_proxy(
     flow_id = f"ca_gllm_{unique_id}"
     node_id = "agent"
     llm_text = f"guest-llm-{unique_id}"
-    await mock_llm_redis([{"type": "text", "content": llm_text}])
+    await mock_llm_redis(
+        [
+            {"type": "text", "content": llm_text},
+            {"type": "text", "content": f"summary-{unique_id}"},
+        ]
+    )
     create = await flows_client_http.post(
         "/flows/api/v1/flows/",
         headers=headers,

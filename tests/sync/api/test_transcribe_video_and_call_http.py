@@ -55,8 +55,7 @@ def _minimal_mp4_bytes() -> bytes:
         )
         if proc.returncode != 0:
             pytest.fail(
-                "ffmpeg не смог собрать тестовый mp4: "
-                f"{proc.stderr.strip() or proc.stdout.strip()}"
+                f"ffmpeg не смог собрать тестовый mp4: {proc.stderr.strip() or proc.stdout.strip()}"
             )
         return out_path.read_bytes()
     finally:
@@ -348,7 +347,10 @@ async def test_transcribe_call_aggregate_includes_guest_line(
                 if m["message_id"] != guest_message_id:
                     continue
                 for c in m["contents"]:
-                    if c["type"] == "file/audio" and c["data"].get("transcription_status") == "done":
+                    if (
+                        c["type"] == "file/audio"
+                        and c["data"].get("transcription_status") == "done"
+                    ):
                         guest_done = True
                         break
             if guest_done:
@@ -379,8 +381,7 @@ async def test_transcribe_call_aggregate_includes_guest_line(
                             for e in entries
                         )
                         has_transcription = any(
-                            "Тестовая транскрипция" in (e.get("text") or "")
-                            for e in entries
+                            "Тестовая транскрипция" in (e.get("text") or "") for e in entries
                         )
                         if has_guest and has_transcription:
                             found_entries = entries

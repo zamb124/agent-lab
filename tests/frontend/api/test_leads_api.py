@@ -2,14 +2,30 @@
 Frontend leads API: typed storage contract and system-only cursor listing.
 """
 
+from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 
+from apps.frontend.api import leads as leads_api
 from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS, ProductKey
+from core.logging import get_logger
 from core.models.lead_request import LeadRequest
+from tests.fixtures.observability_log_capture import (
+    caplog_record_dict,
+    find_caplog_records,
+    info_logging_for_caplog,
+)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _leads_info_logging() -> Generator[None, None, None]:
+    """seo.lead_saved пишется на INFO — поднимаем уровень для caplog."""
+    with info_logging_for_caplog("pytest-leads-api"):
+        leads_api.logger = get_logger("apps.frontend.api.leads")
+        yield
 
 
 @pytest_asyncio.fixture
@@ -169,3 +185,173 @@ async def test_list_lead_requests_system_cursor_page(
     finally:
         _ = await LeadRequest.delete_by_id(newer_id)
         _ = await LeadRequest.delete_by_id(older_id)
+
+
+@pytest.mark.asyncio
+async def test_create_lead_stores_attribution(
+    frontend_client: AsyncClient,
+    unique_id: str,
+) -> None:
+    """Полный набор атрибуции сохраняется в строке заявки."""
+    response = await frontend_client.post(
+        "/frontend/api/leads",
+        json={
+            "contact_name": f"Lead {unique_id}",
+            "email": f"lead_{unique_id}@example.com",
+            "phone": None,
+            "organization_name": None,
+            "job_title": None,
+            "headcount_range": "1_49",
+            "interested_products": ["agents"],
+            "comment": None,
+            "utm_source": "google",
+            "utm_medium": "cpc",
+            "utm_campaign": "launch",
+            "utm_term": "agents",
+            "utm_content": "banner",
+            "referer_host": "google.com",
+            "landing_path": "/products/linnex",
+        },
+    )
+
+    assert response.status_code == 200
+    lead_request_id = response.json()["lead_request_id"]
+    try:
+        stored = await LeadRequest.get(lead_request_id)
+        assert stored is not None
+        assert stored.utm_source == "google"
+        assert stored.utm_medium == "cpc"
+        assert stored.utm_campaign == "launch"
+        assert stored.utm_term == "agents"
+        assert stored.utm_content == "banner"
+        assert stored.referer_host == "google.com"
+        assert stored.landing_path == "/products/linnex"
+    finally:
+        _ = await LeadRequest.delete_by_id(lead_request_id)
+
+
+@pytest.mark.asyncio
+async def test_create_lead_emits_seo_lead_saved(
+    frontend_client: AsyncClient,
+    unique_id: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Конверсия логируется seo.lead_saved в seo-поток Loki: utm-схема однородна,
+    referer_host несёт GEO-атрибуцию визитов без utm-меток."""
+    response = await frontend_client.post(
+        "/frontend/api/leads",
+        json={
+            "contact_name": f"Lead {unique_id}",
+            "email": f"lead_{unique_id}@example.com",
+            "phone": None,
+            "organization_name": None,
+            "job_title": None,
+            "headcount_range": "1_49",
+            "interested_products": ["agents"],
+            "comment": None,
+            "utm_source": "chatgpt",
+            "utm_medium": None,
+            "referer_host": "chatgpt.com",
+            "landing_path": "/products/agents",
+        },
+    )
+
+    assert response.status_code == 200
+    lead_request_id = response.json()["lead_request_id"]
+    try:
+        records = find_caplog_records(caplog, message="seo.lead_saved")
+        assert len(records) == 1
+        fields = caplog_record_dict(records[0])
+        assert fields["lead_request_id"] == lead_request_id
+        assert fields["utm_source"] == "chatgpt"
+        assert fields["utm_medium"] == ""
+        assert fields["utm_campaign"] == ""
+        assert fields["referer_host"] == "chatgpt.com"
+        assert fields["landing_path"] == "/products/agents"
+    finally:
+        _ = await LeadRequest.delete_by_id(lead_request_id)
+
+
+@pytest.mark.asyncio
+async def test_create_lead_without_attribution_stores_nulls(
+    frontend_client: AsyncClient,
+    unique_id: str,
+) -> None:
+    """Заявка без атрибуции валидна, поля источника — null."""
+    response = await frontend_client.post(
+        "/frontend/api/leads",
+        json={
+            "contact_name": f"Lead {unique_id}",
+            "email": f"lead_{unique_id}@example.com",
+            "phone": None,
+            "organization_name": None,
+            "job_title": None,
+            "headcount_range": "1_49",
+            "interested_products": ["agents"],
+            "comment": None,
+        },
+    )
+
+    assert response.status_code == 200
+    lead_request_id = response.json()["lead_request_id"]
+    try:
+        stored = await LeadRequest.get(lead_request_id)
+        assert stored is not None
+        assert stored.utm_source is None
+        assert stored.referer_host is None
+        assert stored.landing_path is None
+    finally:
+        _ = await LeadRequest.delete_by_id(lead_request_id)
+
+
+@pytest.mark.asyncio
+async def test_create_lead_rejects_overlong_attribution(frontend_client: AsyncClient) -> None:
+    response = await frontend_client.post(
+        "/frontend/api/leads",
+        json={
+            "contact_name": "Lead",
+            "email": "lead@example.com",
+            "phone": None,
+            "organization_name": None,
+            "job_title": None,
+            "headcount_range": "1_49",
+            "interested_products": ["agents"],
+            "comment": None,
+            "utm_source": "x" * 201,
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_create_lead_empty_attribution_strings_normalize_to_null(
+    frontend_client: AsyncClient,
+    unique_id: str,
+) -> None:
+    """Пустые строки атрибуции нормализуются в null, а не хранятся пустыми."""
+    response = await frontend_client.post(
+        "/frontend/api/leads",
+        json={
+            "contact_name": f"Lead {unique_id}",
+            "email": f"lead_{unique_id}@example.com",
+            "phone": None,
+            "organization_name": None,
+            "job_title": None,
+            "headcount_range": "1_49",
+            "interested_products": ["agents"],
+            "comment": None,
+            "utm_source": "",
+            "referer_host": "  ",
+        },
+    )
+
+    assert response.status_code == 200
+    lead_request_id = response.json()["lead_request_id"]
+    try:
+        stored = await LeadRequest.get(lead_request_id)
+        assert stored is not None
+        assert stored.utm_source is None
+        assert stored.referer_host is None
+    finally:
+        _ = await LeadRequest.delete_by_id(lead_request_id)

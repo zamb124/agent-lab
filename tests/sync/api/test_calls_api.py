@@ -364,7 +364,9 @@ async def test_short_join_url_redirects_to_sync_join(
     assert short_path.startswith("/l/")
 
     transport = ASGITransport(app=frontend_app)
-    async with AsyncClient(transport=transport, base_url="http://testserver", follow_redirects=False) as fe:
+    async with AsyncClient(
+        transport=transport, base_url="http://testserver", follow_redirects=False
+    ) as fe:
         res = await fe.get(short_path)
     assert res.status_code == 303
     loc = res.headers.get("location")

@@ -20,9 +20,7 @@ def merge_wav_s16le_mono_files(wav_chunks: list[bytes]) -> bytes:
     sample_rate: int | None = None
     for idx, blob in enumerate(wav_chunks):
         if len(blob) < 12 or blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
-            raise ValueError(
-                f"merge_wav_s16le_mono_files: chunk {idx} is not RIFF/WAV."
-            )
+            raise ValueError(f"merge_wav_s16le_mono_files: chunk {idx} is not RIFF/WAV.")
         with wave.open(io.BytesIO(blob), "rb") as w:
             channels = w.getnchannels()
             sampwidth = w.getsampwidth()

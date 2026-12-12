@@ -141,12 +141,10 @@ async def initialize_new_company_task(
 
         channel_response = await service_client.post(
             "sync",
-            "/sync/api/v1/channels/",
+            "/sync/api/v1/internal/company/init",
             json={
-                "namespace": _DEFAULT_NAMESPACE_FOR_NEW_COMPANY,
-                "type": "topic",
-                "name": company_name,
-                "is_private": False,
+                "company_id": company_id,
+                "company_name": company_name,
             },
             headers=build_internal_context_headers(
                 company_id=company_id,
@@ -154,12 +152,13 @@ async def initialize_new_company_task(
             ),
         )
         channel_payload = require_json_object(
-            channel_response, "sync /sync/api/v1/channels/ response"
+            channel_response, "sync /sync/api/v1/internal/company/init response"
         )
         logger.info(
-            "company_init.default_channel_created",
+            "company_init.sync_init_done",
             company_id=company_id,
-            channel_id=channel_payload.get("id"),
+            topic_channel_id=channel_payload.get("topic_channel_id"),
+            support_channel_id=channel_payload.get("support_channel_id"),
         )
 
         stock_response = await service_client.post(

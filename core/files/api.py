@@ -147,7 +147,9 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
             upload_session_ttl_seconds=files_cfg.upload_session_ttl_seconds,
         )
 
-    async def init_chunked_upload(body: ChunkedUploadInitRequest, di: Di) -> ChunkedUploadInitResult:
+    async def init_chunked_upload(
+        body: ChunkedUploadInitRequest, di: Di
+    ) -> ChunkedUploadInitResult:
         _ = await _require_company_can_view(di.authz_service)
         upload_settings = get_settings()
         if not upload_settings.s3.enabled or not upload_settings.s3.bucket_name:
@@ -243,9 +245,7 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
             if v.strip() == "":
                 raise HTTPException(status_code=400, detail="Empty image variant.")
             try:
-                resolved_variant = await di.image_variant_service.ensure_variant_key(
-                    file_record, v
-                )
+                resolved_variant = await di.image_variant_service.ensure_variant_key(file_record, v)
             except PlatformNotFoundError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             handle = handle.with_key(resolved_variant.key)

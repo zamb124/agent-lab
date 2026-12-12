@@ -311,9 +311,7 @@ def is_file_ref_source(source: SourceInput | FileRefSource) -> TypeIs[FileRefSou
     if isinstance(source, Mapping):
         file_id = source.get("file_id")
         url = source.get("url")
-        if (isinstance(file_id, str) and file_id.strip()) or (
-            isinstance(url, str) and url.strip()
-        ):
+        if (isinstance(file_id, str) and file_id.strip()) or (isinstance(url, str) and url.strip()):
             return True
         raise TypeError("If source is a dict, provide a non-empty file_id or url")
     return False
@@ -809,7 +807,9 @@ async def run_vision_on_image_bytes(
     prompt: str,
     vision_model: str | None = None,
     compression: CompressionMode = CompressionMode.NEVER,
-    trace_name: Literal["core.files.reader.vision", "core.files.reader.page_vision"] = "core.files.reader.vision",
+    trace_name: Literal[
+        "core.files.reader.vision", "core.files.reader.page_vision"
+    ] = "core.files.reader.vision",
 ) -> str:
     """Запускает vision LLM на переданных байтах изображения, возвращает извлечённый текст."""
     payload, payload_mime = prepare_visual_payload(
@@ -1841,7 +1841,7 @@ def _read_eml_sync(
             if ctype == "text/plain" and part.get("Content-Disposition") is None:
                 try:
                     body = _payload_to_text(_email_get_content(part))
-                except (LookupError, UnicodeDecodeError):
+                except LookupError, UnicodeDecodeError:
                     body = _payload_to_text(part.get_payload(decode=True))
                 break
         if body is None:
@@ -1863,7 +1863,7 @@ def _read_eml_sync(
     else:
         try:
             body = _payload_to_text(_email_get_content(msg))
-        except (LookupError, UnicodeDecodeError):
+        except LookupError, UnicodeDecodeError:
             body = _payload_to_text(msg.get_payload(decode=True))
     if body:
         parts.append(body)

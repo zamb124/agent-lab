@@ -170,6 +170,7 @@ class CallScheduledLinkRead(BaseModel):
 
 class CallLinkInfo(BaseModel):
     """Публичная информация о ссылке (без auth)."""
+
     link_token: str
     company_id: str
     channel_id: str
@@ -215,6 +216,7 @@ class CallsJoinAcceptPayload(BaseModel):
 
 class JoinResponse(BaseModel):
     """Ответ при входе в звонок (зарегистрированный пользователь или гость)."""
+
     call_id: str
     call_type: CallType
     livekit_token: str

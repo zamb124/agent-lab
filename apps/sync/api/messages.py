@@ -90,9 +90,7 @@ async def list_thread_messages(
 
 
 @router.post("/{channel_id}/messages", status_code=201, response_model=MessageRead)
-async def send_message(
-    di: Di, channel_id: str, body: MessageCreate
-) -> MessageRead:
+async def send_message(di: Di, channel_id: str, body: MessageCreate) -> MessageRead:
     user = require_context().user
     return await op_messages_send(
         MessagesSendPayload(channel_id=channel_id, body=body),
@@ -117,9 +115,7 @@ async def edit_message(
 
 
 @router.delete("/{channel_id}/messages/{message_id}", response_model=MessagesDeletePayload)
-async def delete_message(
-    di: Di, channel_id: str, message_id: str
-) -> MessagesDeletePayload:
+async def delete_message(di: Di, channel_id: str, message_id: str) -> MessagesDeletePayload:
     user = require_context().user
     return await op_messages_delete(
         MessagesDeletePayload(channel_id=channel_id, message_id=message_id),
@@ -128,7 +124,9 @@ async def delete_message(
     )
 
 
-@router.post("/{channel_id}/messages/{message_id}/forward", status_code=201, response_model=MessageRead)
+@router.post(
+    "/{channel_id}/messages/{message_id}/forward", status_code=201, response_model=MessageRead
+)
 async def forward_message(
     di: Di,
     channel_id: str,
@@ -136,7 +134,11 @@ async def forward_message(
     body: MessagesForwardPayload,
 ) -> MessageRead:
     if body.from_channel_id != channel_id or body.message_id != message_id:
-        raise WsCommandError("ws_invalid_payload", "channel_id or message_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload",
+            "channel_id or message_id mismatch",
+            error_code="ws_invalid_payload",
+        )
     user = require_context().user
     return await op_messages_forward(body, user=user, di=di)
 
@@ -149,15 +151,17 @@ async def react_message(
     body: MessagesReactPayload,
 ) -> MessageRead:
     if body.channel_id != channel_id or body.message_id != message_id:
-        raise WsCommandError("ws_invalid_payload", "channel_id or message_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload",
+            "channel_id or message_id mismatch",
+            error_code="ws_invalid_payload",
+        )
     user = require_context().user
     return await op_messages_react(body, user=user, di=di)
 
 
 @router.post("/{channel_id}/messages/{message_id}/read", status_code=204)
-async def mark_message_read(
-    di: Di, channel_id: str, message_id: str
-) -> None:
+async def mark_message_read(di: Di, channel_id: str, message_id: str) -> None:
     """REST-зеркало команды `sync/messages/mark_read_requested`.
 
     Помечает конкретное сообщение как прочитанное и публикует
@@ -174,11 +178,11 @@ async def mark_message_read(
 
 
 @router.post("/{channel_id}/pins", response_model=ChannelRead)
-async def pin_message(
-    di: Di, channel_id: str, body: MessagesPinPayload
-) -> ChannelRead:
+async def pin_message(di: Di, channel_id: str, body: MessagesPinPayload) -> ChannelRead:
     if body.channel_id != channel_id:
-        raise WsCommandError("ws_invalid_payload", "channel_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload", "channel_id mismatch", error_code="ws_invalid_payload"
+        )
     user = require_context().user
     return await op_messages_pin(body, user=user, di=di)
 

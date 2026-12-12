@@ -136,7 +136,12 @@ async def handle_call_invite(
     ):
         raise PermissionError("No access to channel.")
 
-    existing = await SyncCall.find_open_in_channel(company_id, payload.channel_id)
+    invite_channel_row = await SyncChannel.get(payload.channel_id)
+    if invite_channel_row is None:
+        raise ValueError(f"Channel {payload.channel_id} not found.")
+    company_id = invite_channel_row.company_id
+
+    existing = await SyncCall.find_open_in_channel(payload.channel_id)
     if existing is not None:
         now = datetime.now(UTC)
         await SyncCall.mark_call_status(existing.call_id, "ended", ended_at=now)
@@ -156,7 +161,7 @@ async def handle_call_invite(
     livekit_room_name: str | None = None
     if mode == "sfu":
         lk = livekit_client(calls, billing_service)
-        persistent = await SyncCallLink.find_persistent_for_channel(company_id, payload.channel_id)
+        persistent = await SyncCallLink.find_persistent_for_channel(payload.channel_id)
         if persistent is not None:
             # Та же комната, что у гостевой ссылки без call_id (join / op_calls_join_accept).
             livekit_room_name = f"link-{persistent.link_token[:16]}"
@@ -229,7 +234,8 @@ async def handle_call_accept(
     channel_access: SyncChannelAccessService,
 ) -> tuple[CallRead, list[PlatformEvent], bool]:
     """Третий элемент: звонок только что перешёл ringing → active (для маркера в чате)."""
-    call = await SyncCall.require_company_call(payload.call_id, company_id)
+    call = await SyncCall.require_call(payload.call_id)
+    company_id = call.company_id
 
     if call.status == "ended":
         raise ValueError("Call is already ended.")
@@ -250,9 +256,7 @@ async def handle_call_accept(
         became_active = True
 
     participants = await SyncCallParticipant.list_unordered_for_call(payload.call_id)
-    call_read = call_read_from_entities(
-        await SyncCall.require_company_call(payload.call_id, company_id), participants
-    )
+    call_read = call_read_from_entities(await SyncCall.require_call(payload.call_id), participants)
 
     recipients = await _call_event_recipients(channel_access, channel_id=call.channel_id)
     return (
@@ -282,7 +286,8 @@ async def handle_call_decline(
     company_id: str,
     channel_access: SyncChannelAccessService,
 ) -> tuple[CallRead, list[PlatformEvent]]:
-    call = await SyncCall.require_company_call(payload.call_id, company_id)
+    call = await SyncCall.require_call(payload.call_id)
+    company_id = call.company_id
 
     if call.status == "ended":
         raise ValueError("Call is already ended.")
@@ -315,7 +320,8 @@ async def handle_call_hangup(
     calls: CallsConfig,
 ) -> tuple[CallRead, list[PlatformEvent], bool]:
     """Третий элемент: звонок полностью завершён (последний участник вышел)."""
-    call = await SyncCall.require_company_call(payload.call_id, company_id)
+    call = await SyncCall.require_call(payload.call_id)
+    company_id = call.company_id
 
     if call.status == "ended":
         raise ValueError("Call is already ended.")
@@ -372,7 +378,7 @@ async def handle_call_hangup(
                     f"LiveKit delete_room: aiohttp network error room={call.livekit_room_name}"
                 ) from exc
 
-        ended_call = await SyncCall.require_company_call(payload.call_id, company_id)
+        ended_call = await SyncCall.require_call(payload.call_id)
         if (
             ended_call.mode == "sfu"
             and ended_call.livekit_room_name is not None

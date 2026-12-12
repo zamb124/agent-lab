@@ -67,7 +67,7 @@ async def _post_call_boundary_message(
     company_id: str,
 ) -> MessageRead:
     if phase == "ended":
-        recordings = await SyncCallRecording.list_by_created_at_desc_for_call(call_id, company_id)
+        recordings = await SyncCallRecording.list_by_created_at_desc_for_call(call_id)
         has_recording = any(recording.status == "uploaded" for recording in recordings)
         boundary_data = CallBoundaryContent(
             call_id=call_id, phase=phase, has_recording=has_recording
@@ -122,6 +122,9 @@ class SyncCallService:
         user_id: str,
         company_id: str,
     ) -> CallRead:
+        invite_scope_channel = await SyncChannel.get(payload.channel_id)
+        if invite_scope_channel is not None:
+            company_id = invite_scope_channel.company_id
         try:
             out, events = await handle_call_invite(
                 payload,
@@ -162,7 +165,8 @@ class SyncCallService:
         if len(member_ids) <= 1:
             now = datetime.now(UTC)
             await SyncCall.mark_call_status(out.call_id, "active", started_at=now)
-            solo_call = await SyncCall.require_company_call(out.call_id, company_id)
+            solo_call = await SyncCall.require_call(out.call_id)
+            company_id = solo_call.company_id
             await maybe_start_speech_to_chat_poll(
                 call_id=solo_call.call_id,
                 company_id=company_id,
@@ -189,9 +193,10 @@ class SyncCallService:
         except ValueError as exc:
             raise WsCommandError("conflict", str(exc), error_code="conflict") from exc
         if became_active:
+            activated_call = await SyncCall.require_call(out.call_id)
             await maybe_start_speech_to_chat_poll(
                 call_id=out.call_id,
-                company_id=company_id,
+                company_id=activated_call.company_id,
                 channel_id=out.channel_id,
                 livekit_room_name=out.livekit_room_name,
             )
@@ -225,7 +230,8 @@ class SyncCallService:
         company_id: str,
     ) -> CallRead:
         auto_stopped: PlatformEvent | None = None
-        call = await SyncCall.require_company_call(payload.call_id, company_id)
+        call = await SyncCall.require_call(payload.call_id)
+        company_id = call.company_id
         stopped_recording = await self._recordings.stop_if_started_by_actor(
             call=call,
             company_id=company_id,
@@ -279,9 +285,9 @@ class SyncCallService:
         await publish_events(events)
         return out
 
-    async def get_call(self, *, call_id: str, company_id: str) -> CallRead:
+    async def get_call(self, *, call_id: str) -> CallRead:
         try:
-            call = await SyncCall.require_company_call(call_id, company_id)
+            call = await SyncCall.require_call(call_id)
         except ValueError as exc:
             raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
         participants = await SyncCallParticipant.list_unordered_for_call(call_id)
@@ -291,15 +297,14 @@ class SyncCallService:
         self,
         *,
         call_id: str,
-        company_id: str,
         user_id: str,
     ) -> ListResponse[CallRecordingRead]:
-        call = await SyncCall.require_company_call(call_id, company_id)
+        call = await SyncCall.require_call(call_id)
         if not await self._authz.can_view(
             AuthzObject.sync_channel(call.channel_id), user_id=user_id
         ):
             raise WsCommandError("forbidden", "No access to the call.", error_code="forbidden")
-        rows = await SyncCallRecording.list_by_created_at_desc_for_call(call_id, company_id)
+        rows = await SyncCallRecording.list_by_created_at_desc_for_call(call_id)
         return ListResponse[CallRecordingRead](
             items=[CallRecordingRead.model_validate(row.model_dump()) for row in rows]
         )
@@ -308,11 +313,10 @@ class SyncCallService:
         self,
         *,
         call_id: str,
-        company_id: str,
         user_id: str,
     ) -> tuple[str, str]:
         try:
-            call = await SyncCall.require_company_call(call_id, company_id)
+            call = await SyncCall.require_call(call_id)
         except ValueError as exc:
             raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
         if call.mode != "sfu":
@@ -357,7 +361,8 @@ class SyncCallService:
         user_id: str,
         company_id: str,
     ) -> CallRead:
-        call = await SyncCall.require_company_call(call_id, company_id)
+        call = await SyncCall.require_call(call_id)
+        company_id = call.company_id
         if call.created_by_user_id != user_id:
             raise WsCommandError(
                 "forbidden",
@@ -393,7 +398,7 @@ class SyncCallService:
                 error_code="forbidden",
             )
         await SyncCall.assign_admin(call.call_id, target_user_id)
-        updated_call = await SyncCall.require_company_call(call.call_id, company_id)
+        updated_call = await SyncCall.require_call(call.call_id)
         updated_participants = await SyncCallParticipant.list_unordered_for_call(call.call_id)
         out = call_read_from_entities(updated_call, updated_participants)
         recipients = await channel_recipient_user_ids(self._channel_access, out.channel_id)
@@ -411,6 +416,8 @@ class SyncCallService:
         user_id: str,
         company_id: str,
     ) -> None:
+        signal_call = await SyncCall.require_call(payload.call_id)
+        company_id = signal_call.company_id
         event = event_call_signal(
             payload.call_id,
             payload.signal_type,

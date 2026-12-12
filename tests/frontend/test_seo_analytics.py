@@ -7,6 +7,7 @@ from apps.frontend.seo.analytics import (
     locale_of,
     referer_host,
     surface_of,
+    utm_of,
     visitor_id,
 )
 
@@ -88,3 +89,34 @@ def test_visitor_id_privacy_and_stability() -> None:
     assert vid != visitor_id("1.2.3.4", "agent", "other-salt")
     # Сырой IP в идентификаторе не фигурирует.
     assert "1.2.3.4" not in vid
+
+
+def test_utm_of_full_set() -> None:
+    utm = utm_of(b"utm_source=google&utm_medium=cpc&utm_campaign=launch&utm_term=a&utm_content=b")
+    assert utm == {
+        "utm_source": "google",
+        "utm_medium": "cpc",
+        "utm_campaign": "launch",
+        "utm_term": "a",
+        "utm_content": "b",
+    }
+
+
+def test_utm_of_ignores_foreign_params_and_empty() -> None:
+    assert utm_of(b"foo=bar&utm_source=&utm_medium=cpc") == {"utm_medium": "cpc"}
+    assert utm_of(b"") == {}
+    assert utm_of(b"foo=bar") == {}
+
+
+def test_utm_of_lowercase_keys() -> None:
+    assert utm_of(b"UTM_SOURCE=google") == {"utm_source": "google"}
+
+
+def test_utm_of_truncates_values() -> None:
+    utm = utm_of(("utm_source=" + "x" * 500).encode())
+    assert len(utm["utm_source"]) == 200
+
+
+def test_utm_of_decodes_percent_encoding() -> None:
+    utm = utm_of(b"utm_source=yandex&utm_campaign=%D0%B7%D0%B0%D0%BF%D1%83%D1%81%D0%BA")
+    assert utm["utm_campaign"] == "запуск"

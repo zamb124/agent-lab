@@ -13,12 +13,16 @@ async def probe_storage(resolved: ResolvedStorage) -> None:
     key = f".probe/{uuid.uuid4().hex}"
     payload = b"probe"
     try:
-        _ = await client.upload_bytes(data=payload, key=key, content_type="application/octet-stream")
+        _ = await client.upload_bytes(
+            data=payload, key=key, content_type="application/octet-stream"
+        )
         downloaded = await client.download_bytes(key)
         if downloaded != payload:
             raise ValueError("storage probe read did not match the written object")
         _ = await client.delete_file(key)
-        upload_id = await client.create_multipart_upload(key, content_type="application/octet-stream")
+        upload_id = await client.create_multipart_upload(
+            key, content_type="application/octet-stream"
+        )
         await client.abort_multipart_upload(key, upload_id=upload_id)
     finally:
         await client.close()

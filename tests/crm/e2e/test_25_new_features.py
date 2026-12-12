@@ -519,17 +519,16 @@ class TestExport:
         auth_headers_system: dict[str, str],
     ) -> None:
         """Экспорт в JSON содержит созданные сущности."""
-        user_marker = f"export_json_{unique_id}"
         for i in range(3):
-            _ = await crm_client.post(
+            created = await crm_client.post(
                 "/crm/api/v1/entities",
                 json={
                     "entity_type": "note",
                     "name": f"Export {i} {unique_id}",
-                    "user_id": user_marker,
                 },
                 headers=auth_headers_system,
             )
+            assert created.status_code == 200, created.text
 
         resp = await _download_export(
             crm_client,

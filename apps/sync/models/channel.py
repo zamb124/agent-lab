@@ -6,8 +6,9 @@ from datetime import UTC, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index
+from oxyde import Index, Q
 
+from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_member import SyncChannelMember
 from core.models.platform_model import PlatformModel
 
@@ -71,35 +72,44 @@ class SyncChannel(PlatformModel):
         offset: int,
     ) -> list[Self]:
         """Каналы компании в namespace, ORDER BY name ASC, окно limit и offset."""
-        return await cls.objects.filter(
-            company_id=company_id,
-            namespace=namespace,
-        ).order_by("name").limit(limit).offset(offset).all()
+        return (
+            await cls.objects.filter(
+                company_id=company_id,
+                namespace=namespace,
+            )
+            .order_by("name")
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
 
     @classmethod
-    async def list_member_channels_by_type_and_name_asc(
+    async def list_member_channels_unified_by_type_and_name_asc(
         cls,
         user_id: str,
         *,
-        company_id: str,
+        company_ids: list[str],
+        active_company_id: str,
         namespace: str | None,
         limit: int,
         offset: int,
     ) -> list[Self]:
-        """Каналы компании, где user_id участник, ORDER BY channel_type, name ASC, окно limit и offset. namespace None не фильтрует. Нет участия — []."""
-        member_rows = await SyncChannelMember.objects.filter(
-            company_id=company_id,
-            user_id=user_id,
-        ).all()
-        channel_ids = [row.channel_id for row in member_rows]
+        """Каналы всех членств пользователя ORDER BY channel_type, name ASC, окно limit и offset.
+
+        Кандидаты — прямые member-строки пользователя (любого tenant) UNION
+        каналы, каскадно грантованные компаниям из company_ids. Фильтр
+        namespace применяется только к каналам активной компании: чужой
+        namespace у пользователя не существует. Нет членств — [].
+        """
+        member_rows = await SyncChannelMember.objects.filter(user_id=user_id).all()
+        direct_ids = {row.channel_id for row in member_rows}
+        grant_ids = set(await SyncChannelCompanyGrant.list_channel_ids_for_companies(company_ids))
+        channel_ids = sorted(direct_ids | grant_ids)
         if len(channel_ids) == 0:
             return []
-        rows = cls.objects.filter(
-            company_id=company_id,
-            channel_id__in=channel_ids,
-        )
+        rows = cls.objects.filter(channel_id__in=channel_ids)
         if namespace is not None:
-            rows = rows.filter(namespace=namespace)
+            rows = rows.filter(Q(namespace=namespace) | ~Q(company_id=active_company_id))
         return await rows.order_by("channel_type", "name").limit(limit).offset(offset).all()
 
     @classmethod
@@ -108,27 +118,29 @@ class SyncChannel(PlatformModel):
         user_id_a: str,
         user_id_b: str,
         *,
-        company_id: str,
         limit: int,
         offset: int,
     ) -> list[Self]:
-        """Каналы компании, где оба user_id есть среди участников, ORDER BY channel_type, name ASC. Окно limit и offset. Списки участников без порядка. Нет общего канала — []. limit и offset в теле не проверяются."""
+        """Каналы любого tenant, где оба user_id есть среди участников, ORDER BY channel_type, name ASC. Окно limit и offset. Нет общего канала — []. limit и offset в теле не проверяются."""
         rows_a = await SyncChannelMember.objects.filter(
-            company_id=company_id,
             user_id=user_id_a,
         ).all()
         rows_b = await SyncChannelMember.objects.filter(
-            company_id=company_id,
             user_id=user_id_b,
         ).all()
         ids_b = {row.channel_id for row in rows_b}
         shared = [row.channel_id for row in rows_a if row.channel_id in ids_b]
         if len(shared) == 0:
             return []
-        return await cls.objects.filter(
-            company_id=company_id,
-            channel_id__in=shared,
-        ).order_by("channel_type", "name").limit(limit).offset(offset).all()
+        return (
+            await cls.objects.filter(
+                channel_id__in=shared,
+            )
+            .order_by("channel_type", "name")
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
 
     @classmethod
     async def list_by_name_asc(
@@ -156,13 +168,10 @@ class SyncChannel(PlatformModel):
         cls,
         channel_id: str,
         message_ids: list[str],
-        *,
-        company_id: str,
     ) -> None:
-        """Пишет pinned_message_ids канала внутри компании. Нет строки — ничего не меняет."""
+        """Пишет pinned_message_ids канала. Нет строки — ничего не меняет."""
         _ = await cls.objects.filter(
             channel_id=channel_id,
-            company_id=company_id,
         ).update(using="sync", pinned_message_ids=message_ids)
 
     @classmethod

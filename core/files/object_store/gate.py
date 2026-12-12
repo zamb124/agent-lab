@@ -172,7 +172,9 @@ class FileGate:
             raise PlatformUnavailableError("object storage is not configured") from exc
         return PlatformObjectHandle(await client_for(resolved), object_key)
 
-    async def client_for_write(self, company_id: str, source_kind: FileSourceKind) -> tuple[ResolvedStorage, S3Client]:
+    async def client_for_write(
+        self, company_id: str, source_kind: FileSourceKind
+    ) -> tuple[ResolvedStorage, S3Client]:
         resolved = await resolve_for_write(company_id, source_kind)
         return resolved, await client_for(resolved)
 

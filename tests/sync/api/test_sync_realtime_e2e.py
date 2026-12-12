@@ -70,14 +70,17 @@ async def test_three_clients_message_created_broadcast(
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user3_id)
 
-    async with connect_ws(sync_auth_token) as ws_owner, \
-            connect_ws(sync_auth_token_user2) as ws_user2, \
-            connect_ws(sync_auth_token_user3) as ws_user3:
+    async with (
+        connect_ws(sync_auth_token) as ws_owner,
+        connect_ws(sync_auth_token_user2) as ws_user2,
+        connect_ws(sync_auth_token_user3) as ws_user3,
+    ):
         await asyncio.sleep(0.3)
 
         async with http_owner(sync_auth_token) as http:
             sent = await send_text_message(
-                http, http.headers,
+                http,
+                http.headers,
                 channel_id=channel_id,
                 text=f"three-broadcast {unique_id}",
             )
@@ -87,7 +90,9 @@ async def test_three_clients_message_created_broadcast(
             return await wait_frame(
                 ws,
                 type_="sync/message/created",
-                where=lambda p: p.get("channel_id") == channel_id and p.get("message_id") == message_id,
+                where=lambda p: (
+                    p.get("channel_id") == channel_id and p.get("message_id") == message_id
+                ),
                 timeout=20.0,
             )
 
@@ -117,12 +122,17 @@ async def test_message_reaction_changed_broadcast(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="react",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="react",
             channel_name="react_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
-        sent = await send_text_message(http, http.headers, channel_id=channel_id, text=f"hi {unique_id}")
+        sent = await send_text_message(
+            http, http.headers, channel_id=channel_id, text=f"hi {unique_id}"
+        )
     message_id = sent["message_id"]
 
     async with connect_ws(sync_auth_token) as ws_owner:
@@ -166,19 +176,25 @@ async def test_message_reply_propagates_parent_message_id(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="reply",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="reply",
             channel_name="reply_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
-        root = await send_text_message(http, http.headers, channel_id=channel_id, text=f"root {unique_id}")
+        root = await send_text_message(
+            http, http.headers, channel_id=channel_id, text=f"root {unique_id}"
+        )
     root_id = root["message_id"]
 
     async with connect_ws(sync_auth_token) as ws_owner:
         await asyncio.sleep(0.3)
         async with http_owner(sync_auth_token_user2) as http2:
             reply = await send_text_message(
-                http2, http2.headers,
+                http2,
+                http2.headers,
                 channel_id=channel_id,
                 text=f"reply {unique_id}",
                 parent_message_id=root_id,
@@ -211,12 +227,17 @@ async def test_message_updated_broadcast_on_edit(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="edit",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="edit",
             channel_name="edit_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
-        sent = await send_text_message(http, http.headers, channel_id=channel_id, text=f"v1 {unique_id}")
+        sent = await send_text_message(
+            http, http.headers, channel_id=channel_id, text=f"v1 {unique_id}"
+        )
     message_id = sent["message_id"]
 
     async with connect_ws(sync_auth_token_user2) as ws_user2:
@@ -259,12 +280,17 @@ async def test_message_deleted_broadcast(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="del",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="del",
             channel_name="del_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
-        sent = await send_text_message(http, http.headers, channel_id=channel_id, text=f"to-delete {unique_id}")
+        sent = await send_text_message(
+            http, http.headers, channel_id=channel_id, text=f"to-delete {unique_id}"
+        )
     message_id = sent["message_id"]
 
     async with connect_ws(sync_auth_token_user2) as ws_user2:
@@ -299,12 +325,17 @@ async def test_channel_read_updated_broadcast_on_mark_read(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="read",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="read",
             channel_name="read_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
-        await send_text_message(http, http.headers, channel_id=channel_id, text=f"trigger {unique_id}")
+        await send_text_message(
+            http, http.headers, channel_id=channel_id, text=f"trigger {unique_id}"
+        )
 
     async with connect_ws(sync_auth_token) as ws_owner:
         await asyncio.sleep(0.3)
@@ -315,7 +346,9 @@ async def test_channel_read_updated_broadcast_on_mark_read(
         frame = await wait_frame(
             ws_owner,
             type_="sync/channel/read_updated",
-            where=lambda p: p.get("channel_id") == channel_id and p.get("reader_user_id") == user2_id,
+            where=lambda p: (
+                p.get("channel_id") == channel_id and p.get("reader_user_id") == user2_id
+            ),
             timeout=15.0,
         )
 
@@ -359,7 +392,9 @@ async def test_forward_publishes_message_created_in_target_channel(
 
         await add_member_via_http(http, http.headers, channel_id=channel_a, user_id=user2_id)
         await add_member_via_http(http, http.headers, channel_id=channel_b, user_id=user3_id)
-        sent = await send_text_message(http, http.headers, channel_id=channel_a, text=f"to-fwd {unique_id}")
+        sent = await send_text_message(
+            http, http.headers, channel_id=channel_a, text=f"to-fwd {unique_id}"
+        )
         message_id = sent["message_id"]
 
     async with connect_ws(sync_auth_token_user3) as ws_user3:
@@ -379,7 +414,9 @@ async def test_forward_publishes_message_created_in_target_channel(
         frame = await wait_frame(
             ws_user3,
             type_="sync/message/created",
-            where=lambda p: p.get("channel_id") == channel_b and p.get("message_id") == forwarded_id,
+            where=lambda p: (
+                p.get("channel_id") == channel_b and p.get("message_id") == forwarded_id
+            ),
             timeout=15.0,
         )
 
@@ -403,8 +440,11 @@ async def test_mention_broadcast_includes_mentioned_user_ids(
     user2_id = _user_id_from_token(sync_auth_token_user2)
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix="mention",
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="mention",
             channel_name="mention_ch",
         )
         await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
@@ -413,7 +453,8 @@ async def test_mention_broadcast_includes_mentioned_user_ids(
         await asyncio.sleep(0.3)
         async with http_owner(sync_auth_token) as http:
             sent = await send_text_message(
-                http, http.headers,
+                http,
+                http.headers,
                 channel_id=channel_id,
                 text=f"hey @{user2_id} {unique_id}",
                 mentioned_user_ids=[user2_id],

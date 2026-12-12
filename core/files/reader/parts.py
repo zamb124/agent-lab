@@ -45,9 +45,7 @@ def parts_from_file_results(files: Sequence[FileResult]) -> list[Part]:
 def strip_envelope_nested_bytes(envelope: ReadFileEnvelope) -> ReadFileEnvelope:
     files: list[FileResult] = []
     for file_result in envelope.files:
-        nested = [
-            item.model_copy(update={"bytes_b64": None}) for item in file_result.nested
-        ]
+        nested = [item.model_copy(update={"bytes_b64": None}) for item in file_result.nested]
         files.append(file_result.model_copy(update={"nested": nested}))
     return envelope.model_copy(update={"files": files})
 

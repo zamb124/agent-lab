@@ -524,7 +524,7 @@ describe('FlowUIClient tail, cancel, context and share', () => {
         const client = createClient();
         await client.open();
         server.handlers.CancelTask = (params) => jsonResponse({ result: { id: String(params.id), contextId: client.contextId, status: { state: 'TASK_STATE_CANCELED' }, artifacts: [], history: [] } });
-        await expect(client.cancel()).rejects.toThrow(/no running task to cancel/);
+        await expect(client.cancel()).rejects.toThrow(/no cancellable task/);
         await client.send({ text: 'go' });
         expect(client.store.taskRunning).toBe(true);
         await client.cancel();

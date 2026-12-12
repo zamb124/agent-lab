@@ -4,7 +4,8 @@
         "platform_services": "Сервисы",
         "channel": "Канал",
         "calls_scheduled": "Звонки",
-        "call_join": "Вход по ссылке"
+        "call_join": "Вход по ссылке",
+        "channel_join": "Вход в канал по ссылке"
     },
     "bottom_nav": {
         "channels": "Каналы",
@@ -618,5 +619,14 @@
     },
     "call_overlay_modal": {
         "toast_disconnect_failed": "Не удалось отключиться от звонка: {error}"
+    },
+    "join_channel": {
+        "title": "Приглашение в канал",
+        "join": "Вступить",
+        "open": "Открыть",
+        "channel_fallback": "Канал",
+        "unavailable_title": "Ссылка недействительна",
+        "unavailable_hint": "Приглашение отключено или ссылка устарела. Попросите владельца канала отправить новую.",
+        "join_failed": "Не удалось вступить. Возможно, ваша компания не входит в список разрешённых."
     }
 }

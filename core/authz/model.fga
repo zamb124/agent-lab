@@ -97,7 +97,7 @@ type document_file
 type sync_channel
   relations
     define company: [company]
-    define member: [user]
+    define member: [user, company#member]
     define admin: [user]
     define owner: [user]
     define can_view: member or admin or owner

@@ -9,9 +9,7 @@ from core.mail.models import MailboxBinding
 from core.models.identity_models import Company, User
 
 
-async def mailbox_recipient_user_ids(
-    authz: AuthzService, binding: MailboxBinding
-) -> list[str]:
+async def mailbox_recipient_user_ids(authz: AuthzService, binding: MailboxBinding) -> list[str]:
     user_ids: list[str] = []
     if binding.user_id is not None and binding.user_id.strip():
         user_ids.append(binding.user_id)
@@ -47,9 +45,7 @@ async def _first_existing_company_member(
     return None
 
 
-async def mailbox_role_job_actor_user(
-    authz: AuthzService, binding: MailboxBinding
-) -> User:
+async def mailbox_role_job_actor_user(authz: AuthzService, binding: MailboxBinding) -> User:
     company = await Company.get(binding.company_id)
     if company is None:
         raise ValueError(f"company not found for mail job: {binding.company_id}")
@@ -64,9 +60,7 @@ async def mailbox_role_job_actor_user(
         user_filters=[AuthzObjectType.USER],
     )
     admin_ids = sorted(
-        subject.value
-        for subject in subjects
-        if subject.kind is AuthzSubjectKind.USER
+        subject.value for subject in subjects if subject.kind is AuthzSubjectKind.USER
     )
     actor = await _first_existing_company_member(company, admin_ids)
     if actor is None:

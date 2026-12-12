@@ -128,9 +128,7 @@ def _transcode_sync(data: bytes, ffmpeg: str, source_suffix: str) -> bytes:
         )
         if result.returncode != 0:
             stderr = (result.stderr or "").strip()
-            raise AudioTranscodeError(
-                f"ffmpeg failed to transcode audio for iOS: {stderr[:1200]}"
-            )
+            raise AudioTranscodeError(f"ffmpeg failed to transcode audio for iOS: {stderr[:1200]}")
         if not dst.is_file():
             raise AudioTranscodeError("ffmpeg did not create the .m4a output file.")
         out = dst.read_bytes()

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+from urllib.parse import parse_qs
 
 from apps.frontend.seo.pages import PUBLIC_PAGE_PATHS, SeoLocale
 
@@ -157,6 +158,33 @@ def referer_host(referer: str | None) -> str:
     return host
 
 
+# --- UTM-метки ----------------------------------------------------------------
+
+_UTM_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content")
+_UTM_VALUE_MAX_LENGTH = 200
+
+
+def utm_of(query_string: bytes) -> dict[str, str]:
+    """UTM-метки query-строки запроса для события ``seo.visit``.
+
+    Ключи сравниваются в lowercase (``UTM_Source`` тоже метка), значения усекаются
+    до 200 символов — лог-схема не должна зависеть от длины чужой ссылки. Пустые
+    значения и посторонние параметры не возвращаются.
+    """
+    if not query_string:
+        return {}
+    parsed = parse_qs(query_string.decode("latin-1"), keep_blank_values=False)
+    utm: dict[str, str] = {}
+    for key, values in parsed.items():
+        lowered = key.lower()
+        if lowered not in _UTM_KEYS or lowered in utm or not values:
+            continue
+        value = values[0].strip()
+        if value:
+            utm[lowered] = value[:_UTM_VALUE_MAX_LENGTH]
+    return utm
+
+
 # --- Посетитель ---------------------------------------------------------------
 
 def visitor_id(ip: str | None, ua: str | None, salt: str) -> str:
@@ -170,5 +198,6 @@ __all__ = [
     "locale_of",
     "referer_host",
     "surface_of",
+    "utm_of",
     "visitor_id",
 ]

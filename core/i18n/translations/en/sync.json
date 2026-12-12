@@ -4,7 +4,8 @@
         "platform_services": "Services",
         "channel": "Channel",
         "calls_scheduled": "Calls",
-        "call_join": "Join link"
+        "call_join": "Join link",
+        "channel_join": "Join channel via link"
     },
     "bottom_nav": {
         "channels": "Channels",
@@ -618,5 +619,14 @@
     },
     "call_overlay_modal": {
         "toast_disconnect_failed": "Failed to disconnect from call: {error}"
+    },
+    "join_channel": {
+        "title": "Channel invitation",
+        "join": "Join",
+        "open": "Open",
+        "channel_fallback": "Channel",
+        "unavailable_title": "Link is invalid",
+        "unavailable_hint": "The invitation was disabled or the link was rotated. Ask the channel owner for a fresh one.",
+        "join_failed": "Could not join. Your company may not be on the allowed list."
     }
 }

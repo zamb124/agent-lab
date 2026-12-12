@@ -162,7 +162,10 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
                 ),
             )
             await wait_for_compacted_memory(
-                di=di, flow_id=flow_id, session_id=state.session_id
+                di=di,
+                flow_id=flow_id,
+                session_id=state.session_id,
+                auth_headers_system=auth_headers_system,
             )
             prompts[branch] = call_text(call)
             assert query in prompts[branch]

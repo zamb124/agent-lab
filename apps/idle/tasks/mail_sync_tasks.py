@@ -75,9 +75,7 @@ def _classify_failure(error: BaseException) -> MailSyncErrorKind:
     return MailSyncErrorKind.UNKNOWN
 
 
-async def _recipient_user_ids(
-    di: Di, binding: MailboxBinding
-) -> list[str]:
+async def _recipient_user_ids(di: Di, binding: MailboxBinding) -> list[str]:
     return await mailbox_recipient_user_ids(di.authz_service, binding)
 
 
@@ -182,9 +180,7 @@ async def _send_new_mail_notifications(
                 _ = await di.redis_client.delete(dedup_key)
                 raise
             sent += 1
-    await _publish_message_upserted(
-        di=di, binding=binding, messages=messages
-    )
+    await _publish_message_upserted(di=di, binding=binding, messages=messages)
     return sent
 
 
@@ -296,7 +292,9 @@ async def mail_sync_tick(
         max_lag_seconds=lag.max_lag_seconds,
     )
     if stats.bindings_total == 0:
-        logger.info("idle.mail_sync_tick", pending=lag.bindings_pending, max_lag_seconds=lag.max_lag_seconds)
+        logger.info(
+            "idle.mail_sync_tick", pending=lag.bindings_pending, max_lag_seconds=lag.max_lag_seconds
+        )
         return {
             **_empty_tick_result(),
             "bindings_pending": lag.bindings_pending,
@@ -356,10 +354,7 @@ async def mail_sync_tick(
         stats.messages_new += received_count
         stats.notifications_sent += sent_count
 
-    if (
-        pending_after_batch > 0
-        and drain_depth < config.max_drain_continuations
-    ):
+    if pending_after_batch > 0 and drain_depth < config.max_drain_continuations:
         await enqueue_mail_sync_tick_continuation(
             schedule_task_id=schedule_task_id,
             company_id=company_id,
@@ -411,9 +406,7 @@ async def mail_sync_binding_task(
 ) -> dict[str, int | bool | str | None]:
     settings = get_settings()
     config = settings.mail_sync
-    binding = await MailboxBinding.by_mailbox_binding_id(
-        company_id, mailbox_binding_id
-    )
+    binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
     if binding is None:
         raise ValueError(f"mailbox_binding_id not found: {mailbox_binding_id}")
     previous = await enter_mail_binding_context(di.authz_service, binding)
@@ -425,11 +418,7 @@ async def mail_sync_binding_task(
         )
     finally:
         leave_mail_binding_context(previous)
-    if (
-        result.skipped_reason is None
-        and not result.bootstrap
-        and result.received_messages
-    ):
+    if result.skipped_reason is None and not result.bootstrap and result.received_messages:
         _ = await _send_new_mail_notifications(
             di=di,
             binding=binding,

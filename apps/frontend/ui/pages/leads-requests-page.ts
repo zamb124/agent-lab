@@ -58,6 +58,9 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
             td a:hover { color: var(--accent-hover); }
             td.created { white-space: nowrap; color: var(--text-tertiary); font-size: var(--text-xs); }
             td.message { max-width: 360px; word-break: break-word; }
+            td.source { max-width: 220px; font-size: var(--text-xs); }
+            td.source .source-main { color: var(--text-primary); font-size: var(--text-sm); }
+            td.source .source-sub { color: var(--text-tertiary); word-break: break-word; }
 
             .state {
                 padding: var(--space-8) var(--space-6);
@@ -117,6 +120,33 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
         `;
     }
 
+    // Источник заявки: главная строка — utm_source кампании, без неё — referer
+    // первого входа, совсем пустая атрибуция — прямой заход. Подстроки — остальные
+    // utm-метки и путь входа; referer в подстроках не дублирует главную строку.
+    _renderSource(l: LeadRequest) {
+        const field = (value: unknown): string | null =>
+            typeof value === 'string' && value !== '' ? value : null;
+        const utmSource = field(l.utm_source);
+        const refererHost = field(l.referer_host);
+        const landingPath = field(l.landing_path);
+        const main = utmSource ?? refererHost ?? this.t('leads_page.source_direct');
+        const subs: string[] = [];
+        if (utmSource !== null && refererHost !== null) subs.push(refererHost);
+        // Цепочка medium → campaign → term → content одной строкой в каноничном
+        // порядке utm-меток: читается как путь кампании без четырёх подписей.
+        const utmChain = [l.utm_medium, l.utm_campaign, l.utm_term, l.utm_content]
+            .map(field)
+            .filter((value): value is string => value !== null);
+        if (utmChain.length > 0) subs.push(utmChain.join(' / '));
+        if (landingPath !== null) {
+            subs.push(`${this.t('leads_page.source_landing')}: ${landingPath}`);
+        }
+        return html`
+            <div class="source-main">${main}</div>
+            ${subs.map((sub) => html`<div class="source-sub">${sub}</div>`)}
+        `;
+    }
+
     _renderTable(list: readonly LeadRequest[]) {
         return html`
             <table>
@@ -127,6 +157,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
                     <th>${this.t('leads_page.col_phone')}</th>
                     <th>${this.t('leads_page.col_company')}</th>
                     <th>${this.t('leads_page.col_message')}</th>
+                    <th>${this.t('leads_page.col_source')}</th>
                 </tr></thead>
                 <tbody>
                     ${list.map((l) => html`
@@ -145,6 +176,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
                             </td>
                             <td>${textOrDash(l.organization_name)}</td>
                             <td class="message">${textOrDash(l.comment)}</td>
+                            <td class="source">${this._renderSource(l)}</td>
                         </tr>
                     `)}
                 </tbody>

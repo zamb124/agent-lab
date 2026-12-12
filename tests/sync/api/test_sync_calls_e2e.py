@@ -55,8 +55,11 @@ async def _create_channel_with_members(
 ) -> str:
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
-            http, http.headers,
-            company_id=company_id, unique_id=unique_id, suffix=suffix,
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix=suffix,
             channel_name=channel_name,
         )
         for uid in extra_user_ids:
@@ -89,8 +92,12 @@ async def test_call_invite_publishes_incoming_to_other_member(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="callinv", extra_user_ids=[user2_id], channel_name="invite_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="callinv",
+        extra_user_ids=[user2_id],
+        channel_name="invite_ch",
     )
 
     async with connect_ws(sync_auth_token_user2) as ws_user2:
@@ -102,8 +109,9 @@ async def test_call_invite_publishes_incoming_to_other_member(
         frame = await wait_frame(
             ws_user2,
             type_="sync/call/incoming",
-            where=lambda p: p.get("call_id") == call["call_id"]
-                and p.get("channel_id") == channel_id,
+            where=lambda p: (
+                p.get("call_id") == call["call_id"] and p.get("channel_id") == channel_id
+            ),
             timeout=15.0,
         )
 
@@ -126,8 +134,12 @@ async def test_call_invite_writes_call_boundary_started_to_feed(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="callbnd", extra_user_ids=[user2_id], channel_name="boundary_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="callbnd",
+        extra_user_ids=[user2_id],
+        channel_name="boundary_ch",
     )
 
     async with connect_ws(sync_auth_token_user2) as ws_user2:
@@ -137,9 +149,11 @@ async def test_call_invite_writes_call_boundary_started_to_feed(
         frame = await wait_frame(
             ws_user2,
             type_="sync/message/created",
-            where=lambda p: p.get("channel_id") == channel_id
+            where=lambda p: (
+                p.get("channel_id") == channel_id
                 and p.get("call_id") == call["call_id"]
-                and any(c.get("type") == "call/boundary" for c in p.get("contents", [])),
+                and any(c.get("type") == "call/boundary" for c in p.get("contents", []))
+            ),
             timeout=15.0,
         )
 
@@ -152,8 +166,11 @@ async def test_call_invite_writes_call_boundary_started_to_feed(
     assert r.status_code == 200
     items = r.json()["items"]
     boundary_msgs = [
-        m for m in items
-        if any(c["type"] == "call/boundary" and c["data"]["phase"] == "started" for c in m["contents"])
+        m
+        for m in items
+        if any(
+            c["type"] == "call/boundary" and c["data"]["phase"] == "started" for c in m["contents"]
+        )
     ]
     assert len(boundary_msgs) == 1
     assert boundary_msgs[0]["call_id"] == call["call_id"]
@@ -173,8 +190,12 @@ async def test_call_accept_changes_status_active_and_publishes_accepted(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="accept", extra_user_ids=[user2_id], channel_name="accept_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="accept",
+        extra_user_ids=[user2_id],
+        channel_name="accept_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
@@ -186,7 +207,10 @@ async def test_call_accept_changes_status_active_and_publishes_accepted(
             assert r.status_code == 200, r.text
             accepted = r.json()
             assert accepted["status"] == "active"
-            assert any(p["user_id"] == user2_id and p["status"] == "joined" for p in accepted["participants"])
+            assert any(
+                p["user_id"] == user2_id and p["status"] == "joined"
+                for p in accepted["participants"]
+            )
 
         frame = await wait_frame(
             ws_owner,
@@ -212,8 +236,12 @@ async def test_call_decline_publishes_declined_to_initiator(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="decline", extra_user_ids=[user2_id], channel_name="decline_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="decline",
+        extra_user_ids=[user2_id],
+        channel_name="decline_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
@@ -249,8 +277,12 @@ async def test_call_hangup_by_last_participant_writes_call_boundary_ended(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="hangup", extra_user_ids=[user2_id], channel_name="hangup_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="hangup",
+        extra_user_ids=[user2_id],
+        channel_name="hangup_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
@@ -281,8 +313,11 @@ async def test_call_hangup_by_last_participant_writes_call_boundary_ended(
     assert r.status_code == 200
     items = r.json()["items"]
     ended_boundaries = [
-        m for m in items
-        if any(c["type"] == "call/boundary" and c["data"]["phase"] == "ended" for c in m["contents"])
+        m
+        for m in items
+        if any(
+            c["type"] == "call/boundary" and c["data"]["phase"] == "ended" for c in m["contents"]
+        )
     ]
     assert len(ended_boundaries) == 1
     assert ended_boundaries[0]["call_id"] == call["call_id"]
@@ -312,13 +347,19 @@ async def test_call_signal_forwards_to_target_user_only(
     sync_auth_token_user3 = await add_third_user(company_id=company_id, user_id=user3_id)
 
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="signal", extra_user_ids=[user2_id, user3_id], channel_name="signal_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="signal",
+        extra_user_ids=[user2_id, user3_id],
+        channel_name="signal_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
-    async with connect_ws(sync_auth_token_user2) as ws_user2, \
-            connect_ws(sync_auth_token_user3) as ws_user3:
+    async with (
+        connect_ws(sync_auth_token_user2) as ws_user2,
+        connect_ws(sync_auth_token_user3) as ws_user3,
+    ):
         await wait_sync_ws_online(user2_id, company_id=company_id)
         await wait_sync_ws_online(user3_id, company_id=company_id)
         async with http_owner(sync_auth_token) as http:
@@ -336,8 +377,9 @@ async def test_call_signal_forwards_to_target_user_only(
         signaled = await wait_frame(
             ws_user2,
             type_="sync/call/signaled",
-            where=lambda p: p.get("call_id") == call["call_id"]
-                and p.get("data", {}).get("tag") == unique_id,
+            where=lambda p: (
+                p.get("call_id") == call["call_id"] and p.get("data", {}).get("tag") == unique_id
+            ),
             timeout=15.0,
         )
         await assert_no_frame(ws_user3, type_="sync/call/signaled", duration=2.0)
@@ -361,8 +403,12 @@ async def test_call_admin_transfer_only_admin_can_change(
 ) -> None:
     user2_id = _user_id_from_token(sync_auth_token_user2)
     channel_id = await _create_channel_with_members(
-        sync_auth_token, company_id, unique_id,
-        suffix="admin", extra_user_ids=[user2_id], channel_name="admin_ch",
+        sync_auth_token,
+        company_id,
+        unique_id,
+        suffix="admin",
+        extra_user_ids=[user2_id],
+        channel_name="admin_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
     async with http_owner(sync_auth_token_user2) as http2:
@@ -393,8 +439,9 @@ async def test_call_admin_transfer_only_admin_can_change(
         frame = await wait_frame(
             ws_user2,
             type_="sync/call/admin_changed",
-            where=lambda p: p.get("call_id") == call["call_id"]
-                and p.get("created_by_user_id") == user2_id,
+            where=lambda p: (
+                p.get("call_id") == call["call_id"] and p.get("created_by_user_id") == user2_id
+            ),
             timeout=15.0,
         )
     assert frame["payload"]["status"] == "active"

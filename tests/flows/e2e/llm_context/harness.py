@@ -13,6 +13,7 @@ from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_u
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.state import ExecutionState
 from core.clients.rag_client import RagClient
+from tests.fixtures.auth import service_client_asgi_auth_context
 from core.clients.service_client import ServiceClient
 from core.context import get_context
 from core.rag.models import VectorDocument
@@ -226,7 +227,9 @@ async def run_context_flow(
     main_calls = [
         call
         for call in recorded_calls
-        if query in call_text(call) and "Compress this closed conversation segment" not in call_text(call)
+        if query in call_text(call)
+        and "Compress this closed conversation segment" not in call_text(call)
+        and "# CRM Text Analyzer" not in call_text(call)
     ]
     assert main_calls
     return main_calls[-1], state
@@ -253,6 +256,7 @@ async def wait_for_compacted_memory(
     di: FlowsDi,
     flow_id: str,
     session_id: str,
+    auth_headers_system: dict[str, str],
     timeout_seconds: float = 10.0,
 ) -> None:
     """Ждёт, пока retain закрытого префикса окна станет виден в recall capture-банка.
@@ -279,18 +283,19 @@ async def wait_for_compacted_memory(
         )
     client = di.node_constructor.crm_client
     deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        response = await client.recall_memory({
-            "namespace": capture.namespace,
-            "query": session_id,
-            "budget": "wide",
-            "max_tokens": 2048,
-            "include_source": True,
-        })
-        items = response.get("items")
-        if isinstance(items, list) and len(items) > 0:
-            return
-        await asyncio.sleep(0.1)
+    with service_client_asgi_auth_context(auth_headers_system):
+        while time.monotonic() < deadline:
+            response = await client.recall_memory({
+                "namespace": capture.namespace,
+                "query": session_id,
+                "budget": "wide",
+                "max_tokens": 2048,
+                "include_source": True,
+            })
+            items = response.get("items")
+            if isinstance(items, list) and len(items) > 0:
+                return
+            await asyncio.sleep(0.1)
     raise AssertionError(
         f"timed out waiting for compacted memory in namespace '{capture.namespace}' "
         f"for session '{session_id}'"

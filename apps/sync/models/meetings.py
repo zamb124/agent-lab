@@ -69,7 +69,12 @@ class SyncCallRecording(PlatformModel):
     ) -> None:
         query = cls.objects.filter(recording_id=recording_id)
         if provider_job_id is not None or raw_file_id is not None:
-            if provider_job_id is None or raw_file_id is None or error is not None or ended_at is not None:
+            if (
+                provider_job_id is None
+                or raw_file_id is None
+                or error is not None
+                or ended_at is not None
+            ):
                 raise ValueError("recording status patch fields do not match a known update")
             _ = await query.update(
                 using="sync",
@@ -89,18 +94,20 @@ class SyncCallRecording(PlatformModel):
         _ = await query.update(using="sync", status=status)
 
     @classmethod
-    async def list_by_created_at_desc_for_call(cls, call_id: str, company_id: str) -> list[Self]:
-        """Записи звонка компании, ORDER BY created_at DESC. Предела нет."""
-        return await cls.objects.filter(
-            call_id=call_id,
-            company_id=company_id,
-        ).order_by("-created_at").all()
+    async def list_by_created_at_desc_for_call(cls, call_id: str) -> list[Self]:
+        """Записи звонка, ORDER BY created_at DESC. Предела нет."""
+        return (
+            await cls.objects.filter(
+                call_id=call_id,
+            )
+            .order_by("-created_at")
+            .all()
+        )
 
     @classmethod
-    async def active_for_call(cls, call_id: str, company_id: str) -> Self | None:
+    async def active_for_call(cls, call_id: str) -> Self | None:
         return await cls.objects.filter(
             call_id=call_id,
-            company_id=company_id,
             status__in=["requested", "recording"],
         ).get_or_none()
 

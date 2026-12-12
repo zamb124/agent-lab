@@ -38,15 +38,13 @@
 2. **Присутствие.** По каждой карточке [platforms.md](platforms.md) и [catalogs.md](catalogs.md) проверяется признак присутствия: WebSearch, WebFetch или браузер.
 3. **Упоминания.** Протокол [geo.md](geo.md) § Мониторинг упоминаний; новые строки — в журнал `mentions.md`.
 4. **AI-видимость.** Протокол [geo.md](geo.md) § Протокол AI-видимости: полный прогон раз в месяц, Алиса AI по категорийным вопросам — раз в неделю.
-5. **Трафик.** События `seo.visit` в Loki (`log_type=seo`, дашборд `21-seo-visibility`) по `referer`; доступ к Grafana и Loki — скил `devops-engineer`. UTM в событие не попадают, Метрика не подключена — P0.
+5. **Трафик и конверсии.** События `seo.visit` в Loki (`log_type=seo`, поля `utm_*`, дашборд `21-seo-visibility`); доступ к Grafana и Loki — скил `devops-engineer`. Яндекс Метрика `115021887` и Google tag `GTM-N72T6VSR` на linnex.io: визиты, Вебвизор, цели `lead_submit`/`demo_start` — в UI Метрики; атрибуция заявок — поля `utm_*`/`referer_host`/`landing_path` в `lead_requests` (страница заявок консоли system).
 6. **Стадии.** Записи `content` по стадиям; задачи аутрича со сроком; ответы редакций и авторов подборок.
 
 ### Известные расхождения на 30.11.2026
 
 Первый `audit` проверяет каждое и превращает в срез P0 или снимает с указанием, что изменилось.
 
-- `public_site.yandex_metrika_id` пуст в `conf.json` — и в общем слое, и у бренда linnex.io.
-- `seo.visit` пишет только хост referer (`apps/frontend/seo/analytics.py`), query с UTM отрезается; у `LeadRequest` (`core/models/lead_request.py`) нет поля источника.
 - У бренда linnex.io пуст `public_site.telegram_community_url`, у общего слоя — `https://t.me/linnexio`.
 - `about.integ_amocrm` в `core/i18n/translations/ru/landing.json` содержит «amoNetWorkle».
 - Описание запасного HTML в `apps/frontend/seo/meta.py` перечисляет десять публичных продуктов. Вопрос FAQ NetWorkle — «Это обычная записная книжка?». Строк «от 50 ₽ в день» и «первые 100 заметок бесплатно» в репозитории нет: если они видны на живом сайте, источник ищется в коде страницы. Ключ `gallery_2_alt` есть в `frontend_products.json`.

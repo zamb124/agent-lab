@@ -53,9 +53,7 @@ class DocxTemplater:
     ) -> FileRecord:
         name = (output_original_name or "").strip()
         if not name.lower().endswith(".docx"):
-            raise FileWriteError(
-                "output_original_name must end with .docx"
-            )
+            raise FileWriteError("output_original_name must end with .docx")
 
         rendered = await self.fill(
             file_ref,

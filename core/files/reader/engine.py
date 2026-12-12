@@ -410,9 +410,7 @@ async def _materialize_read_page(
             tattr.ATTR_FILES_FILE_NAME: file_name,
             tattr.ATTR_FILES_PAGE_INDEX: page.index,
             tattr.ATTR_FILES_ASSETS_COUNT: len(page.assets),
-            tattr.ATTR_FILES_LANE: (
-                forced_lane.value if forced_lane is not None else None
-            ),
+            tattr.ATTR_FILES_LANE: (forced_lane.value if forced_lane is not None else None),
             tattr.ATTR_FILES_CHARS: len(page.text),
         },
     ) as span:
@@ -464,9 +462,7 @@ async def _materialize_read_page_inner(
     # Page-level hybrid: OCR assets when text unusable or forced vision/hybrid.
     # forced_lane=TEXT — только текст, без vision (даже если текст непригоден).
     need_vision = (
-        forced_lane is not ReadLane.TEXT
-        and bool(page.assets)
-        and (force_vision or not text_usable)
+        forced_lane is not ReadLane.TEXT and bool(page.assets) and (force_vision or not text_usable)
     )
     if need_vision:
         sem = asyncio.Semaphore(_PAGE_VISION_OCR_MAX_CONCURRENT)
@@ -516,8 +512,10 @@ async def _materialize_read_page_inner(
         for _asset in page.assets:
             figure_blocks.append(ExtractBlock(kind=ExtractBlockKind.FIGURE, text="[figure]"))
     blocks = [*text_blocks, *figure_blocks]
-    page_text = merged if merged.strip() else "\n\n".join(
-        block.text.strip() for block in blocks if block.text.strip()
+    page_text = (
+        merged
+        if merged.strip()
+        else "\n\n".join(block.text.strip() for block in blocks if block.text.strip())
     )
     if kind == FileReadKind.IMAGE and vision_used:
         content_mode = ContentMode.VISION
@@ -562,9 +560,7 @@ async def _rehydrate_nested_from_raw(
     """Восстанавливает bytes_b64 nested после cache hit."""
     if args.forced_lane is ReadLane.TEXT:
         return extract
-    needs_bytes = any(
-        item.bytes_b64 is None for page in extract.pages for item in page.nested
-    )
+    needs_bytes = any(item.bytes_b64 is None for page in extract.pages for item in page.nested)
     if not needs_bytes and any(page.nested for page in extract.pages):
         return extract
     if extract.kind != FileReadKind.PDF:
@@ -617,9 +613,7 @@ async def _deliver_nested(
     """Persist/limit/compress nested; optional recursive OCR. Returns window nested for FileResult."""
     warnings: list[str] = list(extract.warnings)
     if args.forced_lane is ReadLane.TEXT:
-        cleared = [
-            page.model_copy(update={"nested": []}) for page in extract.pages
-        ]
+        cleared = [page.model_copy(update={"nested": []}) for page in extract.pages]
         return extract.model_copy(update={"pages": cleared}), [], {}, set(), warnings
 
     start = args.page_start
@@ -640,8 +634,7 @@ async def _deliver_nested(
         for item in window_nested[args.max_nested :]:
             omitted.add(item.anchor)
         warnings.append(
-            f"nested truncated to max_nested={args.max_nested} "
-            + f"(had {len(window_nested)})"
+            f"nested truncated to max_nested={args.max_nested} " + f"(had {len(window_nested)})"
         )
 
     compressed: list[NestedContent] = []
@@ -653,9 +646,7 @@ async def _deliver_nested(
 
     # parts — bytes уходят в tool-result; page_summarizations — multimodal summarize
     # видит nested images даже при nested_mode=refs (после render refs strip'ит bytes).
-    keep_bytes = (
-        args.nested_mode is NestedMode.PARTS or args.page_summarizations
-    )
+    keep_bytes = args.nested_mode is NestedMode.PARTS or args.page_summarizations
     delivered: list[NestedContent] = []
     try:
         _ = FileReader.require_files_service()
@@ -819,9 +810,7 @@ async def _extract_document_inner(
             )
         kind = FileReadKind.PDF
         mime_type = "application/pdf"
-        page_layout = PageLayout(
-            kind=PageLayoutKind.NATIVE, pages_total=pages_total, page_size=0
-        )
+        page_layout = PageLayout(kind=PageLayoutKind.NATIVE, pages_total=pages_total, page_size=0)
         if lazy:
             warnings.append(
                 f"vision применён только к запрошенным страницам (pages_total={pages_total} "
@@ -840,15 +829,15 @@ async def _extract_document_inner(
         ) as parse_span:
             result = await reader.read_raw_bytes(resolved_raw, resolved_name, opts)
             parse_span.set_attribute(tattr.ATTR_FILES_FILE_TYPE, result.detected_kind.value)
-            parse_span.set_attribute(tattr.ATTR_FILES_MIME, result.content_type or "application/octet-stream")
+            parse_span.set_attribute(
+                tattr.ATTR_FILES_MIME, result.content_type or "application/octet-stream"
+            )
         source_pages = read_pages_for_layout(result, file_name=file_name)
         kind = result.detected_kind
         mime_type = result.content_type or "application/octet-stream"
         layout_kind = page_layout_kind_for_result(result)
         if layout_kind is PageLayoutKind.NATIVE:
-            page_layout = PageLayout(
-                kind=layout_kind, pages_total=len(source_pages), page_size=0
-            )
+            page_layout = PageLayout(kind=layout_kind, pages_total=len(source_pages), page_size=0)
         else:
             page_layout = PageLayout(
                 kind=layout_kind,
@@ -861,12 +850,9 @@ async def _extract_document_inner(
     if force_vision and not any(page.assets for page in source_pages):
         if forced_lane is ReadLane.VISION:
             raise FileReadError(
-                "lane=vision requires an image on the page, "
-                + f"but type is {kind.value}"
+                "lane=vision requires an image on the page, " + f"but type is {kind.value}"
             )
-        warnings.append(
-            f"hybrid: у {kind.value} нет ассетов на страницах, прочитан только текст"
-        )
+        warnings.append(f"hybrid: у {kind.value} нет ассетов на страницах, прочитан только текст")
 
     include_nested = forced_lane != ReadLane.TEXT
     universal: list[UniversalPage] = []
@@ -987,7 +973,9 @@ def _error_file_result(file_ref: FileRef, message: str) -> FileResult:
         stop_reason=StopReason.ERROR,
         page_summarizations_used=False,
         results=[],
-        continuation=Continuation(file_id=file_id, next_page_start=0, has_more=False, next_actions=[]),
+        continuation=Continuation(
+            file_id=file_id, next_page_start=0, has_more=False, next_actions=[]
+        ),
     )
 
 
@@ -1049,9 +1037,7 @@ async def read_files_to_envelope(
                         recursive_texts=recursive_texts,
                         omitted_anchors=omitted,
                     )
-                read_span.set_attribute(
-                    tattr.ATTR_FILES_NESTED_COUNT, len(file_result.nested)
-                )
+                read_span.set_attribute(tattr.ATTR_FILES_NESTED_COUNT, len(file_result.nested))
                 read_span.set_attribute(
                     tattr.ATTR_FILES_NESTED_BYTES,
                     sum(len(item.bytes_b64 or "") for item in file_result.nested),
@@ -1069,9 +1055,7 @@ async def read_files_to_envelope(
         carryover = max(file_budget - used, 0)
         files.append(file_result)
 
-    result_chars_returned = sum(
-        r.span_chars for file_result in files for r in file_result.results
-    )
+    result_chars_returned = sum(r.span_chars for file_result in files for r in file_result.results)
 
     return ReadFileEnvelope(
         success=True,

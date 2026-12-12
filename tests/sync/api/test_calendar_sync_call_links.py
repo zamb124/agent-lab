@@ -67,7 +67,9 @@ async def test_calendar_call_link_create_list_meetings_scheduled_detail_and_dupl
     )
     assert scheduled_list.status_code == 200
     scheduled_payload = scheduled_list.json()
-    row = next((r for r in scheduled_payload["items"] if r.get("calendar_event_id") == event_id), None)
+    row = next(
+        (r for r in scheduled_payload["items"] if r.get("calendar_event_id") == event_id), None
+    )
     assert row is not None
     assert row["link_token"] == token
     assert row["join_url"] is not None

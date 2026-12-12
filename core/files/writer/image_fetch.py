@@ -16,9 +16,7 @@ def _normalize_image_url(raw: str) -> str:
         raise FileWriteError("Empty URL in markdown image markup")
     parsed = urlparse(u)
     if parsed.scheme not in ("http", "https"):
-        raise FileWriteError(
-            f"Image URL must be http or https (standard markdown ![]()): {u!r}"
-        )
+        raise FileWriteError(f"Image URL must be http or https (standard markdown ![]()): {u!r}")
     return u
 
 
@@ -41,7 +39,9 @@ def fetch_url_bytes(
             f"Failed to download image {normalized!r}: HTTP {exc.response.status_code}"
         ) from exc
     except httpx2.RequestError as exc:
-        raise FileWriteError(f"Network error while downloading image {normalized!r}: {exc}") from exc
+        raise FileWriteError(
+            f"Network error while downloading image {normalized!r}: {exc}"
+        ) from exc
 
     data = response.content
     if len(data) > max_bytes:

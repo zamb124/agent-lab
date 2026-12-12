@@ -9,6 +9,7 @@ import '@platform/lib/components/glass-button.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { resolveVoiceHttpOriginFromFlowsBaseUrl } from '@platform/lib/voice/voice-http-origin.js';
+import { trackPublicGoal } from '../../_helpers/public-analytics.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -200,6 +201,7 @@ export class LandingHomeDemoAgents extends PlatformElement {
             interface_locale: locale,
         };
         this._drawerOpen = true;
+        trackPublicGoal('demo_start');
         this.requestUpdate();
     }
 

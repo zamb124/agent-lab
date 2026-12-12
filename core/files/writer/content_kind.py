@@ -10,9 +10,7 @@ from core.files.writer.exceptions import FileWriteError
 from core.files.writer.models import ContentKind
 
 _BASE64_RE = re.compile(r"^[A-Za-z0-9+/=\s]+$")
-_MD_HINT = re.compile(
-    r"(?m)(^\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|```|>\s|\|.+\|)|!\[)"
-)
+_MD_HINT = re.compile(r"(?m)(^\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|```|>\s|\|.+\|)|!\[)")
 
 
 def classify_content(text: str) -> ContentKind:
@@ -33,13 +31,13 @@ def classify_content(text: str) -> ContentKind:
         try:
             _ = base64.b64decode(compact, validate=True)
             decoded_ok = True
-        except (ValueError, binascii.Error):
+        except ValueError, binascii.Error:
             decoded_ok = False
 
     if has_md and looks_b64 and decoded_ok:
         raise FileWriteError(
-            "Ambiguous content: looks like both markdown and base64. " +
-            "Set content_mode explicitly: markdown, base64, or raw."
+            "Ambiguous content: looks like both markdown and base64. "
+            + "Set content_mode explicitly: markdown, base64, or raw."
         )
     if looks_b64 and decoded_ok:
         return ContentKind.BASE64

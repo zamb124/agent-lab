@@ -150,7 +150,5 @@ class FileCreateSpec(StrictBaseModel):
                 _ = validate_relative_dir(ref.relative_dir)
         if kind == FileSourceKind.PRODUCT:
             if not (ref.product_id or ref.shop_id):
-                raise ValueError(
-                    "source_ref.product_id or shop_id required for product"
-                )
+                raise ValueError("source_ref.product_id or shop_id required for product")
         return self

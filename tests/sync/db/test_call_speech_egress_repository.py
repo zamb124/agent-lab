@@ -61,13 +61,11 @@ async def test_speech_egress_crud_and_list(
     assert got is not None
     assert got.row_id == row.row_id
 
-    by_eg = await SyncCallSpeechEgressTrack.objects.filter(
-        egress_id=row.egress_id
-    ).get_or_none()
+    by_eg = await SyncCallSpeechEgressTrack.objects.filter(egress_id=row.egress_id).get_or_none()
     assert by_eg is not None
     assert by_eg.track_sid == row.track_sid
 
-    listed = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call.call_id, company_id)
+    listed = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call.call_id)
     assert len(listed) == 1
 
     await SyncCallSpeechEgressTrack.mark_speech_egress_segments(row.row_id, 2, None)
@@ -87,6 +85,4 @@ async def test_speech_egress_crud_and_list(
     assert fresh2.last_segment_s3_key == "sync-speech/c/call/u/TR/k1.aac"
 
     await SyncCallSpeechEgressTrack.delete_for_call(call.call_id, company_id)
-    assert await SyncCallSpeechEgressTrack.by_call_and_track(
-        call.call_id, row.track_sid
-    ) is None
+    assert await SyncCallSpeechEgressTrack.by_call_and_track(call.call_id, row.track_sid) is None

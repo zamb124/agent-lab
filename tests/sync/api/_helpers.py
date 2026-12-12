@@ -5,7 +5,6 @@
 сбрасывает его.
 """
 
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -80,7 +79,11 @@ async def seed_namespace_via_repo(
     resolved_subdomain = subdomain
     if resolved_subdomain is None:
         company = await Company.get(company_id)
-        if company is not None and company.subdomain is not None and company.subdomain.strip() != "":
+        if (
+            company is not None
+            and company.subdomain is not None
+            and company.subdomain.strip() != ""
+        ):
             resolved_subdomain = company.subdomain
 
     with _temporary_company_context(company_id, subdomain=resolved_subdomain):

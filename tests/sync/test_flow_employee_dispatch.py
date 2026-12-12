@@ -48,9 +48,16 @@ async def _provision_employee_flow(company_id: str, flow_id: str, curator_id: st
                 flow_id=flow_id,
                 name=f"Sync employee {flow_id}",
                 entry="main",
-                nodes={"main": {"node_type": "code", "code": "async def run(args, state):\n    return state"}},
+                nodes={
+                    "main": {
+                        "node_type": "code",
+                        "code": "async def run(args, state):\n    return state",
+                    }
+                },
                 edges=[Edge(from_node="main", to_node=None)],
-                employee=FlowEmployeeConfig(enabled=True, roles=["member"], curator_user_ids=[curator_id]),
+                employee=FlowEmployeeConfig(
+                    enabled=True, roles=["member"], curator_user_ids=[curator_id]
+                ),
             )
         )
         _ = await ensure_flow_employee(
@@ -80,7 +87,9 @@ async def test_dispatch_to_employee_inbox_succeeds(
 
     try:
         # диспатч проходит без ошибок: inbox нашёл сотрудника и flow, поставил в очередь
-        dispatched = await EmployeeInboxService(di.work_item_service, di.flow_ingress_service).dispatch_sync_message(
+        dispatched = await EmployeeInboxService(
+            di.work_item_service, di.flow_ingress_service
+        ).dispatch_sync_message(
             event_id=unique_id,
             company_id=company_id,
             employee_user_id=emp_id,

@@ -1374,6 +1374,13 @@ export interface LeadRequest {
     "job_title"?: string | null | undefined;
     "headcount_range": string;
     "interested_products": string[];
+    "utm_source"?: string | null | undefined;
+    "utm_medium"?: string | null | undefined;
+    "utm_campaign"?: string | null | undefined;
+    "utm_term"?: string | null | undefined;
+    "utm_content"?: string | null | undefined;
+    "referer_host"?: string | null | undefined;
+    "landing_path"?: string | null | undefined;
     "created_at": string;
     [key: string]: unknown;
 }

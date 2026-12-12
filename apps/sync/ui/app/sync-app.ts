@@ -95,6 +95,7 @@ const SYNC_ROUTES = [
     { key: 'channel',           path: 'c/:channelId',    parent: 'shell', titleKey: 'routes.channel' },
     { key: 'calls_scheduled',   path: 'calls/scheduled', titleKey: 'routes.calls_scheduled' },
     { key: 'call_join',         path: 'join/:linkToken', titleKey: 'routes.call_join' },
+    { key: 'channel_join',      path: 'join-channel/:linkToken', titleKey: 'routes.channel_join' },
 ];
 
 /**
@@ -444,6 +445,13 @@ export class SyncApp extends PlatformApp {
             return html`
                 <div class="call-join-only">
                     <sync-call-join-page .linkToken=${params.linkToken}></sync-call-join-page>
+                </div>
+            `;
+        }
+        if (routeKey === 'channel_join') {
+            return html`
+                <div class="call-join-only">
+                    <sync-join-channel-page .linkToken=${params.linkToken}></sync-join-channel-page>
                 </div>
             `;
         }

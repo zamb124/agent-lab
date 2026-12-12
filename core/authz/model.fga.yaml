@@ -67,6 +67,27 @@ tuples:
     object: sync_channel:ch1
   - user: company:acme
     relation: company
+    object: sync_channel:ch-cascade
+  - user: user:anne
+    relation: owner
+    object: sync_channel:ch-cascade
+  - user: company:acme#member
+    relation: member
+    object: sync_channel:ch-cascade
+  - user: user:eve
+    relation: member
+    object: sync_channel:ch-cascade
+  - user: user:eve
+    relation: member
+    object: company:other
+  - user: company:other#member
+    relation: member
+    object: sync_channel:ch-cross
+  - user: user:anne
+    relation: owner
+    object: sync_channel:ch-cross
+  - user: company:acme
+    relation: company
     object: work_queue:q1
   - user: user:anne
     relation: owner
@@ -299,6 +320,7 @@ tests:
         assertions:
           can_view:
             - sync_channel:ch1
+            - sync_channel:ch-cascade
       - user: user:bob
         type: work_queue
         assertions:
@@ -462,3 +484,41 @@ tests:
         assertions:
           can_view: true
           can_admin: true
+
+  - name: sync-channel-company-cascade
+    check:
+      - user: user:bob
+        object: sync_channel:ch-cascade
+        assertions:
+          can_view: true
+          can_edit: true
+          can_admin: false
+      - user: user:stranger
+        object: sync_channel:ch-cascade
+        assertions:
+          can_view: false
+          can_edit: false
+          can_admin: false
+      - user: user:anne
+        object: sync_channel:ch-cascade
+        assertions:
+          can_view: true
+          can_admin: true
+      - user: user:eve
+        object: sync_channel:ch-cross
+        assertions:
+          can_view: true
+          can_edit: true
+          can_admin: false
+      - user: user:bob
+        object: sync_channel:ch-cross
+        assertions:
+          can_view: false
+          can_edit: false
+    list_objects:
+      - user: user:bob
+        type: sync_channel
+        assertions:
+          can_view:
+            - sync_channel:ch1
+            - sync_channel:ch-cascade

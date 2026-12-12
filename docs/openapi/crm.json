@@ -10458,7 +10458,7 @@
             ],
             "title": "Yandex Metrika Id"
           },
-          "google_analytics_measurement_id": {
+          "google_tag_manager_container_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -10467,7 +10467,7 @@
                 "type": "null"
               }
             ],
-            "title": "Google Analytics Measurement Id"
+            "title": "Google Tag Manager Container Id"
           }
         },
         "type": "object",

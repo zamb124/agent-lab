@@ -11,6 +11,7 @@ from core.short_links.kinds import (
     SHORT_LINK_KIND_FLOW_PREVIEW_EMBED,
     SHORT_LINK_KIND_FLOW_UI_SESSION_SHARE,
     SHORT_LINK_KIND_SYNC_CALL_JOIN,
+    SHORT_LINK_KIND_SYNC_CHANNEL_INVITE,
 )
 from core.short_links.models import PlatformShortLink
 from core.short_links.payloads import (
@@ -18,6 +19,7 @@ from core.short_links.payloads import (
     FlowPreviewEmbedPayload,
     FlowUISessionSharePayload,
     SyncCallJoinPayload,
+    SyncChannelInvitePayload,
 )
 
 
@@ -34,7 +36,7 @@ def require_platform_public_base_url(*, host: str | None = None) -> str:
     settings = get_settings()
     base = settings.server.platform_public_base_url
     if base is None or str(base).strip() == "":
-        raise ValueError('server.platform_public_base_url is not set: required for short links')
+        raise ValueError("server.platform_public_base_url is not set: required for short links")
     return str(base).strip().rstrip("/")
 
 
@@ -69,7 +71,30 @@ class ShortLinkService:
             if ok:
                 return self.public_short_url(code, host=host)
 
-        raise RuntimeError('Failed to allocate a unique short-link code')
+        raise RuntimeError("Failed to allocate a unique short-link code")
+
+    async def mint_sync_channel_invite(
+        self,
+        link_token: str,
+        expires_at: datetime,
+        company_id: str,
+        *,
+        host: str | None = None,
+    ) -> str:
+        payload = SyncChannelInvitePayload(link_token=link_token, company_id=company_id)
+
+        for _ in range(12):
+            code = _random_code()
+            ok = await PlatformShortLink.insert_try(
+                code,
+                SHORT_LINK_KIND_SYNC_CHANNEL_INVITE,
+                payload,
+                expires_at,
+            )
+            if ok:
+                return self.public_short_url(code, host=host)
+
+        raise RuntimeError("Failed to allocate a unique short-link code")
 
     async def mint_company_invite(
         self,
@@ -91,7 +116,7 @@ class ShortLinkService:
             if ok:
                 return self.public_short_url(code, host=host)
 
-        raise RuntimeError('Failed to allocate a unique short-link code')
+        raise RuntimeError("Failed to allocate a unique short-link code")
 
     async def mint_flow_preview_embed(self, handoff_id: str, expires_at: datetime) -> str:
         payload = FlowPreviewEmbedPayload(handoff_id=handoff_id)
@@ -107,7 +132,7 @@ class ShortLinkService:
             if ok:
                 return self.public_short_url(code)
 
-        raise RuntimeError('Failed to allocate a unique short-link code')
+        raise RuntimeError("Failed to allocate a unique short-link code")
 
     async def mint_flow_ui_session_share(
         self,
@@ -127,7 +152,7 @@ class ShortLinkService:
             )
             if ok:
                 return self.public_short_url(code, host=host)
-        raise RuntimeError('Failed to allocate a unique live-session link code')
+        raise RuntimeError("Failed to allocate a unique live-session link code")
 
     async def resolve_absolute_redirect_url(
         self,
@@ -152,6 +177,10 @@ class ShortLinkService:
             return f"{base}/sync/join/{payload.link_token}?company_id={company_id}"
 
         base = require_platform_public_base_url(host=host)
+
+        if row.kind == SHORT_LINK_KIND_SYNC_CHANNEL_INVITE:
+            payload = SyncChannelInvitePayload.model_validate(row.payload)
+            return f"{base}/sync/join-channel/{quote(payload.link_token, safe='')}"
 
         if row.kind == SHORT_LINK_KIND_COMPANY_INVITE:
             return f"{base}/join?c={quote(code, safe='')}"

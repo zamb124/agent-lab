@@ -206,12 +206,15 @@ async def test_run_cycle_missing_channel_raises(
 
 
 @pytest.mark.asyncio
-async def test_run_cycle_channel_of_another_company_raises(
+async def test_run_cycle_cross_tenant_channel_no_company_guard(
     sync_di: SyncDi,
     sync_db_clean: None,
     company_id: str,
     unique_id: str,
 ) -> None:
+    """Tenant derive из строки канала: company-гварда воркера больше нет (sync.mdc).
+
+    Цикл доходит до S3-disabled early-exit и завершается штатно."""
     _ = sync_db_clean
     channel = _channel(
         unique_id=unique_id,
@@ -228,8 +231,10 @@ async def test_run_cycle_channel_of_another_company_raises(
         livekit_room_name=f"room-{unique_id}",
     )
     _ = await SyncCall.objects.create(instance=call)
-    with pytest.raises(ValueError, match="does not belong"):
-        _ = await _poll_s3_disabled(sync_di).run_cycle(call_id=call.call_id, company_id=company_id)
+    outcome = await _poll_s3_disabled(sync_di).run_cycle(
+        call_id=call.call_id, company_id=company_id
+    )
+    assert outcome == SpeechToChatPollOutcome(schedule_next=False, next_delay="normal")
 
 
 @pytest.mark.asyncio

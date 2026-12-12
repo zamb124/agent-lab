@@ -85,10 +85,16 @@ class FileRecord(PlatformModel):
         default=None,
         description="SHA-256 hex содержимого файла (как при upload в core.files.api)",
     )
-    status: FileStatus = DbField(default=FileStatus.UPLOADING, db_index=True, description="Статус файла")
+    status: FileStatus = DbField(
+        default=FileStatus.UPLOADING, db_index=True, description="Статус файла"
+    )
     uploaded_by: str | None = DbField(default=None, description="ID пользователя который загрузил")
-    company_id: str | None = DbField(default=None, db_index=True, description="ID компании владельца файла")
-    metadata: JsonObject = DbField(default_factory=dict, description="Дополнительные метаданные файла")
+    company_id: str | None = DbField(
+        default=None, db_index=True, description="ID компании владельца файла"
+    )
+    metadata: JsonObject = DbField(
+        default_factory=dict, description="Дополнительные метаданные файла"
+    )
     tags: list[str] = DbField(default_factory=list, description="Теги для категоризации")
     is_public: bool = DbField(default=False, description="Доступен ли файл без авторизации")
     download_url: str | None = DbField(
@@ -108,7 +114,9 @@ class FileRecord(PlatformModel):
         db_index=True,
         description="Время обновления файла",
     )
-    source_kind: str = DbField(default="", max_length=64, db_index=True, description="FileSourceKind записи")
+    source_kind: str = DbField(
+        default="", max_length=64, db_index=True, description="FileSourceKind записи"
+    )
     catalog_id: str | None = DbField(
         default=None,
         max_length=64,
@@ -132,7 +140,9 @@ class FileRecord(PlatformModel):
         db_index=True,
         description="None только для permanent (ttl_seconds=0)",
     )
-    duration_ms: int | None = DbField(default=None, description="Длительность аудио в миллисекундах")
+    duration_ms: int | None = DbField(
+        default=None, description="Длительность аудио в миллисекундах"
+    )
     language: str | None = DbField(default=None, description="Язык аудио (ru, en, ...)")
     sample_rate: int | None = DbField(default=None, description="Частота дискретизации в Гц")
     channels: int | None = DbField(default=None, description="Количество аудио каналов (1, 2)")
@@ -141,8 +151,12 @@ class FileRecord(PlatformModel):
         default=AudioTranscriptionStatus.IDLE,
         description="Текущий статус расшифровки аудио.",
     )
-    transcription_text: str | None = DbField(default=None, db_type="TEXT", description="Результат распознавания речи.")
-    transcription_error: str | None = DbField(default=None, db_type="TEXT", description="Текст ошибки расшифровки.")
+    transcription_text: str | None = DbField(
+        default=None, db_type="TEXT", description="Результат распознавания речи."
+    )
+    transcription_error: str | None = DbField(
+        default=None, db_type="TEXT", description="Текст ошибки расшифровки."
+    )
     transcription_provider: str | None = DbField(
         default=None,
         description="Идентификатор STT-провайдера, обработавшего аудио.",
@@ -263,10 +277,7 @@ class FileRecord(PlatformModel):
         if limit < 1:
             raise ValueError("limit must be positive")
         return await (
-            cls.objects.filter(catalog_id__isnull=False)
-            .order_by("created_at")
-            .limit(limit)
-            .all()
+            cls.objects.filter(catalog_id__isnull=False).order_by("created_at").limit(limit).all()
         )
 
     @classmethod
@@ -288,10 +299,14 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
-    async def list_alive_in_catalog_by_updated_at_desc(cls, *, company_id: str, catalog_id: str) -> list[Self]:
+    async def list_alive_in_catalog_by_updated_at_desc(
+        cls, *, company_id: str, catalog_id: str
+    ) -> list[Self]:
         """Живые файлы каталога, ORDER BY updated_at DESC. Предела нет. Пустые поля не проверяются."""
         return await (
-            cls.objects.filter(company_id=company_id, catalog_id=catalog_id, deleted_at__isnull=True)
+            cls.objects.filter(
+                company_id=company_id, catalog_id=catalog_id, deleted_at__isnull=True
+            )
             .order_by("-updated_at")
             .all()
         )
@@ -335,7 +350,9 @@ class FileRecord(PlatformModel):
 
     @classmethod
     async def count_alive(cls, company_id: str) -> int:
-        return await cls.objects.filter(company_id=company_id, deleted_at__isnull=True, catalog_id__isnull=False).count()
+        return await cls.objects.filter(
+            company_id=company_id, deleted_at__isnull=True, catalog_id__isnull=False
+        ).count()
 
     @classmethod
     async def list_alive_matching_original_name_by_updated_at_desc(
@@ -361,9 +378,13 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
-    async def list_with_catalog_by_original_name_asc(cls, company_id: str, query: str, limit: int) -> list[Self]:
+    async def list_with_catalog_by_original_name_asc(
+        cls, company_id: str, query: str, limit: int
+    ) -> list[Self]:
         """Живые файлы компании с каталогом по возрастанию original_name, не больше limit. Пустой query не фильтрует имя."""
-        rows = cls.objects.filter(company_id=company_id, deleted_at__isnull=True, catalog_id__isnull=False)
+        rows = cls.objects.filter(
+            company_id=company_id, deleted_at__isnull=True, catalog_id__isnull=False
+        )
         if query != "":
             rows = rows.filter(original_name__icontains=query)
         return await rows.order_by("original_name").limit(limit).all()
@@ -414,7 +435,9 @@ class FileRecord(PlatformModel):
         ).all()
 
     @classmethod
-    async def trashed_in_namespace_by_deleted_at_desc(cls, company_id: str, namespace_catalog_ids: list[str]) -> list[Self]:
+    async def trashed_in_namespace_by_deleted_at_desc(
+        cls, company_id: str, namespace_catalog_ids: list[str]
+    ) -> list[Self]:
         """Файлы namespace в корзине, ORDER BY deleted_at DESC. Предела нет. Пустой namespace_catalog_ids — []."""
         if not namespace_catalog_ids:
             return []
@@ -569,5 +592,3 @@ class VideoAttachmentContent(BaseModel):
         default=None,
         description="Текст ошибки расшифровки.",
     )
-
-

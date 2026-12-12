@@ -403,8 +403,7 @@ class S3Client:
             UploadId=upload_id,
             MultipartUpload={
                 "Parts": [
-                    {"PartNumber": part_number, "ETag": etag}
-                    for part_number, etag in sorted_parts
+                    {"PartNumber": part_number, "ETag": etag} for part_number, etag in sorted_parts
                 ]
             },
         )
@@ -764,6 +763,7 @@ class S3Client:
         )
 
         return url
+
 
 class S3ClientFactory:
     """Клиент платформенного хранилища. Хранилища компаний собирает object_store."""

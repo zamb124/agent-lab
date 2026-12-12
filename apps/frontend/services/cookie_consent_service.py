@@ -24,7 +24,7 @@ from core.websocket import WsCommandError
 
 def analytics_configured(marketing: PublicSiteConfig) -> bool:
     ym_id = marketing.yandex_metrika_id
-    ga_id = marketing.google_analytics_measurement_id
+    ga_id = marketing.google_tag_manager_container_id
     ym_on = ym_id is not None and ym_id != ""
     ga_on = ga_id is not None and ga_id != ""
     return ym_on or ga_on

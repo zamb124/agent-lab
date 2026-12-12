@@ -144,7 +144,6 @@ async def test_console_create_rejects_reserved_prefixes(
     for name in (
         f"user-{unique_id}",
         f"office-catalog-{unique_id}",
-        f"llm-memory-{unique_id}",
         f"wiki-restricted-{unique_id}",
     ):
         response = await frontend_client.post(

@@ -42,8 +42,25 @@ async def create_lead(body: LeadCreateBody, di: Di) -> LeadCreateResponse:
         headcount_range=body.headcount_range,
         interested_products=[product.value for product in body.interested_products],
         created_at=datetime.now(timezone.utc),
+        utm_source=body.utm_source,
+        utm_medium=body.utm_medium,
+        utm_campaign=body.utm_campaign,
+        utm_term=body.utm_term,
+        utm_content=body.utm_content,
+        referer_host=body.referer_host,
+        landing_path=body.landing_path,
     )
-    logger.info("landing.lead_saved", lead_request_id=lead_request_id)
+    logger.info(
+        "seo.lead_saved",
+        lead_request_id=lead_request_id,
+        utm_source=body.utm_source or "",
+        utm_medium=body.utm_medium or "",
+        utm_campaign=body.utm_campaign or "",
+        utm_term=body.utm_term or "",
+        utm_content=body.utm_content or "",
+        referer_host=body.referer_host or "",
+        landing_path=body.landing_path or "",
+    )
     return LeadCreateResponse(
         message="Заявка принята. Мы свяжемся с вами в ближайшее время.",
         lead_request_id=lead_request_id,

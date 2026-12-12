@@ -44,9 +44,7 @@ async def _load_binding(
     company_id: str,
     mailbox_binding_id: str,
 ) -> MailboxBinding:
-    binding = await MailboxBinding.by_mailbox_binding_id(
-        company_id, mailbox_binding_id
-    )
+    binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
     if binding is None:
         raise ValueError(f"mailbox_binding_id not found: {mailbox_binding_id}")
     return binding
@@ -63,9 +61,7 @@ async def _with_mail_binding_context(
         company_id=company_id,
         mailbox_binding_id=mailbox_binding_id,
     )
-    previous = await enter_mail_binding_context(
-        di.authz_service, binding, channel="mail_mutation"
-    )
+    previous = await enter_mail_binding_context(di.authz_service, binding, channel="mail_mutation")
     try:
         return await op(di, binding)
     finally:
@@ -226,9 +222,7 @@ async def mail_move_task(*, company_id: str, payload: JsonObject, di: Di) -> Non
 
     async def _op(di: Di, binding: MailboxBinding):
         _ = binding
-        return await di.mail_service.move_message(
-            move_payload, company_id=company_id
-        )
+        return await di.mail_service.move_message(move_payload, company_id=company_id)
 
     result = await _with_mail_binding_context(
         di=di,
@@ -251,9 +245,7 @@ async def mail_trash_task(*, company_id: str, payload: JsonObject, di: Di) -> No
 
     async def _op(di: Di, binding: MailboxBinding):
         _ = binding
-        return await di.mail_service.trash_message(
-            flag_payload, company_id=company_id
-        )
+        return await di.mail_service.trash_message(flag_payload, company_id=company_id)
 
     result = await _with_mail_binding_context(
         di=di,
@@ -276,9 +268,7 @@ async def mail_archive_task(*, company_id: str, payload: JsonObject, di: Di) -> 
 
     async def _op(di: Di, binding: MailboxBinding):
         _ = binding
-        return await di.mail_service.archive_message(
-            flag_payload, company_id=company_id
-        )
+        return await di.mail_service.archive_message(flag_payload, company_id=company_id)
 
     result = await _with_mail_binding_context(
         di=di,
@@ -301,9 +291,7 @@ async def mail_delete_task(*, company_id: str, payload: JsonObject, di: Di) -> N
 
     async def _op(di: Di, binding: MailboxBinding) -> None:
         _ = binding
-        _ = await di.mail_service.delete_message(
-            flag_payload, company_id=company_id
-        )
+        _ = await di.mail_service.delete_message(flag_payload, company_id=company_id)
 
     await _with_mail_binding_context(
         di=di,
@@ -330,9 +318,7 @@ async def mail_star_task(*, company_id: str, payload: JsonObject, di: Di) -> Non
 
     async def _op(di: Di, binding: MailboxBinding):
         _ = binding
-        return await di.mail_service.star_message(
-            star_payload, company_id=company_id
-        )
+        return await di.mail_service.star_message(star_payload, company_id=company_id)
 
     result = await _with_mail_binding_context(
         di=di,

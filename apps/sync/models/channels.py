@@ -26,6 +26,7 @@ class ChannelType(str, Enum):
     GROUP = "group"
     TOPIC = "topic"
     CALENDAR_MEETING = "calendar_meeting"
+    SUPPORT = "support"
 
 
 class ChannelRead(BaseModel):
@@ -88,6 +89,21 @@ class ChannelRead(BaseModel):
     speech_to_chat_enabled: bool = Field(
         default=False,
         description="Речь участников звонка в ленту (серверный LiveKit egress по микрофону).",
+    )
+    company_id: str = Field(
+        default="",
+        description="Tenant-владелец канала: компания, в чьём контуре живут данные канала.",
+    )
+    owner_company_name: str | None = Field(
+        default=None,
+        description="Имя компании-владельца канала (для бейджа внешних чатов).",
+    )
+    membership_kind: Literal["direct", "company_cascade"] = Field(
+        default="direct",
+        description=(
+            "Форма членства текущего пользователя: direct — персональный грант, "
+            "company_cascade — доступ через грант всей его компании."
+        ),
     )
 
 

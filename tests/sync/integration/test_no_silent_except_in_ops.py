@@ -36,9 +36,7 @@ def test_no_silent_except_in_ops(target_file: Path) -> None:
             continue
         # Bare except: запрещён всегда.
         if node.type is None:
-            violations.append(
-                f"{target_file.name}:{node.lineno} bare `except:` запрещён"
-            )
+            violations.append(f"{target_file.name}:{node.lineno} bare `except:` запрещён")
             continue
         # `except Exception: pass` или `: continue` — всегда нарушение.
         if (
@@ -52,10 +50,7 @@ def test_no_silent_except_in_ops(target_file: Path) -> None:
             )
         # `except Exception:` без re-raise — позволяем только если последний
         # statement — `raise` или `raise ... from e`.
-        if (
-            isinstance(node.type, ast.Name)
-            and node.type.id == "Exception"
-        ):
+        if isinstance(node.type, ast.Name) and node.type.id == "Exception":
             last = node.body[-1] if node.body else None
             has_raise = isinstance(last, ast.Raise)
             has_inner_raise = any(isinstance(s, ast.Raise) for s in node.body)

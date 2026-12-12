@@ -273,8 +273,7 @@ def event_message_reaction_changed(
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
     reaction_payload: JsonArray = [
-        parse_json_object(reaction.model_dump_json(), "ReactionEntry")
-        for reaction in reactions
+        parse_json_object(reaction.model_dump_json(), "ReactionEntry") for reaction in reactions
     ]
     return sync_platform_event(
         type="sync/message/reaction_changed",

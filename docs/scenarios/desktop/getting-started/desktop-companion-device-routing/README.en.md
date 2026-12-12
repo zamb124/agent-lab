@@ -23,3 +23,13 @@ You write to the agent in the browser while Linnex Desktop executes the file act
 Allow applies the diff on your computer. You do not switch the browser dialogue: the app returns the result to the agent by itself.
 
 ![Allow the browser change](desktop-companion-device-routing--03-03-allow-browser-change.png)
+
+## Step 4. File changed, dialogue continued
+
+The file in the workspace folder has changed and the browser conversation continued by itself — right where the agent paused. Actions on your computer are marked with a device icon in the chat history.
+
+**Result demonstration.** The approval card is closed and the workspace file already contains the new task.
+
+**Summary.** An agent from the web platform works with your computer files through the app.
+
+![File changed, dialogue continued](desktop-companion-device-routing--04-04-device-routing-done.png)

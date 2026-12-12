@@ -201,9 +201,7 @@ class FileWriter:
             pdf_max_image_width_pt=pdf_max_image_width_pt,
             docx_image_width_inches=docx_image_width_inches,
         )
-        built = self.build_bytes(
-            content, original_name, content_mode=content_mode, options=opts
-        )
+        built = self.build_bytes(content, original_name, content_mode=content_mode, options=opts)
         return await self._persist_upload(
             built,
             original_name=original_name,
@@ -338,7 +336,7 @@ class FileWriter:
         )
         embedded = _embed_http_images_in_html(body, fetch)
         full = (
-            "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"></head>"
+            '<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head>'
             f"<body>\n{embedded}\n</body></html>"
         )
         return full.encode(opts.text_encoding)
@@ -426,8 +424,7 @@ class FileWriter:
             elif seg["kind"] == "table":
                 raw_grid = _pad_table_rows(parse_gfm_table(seg["raw"]))
                 grid = [
-                    [Paragraph(_escape_reportlab_text(c), normal) for c in row]
-                    for row in raw_grid
+                    [Paragraph(_escape_reportlab_text(c), normal) for c in row] for row in raw_grid
                 ]
                 t = Table(grid)
                 t.setStyle(
@@ -493,6 +490,6 @@ def _embed_http_images_in_html(
             guessed, _ = mimetypes.guess_type(src)
             mime = guessed or "application/octet-stream"
         b64 = base64.b64encode(data).decode("ascii")
-        return f'{prefix}{quote}data:{mime};base64,{b64}{quote}'
+        return f"{prefix}{quote}data:{mime};base64,{b64}{quote}"
 
     return _IMG_SRC_RE.sub(repl, html)

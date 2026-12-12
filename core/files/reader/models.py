@@ -52,6 +52,7 @@ def resolved_page_label(index: int, label: str | None) -> str:
             return stripped
     return default_page_label(index)
 
+
 VISION_FULL_READ_MAX_PAGES: int = 20
 """Порог native-единиц, выше которого vision применяется только к запрошенному окну."""
 
@@ -246,7 +247,7 @@ class ReadFileArgs(BaseModel):
         default_factory=list,
         description=(
             "Список original_name из state.files. "
-            "Передавай JSON-массив строк, например [\"report.pdf\"], не строку с JSON внутри."
+            'Передавай JSON-массив строк, например ["report.pdf"], не строку с JSON внутри.'
         ),
     )
     budget: int = Field(
@@ -257,8 +258,7 @@ class ReadFileArgs(BaseModel):
     nested_mode: NestedMode = Field(
         default=NestedMode.REFS,
         description=(
-            "refs — якоря + FileRef в state.files; "
-            "parts — якоря + A2A Part(raw) в tool-result."
+            "refs — якоря + FileRef в state.files; parts — якоря + A2A Part(raw) в tool-result."
         ),
     )
     recursive: bool = Field(

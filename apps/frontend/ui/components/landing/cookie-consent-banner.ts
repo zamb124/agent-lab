@@ -8,6 +8,8 @@ import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { cosmicUiStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { cookieConsentDecisionIsCurrent } from '../../_helpers/cookie-consent-analytics.js';
+import { publicAnalyticsInjected } from '../../_helpers/public-analytics.js';
+import { PUBLIC_ROUTE_KEYS } from '../../app/frontend-routes.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyValues, TemplateResult} from 'lit';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -27,24 +29,8 @@ function bundleConsent(bundle: Record<string, unknown>): { version: string; anal
     return { version, analyticsConfigured };
 }
 
-function analyticsAlreadyInjected(): boolean {
-    return Reflect.get(window, '__linnexAnalyticsInjected') === true;
-}
-
 const COOKIE_CONSENT_STORAGE_KEY = platformStorageKey('frontend', 'cookie_consent');
 
-
-const PUBLIC_BANNER_ROUTES = new Set([
-    'landing',
-    'search',
-    'product-linnex-agent', 'product-worktracker', 'product-stock',
-    'product-agents', 'product-crm', 'product-sync', 'product-documents',
-    'product-geo', 'product-wiki', 'product-shop',
-    'policy', 'terms', 'cookies', 'cookie-consent', 'support',
-    'digital-workers',
-    'blog', 'blog-post', 'about', 'roadmap',
-    'login', 'join', 'select-company', 'desktop-auth',
-]);
 
 export class CookieConsentBanner extends PlatformElement {
     static i18nNamespace = 'cookies';
@@ -227,7 +213,7 @@ export class CookieConsentBanner extends PlatformElement {
 
     _shouldShow() {
         const routeKey = this._routeSel.value;
-        if (typeof routeKey !== 'string' || !PUBLIC_BANNER_ROUTES.has(routeKey)) {
+        if (typeof routeKey !== 'string' || !PUBLIC_ROUTE_KEYS.has(routeKey)) {
             return false;
         }
         const bundle = this._bundle();
@@ -328,7 +314,7 @@ export class CookieConsentBanner extends PlatformElement {
         };
         this._consent.decide(snapshot);
         this._persistSnapshot(snapshot);
-        if (analyticsAlreadyInjected() && recordedAnalytics === false) {
+        if (publicAnalyticsInjected() && recordedAnalytics === false) {
             window.location.reload();
         }
     }

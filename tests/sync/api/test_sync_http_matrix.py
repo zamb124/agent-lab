@@ -45,11 +45,13 @@ async def test_http_channel_members_404(
     sync_auth_headers,
     sync_db_clean: None,
 ) -> None:
+    # FGA check до existence (authorization.mdc): несуществующий канал неотличим
+    # от запрещённого — ответ 403, а не 404.
     r = await sync_client.get(
         "/sync/api/v1/channels/00000000000000000000000000000000/members",
         headers=sync_auth_headers,
     )
-    assert r.status_code == 404
+    assert r.status_code == 403
 
 
 @pytest.mark.asyncio

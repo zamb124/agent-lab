@@ -289,6 +289,25 @@ export const channelNotificationsUpdateOp = createAsyncOp({
     restMirror: { method: 'PATCH', path: '/sync/api/v1/channels/:channel_id/notification-settings' },
 });
 
+
+export const channelInvitePreviewOp = createAsyncOp({
+    name: 'sync/channel_invite_preview',
+    transport: 'ws',
+    wsTimeoutMs: 5_000,
+    silent: true,
+    commandType: 'sync/channel_invites/preview_requested',
+    restMirror: { method: 'GET', path: '/sync/api/v1/channel-invites/:link_token/preview' },
+});
+
+export const channelInviteJoinOp = createAsyncOp({
+    name: 'sync/channel_invite_join',
+    transport: 'ws',
+    wsTimeoutMs: 5_000,
+    silent: true,
+    commandType: 'sync/channel_invites/join_requested',
+    restMirror: { method: 'POST', path: '/sync/api/v1/channel-invites/:link_token/join' },
+});
+
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'sync/channels': typeof channelsResource;
@@ -298,5 +317,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'sync/channel_add_member': typeof channelAddMemberOp;
         'sync/channel_members_list': typeof channelMembersListOp;
         'sync/channel_notifications_update': typeof channelNotificationsUpdateOp;
+        'sync/channel_invite_preview': typeof channelInvitePreviewOp;
+        'sync/channel_invite_join': typeof channelInviteJoinOp;
     }
 }

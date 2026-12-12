@@ -115,7 +115,14 @@ def test_spa_fallback_path_excludes_api_and_services() -> None:
 
 def test_no_legacy_auth_routes() -> None:
     matcher = RouteMatcher()
-    legacy_paths = ["/auth", "/chat", "/ws", "/api/auth/login", "/api/auth/register", "/api/channels/"]
+    legacy_paths = [
+        "/auth",
+        "/chat",
+        "/ws",
+        "/api/auth/login",
+        "/api/auth/register",
+        "/api/channels/",
+    ]
     for path in legacy_paths:
         rule = matcher.match(path)
         if rule is not None:

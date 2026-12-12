@@ -33,9 +33,7 @@ async def list_company_members(
     )
 
 
-@router.get(
-    "/members/{peer_user_id}/shared-channels", response_model=OffsetPage[ChannelRead]
-)
+@router.get("/members/{peer_user_id}/shared-channels", response_model=OffsetPage[ChannelRead])
 async def list_shared_channels_with_member(
     peer_user_id: str,
     di: Di,
@@ -44,9 +42,7 @@ async def list_shared_channels_with_member(
 ) -> OffsetPage[ChannelRead]:
     user = require_context().user
     return await op_company_shared_channels_list(
-        CompanySharedChannelsListPayload(
-            peer_user_id=peer_user_id, limit=limit, offset=offset
-        ),
+        CompanySharedChannelsListPayload(peer_user_id=peer_user_id, limit=limit, offset=offset),
         user=user,
         di=di,
     )

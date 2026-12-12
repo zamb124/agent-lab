@@ -36,11 +36,14 @@ async def test_sync_channel_access_service_roles(
     assert await authz_service.can_view(obj, user_id=member_id) is True
     assert await authz_service.can_admin(obj, user_id=member_id) is False
     assert await authz_service.can_admin(obj, user_id=admin_id) is True
-    assert await authz_service.check(
-        AuthzSubject.user(owner_id),
-        AuthzRelation.OWNER,
-        obj,
-    ) is True
+    assert (
+        await authz_service.check(
+            AuthzSubject.user(owner_id),
+            AuthzRelation.OWNER,
+            obj,
+        )
+        is True
+    )
 
     rows = await access.list_member_rows_by_user_id_asc(channel_id)
     by_user = {uid: role for uid, role in rows}

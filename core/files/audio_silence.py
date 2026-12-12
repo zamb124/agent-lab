@@ -102,9 +102,7 @@ def _trim_edges_sync(
                 "-movflags",
                 "+faststart",
             ]
-        chain = _silenceremove_chain(
-            threshold_db=threshold_db, min_silence_sec=min_silence_sec
-        )
+        chain = _silenceremove_chain(threshold_db=threshold_db, min_silence_sec=min_silence_sec)
         result = subprocess.run(
             [
                 ffmpeg,

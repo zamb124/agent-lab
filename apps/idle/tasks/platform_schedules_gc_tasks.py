@@ -25,7 +25,11 @@ async def platform_schedules_gc_tick(
 
     result = await di.platform_schedules_gc_service.run_gc(dry_run=False)
 
-    logger.info("idle.platform_schedules_gc_tick", scanned=result.scanned_keys, deleted=result.deleted_orphans)
+    logger.info(
+        "idle.platform_schedules_gc_tick",
+        scanned=result.scanned_keys,
+        deleted=result.deleted_orphans,
+    )
     return {
         "scanned_keys": result.scanned_keys,
         "deleted_orphans": result.deleted_orphans,

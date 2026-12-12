@@ -64,46 +64,37 @@ class SyncCallLink(PlatformModel):
         return row
 
     @classmethod
-    async def require_company_call_link(
+    async def require_call_link(
         cls,
         link_token: str,
-        company_id: str,
     ) -> SyncCallLink:
-        row = await cls.objects.filter(
-            link_token=link_token, company_id=company_id
-        ).get_or_none()
+        """Строка ссылки звонка по токену. Нет строки — ValueError. Tenant — ``row.company_id``."""
+        row = await cls.objects.filter(link_token=link_token).get_or_none()
         if row is None:
             raise ValueError(f"Link {link_token} not found.")
         return row
 
     @classmethod
-    async def delete_in_company(cls, company_id: str, link_token: str) -> bool:
-        if company_id == "":
-            raise ValueError("company_id cannot be empty.")
+    async def delete_by_link_token(cls, link_token: str) -> bool:
         if link_token == "":
             raise ValueError("link_token cannot be empty.")
-        deleted = await cls.objects.filter(
-            link_token=link_token, company_id=company_id
-        ).delete()
+        deleted = await cls.objects.filter(link_token=link_token).delete()
         return deleted > 0
 
     @classmethod
     async def update_calendar_call_link(
         cls,
         link_token: str,
-        company_id: str,
         *,
         title: str | None,
         scheduled_start_at: datetime,
         scheduled_end_at: datetime,
         expires_at: datetime,
     ) -> None:
-        row = await cls.require_company_call_link(link_token, company_id)
+        row = await cls.require_call_link(link_token)
         if row.calendar_event_id is None:
             raise ValueError("Link is not bound to a calendar event.")
-        _ = await cls.objects.filter(
-            link_token=link_token, company_id=company_id
-        ).update(
+        _ = await cls.objects.filter(link_token=link_token).update(
             using="sync",
             title=title,
             scheduled_start_at=scheduled_start_at,
@@ -144,20 +135,15 @@ class SyncCallLink(PlatformModel):
         ).all()
 
     @classmethod
-    async def find_by_calendar_event(
-        cls, company_id: str, calendar_event_id: str
-    ) -> Self | None:
+    async def find_by_calendar_event(cls, company_id: str, calendar_event_id: str) -> Self | None:
         return await cls.objects.filter(
             company_id=company_id,
             calendar_event_id=calendar_event_id,
         ).get_or_none()
 
     @classmethod
-    async def find_persistent_for_channel(
-        cls, company_id: str, channel_id: str
-    ) -> Self | None:
+    async def find_persistent_for_channel(cls, channel_id: str) -> Self | None:
         return await cls.objects.filter(
-            company_id=company_id,
             channel_id=channel_id,
             is_persistent_channel_link=True,
         ).get_or_none()
@@ -171,6 +157,4 @@ class SyncCallLink(PlatformModel):
 
     @classmethod
     async def attach_call(cls, link_token: str, call_id: str) -> None:
-        _ = await cls.objects.filter(link_token=link_token).update(
-            using="sync", call_id=call_id
-        )
+        _ = await cls.objects.filter(link_token=link_token).update(using="sync", call_id=call_id)

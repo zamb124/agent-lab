@@ -59,7 +59,7 @@ def _read_date_header(url: str, method: Literal["GET", "HEAD"]) -> str | None:
         connection.request(method, path)
         response = connection.getresponse()
         return response.getheader("Date")
-    except (OSError, TimeoutError):
+    except OSError, TimeoutError:
         return None
     finally:
         connection.close()
@@ -151,15 +151,11 @@ def ensure_sigv4_clock_aligned_with_endpoint(endpoint_url: str | None) -> None:
         return
 
     if server_dt.tzinfo is not None:
-        server_utc_naive = server_dt.astimezone(datetime.timezone.utc).replace(
-            tzinfo=None
-        )
+        server_utc_naive = server_dt.astimezone(datetime.timezone.utc).replace(tzinfo=None)
     else:
         server_utc_naive = server_dt
 
-    local_utc_naive = datetime.datetime.now(datetime.timezone.utc).replace(
-        tzinfo=None
-    )
+    local_utc_naive = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     offset = server_utc_naive - local_utc_naive
 
     if abs(offset.total_seconds()) < 2.0:

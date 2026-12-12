@@ -71,9 +71,7 @@ def _page_image_items(page: UniversalPage) -> list[NestedContent]:
     return items
 
 
-def _pack_batches(
-    pages: Sequence[UniversalPage], *, batch_chars: int
-) -> list[list[UniversalPage]]:
+def _pack_batches(pages: Sequence[UniversalPage], *, batch_chars: int) -> list[list[UniversalPage]]:
     """Текст пакуется по символам; страница с nested images — отдельный батч."""
     batches: list[list[UniversalPage]] = []
     current: list[UniversalPage] = []
@@ -122,12 +120,12 @@ def _fallback_split(response: str, count: int) -> list[str]:
     if count <= 1:
         return [text]
     step = max(len(text) // count, 1)
-    return [text[i * step : (i + 1) * step] if i < count - 1 else text[i * step :] for i in range(count)]
+    return [
+        text[i * step : (i + 1) * step] if i < count - 1 else text[i * step :] for i in range(count)
+    ]
 
 
-def _prepared_image_part(
-    item: NestedContent, *, compression: CompressionMode
-) -> Part:
+def _prepared_image_part(item: NestedContent, *, compression: CompressionMode) -> Part:
     raw = nested_bytes(item)
     payload, payload_mime = prepare_visual_payload(
         raw,

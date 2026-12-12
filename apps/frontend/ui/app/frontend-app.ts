@@ -49,6 +49,7 @@ import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import type { CompanyRecord } from '@platform/lib/events/reducers/companies.js';
+import { FRONTEND_ROUTES, LANDING_ROUTE_KEYS, PUBLIC_ROUTE_KEYS } from './frontend-routes.js';
 import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
@@ -192,6 +193,12 @@ import {
 import { applyPublicDocumentMeta } from '../_helpers/public-document-meta.js';
 import { buildFrontendAssistantContext } from '../_helpers/platform-assistant-context.js';
 import { canInjectPublicAnalytics, shouldFetchPublicSiteBundle } from '../_helpers/cookie-consent-analytics.js';
+import {
+    injectPublicAnalytics,
+    publicAnalyticsInjected,
+    trackPublicHit,
+} from '../_helpers/public-analytics.js';
+import { captureLeadAttribution } from '../_helpers/lead-attribution.js';
 
 import '@platform/lib/components/layout/platform-island.js';
 import '../components/frontend-sidebar.js';
@@ -240,50 +247,6 @@ import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import '@platform/lib/components/platform-empty-state.js';
 
-const FRONTEND_ROUTES = [
-    { key: 'landing',                 path: '',                                                titleKey: 'routes.landing' },
-    { key: 'search',                  path: 'search',                   parent: 'landing',     titleKey: 'routes.search' },
-    { key: 'product-worktracker',     path: 'products/worktracker',     parent: 'landing',     titleKey: 'routes.product-worktracker', ownsDocumentMeta: true },
-    { key: 'product-stock',           path: 'products/stock',           parent: 'landing',     titleKey: 'routes.product-stock',     ownsDocumentMeta: true },
-    { key: 'product-linnex-agent',    path: 'products/linnex-agent',    parent: 'landing',     titleKey: 'routes.product-linnex-agent', ownsDocumentMeta: true },
-    { key: 'product-agents',          path: 'products/agents',          parent: 'landing',     titleKey: 'routes.product-agents',    ownsDocumentMeta: true },
-    { key: 'product-crm',             path: 'products/crm',             parent: 'landing',     titleKey: 'routes.product-crm',       ownsDocumentMeta: true },
-    { key: 'product-sync',            path: 'products/sync',            parent: 'landing',     titleKey: 'routes.product-sync',      ownsDocumentMeta: true },
-    { key: 'product-documents',       path: 'products/documents',       parent: 'landing',     titleKey: 'routes.product-documents', ownsDocumentMeta: true },
-    { key: 'product-geo',             path: 'products/geo',             parent: 'landing',     titleKey: 'routes.product-geo',       ownsDocumentMeta: true },
-    { key: 'product-wiki',            path: 'products/wiki',            parent: 'landing',     titleKey: 'routes.product-wiki',      ownsDocumentMeta: true },
-    { key: 'product-shop',            path: 'products/shop',            parent: 'landing',     titleKey: 'routes.product-shop',      ownsDocumentMeta: true },
-    { key: 'policy',                  path: 'policy',                   parent: 'landing',     titleKey: 'routes.policy',            ownsDocumentMeta: true },
-    { key: 'terms',                   path: 'terms',                    parent: 'landing',     titleKey: 'routes.terms',             ownsDocumentMeta: true },
-    { key: 'cookies',                 path: 'cookies',                  parent: 'landing',     titleKey: 'routes.cookies',           ownsDocumentMeta: true },
-    { key: 'cookie-consent',          path: 'consent/cookies',          parent: 'landing',     titleKey: 'routes.cookie-consent',    ownsDocumentMeta: true },
-    { key: 'support',                 path: 'support',                  parent: 'landing',     titleKey: 'routes.support',           ownsDocumentMeta: true },
-    { key: 'digital-workers',         path: 'demo/digital-workers',     parent: 'landing',     titleKey: 'routes.digital-workers' },
-    { key: 'blog',                    path: 'blog',                     parent: 'landing',     titleKey: 'routes.blog' },
-    { key: 'blog-post',               path: 'blog/:slug',               parent: 'blog',        titleKey: 'routes.blog-post',         ownsDocumentMeta: true },
-    { key: 'about',                   path: 'about',                    parent: 'landing',     titleKey: 'routes.about',             ownsDocumentMeta: true },
-    { key: 'roadmap',                 path: 'roadmap',                  parent: 'landing',     titleKey: 'routes.roadmap',           ownsDocumentMeta: true },
-    { key: 'login',                   path: 'login',                                           titleKey: 'routes.login' },
-    { key: 'desktop-auth',            path: 'desktop-auth',                                    titleKey: 'routes.desktop-auth' },
-    { key: 'join',                    path: 'join',                                            titleKey: 'routes.join' },
-    { key: 'select-company',          path: 'select-company',                                  titleKey: 'routes.select-company' },
-    { key: 'dashboard',               path: 'dashboard',                                       titleKey: 'routes.dashboard' },
-    { key: 'platform_services',       path: 'services',                 parent: 'dashboard',   titleKey: 'routes.platform_services' },
-    { key: 'team',                    path: 'team',                     parent: 'dashboard',   titleKey: 'routes.team' },
-    { key: 'access',                  path: 'access',                   parent: 'dashboard',   titleKey: 'routes.access' },
-    { key: 'namespaces',              path: 'namespaces',               parent: 'dashboard',   titleKey: 'routes.namespaces' },
-    { key: 'api-keys',                path: 'api-keys',                 parent: 'dashboard',   titleKey: 'routes.api-keys' },
-    { key: 'company-variables',       path: 'company-variables',        parent: 'dashboard',   titleKey: 'routes.company-variables' },
-    { key: 'company-voice-providers', path: 'company-voice-providers',  parent: 'dashboard',   titleKey: 'routes.company-voice-providers' },
-    { key: 'embed-configs',           path: 'embed-configs',            parent: 'dashboard',   titleKey: 'routes.embed-configs' },
-    { key: 'billing',                 path: 'billing',                  parent: 'dashboard',   titleKey: 'routes.billing' },
-    { key: 'scheduler-tasks',         path: 'scheduler-tasks',          parent: 'dashboard',   titleKey: 'routes.scheduler-tasks' },
-    { key: 'settings',                path: 'settings',                 parent: 'dashboard',   titleKey: 'routes.settings' },
-    { key: 'lead-requests',           path: 'lead-requests',            parent: 'dashboard',   titleKey: 'routes.lead-requests' },
-    { key: 'platform-tracing',        path: 'platform-tracing',         parent: 'dashboard',   titleKey: 'routes.platform-tracing' },
-    { key: 'crawl-report',            path: 'crawl-report',             parent: 'dashboard',   titleKey: 'routes.crawl-report' },
-    { key: 'platform-billing',        path: 'platform-billing',         parent: 'dashboard',   titleKey: 'routes.platform-billing' },
-];
 
 /** Префикс локали для router baseUrl: '/en' под /en/* URL, иначе ''. */
 function _seoBaseUrlPrefix(): string {
@@ -291,27 +254,6 @@ function _seoBaseUrlPrefix(): string {
     return pathname === '/en' || pathname.startsWith('/en/') ? '/en' : '';
 }
 
-const PUBLIC_ROUTE_KEYS = new Set([
-    'landing',
-    'search',
-    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
-    'product-geo', 'product-wiki', 'product-shop',
-    'policy', 'terms', 'cookies', 'cookie-consent', 'support',
-    'digital-workers',
-    'blog', 'blog-post', 'about', 'roadmap',
-    'login', 'join', 'select-company',
-    'desktop-auth',
-]);
-
-const LANDING_ROUTE_KEYS = new Set([
-    'landing',
-    'search',
-    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
-    'product-geo', 'product-wiki', 'product-shop',
-    'policy', 'terms', 'cookies', 'cookie-consent', 'support',
-    'digital-workers',
-    'blog', 'blog-post', 'about', 'roadmap',
-]);
 
 /** Роуты, где document meta синкает сама страница — app-level sync их пропускает. */
 const DOCUMENT_META_SKIP = new Set(
@@ -333,21 +275,11 @@ const FRONTEND_BOTTOM_NAV_ITEMS = [
     { key: 'profile',    sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
 
-const FRONTEND_BOTTOM_NAV_HIDE_ON_ROUTES = [
-    'landing',
-    'search',
-    'product-linnex-agent', 'product-worktracker', 'product-stock', 'product-agents', 'product-crm', 'product-sync', 'product-documents',
-    'product-geo', 'product-wiki', 'product-shop',
-    'policy', 'terms', 'cookies', 'cookie-consent', 'support',
-    'digital-workers',
-    'blog', 'blog-post', 'about', 'roadmap',
-    'login', 'join', 'select-company',
-];
 
 export class FrontendApp extends PlatformApp {
     static defaultI18nNamespace = 'frontend';
     static bottomNavItems = FRONTEND_BOTTOM_NAV_ITEMS;
-    static bottomNavHideOnRoutes = FRONTEND_BOTTOM_NAV_HIDE_ON_ROUTES;
+    static bottomNavHideOnRoutes = [...PUBLIC_ROUTE_KEYS];
     static platformAssistant = {
         branchId: 'console',
         serviceId: 'frontend',
@@ -659,6 +591,12 @@ export class FrontendApp extends PlatformApp {
         if (typeof window !== 'undefined' && routeKey && PUBLIC_ROUTE_KEYS.has(routeKey)) {
             this._syncPublicHtmlMeta(routeKey);
             this._maybeBootstrapPublicAnalytics();
+            trackPublicHit(window.location.href);
+            captureLeadAttribution({
+                search: window.location.search,
+                referer: typeof document !== 'undefined' ? document.referrer : '',
+                pathname: window.location.pathname,
+            });
         }
     }
 
@@ -752,7 +690,7 @@ export class FrontendApp extends PlatformApp {
 
     _maybeBootstrapPublicAnalytics() {
         if (typeof window === 'undefined') return;
-        if (Reflect.get(window, '__linnexAnalyticsInjected') === true) return;
+        if (publicAnalyticsInjected()) return;
         const route = this._routerSelect ? this._routerSelect.value : null;
         const routeKey = route ? route.routeKey : null;
         if (!routeKey || !LANDING_ROUTE_KEYS.has(routeKey)) return;
@@ -779,8 +717,6 @@ export class FrontendApp extends PlatformApp {
             throw new Error('FrontendApp: analytics_configured boolean required');
         }
         if (!canInjectPublicAnalytics({
-            routeKey,
-            isLandingRoute: true,
             hydrated: consent.hydrated,
             analyticsAllowed: consent.analyticsAllowed,
             consentTextVersion: consent.consentTextVersion,
@@ -795,45 +731,11 @@ export class FrontendApp extends PlatformApp {
             throw new Error('FrontendApp: marketing required');
         }
 
-        const ymId = marketing.yandex_metrika_id;
-        const gaId = marketing.google_analytics_measurement_id;
-
-        let injected = false;
-        if (typeof ymId === 'string' && ymId !== '') {
-            const s = document.createElement('script');
-            const metrikaQueue = '||' + '[]';
-            s.textContent = [
-                `(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a${metrikaQueue}).push(arguments)};`,
-                'm[i].l=1*new Date();',
-                'for (var j = 0; j < document.scripts.length; j++) { if (document.scripts[j].src === r) { return; } }',
-                'k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)}',
-                '(window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");',
-                `ym(${JSON.stringify(ymId)}, "init", { clickmap:true, trackLinks:true, accurateTrackBounce:true, webvisor:true });`,
-            ].join('');
-            document.head.appendChild(s);
-            injected = true;
-        }
-
-        if (typeof gaId === 'string' && gaId !== '') {
-            const gtagSrc = document.createElement('script');
-            gtagSrc.async = true;
-            gtagSrc.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
-            document.head.appendChild(gtagSrc);
-            const inline = document.createElement('script');
-            const dataLayerEmpty = '||' + ' []';
-            inline.textContent = [
-                `window.dataLayer = window.dataLayer ${dataLayerEmpty};`,
-                'function gtag(){dataLayer.push(arguments);}',
-                "gtag('js', new Date());",
-                `gtag('config', ${JSON.stringify(gaId)});`,
-            ].join('');
-            document.head.appendChild(inline);
-            injected = true;
-        }
-
-        if (injected) {
-            Reflect.set(window, '__linnexAnalyticsInjected', true);
-        }
+        injectPublicAnalytics({
+            yandexMetrikaId: marketing.yandex_metrika_id,
+            googleTagManagerContainerId: marketing.google_tag_manager_container_id,
+            initialUrl: window.location.href,
+        });
     }
 
     _renderPublic(routeKey: string, params: Record<string, string>) {

@@ -58,9 +58,7 @@ FILE_SOURCE_DEFAULTS: dict[FileSourceKind, FileSourceDefaults] = {
     FileSourceKind.CODE_AGENT_SOURCE: FileSourceDefaults(
         retention_kind=FileRetentionKind.FLOW_ASSET
     ),
-    FileSourceKind.PRODUCT: FileSourceDefaults(
-        retention_kind=FileRetentionKind.PRODUCT
-    ),
+    FileSourceKind.PRODUCT: FileSourceDefaults(retention_kind=FileRetentionKind.PRODUCT),
     FileSourceKind.STOCK_ENTITY: FileSourceDefaults(
         retention_kind=FileRetentionKind.PLATFORM_DEFAULT
     ),

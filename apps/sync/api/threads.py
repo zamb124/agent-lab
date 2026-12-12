@@ -38,14 +38,10 @@ async def list_threads(
 @router.post("/", status_code=201, response_model=ThreadRead)
 async def create_thread(di: Di, body: ThreadCreate) -> ThreadRead:
     user = require_context().user
-    return await op_threads_create(
-        ThreadsCreatePayload(body=body), user=user, di=di
-    )
+    return await op_threads_create(ThreadsCreatePayload(body=body), user=user, di=di)
 
 
 @router.get("/{thread_id}", response_model=ThreadRow)
 async def get_thread(thread_id: str, di: Di) -> ThreadRow:
     user = require_context().user
-    return await op_threads_item(
-        ThreadsItemPayload(thread_id=thread_id), user=user, di=di
-    )
+    return await op_threads_item(ThreadsItemPayload(thread_id=thread_id), user=user, di=di)

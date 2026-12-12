@@ -89,6 +89,7 @@ alwaysApply: false
 | E2E | `tests/ui/e2e/**` | pytest + Playwright, `--dist=loadfile` |
 | Окно Linnex Agent | `tests/ui/desktop/**` | pytest + Playwright; IPC исполняет `linnex-core` → `desktop.mdc` § Гейты |
 
+- Vitest запускается только от корня репозитория с явным конфигом: `npx vitest run --config vitest.config.ts` (для файла — с путём от корня). Запуск с `--root` или из вложенной директории удваивает префикс путей — ложные ENOENT в canon-спеках, читающих репозиторий. `[без гейта]`
 - Unit и компонентный слой работают без бэкенда; E2E — против стека `make test-up`; `tests/ui/*.py` — только движок: `conftest.py`, реестр `SERVICE_UI_REGISTRY` (`tests/ui/apps.py`), `AppUI` (`tests/ui/harness.py`), персоны, scope воркера. `[без гейта]`
 - Компонентный тест сбрасывает bus и реестры фабрик `resetPlatformState()` (`tests/frontend_core/browser/helpers/reset.ts`); import map WTR повторяет приложение (`lit`, `@platform/lib/`, `@capacitor/*`) → `ui_factories.mdc`. `[без гейта]`
 - E2E-воркер xdist получает свою компанию `ui_e2e_<worker>` (subdomain `ui-<worker>`), scope `test_e2e_<worker>` и одну сессию Chromium (`tests/ui/e2e_worker.py`); UI-фикстуры не добавляют членов в `system`. Персоны — `ui_page_system`, `ui_page_system_member`, `ui_page_company2`, `ui_page_company2_member`, `ui_page_anonymous`; метаданные — `ui_user_*` (`UiTestUser`, `tests/ui/personas.py`). `[без гейта]`

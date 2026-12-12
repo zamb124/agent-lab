@@ -97,6 +97,7 @@ from apps.flows.src.state import (
     collect_flow_node_files,
 )
 from apps.flows.src.state.cancellation import (
+    CANCEL_KEY_TTL,
     CancellationToken,
     FlowCancelled,
     set_cancellation_token,
@@ -134,7 +135,6 @@ from core.clients.llm.mock_control import (
     setup_mock_control,
 )
 from core.clients.redis_client import RedisClient
-from core.test_scope import sync_session_test_scope
 from core.context import clear_context, get_context, set_context
 from core.files.file_ref import FileRef
 from core.logging import bind_session_agent, get_logger
@@ -143,6 +143,7 @@ from core.models.context_models import Context
 from core.models.flow_ui_share import FlowUIShareGrant
 from core.models.identity_models import User
 from core.tasks import enqueue
+from core.test_scope import sync_session_test_scope
 from core.tracing import get_tracer
 from core.tracing.context import TraceContext
 from core.tracing.operation_span import traced_operation
@@ -1369,13 +1370,21 @@ class BaseChannel(ABC):
                     task_id=effective_task_id,
                 )
                 ir = state.interrupt
+                handoff_kickoff: tuple[
+                    HandoffInterrupt, str, str, int, TraceContext | None
+                ] | None = None
                 if isinstance(ir.body, HandoffInterrupt):
-                    await self._handle_handoff(
+                    handoff_kickoff = await self._handle_handoff(
                         ir.body,
                         emitter,
                         state,
                         params,
                     )
+                # Парк parent в леджере обязан предшествовать kickoff child:
+                # иначе мгновенный child-каскад успевает handback'нуть в ещё
+                # незакоммиченный state — resume приезжает в parent без interrupt,
+                # гонка CAS-записей и retry-шторм обоих задач взаимно блокирует
+                # сессии цепочки.
                 await self._save_terminal_state(params.session_id, state, "input-required")
                 await emitter.emit_interrupt(state.interrupt)
                 await self._send_push_notification(
@@ -1384,6 +1393,25 @@ class BaseChannel(ABC):
                     "input-required",
                     state.interrupt.question,
                 )
+                if handoff_kickoff is not None:
+                    (
+                        kickoff_body,
+                        kickoff_session_id,
+                        kickoff_context_id,
+                        kickoff_depth,
+                        kickoff_trace,
+                    ) = handoff_kickoff
+                    await self._handoff_orchestrator_service.kickoff_child_flow(
+                        parent_params=params,
+                        parent_state=state,
+                        body=kickoff_body,
+                        child_session_id=kickoff_session_id,
+                        child_context_id=kickoff_context_id,
+                        child_depth=kickoff_depth,
+                        channel_name=self.name,
+                        context_data=self.context.to_dict(),
+                        trace_context=kickoff_trace,
+                    )
             elif state.terminal_task_state == "handback":
                 await self._handoff_orchestrator_service.complete_handback(
                     child_state=state,
@@ -1403,6 +1431,29 @@ class BaseChannel(ABC):
                 if has_artifact:
                     await emitter.emit_artifact(json.dumps(json_data, ensure_ascii=False))
                 await self._run_trigger_output_actions_if_applicable(params, state, flow_config)
+                if state.handoff_parent_session_id is not None:
+                    # Handoff child, закончивший ход без handback_to_parent, паркуется idle:
+                    # диалог в handoff продолжается (user reply routing → child), а завершение
+                    # child — только явным handback. Иначе мгновенное completed делало бы
+                    # child неканселябельным и мертвым для продолжения разговора.
+                    await self._save_terminal_state(params.session_id, state, "input-required")
+                    await emitter.emit_input_required(final_response, handoff_continue=True)
+                    await self._send_push_notification(
+                        params.task_id, params.context_id, "input-required", final_response
+                    )
+                    messages_count = len(state.messages)
+                    logger.info(
+                        "flows.state.terminal.state.saved.session",
+                        session_id=params.session_id,
+                        messages=messages_count,
+                        current_nodes=state.current_nodes,
+                        interrupt=bool(state.interrupt),
+                    )
+                    return FlowTaskResult(
+                        response=final_response,
+                        interrupt=state.interrupt,
+                        task_state="input-required",
+                    )
                 await self._save_terminal_state(params.session_id, state, "completed")
                 # HITL closing уже ушёл как operator_reply — не дублировать тот же текст в completed.
                 streamed_closing = state.hitl_streamed_closing_text
@@ -1509,9 +1560,13 @@ class BaseChannel(ABC):
         emitter: Emitter,
         parent_state: ExecutionState,
         params: PreparedTaskParams,
-    ) -> None:
+    ) -> tuple[HandoffInterrupt, str, str, int, TraceContext | None]:
         """
-        Синхронизирует handoff-interrupt, запускает child flow и UI-событие.
+        Синхронизирует handoff-interrupt и готовит kickoff child flow.
+
+        Сам kickoff вызывающий исполняет только после коммита парка parent
+        в леджер — возвращает (validated_body, child_session_id,
+        child_context_id, child_depth, active_trace).
         """
         orchestrator = self._handoff_orchestrator_service
         validated_body = await orchestrator.validate_handoff_target(body)
@@ -1585,25 +1640,18 @@ class BaseChannel(ABC):
                 child_session_id=child_session_id,
             )
 
-            if self.context is None:
-                raise ValueError("Context required for handoff child kickoff")
-            await orchestrator.kickoff_child_flow(
-                parent_params=params,
-                parent_state=parent_state,
-                body=validated_body,
-                child_session_id=child_session_id,
-                child_context_id=child_context_id,
-                child_depth=child_depth,
-                channel_name=self.name,
-                context_data=self.context.to_dict(),
-                trace_context=active_trace,
-            )
-
         if parent_state.interrupt is not None:
             body_with_depth = validated_body.model_copy(update={"depth": child_depth})
             parent_state.interrupt = parent_state.interrupt.model_copy(
                 update={"body": body_with_depth}
             )
+        return (
+            validated_body,
+            child_session_id,
+            child_context_id,
+            child_depth,
+            active_trace,
+        )
 
     async def _cancel_handoff_children(
         self,
@@ -1623,8 +1671,32 @@ class BaseChannel(ABC):
             seen.add(child_session_id)
             child_state = await self._get_state(child_session_id)
             if child_state is not None:
+                # Кооперативная отмена in-flight child: без ключа runner child
+                # добегает до completed поверх canceled и терминальный аппенды сталкиваются.
+                _ = await self._redis_client.set(
+                    f"cancel:{child_state.task_id}", "1", ttl=CANCEL_KEY_TTL
+                )
                 await self._cancel_handoff_children(child_state, visited=seen)
-                await self._save_terminal_state(child_session_id, child_state, "canceled")
+                # OCC повторяется с актуальной проекцией, как в _cancel_task_in_state:
+                # живой child конкурентно дописывает свой ledger, single-shot append
+                # гарантированно проигрывает CAS-гонку.
+                for attempt_index in range(5):
+                    if child_state.terminal_task_state in (
+                        "completed",
+                        "failed",
+                        "canceled",
+                        "rejected",
+                    ):
+                        break
+                    try:
+                        await self._save_terminal_state(child_session_id, child_state, "canceled")
+                        break
+                    except WorkflowConcurrencyError:
+                        if attempt_index == 4:
+                            raise
+                        child_state = await self._get_state(child_session_id)
+                        if child_state is None:
+                            break
             state.child_workflows[key] = link.model_copy(update={"status": "failed"})
 
     def _canceled_task_from_state(self, state: ExecutionState) -> Task:

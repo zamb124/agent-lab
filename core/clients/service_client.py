@@ -23,7 +23,9 @@ from core.http import get_httpx_client
 from core.http.client import HttpRequestKwargs
 from core.internal_context_headers import (
     HEADER_COMPANY_ID,
+    HEADER_INITIATOR_USER_ID,
     HEADER_ISSUED_AT,
+    HEADER_SESSION_ID,
     HEADER_SIGNATURE,
     HEADER_USER_ID,
     build_internal_context_headers,
@@ -200,18 +202,26 @@ class ServiceClient:
             # подписанные internal-заголовки отправлять нельзя — peer примет их за автора.
             extra_pairs: list[tuple[str, str]] = []
             has_explicit_auth = False
+            has_explicit_signature = False
             for key, value in extra_headers_map.items():
                 if not isinstance(key, str) or not isinstance(value, str):
                     raise ServiceClientError("headers must contain only str keys and str values")
                 extra_pairs.append((key, value))
                 if key.lower() == "authorization":
                     has_explicit_auth = True
-            if has_explicit_auth:
+                if key.lower() == HEADER_SIGNATURE.lower():
+                    has_explicit_signature = True
+            if has_explicit_auth or has_explicit_signature:
+                # Самоподписанный envelope вызывающего — цельный или никакой:
+                # propagation не вправе оставлять свои измерения (initiator/session),
+                # иначе peer считает подпись по смешанной форме и отвергает конверт.
                 for internal_key in (
                     HEADER_COMPANY_ID,
                     HEADER_USER_ID,
                     HEADER_ISSUED_AT,
                     HEADER_SIGNATURE,
+                    HEADER_INITIATOR_USER_ID,
+                    HEADER_SESSION_ID,
                 ):
                     _ = headers.pop(internal_key, None)
             for key, value in extra_pairs:

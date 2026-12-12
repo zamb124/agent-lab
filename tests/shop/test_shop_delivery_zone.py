@@ -28,6 +28,7 @@ from core.config.models import GeocodingConfig
 from core.customers.address_service import CustomerAddressService
 from core.customers.models import CustomerAddress
 from core.utils.ids import generate_id
+from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
 
 _SHOPS = f"{API_PREFIX}/shops"
@@ -939,6 +940,7 @@ class TestCourierEta:
         shop_di,
         nominatim_service: None,
         unique_id: str,
+        auth_headers_system: dict[str, str],
     ) -> None:
         _ = geo_service, nominatim_service
         previous = await self._seed_graph()
@@ -961,9 +963,10 @@ class TestCourierEta:
                 prep_minutes=20,
                 courier_mode="scooter",
             )
-            result = await svc.check_delivery(
-                shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
-            )
+            with service_client_asgi_auth_context(auth_headers_system):
+                result = await svc.check_delivery(
+                    shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
+                )
             assert result["ok"] is True
             assert result["courier_mode"] == "scooter"
             assert result["prep_minutes"] == 20
@@ -984,6 +987,7 @@ class TestCourierEta:
         shop_di,
         nominatim_service: None,
         unique_id: str,
+        auth_headers_system: dict[str, str],
     ) -> None:
         """Без опубликованного поколения метрик нет, но чек жив (degrade)."""
         _ = geo_service, nominatim_service
@@ -1011,9 +1015,10 @@ class TestCourierEta:
                 updated_at=datetime.now(UTC),
                 address=f"{self._SHOP_POINT[0]},{self._SHOP_POINT[1]}",
             )
-            result = await svc.check_delivery(
-                shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
-            )
+            with service_client_asgi_auth_context(auth_headers_system):
+                result = await svc.check_delivery(
+                    shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
+                )
             assert result["ok"] is True
             assert "eta_minutes" not in result
         finally:

@@ -16,19 +16,13 @@ router = APIRouter()
 
 
 @router.post("/resources", status_code=201, response_model=GitResourceRefRead)
-async def upsert_git_resource(
-    di: Di, body: GitResourceRefCreate
-) -> GitResourceRefRead:
+async def upsert_git_resource(di: Di, body: GitResourceRefCreate) -> GitResourceRefRead:
     user = require_context().user
-    return await op_git_resources_upsert(
-        GitResourcesUpsertPayload(body=body), user=user, di=di
-    )
+    return await op_git_resources_upsert(GitResourcesUpsertPayload(body=body), user=user, di=di)
 
 
 @router.get("/resources/{git_ref_id:path}", response_model=GitResourceRefRead)
-async def get_git_resource(
-    git_ref_id: str, di: Di
-) -> GitResourceRefRead:
+async def get_git_resource(git_ref_id: str, di: Di) -> GitResourceRefRead:
     user = require_context().user
     return await op_git_resources_get(
         GitResourcesGetPayload(git_ref_id=git_ref_id),

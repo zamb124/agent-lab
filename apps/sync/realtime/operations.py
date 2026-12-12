@@ -35,6 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from apps.sync.channel_read_helpers import channel_read_from_entity
 from apps.sync.di import Di
 from apps.sync.models.calls import (
     CallLinkCreate,
@@ -55,11 +56,13 @@ from apps.sync.models.calls import (
     JoinResponse,
     TurnCredentials,
 )
+from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channels import (
     ChannelCreate,
     ChannelMemberRead,
     ChannelMemberRole,
     ChannelRead,
+    ChannelType,
     ChannelUpdate,
 )
 from apps.sync.models.company_members import CompanyMemberRead
@@ -74,11 +77,20 @@ from apps.sync.models.messages import (
     MessageRead,
 )
 from apps.sync.models.threads import ThreadCreate, ThreadRead, ThreadRow
+from apps.sync.services.channel_invite_service import (
+    ChannelCompanyGrantsRead,
+    ChannelCompanyGrantsUpdate,
+    ChannelInviteJoinResult,
+    ChannelInvitePreview,
+    ChannelInviteRead,
+    ChannelInviteUpdate,
+)
 from core.files.file_ref import FileRef
 from core.logging import get_logger
 from core.models.identity_models import User
 from core.pagination import CursorPage, ListResponse, OffsetPage
 from core.request_scope import require_company
+from core.websocket import EmptyPayload, raise_forbidden
 
 logger = get_logger(__name__)
 
@@ -86,12 +98,6 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Кодирование cursor (общий формат для cursor списка messages через WS и REST)
 # ---------------------------------------------------------------------------
-
-
-
-
-
-
 
 
 # ===========================================================================
@@ -144,7 +150,8 @@ async def op_channels_list(
     company_id = require_company().company_id
     return await di.channel_service.list_channels(
         user_id=user.user_id,
-        company_id=company_id,
+        company_ids=list(user.companies.keys()),
+        active_company_id=company_id,
         namespace=payload.namespace,
         limit=payload.limit,
         offset=payload.offset,
@@ -169,12 +176,10 @@ async def op_channels_update(
     user: User,
     di: Di,
 ) -> ChannelRead:
-    company_id = require_company().company_id
     return await di.channel_service.update_channel(
         payload.channel_id,
         payload.body,
         actor_user_id=user.user_id,
-        company_id=company_id,
     )
 
 
@@ -184,10 +189,7 @@ async def op_channels_mark_read(
     user: User,
     di: Di,
 ) -> None:
-    company_id = require_company().company_id
-    await di.channel_service.mark_read(
-        channel_id=payload.channel_id, user_id=user.user_id, company_id=company_id
-    )
+    await di.channel_service.mark_read(channel_id=payload.channel_id, user_id=user.user_id)
     return None
 
 
@@ -197,13 +199,11 @@ async def op_channels_typing(
     user: User,
     di: Di,
 ) -> None:
-    company_id = require_company().company_id
     await di.channel_service.set_typing(
         channel_id=payload.channel_id,
         thread_id=payload.thread_id,
         typing=payload.typing,
         user_id=user.user_id,
-        company_id=company_id,
     )
     return None
 
@@ -214,12 +214,10 @@ async def op_channels_notification_settings_update(
     user: User,
     di: Di,
 ) -> ChannelRead:
-    company_id = require_company().company_id
     return await di.channel_service.update_notification_settings(
         channel_id=payload.channel_id,
         notifications_muted=payload.notifications_muted,
         user_id=user.user_id,
-        company_id=company_id,
     )
 
 
@@ -229,13 +227,11 @@ async def op_channels_add_member(
     user: User,
     di: Di,
 ) -> ChannelMemberRead:
-    company_id = require_company().company_id
     return await di.channel_service.add_member(
         channel_id=payload.channel_id,
         member_user_id=payload.user_id,
         role=payload.role,
         actor_user_id=user.user_id,
-        company_id=company_id,
     )
 
 
@@ -245,9 +241,8 @@ async def op_channels_list_members(
     user: User,
     di: Di,
 ) -> ListResponse[ChannelMemberRead]:
-    company_id = require_company().company_id
     return await di.channel_service.list_members(
-        channel_id=payload.channel_id, user_id=user.user_id, company_id=company_id
+        channel_id=payload.channel_id, user_id=user.user_id
     )
 
 
@@ -276,10 +271,8 @@ async def op_threads_list(
     user: User,
     di: Di,
 ) -> OffsetPage[ThreadRow]:
-    _ = user
-    company_id = require_company().company_id
     return await di.thread_service.list_threads(
-        company_id=company_id,
+        user_id=user.user_id,
         channel_id=payload.channel_id,
         limit=payload.limit,
         offset=payload.offset,
@@ -303,11 +296,9 @@ async def op_threads_create(
     user: User,
     di: Di,
 ) -> ThreadRead:
-    company_id = require_company().company_id
     return await di.thread_service.create_thread(
         payload.body,
         actor_user_id=user.user_id,
-        company_id=company_id,
     )
 
 
@@ -321,9 +312,6 @@ class MessagesListPayload(BaseModel):
     limit: int = Field(default=50, ge=1, le=200)
     before: str | None = Field(default=None)
     after: str | None = Field(default=None)
-
-
-
 
 
 class MessagesSendPayload(BaseModel):
@@ -391,16 +379,13 @@ async def op_messages_list(
     user: User,
     di: Di,
 ) -> CursorPage[MessageRead]:
-    _ = user
-    company_id = require_company().company_id
     return await di.message_service.list_messages(
-        company_id=company_id,
+        user_id=user.user_id,
         channel_id=payload.channel_id,
         limit=payload.limit,
         before=payload.before,
         after=payload.after,
     )
-
 
 
 class MessagesListThreadPayload(BaseModel):
@@ -416,16 +401,13 @@ async def op_messages_list_thread(
     user: User,
     di: Di,
 ) -> OffsetPage[MessageRead]:
-    company_id = require_company().company_id
     return await di.message_service.list_thread(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         thread_id=payload.thread_id,
         limit=payload.limit,
         offset=payload.offset,
     )
-
 
 
 async def op_messages_send(
@@ -441,22 +423,18 @@ async def op_messages_send(
     )
 
 
-
 async def op_messages_mark_read(
     payload: MessagesMarkReadPayload,
     *,
     user: User,
     di: Di,
 ) -> None:
-    _ = user
-    company_id = require_company().company_id
     await di.message_service.mark_read(
-        company_id=company_id,
+        user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
     )
     return None
-
 
 
 async def op_messages_edit(
@@ -465,15 +443,12 @@ async def op_messages_edit(
     user: User,
     di: Di,
 ) -> MessageRead:
-    company_id = require_company().company_id
     return await di.message_service.edit_message(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
         contents=payload.body.contents,
     )
-
 
 
 async def op_messages_delete(
@@ -482,15 +457,12 @@ async def op_messages_delete(
     user: User,
     di: Di,
 ) -> MessagesDeletePayload:
-    company_id = require_company().company_id
     await di.message_service.delete_message(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
     )
     return payload
-
 
 
 async def op_messages_forward(
@@ -499,9 +471,7 @@ async def op_messages_forward(
     user: User,
     di: Di,
 ) -> MessageRead:
-    company_id = require_company().company_id
     return await di.message_service.forward_message(
-        company_id=company_id,
         user_id=user.user_id,
         from_channel_id=payload.from_channel_id,
         message_id=payload.message_id,
@@ -510,25 +480,18 @@ async def op_messages_forward(
     )
 
 
-
-
-
-
 async def op_messages_react(
     payload: MessagesReactPayload,
     *,
     user: User,
     di: Di,
 ) -> MessageRead:
-    company_id = require_company().company_id
     return await di.message_service.react(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
         emoji=payload.emoji,
     )
-
 
 
 async def op_messages_pin(
@@ -537,15 +500,12 @@ async def op_messages_pin(
     user: User,
     di: Di,
 ) -> ChannelRead:
-    company_id = require_company().company_id
     return await di.message_service.pin(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
         action=payload.action,
     )
-
 
 
 async def op_messages_transcribe_audio(
@@ -554,14 +514,11 @@ async def op_messages_transcribe_audio(
     user: User,
     di: Di,
 ) -> MessageRead:
-    company_id = require_company().company_id
     return await di.message_service.transcribe_audio(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
     )
-
 
 
 async def op_messages_transcribe_video(
@@ -570,14 +527,11 @@ async def op_messages_transcribe_video(
     user: User,
     di: Di,
 ) -> MessageRead:
-    company_id = require_company().company_id
     return await di.message_service.transcribe_video(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         message_id=payload.message_id,
     )
-
 
 
 async def op_messages_transcribe_call(
@@ -586,15 +540,12 @@ async def op_messages_transcribe_call(
     user: User,
     di: Di,
 ) -> MessagesTranscribeCallResult:
-    company_id = require_company().company_id
     await di.message_service.transcribe_call(
-        company_id=company_id,
         user_id=user.user_id,
         channel_id=payload.channel_id,
         call_id=payload.call_id,
     )
     return MessagesTranscribeCallResult(status="queued")
-
 
 
 # ===========================================================================
@@ -790,29 +741,6 @@ class CallsTurnCredentialsPayload(BaseModel):
     pass
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def op_calls_get(
     payload: CallsGetPayload,
     *,
@@ -820,8 +748,8 @@ async def op_calls_get(
     di: Di,
 ) -> CallRead:
     _ = user
-    company_id = require_company().company_id
-    return await di.call_service.get_call(call_id=payload.call_id, company_id=company_id)
+    _ = require_company()
+    return await di.call_service.get_call(call_id=payload.call_id)
 
 
 async def op_calls_recordings_list(
@@ -830,10 +758,8 @@ async def op_calls_recordings_list(
     user: User,
     di: Di,
 ) -> ListResponse[CallRecordingRead]:
-    company_id = require_company().company_id
     return await di.call_service.list_recordings(
         call_id=payload.call_id,
-        company_id=company_id,
         user_id=user.user_id,
     )
 
@@ -844,10 +770,8 @@ async def op_calls_token(
     user: User,
     di: Di,
 ) -> CallsTokenResult:
-    company_id = require_company().company_id
     token, livekit_url = await di.call_service.token(
         call_id=payload.call_id,
-        company_id=company_id,
         user_id=user.user_id,
     )
     return CallsTokenResult(token=token, livekit_url=livekit_url)
@@ -873,7 +797,6 @@ async def op_calls_links_list(
     return await di.call_link_service.list_links(payload, user=user, company_id=company_id)
 
 
-
 async def op_calls_links_create(
     body: CallLinkCreate,
     *,
@@ -882,7 +805,6 @@ async def op_calls_links_create(
 ) -> CallLinkRead:
     company_id = require_company().company_id
     return await di.call_link_service.create_link(body, user=user, company_id=company_id)
-
 
 
 async def op_calls_links_update(
@@ -895,17 +817,14 @@ async def op_calls_links_update(
     return await di.call_link_service.update_link(payload, user=user, company_id=company_id)
 
 
-
 async def op_calls_links_remove(
     payload: CallsLinksRemovePayload,
     *,
     user: User,
     di: Di,
 ) -> None:
-    company_id = require_company().company_id
-    await di.call_link_service.remove_link(payload, user=user, company_id=company_id)
+    await di.call_link_service.remove_link(payload, user=user)
     return None
-
 
 
 async def op_calls_join_info(
@@ -918,7 +837,6 @@ async def op_calls_join_info(
     return await di.call_link_service.join_info(payload)
 
 
-
 async def op_calls_join_accept(
     payload: CallsJoinAcceptPayload,
     *,
@@ -926,7 +844,6 @@ async def op_calls_join_accept(
     di: Di,
 ) -> JoinResponse:
     return await di.call_link_service.join_accept(payload, user=user)
-
 
 
 # ===========================================================================
@@ -966,11 +883,11 @@ async def op_company_shared_channels_list(
     user: User,
     di: Di,
 ) -> OffsetPage[ChannelRead]:
-    company_id = require_company().company_id
     return await di.channel_service.list_shared_channels(
-        company_id=company_id,
         user_id=user.user_id,
         peer_user_id=payload.peer_user_id,
+        company_ids=list(user.companies.keys()),
+        active_company_id=require_company().company_id,
         limit=payload.limit,
         offset=payload.offset,
     )
@@ -998,3 +915,187 @@ async def op_files_upload_completed(
     """
     _ = user
     return await di.files_service.require_stored_file_ref(payload.file_id)
+
+
+# ===========================================================================
+# Ссылки-приглашения каналов и каскадные гранты компаний
+# ===========================================================================
+
+
+class ChannelInvitesGetPayload(BaseModel):
+    channel_id: str = Field(min_length=1)
+
+
+class ChannelInvitesUpdatePayload(BaseModel):
+    channel_id: str = Field(min_length=1)
+    body: ChannelInviteUpdate
+
+
+class ChannelInvitesPreviewPayload(BaseModel):
+    link_token: str = Field(min_length=1)
+
+
+class ChannelInvitesJoinPayload(BaseModel):
+    link_token: str = Field(min_length=1)
+
+
+class ChannelCompanyGrantsListPayload(BaseModel):
+    channel_id: str = Field(min_length=1)
+
+
+class ChannelCompanyGrantsUpdatePayload(BaseModel):
+    channel_id: str = Field(min_length=1)
+    body: ChannelCompanyGrantsUpdate
+
+
+async def op_channel_invites_get(
+    payload: ChannelInvitesGetPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelInviteRead:
+    return await di.channel_invite_service.get_settings(
+        channel_id=payload.channel_id, user_id=user.user_id
+    )
+
+
+async def op_channel_invites_update(
+    payload: ChannelInvitesUpdatePayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelInviteRead:
+    return await di.channel_invite_service.update_settings(
+        channel_id=payload.channel_id, body=payload.body, user_id=user.user_id
+    )
+
+
+async def op_channel_invites_preview(
+    payload: ChannelInvitesPreviewPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelInvitePreview:
+    return await di.channel_invite_service.preview(
+        link_token=payload.link_token, user_id=user.user_id
+    )
+
+
+async def op_channel_invites_join(
+    payload: ChannelInvitesJoinPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelInviteJoinResult:
+    return await di.channel_invite_service.join(link_token=payload.link_token, user=user)
+
+
+async def op_channel_company_grants_list(
+    payload: ChannelCompanyGrantsListPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelCompanyGrantsRead:
+    return await di.channel_invite_service.list_grants(
+        channel_id=payload.channel_id, user_id=user.user_id
+    )
+
+
+async def op_channel_company_grants_update(
+    payload: ChannelCompanyGrantsUpdatePayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelCompanyGrantsRead:
+    return await di.channel_invite_service.update_grants(
+        channel_id=payload.channel_id, body=payload.body, user_id=user.user_id
+    )
+
+
+# ===========================================================================
+# Поддержка: ленивый resolve support-канала активной компании
+# ===========================================================================
+
+
+async def op_support_resolve(
+    payload: EmptyPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ChannelRead:
+    _ = payload
+    company_id = require_company().company_id
+    channel = await di.support_channel_service.ensure_support_channel(
+        company_id, owner_user_id=user.user_id
+    )
+    return await channel_read_from_entity(
+        channel,
+        viewer_user_id=user.user_id,
+        channel_access=di.channel_access_service,
+        resolve_user=True,
+    )
+
+
+# ===========================================================================
+# Internal init компании (idle_worker company_init, signed context)
+# ===========================================================================
+
+
+class SyncCompanyInitPayload(BaseModel):
+    company_id: str = Field(min_length=1)
+    company_name: str = Field(min_length=1)
+
+
+class SyncCompanyInitResponse(BaseModel):
+    topic_channel_id: str
+    support_channel_id: str
+
+
+async def op_sync_company_init(
+    payload: SyncCompanyInitPayload,
+    *,
+    user: User,
+    di: Di,
+) -> SyncCompanyInitResponse:
+    """Дефолтный topic-канал + support-канал компании, идемпотентно.
+
+    Зовётся idle-воркером `company_init_new_company` с internal context
+    компании; рассинхрон `company_id` и активной компании — `forbidden`.
+    """
+    scope = require_company()
+    if payload.company_id != scope.company_id:
+        raise_forbidden(
+            ValueError(
+                f"company_id {payload.company_id!r} does not match active company {scope.company_id!r}"
+            )
+        )
+    existing = (
+        await SyncChannel.objects.filter(
+            company_id=payload.company_id,
+            namespace="default",
+            channel_type=ChannelType.TOPIC.value,
+        )
+        .limit(1)
+        .all()
+    )
+    if len(existing) >= 1:
+        topic_channel_id = existing[0].channel_id
+    else:
+        created = await di.channel_service.create_channel(
+            ChannelCreate(
+                namespace="default",
+                type=ChannelType.TOPIC,
+                name=payload.company_name,
+                is_private=False,
+            ),
+            actor_user_id=user.user_id,
+            company_id=payload.company_id,
+        )
+        topic_channel_id = created.channel_id
+    support = await di.support_channel_service.ensure_support_channel(
+        payload.company_id, owner_user_id=user.user_id
+    )
+    return SyncCompanyInitResponse(
+        topic_channel_id=topic_channel_id,
+        support_channel_id=support.channel_id,
+    )

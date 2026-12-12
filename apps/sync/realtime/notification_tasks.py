@@ -22,22 +22,23 @@ logger = get_logger(__name__)
 async def deliver_channel_message_notification(
     recipient_user_id: str,
     channel_id: str,
-    company_id: str,
     message_id: str,
     sender_display_name: str,
     notification_title: str,
     body_preview: str,
+    company_id: str,
 ) -> None:
+    # Tenant едет в payload: отправитель знает его из строки канала, а в воркере
+    # нет request-контекста. Само presence user-глобально, company не скоупит.
     if await is_user_connected(recipient_user_id, company_id=company_id):
-        logger.debug("sync.notify.skipped.user.connected", user=recipient_user_id, channel=channel_id)
+        logger.debug(
+            "sync.notify.skipped.user.connected", user=recipient_user_id, channel=channel_id
+        )
         return
 
-    muted = await SyncChannelMember.is_notifications_muted(
-        channel_id,
-        recipient_user_id,
-        company_id=company_id,
-    )
-    if muted:
+    # Каскадный участник без member-строки muted по умолчанию (sync.mdc).
+    membership = await SyncChannelMember.find_membership(channel_id, recipient_user_id)
+    if membership is None or membership.notifications_muted:
         logger.debug("sync.notify.skipped.muted.user", user=recipient_user_id, channel=channel_id)
         return
 
@@ -45,7 +46,7 @@ async def deliver_channel_message_notification(
     if len(line) > 500:
         line = line[:499] + "…"
 
-    action_url = f"/sync?channel={channel_id}"
+    action_url = f"/sync/c/{channel_id}"
     await notify_user(
         recipient_user_id,
         Notification(
@@ -67,27 +68,24 @@ async def deliver_channel_message_notification(
 async def deliver_sync_mention_notification(
     recipient_user_id: str,
     channel_id: str,
-    company_id: str,
     message_id: str,
     sender_display_name: str,
     notification_title: str,
     body_preview: str,
 ) -> None:
-    """Упоминание: без проверки Centrifugo presence, только mute канала."""
-    muted = await SyncChannelMember.is_notifications_muted(
-        channel_id,
-        recipient_user_id,
-        company_id=company_id,
-    )
-    if muted:
-        logger.debug("sync.mention.notify.skipped.muted", user=recipient_user_id, channel=channel_id)
+    """Упоминание: без проверки Centrifugo presence, только явный mute канала."""
+    membership = await SyncChannelMember.find_membership(channel_id, recipient_user_id)
+    if membership is not None and membership.notifications_muted:
+        logger.debug(
+            "sync.mention.notify.skipped.muted", user=recipient_user_id, channel=channel_id
+        )
         return
 
     line = f"{sender_display_name}: {body_preview}".strip()
     if len(line) > 500:
         line = line[:499] + "…"
 
-    action_url = f"/sync?channel={channel_id}"
+    action_url = f"/sync/c/{channel_id}"
     await notify_user(
         recipient_user_id,
         Notification(

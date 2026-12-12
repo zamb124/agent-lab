@@ -32,16 +32,12 @@ def test_channels_create_payload_topic_requires_namespace_at_runtime() -> None:
     `namespace` (для DM/calendar_meeting); проверка обязательности для
     topic — в бизнес-логике handler'а.
     """
-    p = ChannelCreate.model_validate(
-        {"type": "topic", "name": "t", "namespace": "default"}
-    )
+    p = ChannelCreate.model_validate({"type": "topic", "name": "t", "namespace": "default"})
     assert p.namespace == "default"
 
 
 def test_channels_typing_payload_valid() -> None:
-    p = ChannelsTypingPayload.model_validate(
-        {"channel_id": "ch1", "typing": False}
-    )
+    p = ChannelsTypingPayload.model_validate({"channel_id": "ch1", "typing": False})
     assert p.channel_id == "ch1"
     assert p.typing is False
     assert p.thread_id is None

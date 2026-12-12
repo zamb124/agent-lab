@@ -5391,6 +5391,7 @@
     "breakpoint_hit",
     "breakpoint_state",
     "breakpoints",
+    "client_tool_names",
     "context_id",
     "current_nodes",
     "device_name",

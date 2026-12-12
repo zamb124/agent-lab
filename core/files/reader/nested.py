@@ -129,7 +129,11 @@ async def persist_nested_content(
             data=data,
         )
     else:
-        entity = source_file_id.strip() if source_file_id is not None and source_file_id.strip() else item.checksum
+        entity = (
+            source_file_id.strip()
+            if source_file_id is not None and source_file_id.strip()
+            else item.checksum
+        )
         spec = build_file_create_spec(
             source_kind=FileSourceKind.GENERATED_EPHEMERAL,
             source_ref=FileSourceRef(entity_id=entity),

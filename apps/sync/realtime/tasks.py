@@ -232,8 +232,8 @@ async def _resolve_livekit_egress_result(
     )
 
 
-async def _load_message_read(*, message_id: str, company_id: str) -> MessageRead:
-    message_entity = await SyncMessage.by_message_id(company_id, message_id)
+async def _load_message_read(*, message_id: str) -> MessageRead:
+    message_entity = await SyncMessage.by_message_id(message_id)
     if message_entity is None:
         raise ValueError(f"Message {message_id} not found.")
     contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
@@ -511,7 +511,8 @@ async def sync_finalize_recording_task(
     recording = await SyncCallRecording.get(recording_id)
     if recording is None or recording.company_id != company_id:
         raise ValueError(f"Recording {recording_id} not found.")
-    call = await SyncCall.require_company_call(recording.call_id, company_id)
+    call = await SyncCall.require_call(recording.call_id)
+    company_id = call.company_id
     if call.livekit_room_name is None:
         raise ValueError(f"Call {call.call_id} has no livekit_room_name.")
     if recording.started_by_user_id is None or recording.started_by_user_id == "":
@@ -685,7 +686,7 @@ async def transcribe_audio_message_core(
     if actor_user_id == "":
         raise ValueError("actor_user_id is required.")
 
-    source_message = await SyncMessage.by_message_id(company_id, message_id)
+    source_message = await SyncMessage.by_message_id(message_id)
     if source_message is None:
         raise ValueError(f"Message {message_id} not found.")
     if source_message.channel_id != channel_id:
@@ -752,10 +753,7 @@ async def transcribe_audio_message_core(
                     contents=done_contents,
                     edited_at=datetime.now(tz=UTC),
                 )
-                done_message = await _load_message_read(
-                    message_id=message_id,
-                    company_id=company_id,
-                )
+                done_message = await _load_message_read(message_id=message_id)
                 done_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
                 await publish_events(
                     [
@@ -778,10 +776,7 @@ async def transcribe_audio_message_core(
                 contents=failed_contents,
                 edited_at=datetime.now(tz=UTC),
             )
-            failed_message = await _load_message_read(
-                message_id=message_id,
-                company_id=company_id,
-            )
+            failed_message = await _load_message_read(message_id=message_id)
             fail_audio_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
             await publish_events(
                 [
@@ -828,7 +823,7 @@ async def transcribe_video_message_core(
     actor_user_id: str,
     di: Di,
 ) -> None:
-    source_message = await SyncMessage.by_message_id(company_id, message_id)
+    source_message = await SyncMessage.by_message_id(message_id)
     if source_message is None:
         raise ValueError(f"Message {message_id} not found.")
     if source_message.channel_id != channel_id:
@@ -892,10 +887,7 @@ async def transcribe_video_message_core(
                 contents=done_contents,
                 edited_at=datetime.now(tz=UTC),
             )
-            done_message = await _load_message_read(
-                message_id=message_id,
-                company_id=company_id,
-            )
+            done_message = await _load_message_read(message_id=message_id)
             done_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
             await publish_events(
                 [
@@ -918,10 +910,7 @@ async def transcribe_video_message_core(
             contents=failed_contents,
             edited_at=datetime.now(tz=UTC),
         )
-        failed_message = await _load_message_read(
-            message_id=message_id,
-            company_id=company_id,
-        )
+        failed_message = await _load_message_read(message_id=message_id)
         fail_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
         await publish_events(
             [
@@ -986,7 +975,6 @@ async def sync_aggregate_call_transcript_task(
         rows = await SyncMessage.list_root_lane_by_call_sent_at_and_message_id_asc(
             channel_id=channel_id,
             call_id=call_id,
-            company_id=company_id,
         )
         aggregate_span.set_attribute("platform.sync.call_aggregate_lane_count", len(rows))
         for m in rows:
@@ -1024,7 +1012,6 @@ async def sync_aggregate_call_transcript_task(
         fresh_rows = await SyncMessage.list_root_lane_by_call_sent_at_and_message_id_asc(
             channel_id=channel_id,
             call_id=call_id,
-            company_id=company_id,
         )
         for m in fresh_rows:
             contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
@@ -1119,7 +1106,7 @@ async def sync_speech_to_chat_poll_task(
         await asyncio.sleep(
             di.speech_to_chat_poll.poll_sleep_seconds(is_continuation=is_continuation)
         )
-    call_row = await SyncCall.require_company_call(call_id, company_id)
+    call_row = await SyncCall.require_call(call_id)
     poll_user_id = call_row.created_by_user_id
 
     async with traced_operation(

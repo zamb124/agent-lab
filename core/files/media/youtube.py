@@ -59,7 +59,7 @@ def _download_audio_sync(url: str, output_dir: str) -> tuple[bytes, str, str]:
     if len(audio_bytes) == 0:
         raise ValueError(f"Downloaded audio file is empty: {url}")
 
-    safe_title = re.sub(r'[^\w\s\-.]', '_', title)[:80]
+    safe_title = re.sub(r"[^\w\s\-.]", "_", title)[:80]
     file_name = f"{safe_title}.mp3"
     return audio_bytes, file_name, "audio/mpeg"
 

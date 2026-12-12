@@ -460,6 +460,41 @@ export type CallsTurnCredentialsPayload = {
 };
 
 /**
+ * ChannelCompanyGrantsListPayload
+ */
+export interface ChannelCompanyGrantsListPayload {
+    "channel_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelCompanyGrantsRead
+ */
+export interface ChannelCompanyGrantsRead {
+    "channel_id": string;
+    "company_ids": string[];
+    "subdomains": string[];
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelCompanyGrantsUpdate
+ */
+export interface ChannelCompanyGrantsUpdate {
+    "subdomains"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelCompanyGrantsUpdatePayload
+ */
+export interface ChannelCompanyGrantsUpdatePayload {
+    "channel_id": string;
+    "body": ChannelCompanyGrantsUpdate;
+    [key: string]: unknown;
+}
+
+/**
  * Параметры для создания канала/чата.
  */
 export interface ChannelCreate {
@@ -491,6 +526,80 @@ export interface ChannelCreate {
      * Если задано — оверрайд над дефолтом из Namespace.sync_settings. Иначе берётся `Namespace.sync_settings.speech_to_chat_enabled` или false.
      */
     "speech_to_chat_enabled"?: boolean | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInviteJoinResult
+ */
+export interface ChannelInviteJoinResult {
+    "channel_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInvitePreview
+ */
+export interface ChannelInvitePreview {
+    "channel_id": string;
+    "channel_name": string | null;
+    "company_name": string | null;
+    "already_member": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInviteRead
+ */
+export interface ChannelInviteRead {
+    "channel_id": string;
+    "invite_enabled": boolean;
+    "allowed_company_ids": string[];
+    "allowed_company_subdomains": string[];
+    "join_url": string | null;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInviteUpdate
+ */
+export interface ChannelInviteUpdate {
+    "invite_enabled"?: boolean | undefined;
+    "allowed_subdomains"?: string[] | undefined;
+    "rotate"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInvitesGetPayload
+ */
+export interface ChannelInvitesGetPayload {
+    "channel_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInvitesJoinPayload
+ */
+export interface ChannelInvitesJoinPayload {
+    "link_token": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInvitesPreviewPayload
+ */
+export interface ChannelInvitesPreviewPayload {
+    "link_token": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChannelInvitesUpdatePayload
+ */
+export interface ChannelInvitesUpdatePayload {
+    "channel_id": string;
+    "body": ChannelInviteUpdate;
     [key: string]: unknown;
 }
 
@@ -582,13 +691,25 @@ export interface ChannelRead {
      * Речь участников звонка в ленту (серверный LiveKit egress по микрофону).
      */
     "speech_to_chat_enabled"?: boolean | undefined;
+    /**
+     * Tenant-владелец канала: компания, в чьём контуре живут данные канала.
+     */
+    "company_id"?: string | undefined;
+    /**
+     * Имя компании-владельца канала (для бейджа внешних чатов).
+     */
+    "owner_company_name"?: string | null | undefined;
+    /**
+     * Форма членства текущего пользователя: direct — персональный грант, company_cascade — доступ через грант всей его компании.
+     */
+    "membership_kind"?: "direct" | "company_cascade" | undefined;
     [key: string]: unknown;
 }
 
 /**
  * Тип канала.
  */
-export type ChannelType = "direct" | "group" | "topic" | "calendar_meeting";
+export type ChannelType = "direct" | "group" | "topic" | "calendar_meeting" | "support";
 
 /**
  * Обновление настроек канала.
@@ -775,6 +896,13 @@ export interface CustomToolResponseContent {
     "response_data": Record<string, JsonValue>;
     [key: string]: unknown;
 }
+
+/**
+ * Команда без аргументов: WS `payload: null|{}` и REST без тела/query.
+ */
+export type EmptyPayload = {
+    [key: string]: unknown;
+};
 
 /**
  * Вложение файла — фото/видео (file/image) или документ (file/document).
@@ -1686,6 +1814,24 @@ export interface SyncChannelTypingPayload {
 }
 
 /**
+ * SyncCompanyInitPayload
+ */
+export interface SyncCompanyInitPayload {
+    "company_id": string;
+    "company_name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SyncCompanyInitResponse
+ */
+export interface SyncCompanyInitResponse {
+    "topic_channel_id": string;
+    "support_channel_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * SyncMessageReactionChangedPayload
  */
 export interface SyncMessageReactionChangedPayload {
@@ -1909,6 +2055,12 @@ export interface SyncCommandMap {
     "sync/calls/signal_requested": { payload: CallsSignalPayload; result: unknown },
     "sync/calls/token_requested": { payload: CallsTokenPayload; result: CallsTokenResult },
     "sync/calls/turn_credentials_requested": { payload: CallsTurnCredentialsPayload; result: TurnCredentials },
+    "sync/channel_company_grants/list_requested": { payload: ChannelCompanyGrantsListPayload; result: ChannelCompanyGrantsRead },
+    "sync/channel_company_grants/update_requested": { payload: ChannelCompanyGrantsUpdatePayload; result: ChannelCompanyGrantsRead },
+    "sync/channel_invites/get_requested": { payload: ChannelInvitesGetPayload; result: ChannelInviteRead },
+    "sync/channel_invites/join_requested": { payload: ChannelInvitesJoinPayload; result: ChannelInviteJoinResult },
+    "sync/channel_invites/preview_requested": { payload: ChannelInvitesPreviewPayload; result: ChannelInvitePreview },
+    "sync/channel_invites/update_requested": { payload: ChannelInvitesUpdatePayload; result: ChannelInviteRead },
     "sync/channels/add_member_requested": { payload: ChannelsAddMemberPayload; result: ChannelMemberRead },
     "sync/channels/create_requested": { payload: ChannelCreate; result: ChannelRead },
     "sync/channels/list_members_requested": { payload: ChannelsListMembersPayload; result: ListResponse_ChannelMemberRead_ },
@@ -1917,6 +2069,7 @@ export interface SyncCommandMap {
     "sync/channels/notification_settings_update_requested": { payload: ChannelsNotificationSettingsUpdatePayload; result: ChannelRead },
     "sync/channels/typing_requested": { payload: ChannelsTypingPayload; result: unknown },
     "sync/channels/update_requested": { payload: ChannelsUpdatePayload; result: ChannelRead },
+    "sync/company/init_requested": { payload: SyncCompanyInitPayload; result: SyncCompanyInitResponse },
     "sync/company_members/list_requested": { payload: CompanyMembersListPayload; result: OffsetPage_CompanyMemberRead_ },
     "sync/files/upload_completed_requested": { payload: FilesUploadCompletedPayload; result: FileRef },
     "sync/git_resources/get_requested": { payload: GitResourcesGetPayload; result: GitResourceRefRead },
@@ -1936,6 +2089,7 @@ export interface SyncCommandMap {
     "sync/namespace/sync_settings_update_requested": { payload: NamespaceSyncSettingsUpdatePayload; result: Namespace },
     "sync/namespaces/list_requested": { payload: NamespacesListPayload; result: OffsetPage_Namespace_ },
     "sync/shared_channels/list_requested": { payload: CompanySharedChannelsListPayload; result: OffsetPage_ChannelRead_ },
+    "sync/support/resolve_requested": { payload: EmptyPayload; result: ChannelRead },
     "sync/threads/create_requested": { payload: ThreadsCreatePayload; result: ThreadRead },
     "sync/threads/item_requested": { payload: ThreadsItemPayload; result: ThreadRow },
     "sync/threads/list_requested": { payload: ThreadsListPayload; result: OffsetPage_ThreadRow_ }
@@ -2015,6 +2169,24 @@ export interface SyncEventMap {
     "sync/channel/pins_changed": ChannelRead,
     "sync/channel/read_updated": SyncChannelReadUpdatedPayload,
     "sync/channel/typing": SyncChannelTypingPayload,
+    "sync/channel_company_grants/list_failed": PlatformCommandEventPayload,
+    "sync/channel_company_grants/list_requested": PlatformCommandEventPayload,
+    "sync/channel_company_grants/list_succeeded": PlatformCommandEventPayload,
+    "sync/channel_company_grants/update_failed": PlatformCommandEventPayload,
+    "sync/channel_company_grants/update_requested": PlatformCommandEventPayload,
+    "sync/channel_company_grants/update_succeeded": PlatformCommandEventPayload,
+    "sync/channel_invites/get_failed": PlatformCommandEventPayload,
+    "sync/channel_invites/get_requested": PlatformCommandEventPayload,
+    "sync/channel_invites/get_succeeded": PlatformCommandEventPayload,
+    "sync/channel_invites/join_failed": PlatformCommandEventPayload,
+    "sync/channel_invites/join_requested": PlatformCommandEventPayload,
+    "sync/channel_invites/join_succeeded": PlatformCommandEventPayload,
+    "sync/channel_invites/preview_failed": PlatformCommandEventPayload,
+    "sync/channel_invites/preview_requested": PlatformCommandEventPayload,
+    "sync/channel_invites/preview_succeeded": PlatformCommandEventPayload,
+    "sync/channel_invites/update_failed": PlatformCommandEventPayload,
+    "sync/channel_invites/update_requested": PlatformCommandEventPayload,
+    "sync/channel_invites/update_succeeded": PlatformCommandEventPayload,
     "sync/channels/add_member_failed": PlatformCommandEventPayload,
     "sync/channels/add_member_requested": PlatformCommandEventPayload,
     "sync/channels/add_member_succeeded": PlatformCommandEventPayload,
@@ -2039,6 +2211,9 @@ export interface SyncEventMap {
     "sync/channels/update_failed": PlatformCommandEventPayload,
     "sync/channels/update_requested": PlatformCommandEventPayload,
     "sync/channels/update_succeeded": PlatformCommandEventPayload,
+    "sync/company/init_failed": PlatformCommandEventPayload,
+    "sync/company/init_requested": PlatformCommandEventPayload,
+    "sync/company/init_succeeded": PlatformCommandEventPayload,
     "sync/company_members/list_failed": PlatformCommandEventPayload,
     "sync/company_members/list_requested": PlatformCommandEventPayload,
     "sync/company_members/list_succeeded": PlatformCommandEventPayload,
@@ -2102,6 +2277,9 @@ export interface SyncEventMap {
     "sync/shared_channels/list_failed": PlatformCommandEventPayload,
     "sync/shared_channels/list_requested": PlatformCommandEventPayload,
     "sync/shared_channels/list_succeeded": PlatformCommandEventPayload,
+    "sync/support/resolve_failed": PlatformCommandEventPayload,
+    "sync/support/resolve_requested": PlatformCommandEventPayload,
+    "sync/support/resolve_succeeded": PlatformCommandEventPayload,
     "sync/thread/created": ThreadRead,
     "sync/threads/create_failed": PlatformCommandEventPayload,
     "sync/threads/create_requested": PlatformCommandEventPayload,

@@ -86,9 +86,7 @@ def initialize_default_processors() -> None:
 
 async def get_default_audio_processor() -> AudioProcessor:
     if not _processors_ready or _default_audio_processor is None:
-        raise RuntimeError(
-            "AudioProcessor is not configured. Pass FilesService to AudioProcessor."
-        )
+        raise RuntimeError("AudioProcessor is not configured. Pass FilesService to AudioProcessor.")
     return _default_audio_processor
 
 

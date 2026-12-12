@@ -5,7 +5,6 @@
 в `test_sync_notification_delivery.py`.
 """
 
-
 from __future__ import annotations
 
 import json

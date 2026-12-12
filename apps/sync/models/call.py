@@ -49,10 +49,9 @@ class SyncCall(PlatformModel):
     created_at: datetime = DbField(default_factory=_utcnow)
 
     @classmethod
-    async def require_company_call(cls, call_id: str, company_id: str) -> SyncCall:
-        row = await cls.objects.filter(
-            call_id=call_id, company_id=company_id
-        ).get_or_none()
+    async def require_call(cls, call_id: str) -> SyncCall:
+        """Звонок по PK. Нет строки — PlatformNotFoundError. Tenant — ``row.company_id``."""
+        row = await cls.objects.filter(call_id=call_id).get_or_none()
         if row is None:
             raise PlatformNotFoundError(f"Call {call_id} not found", error_code="not_found")
         return row
@@ -84,11 +83,8 @@ class SyncCall(PlatformModel):
         )
 
     @classmethod
-    async def find_open_in_channel(
-        cls, company_id: str, channel_id: str
-    ) -> Self | None:
+    async def find_open_in_channel(cls, channel_id: str) -> Self | None:
         return await cls.objects.filter(
             channel_id=channel_id,
-            company_id=company_id,
             status__in=["ringing", "active"],
         ).get_or_none()

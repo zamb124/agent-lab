@@ -80,55 +80,28 @@ async def test_channel_members(
     )
     _ = await SyncChannel.objects.create(instance=ch)
 
-    ids_before = await SyncChannelMember.list_unordered_user_ids(ch_mbr, company_id=company_id
-    )
+    ids_before = await SyncChannelMember.list_unordered_user_ids(ch_mbr)
     assert "user_10" not in ids_before
 
-    await SyncChannelMember.ensure_member(
-        ch_mbr, "user_10", company_id=company_id
-    )
-    ids_after = await SyncChannelMember.list_unordered_user_ids(ch_mbr, company_id=company_id
-    )
+    await SyncChannelMember.ensure_member(ch_mbr, "user_10", company_id=company_id)
+    ids_after = await SyncChannelMember.list_unordered_user_ids(ch_mbr)
     assert "user_10" in ids_after
 
-    await SyncChannelMember.ensure_member(
-        ch_mbr, "user_10", company_id=company_id
-    )
-    ids_idempotent = await SyncChannelMember.list_unordered_user_ids(ch_mbr, company_id=company_id
-    )
+    await SyncChannelMember.ensure_member(ch_mbr, "user_10", company_id=company_id)
+    ids_idempotent = await SyncChannelMember.list_unordered_user_ids(ch_mbr)
     assert ids_idempotent.count("user_10") == 1
-    assert await SyncChannelMember.is_notifications_muted(
-        ch_mbr, "user_10", company_id=company_id
-    ) is False
-    await SyncChannelMember.update_notifications_muted(
-        ch_mbr, "user_10", True, company_id=company_id
-    )
-    assert await SyncChannelMember.is_notifications_muted(
-        ch_mbr, "user_10", company_id=company_id
-    ) is True
+    # tenant-инвариант: company_id строки — владелец канала, повторный ensure не переписывает
+    membership = await SyncChannelMember.find_membership(ch_mbr, "user_10")
+    assert membership is not None
+    assert membership.company_id == company_id
+    assert await SyncChannelMember.is_notifications_muted(ch_mbr, "user_10") is False
+    await SyncChannelMember.update_notifications_muted(ch_mbr, "user_10", True)
+    assert await SyncChannelMember.is_notifications_muted(ch_mbr, "user_10") is True
     with pytest.raises(ValueError, match="Channel member not found"):
-        await SyncChannelMember.update_notifications_muted(
-            ch_mbr, "ghost", True, company_id=company_id
-        )
-    with pytest.raises(ValueError, match="Channel member not found"):
-        _ = await SyncChannelMember.is_notifications_muted(
-            ch_mbr, "user_10", company_id=f"other_{unique_id}"
-        )
-    with pytest.raises(ValueError, match="Member row belongs to another company"):
-        await SyncChannelMember.ensure_member(
-            ch_mbr, "user_10", company_id=f"other_{unique_id}"
-        )
-    assert await SyncChannelMember.delete_by_user(
-        ch_mbr, "user_10", company_id=f"other_{unique_id}"
-    ) is False
-    assert "user_10" in await SyncChannelMember.list_unordered_user_ids(ch_mbr, company_id=company_id)
-    assert await SyncChannelMember.delete_by_user(
-        ch_mbr, "user_10", company_id=company_id
-    ) is True
-    assert "user_10" not in await SyncChannelMember.list_unordered_user_ids(ch_mbr, company_id=company_id)
-    assert await SyncChannelMember.delete_by_user(
-        ch_mbr, "user_10", company_id=company_id
-    ) is False
+        await SyncChannelMember.update_notifications_muted(ch_mbr, "ghost", True)
+    assert await SyncChannelMember.delete_by_user(ch_mbr, "user_10") is True
+    assert "user_10" not in await SyncChannelMember.list_unordered_user_ids(ch_mbr)
+    assert await SyncChannelMember.delete_by_user(ch_mbr, "user_10") is False
 
 
 @pytest.mark.asyncio
@@ -140,22 +113,11 @@ async def test_peer_last_read_at_returns_other_member_time(
     channel_id = f"{unique_id}_peer"
     at = datetime(2026, 4, 1, tzinfo=UTC)
     await SyncChannelMember.ensure_member(channel_id, "viewer", company_id=company_id)
-    assert await SyncChannelMember.peer_last_read_at(
-        channel_id, "viewer", company_id=company_id
-    ) is None
+    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") is None
     await SyncChannelMember.ensure_member(channel_id, "peer", company_id=company_id)
-    assert await SyncChannelMember.peer_last_read_at(
-        channel_id, "viewer", company_id=company_id
-    ) is None
-    await SyncChannelMember.update_last_read_at(
-        channel_id, "peer", at, company_id=company_id
-    )
-    assert await SyncChannelMember.peer_last_read_at(
-        channel_id, "viewer", company_id=company_id
-    ) == at
-    assert await SyncChannelMember.peer_last_read_at(
-        channel_id, "viewer", company_id=f"other_{unique_id}"
-    ) is None
+    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") is None
+    await SyncChannelMember.update_last_read_at(channel_id, "peer", at)
+    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") == at
 
 
 @pytest.mark.asyncio
@@ -203,31 +165,33 @@ async def test_list_for_user_filters_by_membership(
     _ = await SyncChannel.objects.create(instance=ch_direct)
     _ = await SyncChannel.objects.create(instance=ch_other)
 
-    await SyncChannelMember.ensure_member(ch_topic, "alice", company_id=company_id)
-    await SyncChannelMember.ensure_member(ch_dm, "alice", company_id=company_id)
-    await SyncChannelMember.ensure_member(ch_secret, "bob", company_id=company_id)
+    alice = f"alice_{unique_id}"
+    await SyncChannelMember.ensure_member(ch_topic, alice, company_id=company_id)
+    await SyncChannelMember.ensure_member(ch_dm, alice, company_id=company_id)
+    await SyncChannelMember.ensure_member(ch_secret, f"bob_{unique_id}", company_id=company_id)
 
-    alice_all = await SyncChannel.list_member_channels_by_type_and_name_asc(
-        "alice",
-        company_id=company_id,
+    alice_all = await SyncChannel.list_member_channels_unified_by_type_and_name_asc(
+        alice,
+        company_ids=[company_id],
+        active_company_id=company_id,
         namespace=None,
         limit=100,
         offset=0,
     )
     assert {c.channel_id for c in alice_all} == {ch_topic, ch_dm}
 
-    alice_in_ns = await SyncChannel.list_member_channels_by_type_and_name_asc(
-        "alice",
-        company_id=company_id,
+    alice_in_ns = await SyncChannel.list_member_channels_unified_by_type_and_name_asc(
+        alice,
+        company_ids=[company_id],
+        active_company_id=company_id,
         namespace=namespace,
         limit=100,
         offset=0,
     )
     assert [c.channel_id for c in alice_in_ns] == [ch_topic]
 
-    ids = await SyncChannelMember.list_unordered_user_ids(ch_dm, company_id=company_id
-    )
-    assert "alice" in ids
+    ids = await SyncChannelMember.list_unordered_user_ids(ch_dm)
+    assert alice in ids
 
 
 @pytest.mark.asyncio
@@ -312,25 +276,32 @@ async def test_list_for_both_members_returns_shared_channels(
                 created_by_user_id="alice",
             )
         )
-    await SyncChannelMember.ensure_member(shared_group, "alice", company_id=company_id)
-    await SyncChannelMember.ensure_member(shared_group, "bob", company_id=company_id)
-    await SyncChannelMember.ensure_member(shared_topic, "alice", company_id=company_id)
-    await SyncChannelMember.ensure_member(shared_topic, "bob", company_id=company_id)
-    await SyncChannelMember.ensure_member(only_alice, "alice", company_id=company_id)
-    await SyncChannelMember.ensure_member(foreign_shared, "alice", company_id=other_company)
-    await SyncChannelMember.ensure_member(foreign_shared, "bob", company_id=other_company)
+    alice = f"alice_{unique_id}"
+    bob = f"bob_{unique_id}"
+    await SyncChannelMember.ensure_member(shared_group, alice, company_id=company_id)
+    await SyncChannelMember.ensure_member(shared_group, bob, company_id=company_id)
+    await SyncChannelMember.ensure_member(shared_topic, alice, company_id=company_id)
+    await SyncChannelMember.ensure_member(shared_topic, bob, company_id=company_id)
+    await SyncChannelMember.ensure_member(only_alice, alice, company_id=company_id)
+    # cross-company общий канал: member-строки в tenant чужой компании
+    await SyncChannelMember.ensure_member(foreign_shared, alice, company_id=other_company)
+    await SyncChannelMember.ensure_member(foreign_shared, bob, company_id=other_company)
 
+    # глобальная семантика: общие каналы любого tenant, foreign_shared входит
     found = await SyncChannel.list_for_both_members_by_type_and_name_asc(
-        "alice", "bob", company_id=company_id, limit=10, offset=0
+        alice, bob, limit=10, offset=0
     )
-    assert [row.channel_id for row in found] == [shared_group, shared_topic]
+    assert [row.channel_id for row in found] == [foreign_shared, shared_group, shared_topic]
     limited = await SyncChannel.list_for_both_members_by_type_and_name_asc(
-        "alice", "bob", company_id=company_id, limit=1, offset=0
+        alice, bob, limit=1, offset=0
     )
-    assert [row.channel_id for row in limited] == [shared_group]
-    assert await SyncChannel.list_for_both_members_by_type_and_name_asc(
-        "alice", "carol", company_id=company_id, limit=10, offset=0
-    ) == []
+    assert [row.channel_id for row in limited] == [foreign_shared]
+    assert (
+        await SyncChannel.list_for_both_members_by_type_and_name_asc(
+            alice, f"carol_{unique_id}", limit=10, offset=0
+        )
+        == []
+    )
 
 
 @pytest.mark.asyncio

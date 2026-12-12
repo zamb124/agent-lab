@@ -29,6 +29,12 @@ from apps.sync.realtime.operations import (
     CallsRecordingStopPayload,
     CallsTokenPayload,
     CallsTurnCredentialsPayload,
+    ChannelCompanyGrantsListPayload,
+    ChannelCompanyGrantsUpdatePayload,
+    ChannelInvitesGetPayload,
+    ChannelInvitesJoinPayload,
+    ChannelInvitesPreviewPayload,
+    ChannelInvitesUpdatePayload,
     ChannelsAddMemberPayload,
     ChannelsListMembersPayload,
     ChannelsListPayload,
@@ -53,6 +59,7 @@ from apps.sync.realtime.operations import (
     MessagesTranscribeAudioPayload,
     MessagesTranscribeCallPayload,
     MessagesTranscribeVideoPayload,
+    SyncCompanyInitPayload,
     ThreadsCreatePayload,
     ThreadsItemPayload,
     ThreadsListPayload,
@@ -74,6 +81,12 @@ from apps.sync.realtime.operations import (
     op_calls_signal,
     op_calls_token,
     op_calls_turn_credentials,
+    op_channel_company_grants_list,
+    op_channel_company_grants_update,
+    op_channel_invites_get,
+    op_channel_invites_join,
+    op_channel_invites_preview,
+    op_channel_invites_update,
     op_channels_add_member,
     op_channels_create,
     op_channels_list,
@@ -99,6 +112,8 @@ from apps.sync.realtime.operations import (
     op_messages_transcribe_audio,
     op_messages_transcribe_call,
     op_messages_transcribe_video,
+    op_support_resolve,
+    op_sync_company_init,
     op_threads_create,
     op_threads_item,
     op_threads_list,
@@ -109,7 +124,7 @@ from core.namespace.operations import (
     op_namespaces_list,
     op_namespaces_sync_settings_update,
 )
-from core.websocket import Operation, RegisteredOperation
+from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
     # каналы
@@ -144,6 +159,40 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
     "sync/channels/list_members_requested": Operation(
         payload_model=ChannelsListMembersPayload,
         fn=op_channels_list_members,
+    ),
+    # поддержка
+    "sync/support/resolve_requested": Operation(
+        payload_model=EmptyPayload,
+        fn=op_support_resolve,
+    ),
+    "sync/company/init_requested": Operation(
+        payload_model=SyncCompanyInitPayload,
+        fn=op_sync_company_init,
+    ),
+    # ссылки-приглашения и гранты компаний
+    "sync/channel_invites/get_requested": Operation(
+        payload_model=ChannelInvitesGetPayload,
+        fn=op_channel_invites_get,
+    ),
+    "sync/channel_invites/update_requested": Operation(
+        payload_model=ChannelInvitesUpdatePayload,
+        fn=op_channel_invites_update,
+    ),
+    "sync/channel_invites/preview_requested": Operation(
+        payload_model=ChannelInvitesPreviewPayload,
+        fn=op_channel_invites_preview,
+    ),
+    "sync/channel_invites/join_requested": Operation(
+        payload_model=ChannelInvitesJoinPayload,
+        fn=op_channel_invites_join,
+    ),
+    "sync/channel_company_grants/list_requested": Operation(
+        payload_model=ChannelCompanyGrantsListPayload,
+        fn=op_channel_company_grants_list,
+    ),
+    "sync/channel_company_grants/update_requested": Operation(
+        payload_model=ChannelCompanyGrantsUpdatePayload,
+        fn=op_channel_company_grants_update,
     ),
     # треды
     "sync/threads/list_requested": Operation(
@@ -305,7 +354,9 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         fn=op_files_upload_completed,
     ),
     # пространства: список — общий op реестра Namespace, запись — только секция sync_settings
-    "sync/namespaces/list_requested": Operation(payload_model=NamespacesListPayload, fn=op_namespaces_list),
+    "sync/namespaces/list_requested": Operation(
+        payload_model=NamespacesListPayload, fn=op_namespaces_list
+    ),
     "sync/namespace/sync_settings_update_requested": Operation(
         payload_model=NamespaceSyncSettingsUpdatePayload, fn=op_namespaces_sync_settings_update
     ),

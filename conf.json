@@ -192,7 +192,7 @@
   "public_site": {
     "telegram_community_url": "https://t.me/linnexio",
     "yandex_metrika_id": null,
-    "google_analytics_measurement_id": null
+    "google_tag_manager_container_id": null
   },
   "primary_platform_domain": "linnex.io",
   "platform_brands": {
@@ -237,8 +237,8 @@
       },
       "public_site": {
         "telegram_community_url": null,
-        "yandex_metrika_id": null,
-        "google_analytics_measurement_id": null
+        "yandex_metrika_id": "115021887",
+        "google_tag_manager_container_id": "GTM-N72T6VSR"
       },
       "embed_api_subdomain": "api",
       "embed_cdn_subdomain": "cdn",

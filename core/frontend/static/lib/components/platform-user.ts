@@ -226,6 +226,26 @@ export class PlatformUser extends PlatformElement {
         this.openModal('platform.mail', {});
     }
 
+    async _openSupport(): Promise<void> {
+        this._menuOpen = false;
+        // Ленивый resolve support-канала (sync.mdc): POST идемпотентен,
+        // канал открывается в соседней вкладке deep-link'ом.
+        const response = await fetch('/sync/api/v1/support/resolve', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+        });
+        if (!response.ok) {
+            return;
+        }
+        const body = await response.json();
+        const channelId = typeof body?.channel_id === 'string' ? body.channel_id : '';
+        if (channelId === '') {
+            return;
+        }
+        window.open(`/sync/c/${channelId}`, '_blank', 'noopener');
+    }
+
     _openDocumentation(): void {
         this._menuOpen = false;
         const tag = (typeof this.documentationTag === 'string' && this.documentationTag.trim())
@@ -465,6 +485,11 @@ export class PlatformUser extends PlatformElement {
                     <button class="menu-item" data-menu-action="mail" @click=${this._openMail}>
                         <platform-icon class="menu-icon" name="mail" size="18"></platform-icon>
                         <span class="menu-item-label">${this.t('menu.mail')}</span>
+                    </button>
+
+                    <button class="menu-item" data-menu-action="support" @click=${this._openSupport}>
+                        <platform-icon class="menu-icon" name="help" size="18"></platform-icon>
+                        <span class="menu-item-label">${this.t('menu.support')}</span>
                     </button>
 
                     <button class="menu-item" data-menu-action="documentation" @click=${this._openDocumentation}>

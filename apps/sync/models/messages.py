@@ -160,7 +160,9 @@ class MessageContentModel(BaseModel):
     @model_validator(mode="after")
     def _coerce_file_video_payload(self) -> MessageContentModel:
         """Union ContentData отдаёт приоритет FileAttachmentContent; для file/video нужен VideoAttachmentContent."""
-        if self.type == MessageContentType.FILE_VIDEO and isinstance(self.data, FileAttachmentContent):
+        if self.type == MessageContentType.FILE_VIDEO and isinstance(
+            self.data, FileAttachmentContent
+        ):
             fa = self.data
             object.__setattr__(
                 self,
@@ -286,5 +288,3 @@ class MessageRow(BaseModel):
     status: str = Field(description="Статус доставки сообщения.")
     sent_at: datetime = Field(description="Время отправки сообщения.")
     edited_at: datetime | None = Field(default=None, description="Время редактирования.")
-
-

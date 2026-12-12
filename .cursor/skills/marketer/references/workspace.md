@@ -69,7 +69,7 @@ utm_source=<площадка>&utm_medium=<формат>&utm_campaign=<кампа
 - Латиница, нижний регистр, без пробелов: `utm_source=vc`, `utm_medium=article`, `utm_campaign=launch-ai-studio`.
 - `lead_source.tracking_id` хранит пару `utm_source` и `utm_campaign`.
 - Реклама — erid в той же ссылке ([legal.md](legal.md) § Маркировка).
-- UTM пишутся с первой публикации, хотя `seo.visit` их пока не разбирает ([toolbox.md](toolbox.md) § Нет): Метрика прочитает их после подключения.
+- UTM пишутся с первой публикации: их разбирают `seo.visit` (дашборд `21-seo-visibility`), Яндекс Метрика и атрибуция заявок ([toolbox.md](toolbox.md) § Есть).
 
 ## Id пространства
 

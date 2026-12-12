@@ -114,7 +114,8 @@ async def test_op_channels_typing_publishes_channel_typing(
     )
     events = await redis_pubsub_listener("sync/channel/typing", timeout=2.0)
     assert any(
-        e.get("payload", {}).get("channel_id") == channel_id and e.get("payload", {}).get("typing") is True
+        e.get("payload", {}).get("channel_id") == channel_id
+        and e.get("payload", {}).get("typing") is True
         for e in events
     )
 

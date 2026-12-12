@@ -111,7 +111,7 @@ class SyncCallLinkService:
         desired = {link_creator_user_id} | desired_guests
         for uid in current:
             if uid not in desired:
-                _ = await SyncChannelMember.delete_by_user(channel_id, uid, company_id=company_id)
+                _ = await SyncChannelMember.delete_by_user(channel_id, uid)
                 await access.remove_member(channel_id, user_id=uid)
 
     async def list_links(
@@ -247,7 +247,7 @@ class SyncCallLinkService:
                 raise WsCommandError("forbidden", "No access to channel.", error_code="forbidden")
             expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
             if body.call_id:
-                existing = await SyncCall.require_company_call(body.call_id, company_id)
+                existing = await SyncCall.require_call(body.call_id)
                 if existing.channel_id != channel_id:
                     raise WsCommandError(
                         "ws_invalid_payload",
@@ -281,7 +281,7 @@ class SyncCallLinkService:
                         "A persistent link for a calendar meeting channel is not created via channel_id.",
                         error_code="ws_invalid_payload",
                     )
-                existing_p = await SyncCallLink.find_persistent_for_channel(company_id, channel_id)
+                existing_p = await SyncCallLink.find_persistent_for_channel(channel_id)
                 if body.reuse_channel_link:
                     if existing_p is not None:
                         await SyncCallLink.update_expires_at_by_link_token(
@@ -304,9 +304,7 @@ class SyncCallLinkService:
                 else:
                     if existing_p is not None:
                         _ = await PlatformShortLink.delete_sync_by_link_token(existing_p.link_token)
-                        deleted = await SyncCallLink.delete_in_company(
-                            company_id, existing_p.link_token
-                        )
+                        deleted = await SyncCallLink.delete_by_link_token(existing_p.link_token)
                         if not deleted:
                             raise WsCommandError(
                                 "internal",
@@ -353,7 +351,7 @@ class SyncCallLinkService:
         company_id: str,
     ) -> CallLinkRead:
         body = payload.body
-        link = await SyncCallLink.require_company_call_link(payload.link_token, company_id)
+        link = await SyncCallLink.require_call_link(payload.link_token)
         if link.calendar_event_id is None:
             raise WsCommandError(
                 "forbidden",
@@ -392,7 +390,6 @@ class SyncCallLinkService:
 
         await SyncCallLink.update_calendar_call_link(
             payload.link_token,
-            company_id,
             title=scheduled_title,
             scheduled_start_at=scheduled_start,
             scheduled_end_at=scheduled_end,
@@ -400,7 +397,7 @@ class SyncCallLinkService:
         )
         if body.scheduled_title is not None:
             ch = await SyncChannel.get(link.channel_id)
-            if ch is None or ch.company_id != company_id:
+            if ch is None:
                 raise WsCommandError("not_found", "Link channel not found.", error_code="not_found")
             name = body.scheduled_title.strip()
             if name == "":
@@ -417,7 +414,7 @@ class SyncCallLinkService:
                 link_creator_user_id=link.created_by_user_id,
                 calendar_member_user_ids=body.calendar_member_user_ids,
             )
-        updated = await SyncCallLink.require_company_call_link(payload.link_token, company_id)
+        updated = await SyncCallLink.require_call_link(payload.link_token)
         join_url = await self._mint_join_short_url(
             payload.link_token, updated.expires_at, company_id
         )
@@ -438,9 +435,8 @@ class SyncCallLinkService:
         payload: CallsLinksRemovePayload,
         *,
         user: User,
-        company_id: str,
     ) -> None:
-        link = await SyncCallLink.require_company_call_link(payload.link_token, company_id)
+        link = await SyncCallLink.require_call_link(payload.link_token)
         if link.calendar_event_id is None:
             raise WsCommandError(
                 "forbidden",
@@ -455,16 +451,12 @@ class SyncCallLinkService:
                 "forbidden", "No permission to delete this link.", error_code="forbidden"
             )
         channel_id = link.channel_id
-        deleted = await SyncCallLink.delete_in_company(company_id, payload.link_token)
+        deleted = await SyncCallLink.delete_by_link_token(payload.link_token)
         if not deleted:
             raise WsCommandError("not_found", "Link not found.", error_code="not_found")
         _ = await PlatformShortLink.delete_sync_by_link_token(payload.link_token)
         ch = await SyncChannel.get(channel_id)
-        if (
-            ch is not None
-            and ch.company_id == company_id
-            and ch.channel_type == CHANNEL_TYPE_CALENDAR_MEETING
-        ):
+        if ch is not None and ch.channel_type == CHANNEL_TYPE_CALENDAR_MEETING:
             await self._channel_access.sync_channel_deleted(channel_id)
             _ = await SyncChannel.delete_by_id(channel_id)
         return None
@@ -523,7 +515,7 @@ class SyncCallLinkService:
             participant_identity = f"guest:{uuid4().hex[:8]}:{safe_name}"
 
         if link.call_id:
-            call = await SyncCall.require_company_call(link.call_id, link.company_id)
+            call = await SyncCall.require_call(link.call_id)
             if call.status == "ended":
                 livekit_room = call.livekit_room_name
                 if not livekit_room:

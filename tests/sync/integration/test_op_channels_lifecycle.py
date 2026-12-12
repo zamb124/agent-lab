@@ -86,9 +86,7 @@ async def test_op_channels_list_excludes_settings_row_without_fga(
     )
     assert any(c.channel_id == channel_id for c in listing.items)
 
-    tuples = await sync_di.authz_service.list_tuples(
-        AuthzObject.sync_channel(channel_id)
-    )
+    tuples = await sync_di.authz_service.list_tuples(AuthzObject.sync_channel(channel_id))
     if tuples:
         await sync_di.authz_service.delete(tuples)
 
@@ -122,7 +120,7 @@ async def test_op_channels_create_direct_with_peer(
     assert direct.type == ChannelType.DIRECT
     assert direct.peer is not None
     assert direct.peer.user_id == op_user2.user_id
-    assert isinstance(direct.peer.display_name, str) and direct.peer.display_name != ''
+    assert isinstance(direct.peer.display_name, str) and direct.peer.display_name != ""
 
 
 @pytest.mark.asyncio
@@ -223,9 +221,7 @@ async def test_op_channels_add_member_then_list_members(
         op_user, sync_di, unique_id, suffix="am", name=f"AMCh {unique_id}"
     )
     member = await op_channels_add_member(
-        ChannelsAddMemberPayload(
-            channel_id=channel_id, user_id=op_user2.user_id, role="member"
-        ),
+        ChannelsAddMemberPayload(channel_id=channel_id, user_id=op_user2.user_id, role="member"),
         user=op_user,
         di=sync_di,
     )

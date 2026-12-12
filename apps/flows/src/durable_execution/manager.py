@@ -642,6 +642,17 @@ class DurableWorkflowRuntime:
                 session_id=session_id,
             )
         )
+        # Истинно-финальный ledger доминирует: повторный canceled, запоздавший completed
+        # in-flight run'а поверх отмены и failed error-path'а поверх terminal — no-op.
+        # Парковые input-required/auth-required/handback финалами не считаются —
+        # после resume terminal пишется заново легально.
+        if before is not None and before.terminal_task_state in (
+            "completed",
+            "failed",
+            "canceled",
+            "rejected",
+        ):
+            return True
         state_json = self._dump_state(st)
         delta = build_state_delta(before, st)
         result = await WorkflowInstance.append_state_transition(

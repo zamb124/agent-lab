@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from apps.sync.authz.tuples import sync_channel_company_link, sync_channel_member_tuple
+from apps.sync.authz.tuples import (
+    sync_channel_company_link,
+    sync_channel_company_member_tuple,
+    sync_channel_member_tuple,
+)
 from apps.sync.models.channels import ChannelMemberRole
 from core.authz.models import AuthzObject, AuthzTuple
 from core.authz.service import AuthzService
@@ -55,9 +59,7 @@ class SyncChannelAccessService:
         for user_id in member_user_ids:
             if user_id == owner_user_id:
                 continue
-            writes.append(
-                sync_channel_member_tuple(channel_id, user_id, AuthzRelation.MEMBER)
-            )
+            writes.append(sync_channel_member_tuple(channel_id, user_id, AuthzRelation.MEMBER))
         await self._authz.write(writes)
 
     async def set_member(
@@ -88,7 +90,9 @@ class SyncChannelAccessService:
         if deletes:
             await self._authz.delete(deletes)
 
-    async def list_member_rows_by_user_id_asc(self, channel_id: str) -> list[tuple[str, ChannelMemberRole]]:
+    async def list_member_rows_by_user_id_asc(
+        self, channel_id: str
+    ) -> list[tuple[str, ChannelMemberRole]]:
         items: list[tuple[str, ChannelMemberRole]] = []
         for relation in _CHANNEL_MEMBER_RELATIONS:
             tuples = await self._authz.list_tuples(self._obj(channel_id), relation=relation)
@@ -98,6 +102,26 @@ class SyncChannelAccessService:
                 items.append((item.subject.value, _relation_role(relation)))
         items.sort(key=lambda row: row[0])
         return items
+
+    async def set_company_grant(self, channel_id: str, *, company_id: str) -> None:
+        await self._authz.write([sync_channel_company_member_tuple(channel_id, company_id)])
+
+    async def remove_company_grant(self, channel_id: str, *, company_id: str) -> None:
+        await self._authz.delete([sync_channel_company_member_tuple(channel_id, company_id)])
+
+    async def list_company_grant_ids(self, channel_id: str) -> list[str]:
+        company_ids: list[str] = []
+        tuples = await self._authz.list_tuples(self._obj(channel_id), relation=AuthzRelation.MEMBER)
+        for item in tuples:
+            if item.subject.kind is AuthzSubjectKind.COMPANY_MEMBER:
+                company_ids.append(item.subject.value)
+        return sorted(company_ids)
+
+    async def can_view(self, channel_id: str, *, user_id: str) -> bool:
+        return await self._authz.can_view(self._obj(channel_id), user_id=user_id)
+
+    async def can_admin(self, channel_id: str, *, user_id: str) -> bool:
+        return await self._authz.can_admin(self._obj(channel_id), user_id=user_id)
 
     async def list_member_user_ids(self, channel_id: str) -> list[str]:
         """FGA membership (owner|admin|member) — sole source for recipients/lists."""

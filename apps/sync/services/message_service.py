@@ -48,6 +48,7 @@ from apps.sync.realtime.task_names import (
     SYNC_TRANSCRIBE_VIDEO_MESSAGE,
 )
 from apps.sync.sender_display import sender_brief_for_message
+from apps.sync.services.channel_scope import require_channel_scope
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
@@ -62,7 +63,6 @@ from core.files.models import (
 from core.identity.flow_employee import is_flow_employee
 from core.models.identity_models import User
 from core.pagination import CursorPage, OffsetPage
-from core.request_scope import require_company
 from core.tasks import enqueue
 from core.types import JsonObject, parse_json_object
 from core.websocket import WsCommandError
@@ -73,24 +73,36 @@ def _encode_message_cursor(*, sent_at: datetime, message_id: str) -> str:
     encoded = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     return encoded.rstrip("=")
 
+
 def _decode_message_cursor(cursor: str) -> tuple[datetime, str]:
     padded = cursor + ("=" * ((4 - len(cursor) % 4) % 4))
     try:
         raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
         payload = parse_json_object(raw, "message cursor")
     except (ValueError, UnicodeDecodeError) as exc:
-        raise WsCommandError("ws_invalid_cursor", "cursor must be base64url(JSON)", error_code='ws_invalid_cursor') from exc
+        raise WsCommandError(
+            "ws_invalid_cursor", "cursor must be base64url(JSON)", error_code="ws_invalid_cursor"
+        ) from exc
     sent_at_raw = payload.get("sent_at")
     message_id = payload.get("message_id")
     if not isinstance(sent_at_raw, str) or not sent_at_raw:
-        raise WsCommandError("ws_invalid_cursor", "cursor.sent_at required", error_code='ws_invalid_cursor')
+        raise WsCommandError(
+            "ws_invalid_cursor", "cursor.sent_at required", error_code="ws_invalid_cursor"
+        )
     if not isinstance(message_id, str) or not message_id:
-        raise WsCommandError("ws_invalid_cursor", "cursor.message_id required", error_code='ws_invalid_cursor')
+        raise WsCommandError(
+            "ws_invalid_cursor", "cursor.message_id required", error_code="ws_invalid_cursor"
+        )
     try:
         sent_at = datetime.fromisoformat(sent_at_raw)
     except ValueError as exc:
-        raise WsCommandError("ws_invalid_cursor", "cursor.sent_at must be ISO datetime", error_code='ws_invalid_cursor') from exc
+        raise WsCommandError(
+            "ws_invalid_cursor",
+            "cursor.sent_at must be ISO datetime",
+            error_code="ws_invalid_cursor",
+        ) from exc
     return sent_at, message_id
+
 
 async def _listed_message_sender_brief(
     users_by_id: dict[str, User],
@@ -99,9 +111,8 @@ async def _listed_message_sender_brief(
     u = users_by_id.get(sender_user_id)
     if u is None:
         return await sender_brief_for_message(sender_user_id, resolve_user=False)
-    return UserBrief(
-        user_id=sender_user_id, display_name=u.name, avatar_url=u.avatar_url
-    )
+    return UserBrief(user_id=sender_user_id, display_name=u.name, avatar_url=u.avatar_url)
+
 
 def _apply_reaction_json(
     reactions_raw: list[JsonObject],
@@ -116,9 +127,7 @@ def _apply_reaction_json(
             filtered.append(reaction)
     if emoji is None:
         return filtered
-    filtered.append(
-        ReactionEntry(user_id=actor_user_id, emoji=emoji, created_at=now)
-    )
+    filtered.append(ReactionEntry(user_id=actor_user_id, emoji=emoji, created_at=now))
     return filtered
 
 
@@ -132,12 +141,12 @@ def _notification_preview_from_message(message: MessageRead) -> str:
         return lane_preview_from_content(c0)
     return "Новое сообщение"
 
+
 async def _enqueue_channel_message_notifications(
     *,
     channel_id: str,
     body: MessageCreate,
     message: MessageRead,
-    company_id: str,
     actor_user_id: str,
     channel_access: SyncChannelAccessService,
 ) -> None:
@@ -168,7 +177,6 @@ async def _enqueue_channel_message_notifications(
                 DELIVER_SYNC_MENTION_NOTIFICATION,
                 recipient_user_id=uid,
                 channel_id=channel_id,
-                company_id=company_id,
                 message_id=message.message_id,
                 sender_display_name=message.sender.display_name,
                 notification_title=title,
@@ -180,26 +188,23 @@ async def _enqueue_channel_message_notifications(
                 DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
                 recipient_user_id=uid,
                 channel_id=channel_id,
-                company_id=company_id,
                 message_id=message.message_id,
                 sender_display_name=message.sender.display_name,
                 notification_title=title,
                 body_preview=preview,
+                company_id=entity.company_id,
                 background_kind="sync_notify",
             )
+
 
 async def _normalize_message_create_mentions(
     body: MessageCreate,
     *,
     channel_id: str,
-    company_id: str,
     actor_user_id: str,
     channel_access: SyncChannelAccessService,
 ) -> MessageCreate:
-    _ = company_id
-    member_ids = set(
-        await channel_access.list_member_user_ids(channel_id)
-    )
+    member_ids = set(await channel_access.list_member_user_ids(channel_id))
 
     def validate_mention_ids(raw: list[str]) -> list[str]:
         ordered = list(dict.fromkeys(raw))
@@ -243,7 +248,9 @@ async def _normalize_message_create_mentions(
         normalized_contents: list[MessageContentModel] = []
         for i, x in enumerate(body.contents):
             if i == first_text_idx:
-                normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
+                normalized_contents.append(
+                    MessageContentModel(type=x.type, data=normalized_text, order=x.order)
+                )
             else:
                 normalized_contents.append(x)
         return MessageCreate(
@@ -268,7 +275,9 @@ async def _normalize_message_create_mentions(
         normalized_contents = []
         for i, x in enumerate(body.contents):
             if i == first_text_idx:
-                normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
+                normalized_contents.append(
+                    MessageContentModel(type=x.type, data=normalized_text, order=x.order)
+                )
             else:
                 normalized_contents.append(x)
         return MessageCreate(
@@ -290,7 +299,9 @@ async def _normalize_message_create_mentions(
     normalized_contents = []
     for i, x in enumerate(body.contents):
         if i == first_text_idx:
-            normalized_contents.append(MessageContentModel(type=x.type, data=normalized_text, order=x.order))
+            normalized_contents.append(
+                MessageContentModel(type=x.type, data=normalized_text, order=x.order)
+            )
         else:
             normalized_contents.append(x)
     return MessageCreate(
@@ -301,12 +312,14 @@ async def _normalize_message_create_mentions(
         call_id=body.call_id,
     )
 
+
 def _find_first_audio_content_index(contents: list[MessageContentModel]) -> int | None:
     sorted_items = sorted(enumerate(contents), key=lambda t: t[1].order)
     for original_index, content in sorted_items:
         if content.type == MessageContentType.FILE_AUDIO:
             return original_index
     return None
+
 
 def set_audio_transcription_state(
     contents: list[MessageContentModel],
@@ -342,12 +355,14 @@ def set_audio_transcription_state(
         )
     return next_contents
 
+
 def _find_first_video_content_index(contents: list[MessageContentModel]) -> int | None:
     sorted_items = sorted(enumerate(contents), key=lambda t: t[1].order)
     for original_index, content in sorted_items:
         if content.type == MessageContentType.FILE_VIDEO:
             return original_index
     return None
+
 
 def set_video_transcription_state(
     contents: list[MessageContentModel],
@@ -381,6 +396,7 @@ def set_video_transcription_state(
         )
     return next_contents
 
+
 def _contents_include_speech_to_chat_audio(contents: list[MessageContentModel]) -> bool:
     for block in contents:
         if block.type != MessageContentType.FILE_AUDIO:
@@ -391,10 +407,10 @@ def _contents_include_speech_to_chat_audio(contents: list[MessageContentModel]) 
             return True
     return False
 
+
 async def ensure_actor_may_send_to_channel(
     *,
     channel_id: str,
-    company_id: str,
     actor_user_id: str,
     body: MessageCreate,
     authz: AuthzService,
@@ -402,7 +418,7 @@ async def ensure_actor_may_send_to_channel(
     if _contents_include_speech_to_chat_audio(body.contents):
         if body.call_id is None:
             raise PermissionError("speech-to-chat: call_id is required on the message.")
-        call = await SyncCall.require_company_call(body.call_id, company_id)
+        call = await SyncCall.require_call(body.call_id)
         if call.channel_id != channel_id:
             raise ValueError("call_id does not belong to this channel.")
         return
@@ -411,7 +427,7 @@ async def ensure_actor_may_send_to_channel(
     if actor_user_id.startswith("guest:"):
         if body.call_id is None:
             raise PermissionError("Guest message requires call_id.")
-        call = await SyncCall.require_company_call(body.call_id, company_id)
+        call = await SyncCall.require_call(body.call_id)
         if call.channel_id != channel_id:
             raise ValueError("call_id does not belong to this channel.")
         if call.status not in ("ringing", "active"):
@@ -422,25 +438,27 @@ async def ensure_actor_may_send_to_channel(
             raise PermissionError("Guest is not in this call.")
         return
 
-    is_member = await authz.can_view(
-        AuthzObject.sync_channel(channel_id), user_id=actor_user_id
-    )
+    is_member = await authz.can_view(AuthzObject.sync_channel(channel_id), user_id=actor_user_id)
     if not is_member:
         raise PermissionError(f"User is not a member of channel {channel_id}.")
     if body.call_id is None:
         return
-    call = await SyncCall.require_company_call(body.call_id, company_id)
+    call = await SyncCall.require_call(body.call_id)
     if call.channel_id != channel_id:
         raise ValueError("call_id does not belong to this channel.")
+
 
 async def message_read_from_db(
     m: SyncMessage,
     *,
     resolve_user: bool,
 ) -> MessageRead:
-    contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+    contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+        m.message_id
+    )
     sender = await sender_brief_for_message(m.sender_user_id, resolve_user=resolve_user)
     return message_read_from_entity(m=m, contents=contents, sender=sender)
+
 
 async def send_message(
     channel_id: str,
@@ -470,6 +488,7 @@ async def send_message(
     )
     return await message_read_from_db(row, resolve_user=resolve_user)
 
+
 async def send_message_with_side_effects(
     *,
     channel_id: str,
@@ -478,10 +497,10 @@ async def send_message_with_side_effects(
     authz: AuthzService,
     channel_access: SyncChannelAccessService,
 ) -> MessageRead:
-    company_id = require_company().company_id
+    scope = await require_channel_scope(channel_id, user_id=user.user_id, authz=authz)
+    company_id = scope.tenant_company_id
     await ensure_actor_may_send_to_channel(
         channel_id=channel_id,
-        company_id=company_id,
         actor_user_id=user.user_id,
         body=body,
         authz=authz,
@@ -489,7 +508,6 @@ async def send_message_with_side_effects(
     normalized_body = await _normalize_message_create_mentions(
         body,
         channel_id=channel_id,
-        company_id=company_id,
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
@@ -504,16 +522,15 @@ async def send_message_with_side_effects(
         channel_id=channel_id,
         body=normalized_body,
         message=message,
-        company_id=company_id,
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
-    recipients = await channel_recipient_user_ids(
-        channel_access, channel_id
-    )
+    recipients = await channel_recipient_user_ids(channel_access, channel_id)
     channel_entity = await SyncChannel.get(channel_id)
     if channel_entity is None:
-        raise WsCommandError("not_found", f"Channel {channel_id} not found.", error_code='not_found')
+        raise WsCommandError(
+            "not_found", f"Channel {channel_id} not found.", error_code="not_found"
+        )
     created_event = event_message_created(
         message,
         company_id=company_id,
@@ -526,12 +543,8 @@ async def send_message_with_side_effects(
     if audio_idx is not None:
         block = normalized_body.contents[audio_idx]
         if isinstance(block.data, AudioAttachmentContent):
-            enqueue_stt = (
-                block.data.transcription_status == AudioTranscriptionStatus.IDLE
-                and (
-                    block.data.source_speech_to_chat
-                    or channel_entity.transcribe_voice_messages
-                )
+            enqueue_stt = block.data.transcription_status == AudioTranscriptionStatus.IDLE and (
+                block.data.source_speech_to_chat or channel_entity.transcribe_voice_messages
             )
             if enqueue_stt:
                 processing_contents = set_audio_transcription_state(
@@ -544,17 +557,14 @@ async def send_message_with_side_effects(
                 await SyncMessage.replace_contents(
                     message.message_id, processing_contents, edited_at
                 )
-                proc_entity = await SyncMessage.by_message_id(
-                    company_id, message.message_id
-                )
+                proc_entity = await SyncMessage.by_message_id(message.message_id)
                 if proc_entity is None:
                     raise WsCommandError(
-                        "internal", "Message disappeared after auto-transcription start.",
-                              error_code='internal',
-                          )
-                message = await message_read_from_db(
-                    proc_entity, resolve_user=True
-                )
+                        "internal",
+                        "Message disappeared after auto-transcription start.",
+                        error_code="internal",
+                    )
+                message = await message_read_from_db(proc_entity, resolve_user=True)
                 events.append(
                     event_message_updated(
                         message,
@@ -572,6 +582,7 @@ async def send_message_with_side_effects(
                 )
     await publish_events(events)
     return message
+
 
 class SyncMessageService:
     """Команды сообщений: лента, правка, пересылка, реакции, закрепление, транскрипция."""
@@ -600,19 +611,21 @@ class SyncMessageService:
         )
 
     async def list_messages(
-            self,
-            *,
-            company_id: str,
-            channel_id: str,
-            limit: int,
-            before: str | None,
-            after: str | None,
-        ) -> CursorPage[MessageRead]:
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        limit: int,
+        before: str | None,
+        after: str | None,
+    ) -> CursorPage[MessageRead]:
+        _scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         if before is not None and after is not None:
             raise WsCommandError(
-                "ws_invalid_payload", "before and after are mutually exclusive",
-                      error_code='ws_invalid_payload',
-                  )
+                "ws_invalid_payload",
+                "before and after are mutually exclusive",
+                error_code="ws_invalid_payload",
+            )
 
         before_sent_at: datetime | None = None
         before_message_id: str | None = None
@@ -630,12 +643,14 @@ class SyncMessageService:
             before_message_id=before_message_id,
             after_sent_at=after_sent_at,
             after_message_id=after_message_id,
-            company_id=company_id,
         )
         rows = window.rows
         if not rows:
             return CursorPage[MessageRead](
-                items=[], next_cursor=None, prev_cursor=None, has_more=False,
+                items=[],
+                next_cursor=None,
+                prev_cursor=None,
+                has_more=False,
             )
 
         user_ids = list({m.sender_user_id for m in rows})
@@ -644,7 +659,9 @@ class SyncMessageService:
         chronological = list(reversed(rows))
         items: list[MessageRead] = []
         for m in chronological:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+                m.message_id
+            )
             sender = await _listed_message_sender_brief(users_by_id, m.sender_user_id)
             items.append(message_read_from_entity(m=m, contents=contents, sender=sender))
 
@@ -668,33 +685,30 @@ class SyncMessageService:
         )
 
     async def list_thread(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            thread_id: str,
-            limit: int,
-            offset: int,
-        ) -> OffsetPage[MessageRead]:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "Not a channel member", error_code='forbidden')
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        thread_id: str,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[MessageRead]:
+        _scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         thread = await SyncThread.get(thread_id)
         if thread is None:
-            raise WsCommandError("not_found", f"Thread {thread_id!r} not found.", error_code='not_found')
+            raise WsCommandError(
+                "not_found", f"Thread {thread_id!r} not found.", error_code="not_found"
+            )
         if thread.channel_id != channel_id:
             raise WsCommandError(
                 "ws_invalid_payload",
                 "thread_id does not belong to channel_id",
-                      error_code='ws_invalid_payload',
-                  )
+                error_code="ws_invalid_payload",
+            )
         rows = await SyncMessage.list_alive_by_sent_at_asc(
             thread_id=thread_id,
             limit=limit,
             offset=offset,
-            company_id=company_id,
         )
         if not rows:
             return OffsetPage[MessageRead](
@@ -707,7 +721,9 @@ class SyncMessageService:
         users_by_id = await User.get_many(user_ids)
         items: list[MessageRead] = []
         for m in rows:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+                m.message_id
+            )
             sender = await _listed_message_sender_brief(users_by_id, m.sender_user_id)
             items.append(message_read_from_entity(m=m, contents=contents, sender=sender))
         return OffsetPage[MessageRead](
@@ -718,22 +734,20 @@ class SyncMessageService:
         )
 
     async def mark_read(
-            self,
-            *,
-            company_id: str,
-            channel_id: str,
-            message_id: str,
-        ) -> None:
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+    ) -> None:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_message_status_changed(
                     channel_id,
-                    MessageStatusChangedPayload(
-                        message_id=message_id, status=MessageStatus.READ
-                    ),
+                    MessageStatusChangedPayload(message_id=message_id, status=MessageStatus.READ),
                     company_id=company_id,
                     recipient_user_ids=recipients,
                 ),
@@ -742,78 +756,66 @@ class SyncMessageService:
         return None
 
     async def edit_message(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-            contents: list[MessageContentModel],
-        ) -> MessageRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        m = await SyncMessage.by_message_id(company_id, message_id)
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+        contents: list[MessageContentModel],
+    ) -> MessageRead:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        m = await SyncMessage.by_message_id(message_id)
         if m is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if m.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
-            raise WsCommandError("forbidden", "Message is deleted.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
         if m.sender_user_id != user_id:
-            raise WsCommandError("forbidden", "Only the author can edit.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Only the author can edit.", error_code="forbidden")
         edited_at = datetime.now(tz=UTC)
-        await SyncMessage.replace_contents(
-            message_id, contents, edited_at
-        )
-        m2 = await SyncMessage.by_message_id(company_id, message_id)
+        await SyncMessage.replace_contents(message_id, contents, edited_at)
+        m2 = await SyncMessage.by_message_id(message_id)
         if m2 is None:
-            raise WsCommandError("internal", "Message disappeared after edit.", error_code='internal')
-        read = await message_read_from_db(
-            m2, resolve_user=True
-        )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+            raise WsCommandError(
+                "internal", "Message disappeared after edit.", error_code="internal"
+            )
+        read = await message_read_from_db(m2, resolve_user=True)
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
-                event_message_updated(
-                    read, company_id=company_id, recipient_user_ids=recipients
-                ),
+                event_message_updated(read, company_id=company_id, recipient_user_ids=recipients),
             ]
         )
         return read
 
     async def delete_message(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-        ) -> None:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        m = await SyncMessage.by_message_id(company_id, message_id)
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+    ) -> None:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        m = await SyncMessage.by_message_id(message_id)
         if m is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if m.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.sender_user_id != user_id and not await self._authz.check(
             AuthzSubject.user(user_id),
             AuthzRelation.OWNER,
             AuthzObject.sync_channel(channel_id),
         ):
-            raise WsCommandError("forbidden", "Insufficient permission to delete.", error_code='forbidden')
+            raise WsCommandError(
+                "forbidden", "Insufficient permission to delete.", error_code="forbidden"
+            )
         now = datetime.now(tz=UTC)
         await SyncMessage.soft_delete(message_id, now)
         ch = await SyncChannel.get(channel_id)
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         events: list[PlatformEvent] = [
             event_message_deleted(
                 channel_id,
@@ -829,7 +831,6 @@ class SyncMessageService:
                 await SyncChannel.update_pinned_message_ids(
                     channel_id,
                     remaining_pids,
-                    company_id=company_id,
                 )
                 ch2 = await SyncChannel.get(channel_id)
                 if ch2 is not None:
@@ -844,31 +845,33 @@ class SyncMessageService:
         return None
 
     async def forward_message(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            from_channel_id: str,
-            message_id: str,
-            to_channel_id: str,
-            thread_id: str | None,
-        ) -> MessageRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(from_channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to the source channel.", error_code='forbidden')
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(to_channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to the target channel.", error_code='forbidden')
-        m = await SyncMessage.by_message_id(company_id, message_id)
+        self,
+        *,
+        user_id: str,
+        from_channel_id: str,
+        message_id: str,
+        to_channel_id: str,
+        thread_id: str | None,
+    ) -> MessageRead:
+        _source_scope = await require_channel_scope(
+            from_channel_id, user_id=user_id, authz=self._authz
+        )
+        target_scope = await require_channel_scope(
+            to_channel_id, user_id=user_id, authz=self._authz
+        )
+        company_id = target_scope.tenant_company_id
+        m = await SyncMessage.by_message_id(message_id)
         if m is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if m.channel_id != from_channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
-            raise WsCommandError("forbidden", "Cannot forward a deleted message.", error_code='forbidden')
-        contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(m.message_id)
+            raise WsCommandError(
+                "forbidden", "Cannot forward a deleted message.", error_code="forbidden"
+            )
+        contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+            m.message_id
+        )
         body = MessageCreate(
             thread_id=thread_id,
             parent_message_id=None,
@@ -876,7 +879,7 @@ class SyncMessageService:
         )
         src_ch = await SyncChannel.get(from_channel_id)
         if src_ch is None:
-            raise WsCommandError("not_found", "Source channel not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Source channel not found.", error_code="not_found")
         raw_name = src_ch.name
         fwd_label = (
             raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() != "" else None
@@ -890,12 +893,10 @@ class SyncMessageService:
             forwarded_from_channel_id=from_channel_id,
             forwarded_from_channel_name=fwd_label,
         )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, to_channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, to_channel_id)
         dst_ch = await SyncChannel.get(to_channel_id)
         if dst_ch is None:
-            raise WsCommandError("not_found", "Target channel not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Target channel not found.", error_code="not_found")
         await publish_events(
             [
                 event_message_created(
@@ -909,37 +910,32 @@ class SyncMessageService:
         return forwarded_message
 
     async def react(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-            emoji: str | None,
-        ) -> MessageRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        m = await SyncMessage.by_message_id(company_id, message_id)
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+        emoji: str | None,
+    ) -> MessageRead:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        m = await SyncMessage.by_message_id(message_id)
         if m is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if m.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
-            raise WsCommandError("forbidden", "Message is deleted.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
         now = datetime.now(tz=UTC)
         updated_reactions = _apply_reaction_json(m.reactions, user_id, emoji, now)
         await SyncMessage.update_reactions(message_id, updated_reactions)
-        m2 = await SyncMessage.by_message_id(company_id, message_id)
+        m2 = await SyncMessage.by_message_id(message_id)
         if m2 is None:
-            raise WsCommandError("internal", "Message disappeared after reaction.", error_code='internal')
-        read = await message_read_from_db(
-            m2, resolve_user=True
-        )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+            raise WsCommandError(
+                "internal", "Message disappeared after reaction.", error_code="internal"
+            )
+        read = await message_read_from_db(m2, resolve_user=True)
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_message_reaction_changed(
@@ -949,42 +945,41 @@ class SyncMessageService:
                     company_id=company_id,
                     recipient_user_ids=recipients,
                 ),
-                event_message_updated(
-                    read, company_id=company_id, recipient_user_ids=recipients
-                ),
+                event_message_updated(read, company_id=company_id, recipient_user_ids=recipients),
             ]
         )
         return read
 
     async def pin(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-            action: Literal["add", "remove"],
-        ) -> ChannelRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+        action: Literal["add", "remove"],
+    ) -> ChannelRead:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
         if not await self._authz.check(
             AuthzSubject.user(user_id),
             AuthzRelation.OWNER,
             AuthzObject.sync_channel(channel_id),
         ):
-            raise WsCommandError("forbidden", "Only the channel owner can pin.", error_code='forbidden')
-        m = await SyncMessage.by_message_id(company_id, message_id)
+            raise WsCommandError(
+                "forbidden", "Only the channel owner can pin.", error_code="forbidden"
+            )
+        m = await SyncMessage.by_message_id(message_id)
         if m is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if m.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
-            raise WsCommandError("forbidden", "Cannot pin a deleted message.", error_code='forbidden')
+            raise WsCommandError(
+                "forbidden", "Cannot pin a deleted message.", error_code="forbidden"
+            )
         ch = await SyncChannel.get(channel_id)
         if ch is None:
-            raise WsCommandError("not_found", "Channel not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Channel not found.", error_code="not_found")
         pids = list(ch.pinned_message_ids)
         if action == "add":
             if message_id not in pids:
@@ -994,15 +989,14 @@ class SyncMessageService:
         await SyncChannel.update_pinned_message_ids(
             channel_id,
             pids,
-            company_id=company_id,
         )
         ch2 = await SyncChannel.get(channel_id)
         if ch2 is None:
-            raise WsCommandError("internal", "Channel disappeared after update.", error_code='internal')
+            raise WsCommandError(
+                "internal", "Channel disappeared after update.", error_code="internal"
+            )
         cr = channel_read_entity(ch2)
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_channel_pins_changed(
@@ -1013,27 +1007,24 @@ class SyncMessageService:
         return cr
 
     async def transcribe_audio(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-        ) -> MessageRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        source = await SyncMessage.by_message_id(
-            company_id, message_id
-        )
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+    ) -> MessageRead:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        source = await SyncMessage.by_message_id(message_id)
         if source is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if source.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if source.deleted_at is not None:
-            raise WsCommandError("forbidden", "Message is deleted.", error_code='forbidden')
-        source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
+            raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
+        source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+            message_id
+        )
         try:
             processing_contents = set_audio_transcription_state(
                 source_contents,
@@ -1042,19 +1033,17 @@ class SyncMessageService:
                 transcription_error=None,
             )
         except ValueError as exc:
-            raise WsCommandError("ws_invalid_payload", str(exc), error_code='ws_invalid_payload') from exc
+            raise WsCommandError(
+                "ws_invalid_payload", str(exc), error_code="ws_invalid_payload"
+            ) from exc
         edited_at = datetime.now(tz=UTC)
-        await SyncMessage.replace_contents(
-            message_id, processing_contents, edited_at
-        )
-        updated_entity = await SyncMessage.by_message_id(
-            company_id, message_id
-        )
+        await SyncMessage.replace_contents(message_id, processing_contents, edited_at)
+        updated_entity = await SyncMessage.by_message_id(message_id)
         if updated_entity is None:
-            raise WsCommandError("internal", "Message disappeared after transcription start.", error_code='internal')
-        updated_read = await message_read_from_db(
-            updated_entity, resolve_user=True
-        )
+            raise WsCommandError(
+                "internal", "Message disappeared after transcription start.", error_code="internal"
+            )
+        updated_read = await message_read_from_db(updated_entity, resolve_user=True)
         _ = await enqueue(
             SYNC_TRANSCRIBE_AUDIO_MESSAGE,
             channel_id=channel_id,
@@ -1063,9 +1052,7 @@ class SyncMessageService:
             actor_user_id=user_id,
             background_kind="sync_transcribe",
         )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_message_updated(
@@ -1076,27 +1063,24 @@ class SyncMessageService:
         return updated_read
 
     async def transcribe_video(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            message_id: str,
-        ) -> MessageRead:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        source = await SyncMessage.by_message_id(
-            company_id, message_id
-        )
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        message_id: str,
+    ) -> MessageRead:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        source = await SyncMessage.by_message_id(message_id)
         if source is None:
-            raise WsCommandError("not_found", "Message not found.", error_code='not_found')
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         if source.channel_id != channel_id:
-            raise WsCommandError("forbidden", "Channel mismatch.", error_code='forbidden')
+            raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if source.deleted_at is not None:
-            raise WsCommandError("forbidden", "Message is deleted.", error_code='forbidden')
-        source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
+            raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
+        source_contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
+            message_id
+        )
         try:
             processing_contents = set_video_transcription_state(
                 source_contents,
@@ -1105,19 +1089,17 @@ class SyncMessageService:
                 transcription_error=None,
             )
         except ValueError as exc:
-            raise WsCommandError("ws_invalid_payload", str(exc), error_code='ws_invalid_payload') from exc
+            raise WsCommandError(
+                "ws_invalid_payload", str(exc), error_code="ws_invalid_payload"
+            ) from exc
         edited_at = datetime.now(tz=UTC)
-        await SyncMessage.replace_contents(
-            message_id, processing_contents, edited_at
-        )
-        updated_entity = await SyncMessage.by_message_id(
-            company_id, message_id
-        )
+        await SyncMessage.replace_contents(message_id, processing_contents, edited_at)
+        updated_entity = await SyncMessage.by_message_id(message_id)
         if updated_entity is None:
-            raise WsCommandError("internal", "Message disappeared after transcription start.", error_code='internal')
-        updated_read = await message_read_from_db(
-            updated_entity, resolve_user=True
-        )
+            raise WsCommandError(
+                "internal", "Message disappeared after transcription start.", error_code="internal"
+            )
+        updated_read = await message_read_from_db(updated_entity, resolve_user=True)
         _ = await enqueue(
             SYNC_TRANSCRIBE_VIDEO_MESSAGE,
             channel_id=channel_id,
@@ -1126,9 +1108,7 @@ class SyncMessageService:
             actor_user_id=user_id,
             background_kind="sync_transcribe",
         )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_message_updated(
@@ -1139,20 +1119,19 @@ class SyncMessageService:
         return updated_read
 
     async def transcribe_call(
-            self,
-            *,
-            company_id: str,
-            user_id: str,
-            channel_id: str,
-            call_id: str,
-        ) -> None:
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(channel_id), user_id=user_id
-        ):
-            raise WsCommandError("forbidden", "No access to channel.", error_code='forbidden')
-        call = await SyncCall.require_company_call(call_id, company_id)
+        self,
+        *,
+        user_id: str,
+        channel_id: str,
+        call_id: str,
+    ) -> None:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        company_id = scope.tenant_company_id
+        call = await SyncCall.require_call(call_id)
         if call.channel_id != channel_id:
-            raise WsCommandError("forbidden", "call_id does not belong to this channel.", error_code='forbidden')
+            raise WsCommandError(
+                "forbidden", "call_id does not belong to this channel.", error_code="forbidden"
+            )
         _ = await enqueue(
             SYNC_AGGREGATE_CALL_TRANSCRIPT,
             channel_id=channel_id,

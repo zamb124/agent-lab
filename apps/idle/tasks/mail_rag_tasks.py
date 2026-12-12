@@ -46,14 +46,10 @@ async def mail_rag_index_task(
     uid: str,
     di: Di,
 ) -> dict[str, str]:
-    binding = await MailboxBinding.by_mailbox_binding_id(
-        company_id, mailbox_binding_id
-    )
+    binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
     if binding is None:
         raise ValueError(f"mailbox_binding_id not found: {mailbox_binding_id}")
-    previous = await enter_mail_binding_context(
-        di.authz_service, binding, channel="mail_rag_index"
-    )
+    previous = await enter_mail_binding_context(di.authz_service, binding, channel="mail_rag_index")
     try:
         try:
             stored = await di.mail_service.index_mail_message(

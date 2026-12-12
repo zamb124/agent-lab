@@ -68,9 +68,7 @@ router = APIRouter()
 @router.get("/turn-credentials", response_model=TurnCredentials)
 async def get_turn_credentials(di: Di) -> TurnCredentials:
     user = require_context().user
-    return await op_calls_turn_credentials(
-        CallsTurnCredentialsPayload(), user=user, di=di
-    )
+    return await op_calls_turn_credentials(CallsTurnCredentialsPayload(), user=user, di=di)
 
 
 @router.post("/links", status_code=201, response_model=CallLinkRead)
@@ -129,15 +127,11 @@ async def delete_call_link(link_token: str, di: Di) -> None:
 @router.get("/{call_id}", response_model=CallRead)
 async def get_call(call_id: str, di: Di) -> CallRead:
     user = require_context().user
-    return await op_calls_get(
-        CallsGetPayload(call_id=call_id), user=user, di=di
-    )
+    return await op_calls_get(CallsGetPayload(call_id=call_id), user=user, di=di)
 
 
 @router.get("/{call_id}/recordings", response_model=ListResponse[CallRecordingRead])
-async def list_call_recordings(
-    call_id: str, di: Di
-) -> ListResponse[CallRecordingRead]:
+async def list_call_recordings(call_id: str, di: Di) -> ListResponse[CallRecordingRead]:
     user = require_context().user
     return await op_calls_recordings_list(
         CallsRecordingsListPayload(call_id=call_id),
@@ -149,9 +143,7 @@ async def list_call_recordings(
 @router.get("/{call_id}/token", response_model=CallsTokenResult)
 async def get_livekit_token(call_id: str, di: Di) -> CallsTokenResult:
     user = require_context().user
-    return await op_calls_token(
-        CallsTokenPayload(call_id=call_id), user=user, di=di
-    )
+    return await op_calls_token(CallsTokenPayload(call_id=call_id), user=user, di=di)
 
 
 @router.get("/join/{link_token}", response_model=CallLinkInfo)
@@ -188,31 +180,23 @@ async def invite_call(di: Di, call_id: str, body: CallsInvitePayload) -> CallRea
 @router.post("/{call_id}/accept", response_model=CallRead)
 async def accept_call(di: Di, call_id: str) -> CallRead:
     user = require_context().user
-    return await op_calls_accept(
-        CallsAcceptPayload(call_id=call_id), user=user, di=di
-    )
+    return await op_calls_accept(CallsAcceptPayload(call_id=call_id), user=user, di=di)
 
 
 @router.post("/{call_id}/decline", response_model=CallRead)
 async def decline_call(di: Di, call_id: str) -> CallRead:
     user = require_context().user
-    return await op_calls_decline(
-        CallsDeclinePayload(call_id=call_id), user=user, di=di
-    )
+    return await op_calls_decline(CallsDeclinePayload(call_id=call_id), user=user, di=di)
 
 
 @router.post("/{call_id}/hangup", response_model=CallRead)
 async def hangup_call(di: Di, call_id: str) -> CallRead:
     user = require_context().user
-    return await op_calls_hangup(
-        CallsHangupPayload(call_id=call_id), user=user, di=di
-    )
+    return await op_calls_hangup(CallsHangupPayload(call_id=call_id), user=user, di=di)
 
 
 @router.post("/{call_id}/recording/start", response_model=CallRecordingRead)
-async def start_call_recording(
-    di: Di, call_id: str
-) -> CallRecordingRead:
+async def start_call_recording(di: Di, call_id: str) -> CallRecordingRead:
     user = require_context().user
     return await op_calls_recording_start(
         CallsRecordingStartPayload(call_id=call_id),
@@ -222,9 +206,7 @@ async def start_call_recording(
 
 
 @router.post("/{call_id}/recording/stop", response_model=CallRecordingRead)
-async def stop_call_recording(
-    di: Di, call_id: str
-) -> CallRecordingRead:
+async def stop_call_recording(di: Di, call_id: str) -> CallRecordingRead:
     user = require_context().user
     return await op_calls_recording_stop(
         CallsRecordingStopPayload(call_id=call_id),
@@ -234,20 +216,20 @@ async def stop_call_recording(
 
 
 @router.post("/{call_id}/admin/transfer", response_model=CallRead)
-async def transfer_call_admin(
-    di: Di, call_id: str, body: CallsAdminTransferPayload
-) -> CallRead:
+async def transfer_call_admin(di: Di, call_id: str, body: CallsAdminTransferPayload) -> CallRead:
     if body.call_id != call_id:
-        raise WsCommandError("ws_invalid_payload", "call_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload"
+        )
     user = require_context().user
     return await op_calls_admin_transfer(body, user=user, di=di)
 
 
 @router.post("/{call_id}/signal", status_code=204)
-async def signal_call(
-    di: Di, call_id: str, body: CallsSignalPayload
-) -> None:
+async def signal_call(di: Di, call_id: str, body: CallsSignalPayload) -> None:
     if body.call_id != call_id:
-        raise WsCommandError("ws_invalid_payload", "call_id mismatch", error_code='ws_invalid_payload')
+        raise WsCommandError(
+            "ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload"
+        )
     user = require_context().user
     await op_calls_signal(body, user=user, di=di)

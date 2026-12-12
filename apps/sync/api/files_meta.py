@@ -19,8 +19,6 @@ router = APIRouter()
 
 
 @router.post("/upload-completed", response_model=FileRef)
-async def upload_completed(
-    di: Di, body: FilesUploadCompletedPayload
-) -> FileRef:
+async def upload_completed(di: Di, body: FilesUploadCompletedPayload) -> FileRef:
     user = require_context().user
     return await op_files_upload_completed(body, user=user, di=di)

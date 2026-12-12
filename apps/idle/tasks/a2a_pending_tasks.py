@@ -242,13 +242,9 @@ async def _finish_call(
     resume_kwargs: JsonObject | None,
 ) -> JsonObject:
     """store_result + re-enqueue вызывающей задачи (общий хвост continuation)."""
-    stored = await PlatformA2APendingCall.store_result(
-        a2a_task_id, result_payload
-    )
+    stored = await PlatformA2APendingCall.store_result(a2a_task_id, result_payload)
     if stored is None and row.result_payload is None:
-        logger.error(
-            "a2a.call_finished.store_failed", a2a_task_id=a2a_task_id
-        )
+        logger.error("a2a.call_finished.store_failed", a2a_task_id=a2a_task_id)
         return {"stored": False, "resumed": False}
 
     if resume_task is None or resume_kwargs is None:

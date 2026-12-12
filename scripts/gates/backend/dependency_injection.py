@@ -98,7 +98,7 @@ def _is_boundary_path(path: str) -> bool:
         if path.startswith(CORE_BOUNDARY_PREFIXES):
             return True
         return path_obj.name == "operations.py" or path_obj.name.endswith("_operations.py")
-    if path_obj.name in BOUNDARY_FILE_NAMES or path_obj.name.startswith("worker_"):
+    if path_obj.name in BOUNDARY_FILE_NAMES or path_obj.name.startswith(("worker_", "backfill_")):
         return True
     if path_obj.name.endswith(("_tasks.py", "_worker.py", "operations.py")):
         return True

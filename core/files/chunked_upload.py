@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections.abc import Awaitable, Callable
 
 from pydantic import Field
 
@@ -11,7 +12,7 @@ from core.clients.documents_client import DocumentsClient
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.context import require_active_company, require_context
 from core.documents.tree_service import DocumentTreeService
-from core.files.create_spec import FileCreateSpec, FileSourceKind
+from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.object_key import object_key
 from core.files.object_store.gate import FileGate
@@ -27,6 +28,9 @@ from core.sandbox.guest.source_budget import assert_code_agent_source_upload_fit
 from core.types import JsonObject
 
 logger = get_logger(__name__)
+
+FileTenantResolver = Callable[[FileSourceKind, FileSourceRef], Awaitable[str | None]]
+"""Резолвер tenant-компании файла по источнику; None — tenant активной компании."""
 
 _UPLOAD_SESSION_KEY_PREFIX = "files:upload:"
 
@@ -89,6 +93,7 @@ class ChunkedUploadService:
         rag_index_hook: RagIndexHook | None = None,
         documents_client: DocumentsClient,
         max_source_bytes: int,
+        tenant_resolver: FileTenantResolver | None = None,
     ) -> None:
         self._files_route_segment: str = normalize_files_route_segment(files_route_segment)
         self._tree: DocumentTreeService = tree
@@ -100,6 +105,7 @@ class ChunkedUploadService:
         self._s3_bucket_name: str | None = s3_bucket_name
         self._documents: DocumentsClient = documents_client
         self._max_source_bytes: int = max_source_bytes
+        self._tenant_resolver: FileTenantResolver | None = tenant_resolver
         self._files: FilesService = FilesService(
             files_route_segment=self._files_route_segment,
             tree=tree,
@@ -140,6 +146,10 @@ class ChunkedUploadService:
         company_id = require_active_company().company_id
         if company_id == "":
             raise ValueError("active company is required for chunked upload")
+        if self._tenant_resolver is not None:
+            resolved_tenant = await self._tenant_resolver(spec.source_kind, spec.source_ref)
+            if resolved_tenant is not None and resolved_tenant != "":
+                company_id = resolved_tenant
         user_id = context.user.user_id
         files_route_segment = (
             normalize_files_route_segment(route_segment)
@@ -149,10 +159,7 @@ class ChunkedUploadService:
 
         file_id = f"file_{uuid.uuid4().hex[:12]}"
         upload_id = f"upl_{uuid.uuid4().hex}"
-        keep_exact = (
-            spec.keep_exact_name
-            or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE
-        )
+        keep_exact = spec.keep_exact_name or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE
         effective_name = (
             original_name
             if keep_exact
@@ -222,9 +229,7 @@ class ChunkedUploadService:
         if remaining <= 0:
             raise ValueError("all bytes already received")
         if len(data) > remaining:
-            raise ValueError(
-                f"part size {len(data)} exceeds remaining bytes {remaining}"
-            )
+            raise ValueError(f"part size {len(data)} exceeds remaining bytes {remaining}")
         is_last = len(data) == remaining
         if not is_last and len(data) != session.chunk_size_bytes:
             raise ValueError(
@@ -309,10 +314,9 @@ class ChunkedUploadService:
         return hasher.hexdigest()
 
     def _assert_session_owner(self, session: ChunkedUploadSession) -> None:
-        company_id = require_active_company().company_id
+        # Владение — per-user: tenant файла может быть компанией канала,
+        # отличной от активной компании загружающего (кросс-компанейский sync).
         user_id = require_context().user.user_id
-        if session.company_id != company_id:
-            raise ValueError("upload session company mismatch")
         if session.user_id != user_id:
             raise ValueError("upload session user mismatch")
 

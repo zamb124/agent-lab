@@ -640,6 +640,272 @@
     }
    },
    "interval": "5m"
+  },
+  {
+   "id": 20,
+   "title": "Источники и конверсии",
+   "type": "row",
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 46
+   },
+   "panels": []
+  },
+  {
+   "id": 21,
+   "title": "Заявки (период)",
+   "type": "stat",
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 0,
+    "y": 47
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "sum(count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.lead_saved\" [$__range]))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "title": "Заявки с utm-метками (период)",
+   "type": "stat",
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 6,
+    "y": 47
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "sum(count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.lead_saved\" | utm_source!=\"\" [$__range]))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "title": "Визиты с utm-метками (период)",
+   "type": "stat",
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 12,
+    "y": 47
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "sum(count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.visit\" | bot=\"false\" | utm_source!=\"\" [$__range]))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "title": "Топ utm_source (визиты людей)",
+   "type": "table",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 51
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "topk(15, sum by (utm_source) (count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.visit\" | bot=\"false\" | utm_source!=\"\" [$__range])))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "labelsToFields",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "Value": "Count"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "title": "Топ utm_campaign (визиты людей)",
+   "type": "table",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 51
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "topk(15, sum by (utm_campaign) (count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.visit\" | bot=\"false\" | utm_campaign!=\"\" [$__range])))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "labelsToFields",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "Value": "Count"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "title": "Заявки по utm_source",
+   "type": "table",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 59
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "topk(15, sum by (utm_source) (count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.lead_saved\" | utm_source!=\"\" [$__range])))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "labelsToFields",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "Value": "Count"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "title": "Заявки по utm_campaign",
+   "type": "table",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 59
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "topk(15, sum by (utm_campaign) (count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.lead_saved\" | utm_campaign!=\"\" [$__range])))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "labelsToFields",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "Value": "Count"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 28,
+   "title": "Заявки без utm-меток по referer_host",
+   "type": "table",
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 67
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "topk(15, sum by (referer_host) (count_over_time({service=\"frontend\",log_type=\"seo\"} | json | message=\"seo.lead_saved\" | utm_source=\"\" | referer_host!=\"\" [$__range])))",
+     "refId": "A",
+     "instant": true,
+     "queryType": "range"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "labelsToFields",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "Value": "Count"
+      }
+     }
+    }
+   ]
   }
  ]
 }

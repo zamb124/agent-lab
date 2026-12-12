@@ -1,6 +1,5 @@
 """Контекст компании для op_* (membership и `require_company` через `get_context`)."""
 
-
 from __future__ import annotations
 
 from collections.abc import Generator

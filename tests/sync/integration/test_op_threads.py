@@ -86,9 +86,7 @@ async def test_op_threads_create_and_item(
     root_id = await _send_root_message(op_user, sync_di, channel_id, "root")
 
     thread = await op_threads_create(
-        ThreadsCreatePayload(
-            body=ThreadCreate(root_message_id=root_id, title=f"T {unique_id}")
-        ),
+        ThreadsCreatePayload(body=ThreadCreate(root_message_id=root_id, title=f"T {unique_id}")),
         user=op_user,
         di=sync_di,
     )

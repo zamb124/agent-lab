@@ -228,7 +228,7 @@ async def aggregate_address_suggest(
 
 
 @router.get("/aggregate/geocode", response_model=None)
-async def aggregate_geocode(address: str, di: Di) -> dict[str, object]:
+async def aggregate_geocode(address: str, di: Di) -> JsonObject:
     """Адрес покупателя → точка карты для фильтра витрин на /market."""
     geo = await di.geocoder.geocode(address)
     if geo is None:
@@ -508,7 +508,7 @@ self.addEventListener('fetch', (e) => {
 """
 
 
-def _manifest_payload(shop: Shop) -> dict[str, object]:
+def _manifest_payload(shop: Shop) -> JsonObject:
     """Web app manifest витрины: имя и цвета из темы магазина."""
     theme = normalize_shop_theme(shop.theme or {})
     return {
@@ -771,10 +771,10 @@ async def get_market_page(request: Request, di: Di) -> HTMLResponse:
 @router.get("/aggregate/shops")
 async def list_aggregate_shops_by_score_desc(
     di: Di, city: str | None = None, lat: float | None = None, lng: float | None = None
-) -> dict[str, object]:
+) -> JsonObject:
     shops = await di.aggregate_service.list_shops(city=city)
     point = (lat, lng) if lat is not None and lng is not None else None
-    items: list[dict[str, object]] = []
+    items: list[JsonObject] = []
     for s in shops:
         coverage = "unknown"
         if point is not None:
@@ -806,14 +806,14 @@ async def search_aggregate(
     city: str | None = None,
     limit: int = 20,
     offset: int = 0,
-) -> OffsetPage[dict[str, object]]:
+) -> OffsetPage[JsonObject]:
     return await di.aggregate_service.search_products(
         q, kind=kind, city=city, limit=limit, offset=offset
     )
 
 
 @router.get("/resolve")
-async def resolve_host(request: Request, di: Di) -> dict[str, object]:
+async def resolve_host(request: Request, di: Di) -> JsonObject:
     """Host → slug витрины: внутренний резолв для shell/прокси слоя."""
     host = request.headers.get("host", "")
     shop = await di.storefront_service.resolve_shop_by_host(host)

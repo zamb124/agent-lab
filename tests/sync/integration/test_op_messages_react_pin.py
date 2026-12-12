@@ -24,9 +24,7 @@ from core.models.identity_models import User
 from tests.sync.integration._helpers import seed_test_namespace
 
 
-async def _setup_message(
-    op_user: User, sync_di, unique_id: str
-) -> tuple[str, str]:
+async def _setup_message(op_user: User, sync_di, unique_id: str) -> tuple[str, str]:
     namespace = await seed_test_namespace(op_user, sync_di, unique_id, suffix="rp")
     ch = await op_channels_create(
         ChannelCreate(
@@ -67,9 +65,7 @@ async def test_op_messages_react_toggle(
     channel_id, message_id = await _setup_message(op_user, sync_di, unique_id)
     # Set reaction
     after_set = await op_messages_react(
-        MessagesReactPayload(
-            channel_id=channel_id, message_id=message_id, emoji=":fire:"
-        ),
+        MessagesReactPayload(channel_id=channel_id, message_id=message_id, emoji=":fire:"),
         user=op_user,
         di=sync_di,
     )
@@ -80,9 +76,7 @@ async def test_op_messages_react_toggle(
         user=op_user,
         di=sync_di,
     )
-    user_reactions = [
-        r for r in after_remove.reactions if r.user_id == op_user.user_id
-    ]
+    user_reactions = [r for r in after_remove.reactions if r.user_id == op_user.user_id]
     assert user_reactions == []
 
 
@@ -102,9 +96,7 @@ async def test_op_messages_pin_owner_only(
     assert message_id in pinned_channel.pinned_message_ids
 
     unpinned = await op_messages_pin(
-        MessagesPinPayload(
-            channel_id=channel_id, message_id=message_id, action="remove"
-        ),
+        MessagesPinPayload(channel_id=channel_id, message_id=message_id, action="remove"),
         user=op_user,
         di=sync_di,
     )

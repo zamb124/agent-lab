@@ -47,17 +47,21 @@ class SyncThread(PlatformModel):
     @classmethod
     async def list_in_channel_by_created_at_desc(
         cls,
-        company_id: str,
         channel_id: str,
         *,
         limit: int,
         offset: int,
     ) -> list[Self]:
         """Треды канала, ORDER BY created_at DESC. Окно limit и offset. limit и offset в теле не проверяются."""
-        return await cls.objects.filter(
-            company_id=company_id,
-            channel_id=channel_id,
-        ).order_by("-created_at").limit(limit).offset(offset).all()
+        return (
+            await cls.objects.filter(
+                channel_id=channel_id,
+            )
+            .order_by("-created_at")
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
 
     @classmethod
     async def create(cls, thread: Self) -> Self:

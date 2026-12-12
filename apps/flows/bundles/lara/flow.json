@@ -29,30 +29,7 @@
         "profile": "standard"
       },
       "tools": [
-        "ask_user",
-        "local_list_dir",
-        "local_glob",
-        "local_grep",
-        "local_read",
-        "local_write",
-        "local_edit",
-        "local_mkdir",
-        "local_move",
-        "local_delete",
-        "local_shell",
-        "local_upload_file",
-        "local_download_file",
-        "work_item_create",
-        "work_item_list_mine",
-        "rag_search",
-        "rag_add_text",
-        "documents_find",
-        "documents_read",
-        "documents_create_empty",
-        "documents_append_text",
-        "web_search",
-        "wiki_search",
-        "wiki_get_markdown"
+        "ask_user"
       ],
       "agent_skills": [
         "console-platform",

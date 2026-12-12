@@ -34,7 +34,9 @@ async def list_namespaces(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OffsetPage[Namespace]:
     return await op_namespaces_list(
-        NamespacesListPayload(limit=limit, offset=offset, kinds=frozenset({NamespaceKind.COMPANY_WORKSPACE})),
+        NamespacesListPayload(
+            limit=limit, offset=offset, kinds=frozenset({NamespaceKind.COMPANY_WORKSPACE})
+        ),
         user=require_context().user,
         di=di,
     )

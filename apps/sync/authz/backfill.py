@@ -5,9 +5,14 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from apps.sync.authz.tuples import sync_channel_company_link, sync_channel_member_tuple
+from apps.sync.authz.tuples import (
+    sync_channel_company_link,
+    sync_channel_company_member_tuple,
+    sync_channel_member_tuple,
+)
 from apps.sync.di import SyncDi
 from apps.sync.models.channel import SyncChannel
+from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_member import SyncChannelMember
 from core.authz.models import AuthzObject
 from core.authz.types import AuthzRelation, AuthzSubjectKind
@@ -37,6 +42,7 @@ async def backfill_sync_authz(*, limit: int | None = None) -> int:
         written = 0
         company_rows = await SyncChannel.list_all_by_channel_id_asc(limit=limit)
         member_rows = await SyncChannelMember.list_all_by_channel_id_and_user_id_asc(limit=limit)
+        grant_rows = await SyncChannelCompanyGrant.list_all_by_channel_id_asc(limit=limit)
 
         owners_by_channel: dict[str, str] = {}
         for row in company_rows:
@@ -64,12 +70,23 @@ async def backfill_sync_authz(*, limit: int | None = None) -> int:
                 for item in existing
                 if item.subject.kind is AuthzSubjectKind.USER and item.subject.value == user_id
             }
-            if AuthzRelation.OWNER in existing_relations or AuthzRelation.ADMIN in existing_relations:
-                logger.info("sync.authz.backfill.skip.member", channel_id=channel_id, user_id=user_id)
+            if (
+                AuthzRelation.OWNER in existing_relations
+                or AuthzRelation.ADMIN in existing_relations
+            ):
+                logger.info(
+                    "sync.authz.backfill.skip.member", channel_id=channel_id, user_id=user_id
+                )
                 continue
             if AuthzRelation.MEMBER in existing_relations:
                 continue
-            await authz.write([sync_channel_member_tuple(channel_id, user_id, AuthzRelation.MEMBER)])
+            await authz.write(
+                [sync_channel_member_tuple(channel_id, user_id, AuthzRelation.MEMBER)]
+            )
+            written += 1
+
+        for row in grant_rows:
+            await authz.write([sync_channel_company_member_tuple(row.channel_id, row.company_id)])
             written += 1
 
     logger.info("sync.authz.backfill.wrote.tuples", tuples=written)

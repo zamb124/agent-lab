@@ -6,8 +6,6 @@ import {
 } from '../../../../apps/frontend/ui/_helpers/cookie-consent-analytics.js';
 
 const BASE_INJECT = {
-    routeKey: 'landing',
-    isLandingRoute: true,
     hydrated: true,
     analyticsAllowed: true,
     consentTextVersion: '2026-08-20.1',
@@ -43,14 +41,6 @@ describe('canInjectPublicAnalytics', () => {
 
     it('не инжектит если аналитика не настроена', () => {
         expect(canInjectPublicAnalytics({ ...BASE_INJECT, analyticsConfigured: false })).toBe(false);
-    });
-
-    it('не инжектит вне landing-маршрутов', () => {
-        expect(canInjectPublicAnalytics({
-            ...BASE_INJECT,
-            routeKey: 'login',
-            isLandingRoute: false,
-        })).toBe(false);
     });
 });
 

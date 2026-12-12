@@ -10,7 +10,9 @@ from apps.sync.models.common import UserBrief
 from apps.sync.models.message import SyncMessage
 from apps.sync.models.threads import SyncThread, ThreadCreate, ThreadRead, ThreadRow
 from apps.sync.realtime.handlers import channel_recipient_user_ids
+from apps.sync.services.channel_scope import require_channel_scope
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
+from core.authz.service import AuthzService
 from core.events import publish_events
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -31,27 +33,26 @@ async def _user_brief(user_id: str, *, resolve_user: bool) -> UserBrief:
 class SyncThreadService:
     """Список, чтение и создание треда."""
 
-    def __init__(self, channel_access: SyncChannelAccessService) -> None:
+    def __init__(self, authz: AuthzService, channel_access: SyncChannelAccessService) -> None:
+        self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
 
     async def list_threads(
         self,
         *,
-        company_id: str,
+        user_id: str,
         channel_id: str,
         limit: int,
         offset: int,
     ) -> OffsetPage[ThreadRow]:
+        _scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         threads = await SyncThread.list_in_channel_by_created_at_desc(
-            company_id,
             channel_id,
             limit=limit,
             offset=offset,
         )
         items = [ThreadRow.model_validate(thread.model_dump()) for thread in threads]
-        return OffsetPage[ThreadRow](
-            items=items, total=len(items), limit=limit, offset=offset
-        )
+        return OffsetPage[ThreadRow](items=items, total=len(items), limit=limit, offset=offset)
 
     async def get_thread(self, thread_id: str) -> ThreadRow:
         thread = await SyncThread.get(thread_id)
@@ -68,11 +69,14 @@ class SyncThreadService:
         body: ThreadCreate,
         *,
         actor_user_id: str,
-        company_id: str,
     ) -> ThreadRead:
         root = await SyncMessage.get(body.root_message_id)
         if root is None:
             raise ValueError("root_message_id not found.")
+        scope = await require_channel_scope(
+            root.channel_id, user_id=actor_user_id, authz=self._authz
+        )
+        company_id = scope.tenant_company_id
         thread_id = uuid4().hex
         entity = SyncThread(
             thread_id=thread_id,
@@ -93,14 +97,10 @@ class SyncThreadService:
             created_at=entity.created_at,
             created_by=created_by,
         )
-        recipients = await channel_recipient_user_ids(
-            self._channel_access, thread.channel_id
-        )
+        recipients = await channel_recipient_user_ids(self._channel_access, thread.channel_id)
         await publish_events(
             [
-                event_thread_created(
-                    thread, company_id=company_id, recipient_user_ids=recipients
-                ),
+                event_thread_created(thread, company_id=company_id, recipient_user_ids=recipients),
             ]
         )
         return thread

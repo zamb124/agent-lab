@@ -50,12 +50,16 @@ def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
     if kind is FileSourceKind.OFFICE_DOCUMENT:
         return AuthzObject.document_file(record.file_id)
     channel_id = _ref_str(ref, "channel_id")
-    if kind in (
-        FileSourceKind.SYNC_MESSAGE,
-        FileSourceKind.SYNC_CALL_RECORDING,
-        FileSourceKind.SYNC_SPEECH_SEGMENT,
-        FileSourceKind.SYNC_CHANNEL_ASSET,
-    ) and channel_id is not None:
+    if (
+        kind
+        in (
+            FileSourceKind.SYNC_MESSAGE,
+            FileSourceKind.SYNC_CALL_RECORDING,
+            FileSourceKind.SYNC_SPEECH_SEGMENT,
+            FileSourceKind.SYNC_CHANNEL_ASSET,
+        )
+        and channel_id is not None
+    ):
         return AuthzObject.sync_channel(channel_id)
     entity_id = _ref_str(ref, "entity_id")
     if kind is FileSourceKind.CRM_ENTITY and entity_id is not None:
@@ -67,30 +71,18 @@ def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
     if kind is FileSourceKind.WORK_ITEM and work_queue_id is not None:
         return AuthzObject.work_queue(work_queue_id)
     flow_id = _ref_str(ref, "flow_id")
-    if kind in (FileSourceKind.FLOW_ASSET, FileSourceKind.FLOW_SESSION, FileSourceKind.CODE_AGENT_SOURCE):
-        if (
-            flow_id is not None
-            and flow_id != RUNTIME_FLOW_ID
-            and record.company_id is not None
-        ):
+    if kind in (
+        FileSourceKind.FLOW_ASSET,
+        FileSourceKind.FLOW_SESSION,
+        FileSourceKind.CODE_AGENT_SOURCE,
+    ):
+        if flow_id is not None and flow_id != RUNTIME_FLOW_ID and record.company_id is not None:
             return AuthzObject.flow(flow_id, company_id=record.company_id)
         return None
     mailbox_binding_id = _ref_str(ref, "mailbox_binding_id")
     if kind is FileSourceKind.MAIL_MESSAGE and mailbox_binding_id is not None:
         return AuthzObject.mailbox_binding(mailbox_binding_id)
     return None
-
-
-async def _parent_check(
-    authz: AuthzService,
-    record: FileRecord,
-    *,
-    user_id: str | None = None,
-) -> None:
-    target = _parent_authz_object(record)
-    if target is None:
-        return
-    await authz.require_can_view(target, user_id=user_id)
 
 
 def _is_own_flow_file(record: FileRecord, flow_id: str) -> bool:
@@ -135,18 +127,28 @@ async def authorize_file(
         raise PlatformAccessDeniedError("anonymous access requires a public file")
     if record.company_id is None or record.company_id == "":
         raise PlatformAccessDeniedError("file has no company")
-    if principal.company_id != record.company_id:
-        raise PlatformAccessDeniedError("file belongs to another company")
     if isinstance(principal, SessionPrincipal):
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")
+        target = _parent_authz_object(record)
+        if target is not None:
+            # FGA parent — единственный oracle доступа: кросс-компанейское
+            # членство в канале открывает вложения без tenant-совпадения.
+            await authz.require_can_view(target, user_id=principal.user_id)
+            return
+        if principal.company_id != record.company_id:
+            raise PlatformAccessDeniedError("file belongs to another company")
         await authz.require_can_view(
             AuthzObject.company(record.company_id),
             user_id=principal.user_id,
         )
-        await _parent_check(authz, record, user_id=principal.user_id)
         return
     if isinstance(principal, ExecutionPrincipal):
+        target = _parent_authz_object(record)
+        if target is None and principal.company_id != record.company_id:
+            # Без parent-объекта FGA нечего спросить — tenant-совпадение
+            # остаётся единственной границей исполнения.
+            raise PlatformAccessDeniedError("file belongs to another company")
         effective_user_id = (
             principal.user_id.strip()
             if principal.user_id is not None and principal.user_id.strip() != ""
@@ -155,19 +157,20 @@ async def authorize_file(
         if effective_user_id is not None and not effective_user_id.startswith("flow-ui-share-"):
             if authz is None:
                 raise ValueError("ExecutionPrincipal with user_id requires AuthzService")
+            if _is_own_flow_file(record, principal.flow_id):
+                return
+            if target is not None:
+                await authz.require_can_view(target, user_id=effective_user_id)
+                return
             await authz.require_can_view(
                 AuthzObject.company(record.company_id),
                 user_id=effective_user_id,
             )
-            if _is_own_flow_file(record, principal.flow_id):
-                return
-            await _parent_check(authz, record, user_id=effective_user_id)
             return
         if _is_own_flow_file(record, principal.flow_id):
             return
         if _source_kind(record) is FileSourceKind.MAIL_MESSAGE:
             raise PlatformAccessDeniedError("mail attachment requires user context")
-        target = _parent_authz_object(record)
         if target is None:
             return
         if authz is None:

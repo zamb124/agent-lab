@@ -34,9 +34,7 @@ def normalize_template_context(
     result: JsonObject = {}
     for key, raw in context.items():
         sub = f"{_path}.{key}" if _path != "$" else f"$.{key}"
-        result[key] = _normalize_value(
-            raw, date_iso=date_iso, path=sub, _seen=_seen
-        )
+        result[key] = _normalize_value(raw, date_iso=date_iso, path=sub, _seen=_seen)
     return result
 
 
@@ -71,16 +69,12 @@ def _normalize_value(
         if isinstance(value, Mapping):
             out: JsonObject = {}
             for k, v in value.items():
-                out[k] = _normalize_value(
-                    v, date_iso=date_iso, path=f"{path}.{k}", _seen=_seen
-                )
+                out[k] = _normalize_value(v, date_iso=date_iso, path=f"{path}.{k}", _seen=_seen)
             return out
 
         if isinstance(value, (list, tuple)):
             return [
-                _normalize_value(
-                    item, date_iso=date_iso, path=f"{path}[{i}]", _seen=_seen
-                )
+                _normalize_value(item, date_iso=date_iso, path=f"{path}[{i}]", _seen=_seen)
                 for i, item in enumerate(value)
             ]
     finally:

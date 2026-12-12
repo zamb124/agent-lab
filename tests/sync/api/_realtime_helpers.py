@@ -97,8 +97,7 @@ async def wait_frame(
                 continue
         return dict(parsed)
     raise AssertionError(
-        f"wait_frame: за {timeout}s не получен фрейм type={type_!r}; "
-        f"были типы: {last_seen}"
+        f"wait_frame: за {timeout}s не получен фрейм type={type_!r}; были типы: {last_seen}"
     )
 
 
@@ -210,9 +209,7 @@ async def add_member_via_http(
         json={"user_id": user_id, "role": role},
     )
     if r.status_code not in (200, 201):
-        raise AssertionError(
-            f"add_member_via_http: POST members вернул {r.status_code}: {r.text}"
-        )
+        raise AssertionError(f"add_member_via_http: POST members вернул {r.status_code}: {r.text}")
 
 
 async def send_text_message(
@@ -240,9 +237,7 @@ async def send_text_message(
         json=body,
     )
     if r.status_code != 201:
-        raise AssertionError(
-            f"send_text_message: POST messages вернул {r.status_code}: {r.text}"
-        )
+        raise AssertionError(f"send_text_message: POST messages вернул {r.status_code}: {r.text}")
     return r.json()
 
 

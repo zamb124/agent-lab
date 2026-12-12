@@ -23,9 +23,7 @@ class SyncGitService:
         *,
         company_id: str,
     ) -> GitResourceRefRead:
-        ref_id = (
-            f"{body.provider.value}:{body.kind.value}:{body.project_key}:{body.external_id}"
-        )
+        ref_id = f"{body.provider.value}:{body.kind.value}:{body.project_key}:{body.external_id}"
         extra = body.extra
         if extra is None:
             extra = {}
@@ -55,9 +53,7 @@ class SyncGitService:
     async def get(self, git_ref_id: str) -> GitResourceRefRead:
         ref = await GitResourceRef.get(git_ref_id)
         if ref is None:
-            raise WsCommandError(
-                "not_found", "Git resource not found", error_code="not_found"
-            )
+            raise WsCommandError("not_found", "Git resource not found", error_code="not_found")
         return GitResourceRefRead(
             git_ref_id=ref.git_ref_id,
             provider=GitProvider(ref.provider),

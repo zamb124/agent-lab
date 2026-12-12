@@ -40,9 +40,7 @@ async def namespace_personal_backfill(company_id: str | None = None, *, di: Di) 
                     continue
                 _ = set_context(
                     Context(
-                        user=user.model_copy(
-                            update={"active_company_id": company.company_id}
-                        ),
+                        user=user.model_copy(update={"active_company_id": company.company_id}),
                         host="backfill.local",
                         session_id="namespace-personal-backfill",
                         channel="taskiq",

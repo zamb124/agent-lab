@@ -39,9 +39,7 @@ from core.websocket import WsCommandError
 from tests.sync.integration._helpers import seed_test_namespace
 
 
-async def _setup_two_channels(
-    op_user: User, sync_di, unique_id: str
-) -> tuple[str, str]:
+async def _setup_two_channels(op_user: User, sync_di, unique_id: str) -> tuple[str, str]:
     namespace = await seed_test_namespace(op_user, sync_di, unique_id, suffix="edf")
     ch1 = await op_channels_create(
         ChannelCreate(
@@ -66,9 +64,7 @@ async def _setup_two_channels(
     return ch1.channel_id, ch2.channel_id
 
 
-async def _send_text(
-    op_user: User, sync_di, channel_id: str, text: str
-) -> str:
+async def _send_text(op_user: User, sync_di, channel_id: str, text: str) -> str:
     msg = await op_messages_send(
         MessagesSendPayload(
             channel_id=channel_id,
@@ -259,9 +255,7 @@ async def test_op_messages_list_thread_guest_sender_uses_name_from_id(
         thread_id=thread.thread_id,
     )
     result = await op_messages_list_thread(
-        MessagesListThreadPayload(
-            channel_id=ch_id, thread_id=thread.thread_id, limit=20, offset=0
-        ),
+        MessagesListThreadPayload(channel_id=ch_id, thread_id=thread.thread_id, limit=20, offset=0),
         user=op_user,
         di=sync_di,
     )

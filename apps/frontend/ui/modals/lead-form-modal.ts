@@ -9,6 +9,8 @@ import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js'
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { isValidEmail, digitsOnly } from '@platform/lib/utils/validators.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { buildLeadAttributionPayload } from '../_helpers/lead-attribution.js';
+import { trackPublicGoal } from '../_helpers/public-analytics.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -144,12 +146,14 @@ export class FrontendLeadFormModal extends PlatformFormModal {
             headcount_range: this._headcountRange,
             interested_products,
             comment: this._comment.trim() === '' ? null : this._comment.trim(),
+            ...buildLeadAttributionPayload(),
         });
         // null — FAILED: toast об отказе уже показала фабрика, модалка остаётся
         // открытой с введёнными данными, чтобы пользователь мог повторить.
         if (result === null) {
             return;
         }
+        trackPublicGoal('lead_submit');
         this.closeAfterSave();
     }
 

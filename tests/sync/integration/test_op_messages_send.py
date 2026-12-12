@@ -18,9 +18,7 @@ from core.models.identity_models import User
 from tests.sync.integration._helpers import create_test_topic_channel
 
 
-async def _setup_channel(
-    op_user: User, sync_di, unique_id: str
-) -> str:
+async def _setup_channel(op_user: User, sync_di, unique_id: str) -> str:
     return await create_test_topic_channel(op_user, sync_di, unique_id, name_suffix="msg")
 
 

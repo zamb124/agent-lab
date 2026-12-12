@@ -38,18 +38,14 @@ def _input_suffix(*, audio_bytes: bytes, file_name: str, content_type: str) -> s
     if suffix != "":
         return suffix
     if content_type == "":
-        raise ValueError(
-            "Unknown audio container: no file extension and empty content_type."
-        )
+        raise ValueError("Unknown audio container: no file extension and empty content_type.")
     base = content_type.split(";", 1)[0].strip().lower()
     if "/" not in base:
         raise ValueError(f"Unknown audio content_type={content_type!r} without a file extension.")
     subtype = base.split("/", 1)[1]
     mapped = _CONTENT_TYPE_SUFFIX.get(subtype)
     if mapped is None:
-        raise ValueError(
-            f"Unknown audio content_type={content_type!r} without a file extension."
-        )
+        raise ValueError(f"Unknown audio content_type={content_type!r} without a file extension.")
     return mapped
 
 

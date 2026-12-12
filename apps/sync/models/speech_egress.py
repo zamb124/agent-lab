@@ -71,16 +71,18 @@ class SyncCallSpeechEgressTrack(PlatformModel):
         ).get_or_none()
 
     @classmethod
-    async def list_by_created_at_asc_for_call(cls, call_id: str, company_id: str) -> list[Self]:
+    async def list_by_created_at_asc_for_call(cls, call_id: str) -> list[Self]:
         """Сегменты речи звонка компании, ORDER BY created_at по возрастанию ASC. Предела нет."""
-        return await cls.objects.filter(
-            call_id=call_id,
-            company_id=company_id,
-        ).order_by("created_at").all()
+        return (
+            await cls.objects.filter(
+                call_id=call_id,
+            )
+            .order_by("created_at")
+            .all()
+        )
 
     @classmethod
-    async def delete_for_call(cls, call_id: str, company_id: str) -> None:
+    async def delete_for_call(cls, call_id: str) -> None:
         _ = await cls.objects.filter(
             call_id=call_id,
-            company_id=company_id,
         ).delete()

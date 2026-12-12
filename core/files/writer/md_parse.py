@@ -27,9 +27,7 @@ class MarkdownImageSegment(TypedDict):
     url: str
 
 
-MarkdownSegment: TypeAlias = (
-    MarkdownTextSegment | MarkdownTableSegment | MarkdownImageSegment
-)
+MarkdownSegment: TypeAlias = MarkdownTextSegment | MarkdownTableSegment | MarkdownImageSegment
 
 
 def split_text_and_tables(text: str) -> list[MarkdownTextSegment | MarkdownTableSegment]:

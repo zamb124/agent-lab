@@ -8,7 +8,7 @@ from apps.sync.models.channels import ChannelRead, ChannelType
 from apps.sync.models.common import UserBrief
 from apps.sync.models.lane_preview import ChannelLaneSummary
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
-from core.models.identity_models import User
+from core.models.identity_models import Company, User
 
 
 async def _user_brief(user_id: str, *, resolve_user: bool) -> UserBrief:
@@ -28,10 +28,14 @@ async def channel_read_from_entity(
     viewer_user_id: str,
     channel_access: SyncChannelAccessService,
     resolve_user: bool,
-    company_id: str,
     lane_summary: ChannelLaneSummary | None = None,
+    owner_company_name: str | None = None,
 ) -> ChannelRead:
-    """Строит ChannelRead; для direct подставляет peer (любой участник кроме viewer)."""
+    """Строит ChannelRead; для direct подставляет peer (любой участник кроме viewer).
+
+    ``owner_company_name`` — имя tenant-компании, если уже разрешено вызывающим
+    (batch в списках); None — разрешается точечным ``Company.get``.
+    """
     summ = lane_summary or ChannelLaneSummary(
         unread_count=0,
         last_message_preview=None,
@@ -49,13 +53,13 @@ async def channel_read_from_entity(
             peer_last_read_at = await SyncChannelMember.peer_last_read_at(
                 entity.channel_id,
                 viewer_user_id,
-                company_id=company_id,
             )
-    notifications_muted = await SyncChannelMember.is_notifications_muted(
-        entity.channel_id,
-        viewer_user_id,
-        company_id=company_id,
-    )
+    membership = await SyncChannelMember.find_membership(entity.channel_id, viewer_user_id)
+    notifications_muted = membership.notifications_muted if membership is not None else False
+    membership_kind = "direct" if membership is not None else "company_cascade"
+    if owner_company_name is None:
+        owner_company = await Company.get(entity.company_id)
+        owner_company_name = owner_company.name if owner_company is not None else None
     return ChannelRead(
         channel_id=entity.channel_id,
         namespace=entity.namespace,
@@ -75,6 +79,9 @@ async def channel_read_from_entity(
         notifications_muted=notifications_muted,
         transcribe_voice_messages=entity.transcribe_voice_messages,
         speech_to_chat_enabled=entity.speech_to_chat_enabled,
+        company_id=entity.company_id,
+        owner_company_name=owner_company_name,
+        membership_kind=membership_kind,
     )
 
 
@@ -100,4 +107,7 @@ def channel_read_entity_minimal(entity: SyncChannel) -> ChannelRead:
         notifications_muted=False,
         transcribe_voice_messages=entity.transcribe_voice_messages,
         speech_to_chat_enabled=entity.speech_to_chat_enabled,
+        company_id=entity.company_id,
+        owner_company_name=None,
+        membership_kind="direct",
     )

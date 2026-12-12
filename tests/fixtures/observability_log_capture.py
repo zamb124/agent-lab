@@ -7,7 +7,8 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from typing import cast
 
 import pytest
@@ -149,3 +150,24 @@ async def wait_for_caplog_event(
     raise AssertionError(
         f"Событие {message!r} не появилось в caplog за {timeout}s{scope}"
     )
+
+
+@contextmanager
+def info_logging_for_caplog(service_name: str) -> Generator[None, None, None]:
+    """structlog при LOGGING__LEVEL=WARNING не пишет INFO — поднимаем уровень
+    на время caplog-теста и возвращаем WARNING-конфигурацию на выходе.
+
+    Модульный логгер тестируемого кода пересоздаётся вызывающим после входа:
+    ``module.logger = get_logger(module.__name__)``.
+    """
+    from core.config import get_settings
+    from core.logging.setup import reset_logging_for_tests, setup_logging
+
+    settings = get_settings()
+    warning_config = settings.logging
+    info_config = warning_config.model_copy(update={"level": "INFO"})
+    reset_logging_for_tests()
+    setup_logging(service_name, info_config)
+    yield
+    reset_logging_for_tests()
+    setup_logging("pytest", warning_config)

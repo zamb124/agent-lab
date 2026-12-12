@@ -32,9 +32,7 @@ TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK = declare_task(
 TASK_SPAN_BILLING_SETTLEMENT_TICK = declare_task(
     "span_billing_settlement_tick", queue="idle", scheduled=True
 )
-TASK_SPAN_BILLING_SETTLE = declare_task(
-    "span_billing_settle", queue="idle", retry=True
-)
+TASK_SPAN_BILLING_SETTLE = declare_task("span_billing_settle", queue="idle", retry=True)
 
 TASK_FILE_RETENTION_PURGE_TICK = declare_task(
     "file_retention_purge_tick", queue="idle", scheduled=True
@@ -54,9 +52,7 @@ TASK_REDIS_INVENTORY_TICK = declare_task("redis_inventory_tick", queue="idle", s
 
 TASK_REALTIME_PRESENCE_TICK = declare_task("realtime_presence_tick", queue="idle", scheduled=True)
 
-TASK_A2A_PENDING_SWEEP_TICK = declare_task(
-    "a2a_pending_sweep_tick", queue="idle", scheduled=True
-)
+TASK_A2A_PENDING_SWEEP_TICK = declare_task("a2a_pending_sweep_tick", queue="idle", scheduled=True)
 
 TASK_A2A_CALL_FINISHED = declare_task("a2a_call_finished", queue="idle")
 

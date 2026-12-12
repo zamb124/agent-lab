@@ -218,9 +218,7 @@ class FileStorage:
             return False
         resolved = await resolve_for_record(file_record)
         s3_client = await client_for(resolved)
-        for key in dict.fromkeys(
-            [file_record.s3_key, *variant_family_keys(file_record)]
-        ):
+        for key in dict.fromkeys([file_record.s3_key, *variant_family_keys(file_record)]):
             if key != "":
                 _ = await s3_client.delete_file(key)
         _ = await FileRecord.delete_by_id(file_id)

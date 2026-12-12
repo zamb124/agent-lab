@@ -83,10 +83,14 @@ async def probe_audio_duration_ms_from_bytes(data: bytes, source_suffix: str) ->
             result = subprocess.run(
                 [
                     ffprobe,
-                    "-v", "error",
-                    "-select_streams", "a:0",
-                    "-show_entries", "format=duration:stream=duration",
-                    "-of", "json",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_entries",
+                    "format=duration:stream=duration",
+                    "-of",
+                    "json",
                     str(src),
                 ],
                 capture_output=True,
