@@ -162,7 +162,6 @@ features:
           - tests/ui/desktop/test_native_updater.py::test_native_updater_full_cycle_installs_and_offers_restart
 
   updater:
-    status: planned
     title: "Автообновление — манифест, подпись, install, relaunch"
     corners:
       - name: "full-cycle v1→v2 на локальном update-сервере"

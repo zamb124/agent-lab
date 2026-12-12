@@ -140,7 +140,7 @@ def _patched_artifact(work_dir: Path, version: str) -> Path:
         ["tar", "czf", str(artifact), APP_BUNDLE_NAME],
         check=True, capture_output=True, cwd=extraction, env=env,
     )
-    signed = subprocess.run(  # noqa: S603
+    _ = subprocess.run(  # noqa: S603
         [
             "npx", "tauri", "signer", "sign", str(artifact),
             "--private-key-path", str(key_path), "--password", "",
@@ -148,7 +148,10 @@ def _patched_artifact(work_dir: Path, version: str) -> Path:
         check=True, capture_output=True, text=True,
         cwd=REPO_ROOT / "desktop" / "src-tauri",
     )
-    signature_line = signed.stdout.strip().splitlines()[0]
-    _ = (work / f"{SERVE_ARTIFACT_NAME}.sig").write_text(signature_line, encoding="utf-8")
+    # Signer пишет <артефакт>.sig сам — stdout парсить нельзя: первой строкой там
+    # может быть warning ("Signing without an app version..."), а не подпись.
+    signature_path = work / f"{SERVE_ARTIFACT_NAME}.sig"
+    if not signature_path.exists():
+        raise RuntimeError(f"signer не создал {signature_path}")
     return artifact
 
