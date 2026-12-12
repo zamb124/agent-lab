@@ -12,6 +12,26 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+/// Канон изоляции тестового агента: каждый spawn — отдельная машина пользователя.
+/// Реестр сессий живёт в `LINNEX_CONFIG_DIR`, креды — в `LINNEX_CREDENTIALS_FILE`;
+/// без per-spawn изоляции write-through одного теста перебивает биндинги другого
+/// в общем файле (пойманная гонка CI: title «выполни» вместо «собери проект»),
+/// а на машине разработчика тесты молча портят реальное состояние компаньона.
+fn isolate_client_state(cmd: &mut Command, state_dir: &std::path::Path) {
+    cmd.env("LINNEX_CONFIG_DIR", state_dir).env(
+        "LINNEX_CREDENTIALS_FILE",
+        state_dir.join("credentials.json"),
+    );
+}
+
+/// State-dir, переживающий дочерний процесс: тестовый процесс короткий — leak допустим.
+fn leaked_state_dir() -> std::path::PathBuf {
+    let state = tempfile::tempdir().unwrap();
+    let path = state.path().to_path_buf();
+    std::mem::forget(state);
+    path
+}
+
 /// Прогон JSON-RPC диалога через stdin/stdout бинаря с разбором кадров.
 struct AcpHarness {
     child: std::process::Child,
@@ -26,16 +46,12 @@ impl AcpHarness {
 
     fn spawn_with_env(extra_env: &[(&str, String)]) -> Self {
         let bin = env!("CARGO_BIN_EXE_linnex-agent");
-        // Изоляция от keychain машины разработчика: file-fallback в несуществующий
-        // путь — кредов гарантированно нет, залогиненный компаньон не влияет на тесты.
-        let isolated_creds = std::env::temp_dir()
-            .join(format!("linnex-golden-no-creds-{}", std::process::id()))
-            .join("credentials.json");
+        // Изоляция от keychain машины разработчика: свежий state-dir — кредов
+        // гарантированно нет, залогиненный компаньон не влияет на тесты; заодно
+        // реестр сессий не пишется в реальный конфиг пользователя.
+        let state = leaked_state_dir();
         let mut cmd = Command::new(bin);
-        cmd.env(
-            "LINNEX_CREDENTIALS_FILE",
-            isolated_creds.to_string_lossy().to_string(),
-        );
+        isolate_client_state(&mut cmd, &state);
         for (k, v) in extra_env {
             cmd.env(k, v);
         }
@@ -809,7 +825,10 @@ fn run_wave_with_mode(
 ) -> WaveModeRun {
     let port = spawn_wave_mock_platform(workspace);
     let bin = env!("CARGO_BIN_EXE_linnex-agent");
-    let mut child = Command::new(bin)
+    let state = leaked_state_dir();
+    let mut cmd = Command::new(bin);
+    isolate_client_state(&mut cmd, &state);
+    let mut child = cmd
         .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
         .env("NO_PROXY", "127.0.0.1,localhost")
@@ -1213,6 +1232,7 @@ fn booted_agent(port: u16, state_dir: &std::path::Path) -> CancelHarness {
         "LINNEX_CREDENTIALS_FILE",
         state_dir.join("credentials.json"),
     );
+    std::env::set_var("LINNEX_CONFIG_DIR", state_dir);
     let credentials = linnex_core::auth_store::Credentials {
         host: format!("http://127.0.0.1:{port}"),
         account: linnex_core::contract::DesktopAuthExchanged {
@@ -1228,16 +1248,11 @@ fn booted_agent(port: u16, state_dir: &std::path::Path) -> CancelHarness {
     // Ребёнку — ЯВНО state-dir теста (не случайный из spawn_agent): catalog-сценарии
     // проверяют shared registry между родительской записью и чтением агента.
     let bin = env!("CARGO_BIN_EXE_linnex-agent");
-    let mut child = Command::new(bin)
+    let mut cmd = Command::new(bin);
+    isolate_client_state(&mut cmd, state_dir);
+    let mut child = cmd
         .env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
-        .env(
-            "LINNEX_CREDENTIALS_FILE",
-            state_dir
-                .join("credentials.json")
-                .to_string_lossy()
-                .to_string(),
-        )
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::piped())
@@ -1407,6 +1422,7 @@ fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
         "LINNEX_CREDENTIALS_FILE",
         state_dir.path().join("credentials.json"),
     );
+    std::env::set_var("LINNEX_CONFIG_DIR", state_dir.path());
     linnex_core::session_registry::bind_session("lara-flow:ctx-1", workspace.path(), "1735732800")
         .unwrap();
     linnex_core::session_registry::set_title_once("lara-flow:ctx-1", "собери проект").unwrap();
@@ -1687,25 +1703,17 @@ fn spawn_agent(port: u16) -> std::process::Child {
     // без изоляции write-through чужого теста перебивает биндинг в общем файле
     // (пойманная гонка: session/list пустел под параллельной нагрузкой сьюта).
     // Каждый агент — как отдельная машина пользователя: своё состояние, ноль пересечений.
-    let state = tempfile::tempdir().unwrap();
-    let creds = state.path().join("credentials.json");
+    let state = leaked_state_dir();
     let mut cmd = Command::new(bin);
+    isolate_client_state(&mut cmd, &state);
     cmd.env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
-        .env("LINNEX_CONFIG_DIR", state.path())
-        .env(
-            "LINNEX_CREDENTIALS_FILE",
-            creds.to_string_lossy().to_string(),
-        )
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let child = cmd.spawn().expect("linnex-agent must spawn");
-    // state-dir обязан пережить процесс ребёнка; тестовый процесс короткий — leak допустим.
-    std::mem::forget(state);
-    child
+    cmd.spawn().expect("linnex-agent must spawn")
 }
 
 /// Общая раскладка кадров для cancel-тестов: initialize → session → prompt,
