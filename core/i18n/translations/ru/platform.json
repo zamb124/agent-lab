@@ -824,7 +824,8 @@
         "theme_light": "Светлая тема",
         "user_button_title": "Меню пользователя",
         "user_fallback": "Аккаунт",
-        "support": "Поддержка"
+        "support": "Поддержка",
+        "support_failed": "Не удалось открыть чат поддержки"
     },
     "mobile_nav": {
         "aria": "Основная навигация",

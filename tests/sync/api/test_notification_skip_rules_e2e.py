@@ -243,3 +243,85 @@ async def test_mention_notification_delivered_even_with_sync_ws_presence(
     assert payload["service"] == "sync"
     assert payload["kind"] == "mention"
     assert payload.get("data", {}).get("channel_id") == channel_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.real_taskiq
+@pytest.mark.timeout(90)
+async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_through(
+    sync_service,
+    sync_worker,
+    sync_client,
+    sync_auth_token,
+    sync_db_clean: None,
+    company_id: str,
+    unique_id: str,
+    platform_events_listener: PubSubReceive,
+) -> None:
+    """Каскадный участник без member-строки: обычное уведомление не идёт
+    (muted по умолчанию), mention — пробивается (sync.mdc)."""
+    from tests.sync.api._helpers import make_company_user
+
+    guest_company_id, guest_user_id, _guest_headers = await make_company_user(
+        unique_id, "cascnotify"
+    )
+    guest_subdomain = f"cascnotify-{unique_id}".replace("_", "-")
+
+    async with http_owner(sync_auth_token) as http:
+        channel_id = await create_topic_channel_via_http(
+            http,
+            http.headers,
+            company_id=company_id,
+            unique_id=unique_id,
+            suffix="cmute",
+            channel_name="cmute_ch",
+        )
+        gr = await http.put(
+            f"/sync/api/v1/channels/{channel_id}/company-grants",
+            json={"subdomains": [guest_subdomain]},
+        )
+        assert gr.status_code == 200, gr.text
+
+    from apps.sync.models.channel_member import SyncChannelMember
+
+    assert await SyncChannelMember.find_membership(channel_id, guest_user_id) is None, (
+        "тест про каскадного участника БЕЗ member-строки"
+    )
+
+    await _ensure_offline(guest_user_id, company_id=guest_company_id)
+
+    # Обычное сообщение: notify-push каскадному участнику НЕ публикуется.
+    async with http_owner(sync_auth_token) as http:
+        await send_text_message(
+            http,
+            http.headers,
+            channel_id=channel_id,
+            text=f"cascade ordinary {unique_id}",
+        )
+    ordinary_events = await platform_events_listener(
+        "notify/sync/sync_new_message_received",
+        guest_user_id,
+        timeout=5.0,
+    )
+    assert ordinary_events == [], (
+        f"каскадный участник без строки muted по умолчанию; got={ordinary_events!r}"
+    )
+
+    # Mention: пробивается даже без member-строки.
+    async with http_owner(sync_auth_token) as http:
+        await send_text_message(
+            http,
+            http.headers,
+            channel_id=channel_id,
+            text=f"hi @{guest_user_id} {unique_id}",
+            mentioned_user_ids=[guest_user_id],
+        )
+    mention_events = await platform_events_listener(
+        "notify/sync/mention_received",
+        guest_user_id,
+        timeout=10.0,
+    )
+    assert len(mention_events) >= 1, (
+        f"mention обязан пробиваться каскадному участнику; got={mention_events!r}"
+    )
+    assert mention_events[0]["payload"].get("data", {}).get("channel_id") == channel_id

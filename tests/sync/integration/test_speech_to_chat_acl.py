@@ -18,6 +18,7 @@ from apps.sync.models.messages import (
 from apps.sync.models.speech_egress import SyncCallSpeechEgressTrack
 from apps.sync.realtime.operations import op_calls_invite
 from apps.sync.services.message_service import ensure_actor_may_send_to_channel
+from core.errors.boundary import PlatformAccessDeniedError
 from core.files.models import AudioAttachmentContent, AudioTranscriptionStatus, FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.object_store.pool import client_for
@@ -77,7 +78,6 @@ async def test_speech_to_chat_guest_without_joined_allowed(
         raise AssertionError("op_user.active_company_id обязателен")
     await ensure_actor_may_send_to_channel(
         channel_id=channel_id,
-        company_id=company_id,
         actor_user_id="guest:deadbeef:Гость",
         body=_speech_audio_body(call_id=call.call_id),
         authz=di.authz_service,
@@ -169,10 +169,9 @@ async def test_speech_to_chat_without_call_id_raises(
     company_id = op_user.active_company_id
     if company_id == "":
         raise AssertionError("op_user.active_company_id обязателен")
-    with pytest.raises(PermissionError, match="call_id"):
+    with pytest.raises(PlatformAccessDeniedError, match="call_id"):
         await ensure_actor_may_send_to_channel(
             channel_id=channel_id,
-            company_id=company_id,
             actor_user_id="guest:deadbeef:Гость",
             body=_speech_audio_body(call_id=None),
             authz=di.authz_service,

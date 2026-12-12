@@ -20,6 +20,7 @@ from core.namespace.authz.tuples import (
     platform_namespace_company_link,
     platform_namespace_company_viewer_tuple,
 )
+from core.utils.tokens import get_token_service
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
 
@@ -192,3 +193,39 @@ async def upload_platform_file_http(
             content_type=content_type,
             spec_json=platform_auxiliary_file_spec_json(is_public=is_public),
         )
+
+
+async def make_company_user(
+    unique_id: str,
+    label: str,
+) -> tuple[str, str, dict[str, str]]:
+    """Компания с subdomain и пользователь-владелец: (company_id, user_id, headers)."""
+    from tests.sync.conftest import require_sync_di
+
+    di = require_sync_di()
+    company_id = f"test_company_{label}_{unique_id}"
+    user_id = f"sync_{label}_{unique_id}"
+    await Company.set(
+        Company(
+            company_id=company_id,
+            name=f"{label} {company_id}",
+            owner_user_id=user_id,
+            members={user_id: ["owner", "admin"]},
+            balance=1000.0,
+            subdomain=f"{label}-{unique_id}".replace("_", "-"),
+        )
+    )
+    await set_test_company_member_roles(
+        di.authz_service, company_id=company_id, user_id=user_id, roles=["owner", "admin"]
+    )
+    await User.set(
+        User(
+            user_id=user_id,
+            name=label,
+            emails=[f"{user_id}@test.local"],
+            companies={company_id: ["owner", "admin"]},
+            active_company_id=company_id,
+        )
+    )
+    token = get_token_service().create_token(user_id, company_id=company_id)
+    return company_id, user_id, {"Authorization": f"Bearer {token}"}

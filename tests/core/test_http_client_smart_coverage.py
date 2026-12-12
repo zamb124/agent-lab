@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import cast
@@ -649,6 +650,9 @@ async def test_smart_401_retries_when_setting_enabled(monkeypatch: pytest.Monkey
 @pytest.mark.asyncio
 async def test_prefer_proxy_rotation_connect_error_invalidates(monkeypatch: pytest.MonkeyPatch) -> None:
     # 127.0.0.1.nip.io резолвится в loopback, но имя не входит в локальные хосты клиента.
+    # Прогрев DNS вне таймованной секции: холодный резолв wildcard-имени занимает
+    # до секунды на медленных резолверах и не относится к проверяемой ротации.
+    socket.gethostbyname("127.0.0.1.nip.io")
     async with _serve_http("127.0.0.1", 200, b"ok") as port:
         url = f"http://127.0.0.1.nip.io:{port}/x"
         _force_proxy(monkeypatch, "http://127.0.0.1:9")
@@ -668,6 +672,7 @@ async def test_prefer_proxy_rotation_connect_error_invalidates(monkeypatch: pyte
 async def test_prefer_proxy_error_status_falls_back_direct(monkeypatch: pytest.MonkeyPatch) -> None:
     async with _serve_http("127.0.0.1", 503, b"") as proxy_port:
         async with _serve_http("127.0.0.1", 200, b"ok") as port:
+            socket.gethostbyname("127.0.0.1.nip.io")
             url = f"http://127.0.0.1.nip.io:{port}/x"
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
             origin = normalized_http_origin(url)

@@ -35,6 +35,17 @@ const DESKTOP_TEXT: Readonly<Record<'ru' | 'en', Readonly<Record<DesktopTextKey,
     en: desktopEn,
 };
 
+/** Солнце — filled-форма платформенной иконки (assets/icons/sun.svg), инлайн: окно работает без сети.
+ *  Цвета глифов — пиктографическая идентичность (как лого бренда), а не поверхность UI: токены темы
+ *  не применяются осознанно, amber/indigo читаются на обеих темах и постоянны между ними. */
+const SUN_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="#f59e0b" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
+/** Полумесяц — filled-форма платформенной иконки (assets/icons/moon.svg), indigo ночного неба. */
+const MOON_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="#6366f1" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg>`;
+/** Системный режим — солнце за полумесяцем (затмение): авто-слежение за ОС.
+ *  Nested svg с собственным viewBox масштабирует знаки в свои квадранты без transform-математики;
+ *  луна перекрывает край солнца — единый глиф, а не два разрозненных. */
+const SYSTEM_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><svg x="-60" y="-960" width="620" height="620" viewBox="0 -960 960 960"><path fill="#f59e0b" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg><svg x="400" y="-580" width="600" height="600" viewBox="0 -960 960 960"><path fill="#6366f1" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg></svg>`;
+
 const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
 const THEME_STORAGE_KEY = platformStorageKey('frontend', 'companion.theme');
 /** Ручной выбор темы окна; отсутствие ключа — следовать системе. */
@@ -142,6 +153,21 @@ export class CompanionShell extends PlatformElement {
             font-size: var(--text-xs); cursor: pointer;
         }
         .chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+        .chip.theme {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 32px; height: 32px; padding: 0; border-radius: var(--radius-full);
+            color: var(--text-secondary);
+            transition: border-color var(--duration-fast) ease, color var(--duration-fast) ease,
+                background-color var(--duration-fast) ease;
+        }
+        .chip.theme:hover { color: var(--text-primary); background: var(--bg-elevated); }
+        .chip.theme svg { width: 20px; height: 20px; }
+        .chip.theme svg svg { width: 100%; height: 100%; }
+        .visually-hidden {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+        }
+        .themecorner { position: fixed; top: var(--space-4); right: var(--space-4); z-index: 1; }
         .banner {
             display: flex; align-items: center; gap: var(--space-3);
             padding: var(--space-2) var(--space-3); font-size: var(--text-sm);
@@ -258,8 +284,14 @@ export class CompanionShell extends PlatformElement {
             : this._themeMode === 'dark'
                 ? this._text('theme_dark')
                 : this._text('theme_system');
-        return html`<button class="chip theme" title=${this._text('theme_toggle_hint')}
-            @click=${() => this._cycleTheme()}>${label}</button>`;
+        const icon = this._themeMode === 'light'
+            ? SUN_ICON
+            : this._themeMode === 'dark'
+                ? MOON_ICON
+                : SYSTEM_ICON;
+        return html`<button class="chip theme" title="${label}. ${this._text('theme_toggle_hint')}"
+            aria-label="${label}. ${this._text('theme_toggle_hint')}"
+            @click=${() => this._cycleTheme()}>${icon}<span class="visually-hidden">${label}</span></button>`;
     }
 
     private _text(key: DesktopTextKey, vars: Readonly<Record<string, string>> = {}): string {
@@ -452,8 +484,8 @@ export class CompanionShell extends PlatformElement {
             <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._login()}>
                 ${this._loginBusy ? this._text('login_waiting') : this._text('login_cta')}
             </button>
-            ${this._renderThemeToggle()}
-        </div>`;
+        </div>
+        <div class="themecorner">${this._renderThemeToggle()}</div>`;
     }
 
     private _renderError(): TemplateResult {

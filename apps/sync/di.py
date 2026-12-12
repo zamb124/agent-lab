@@ -98,6 +98,7 @@ def chunked_upload_service(
     redis_client: RedisClient,
     files: FilesConfig,
     s3: S3Config,
+    authz: AuthzService,
     rag_client: RagClient,
     documents_client: DocumentsClient,
     sandbox_guest: SandboxGuestConfig,
@@ -115,7 +116,7 @@ def chunked_upload_service(
         files_route_segment=identity.files_route_segment,
         documents_client=documents_client,
         max_source_bytes=sandbox_guest.max_source_bytes,
-        tenant_resolver=sync_file_tenant_resolver(),
+        tenant_resolver=sync_file_tenant_resolver(authz),
     )
 
 

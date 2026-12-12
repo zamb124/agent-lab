@@ -11,7 +11,7 @@ import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
-import { channelsResource, channelUpdateOp, channelMembersListOp, channelNotificationsUpdateOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
+import { channelsResource, channelUpdateOp, channelMembersListOp, channelNotificationsUpdateOp, channelInvitesGetOp, channelInvitesUpdateOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/sync/ui/modals/sync-channel-edit-modal.js';
@@ -133,6 +133,8 @@ describe('channel avatar overlay opacity', function () {
                 channelUpdateOp,
                 channelMembersListOp,
                 channelNotificationsUpdateOp,
+                channelInvitesGetOp,
+                channelInvitesUpdateOp,
                 platformFileCreateOp,
             ],
         });

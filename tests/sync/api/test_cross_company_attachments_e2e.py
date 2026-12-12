@@ -1,0 +1,193 @@
+"""E2E кросс-компанейских вложений канала: parent-first authorize_file (files.mdc).
+
+Файл с source_ref.channel_id наследует доступ родителя: FGA-член канала читает
+байты из чужой компании, посторонний — deny. Upload в чужой канал идёт tenant'ом
+канала через tenant-resolver hook синка (не компанией загружающего).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from apps.sync.models.channel_invite import SyncChannelInvite
+from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
+from core.files.registry import default_retention_for_source
+from tests.files.chunked_upload_helpers import chunked_upload_file
+from tests.sync.api._helpers import create_topic_channel_via_http
+from tests.sync.api._helpers import make_company_user
+
+pytestmark = [pytest.mark.timeout(180)]
+
+
+def _sync_message_spec_json(channel_id: str) -> str:
+    spec = FileCreateSpec(
+        source_kind=FileSourceKind.SYNC_MESSAGE,
+        source_ref=FileSourceRef(channel_id=channel_id),
+        retention=default_retention_for_source(FileSourceKind.SYNC_MESSAGE),
+    )
+    return spec.model_dump_json()
+
+
+async def _join_via_invite(sync_client, owner_headers, guest_headers, channel_id: str) -> None:
+    ir = await sync_client.put(
+        f"/sync/api/v1/channels/{channel_id}/invite",
+        headers=owner_headers,
+        json={"invite_enabled": True, "rotate": True, "allowed_subdomains": []},
+    )
+    assert ir.status_code == 200, ir.text
+    invite = await SyncChannelInvite.for_channel(channel_id)
+    assert invite is not None
+    jr = await sync_client.post(
+        f"/sync/api/v1/channel-invites/{invite.link_token}/join",
+        headers=guest_headers,
+    )
+    assert jr.status_code == 200, jr.text
+
+
+async def _send_file_message(sync_client, headers, channel_id: str, file: dict) -> None:
+    sr = await sync_client.post(
+        f"/sync/api/v1/channels/{channel_id}/messages",
+        headers=headers,
+        json={
+            "thread_id": None,
+            "parent_message_id": None,
+            "contents": [
+                {
+                    "type": "file/document",
+                    "order": 0,
+                    "data": {
+                        "file_id": file["file_id"],
+                        "original_name": file["original_name"],
+                        "content_type": file["content_type"],
+                        "file_size": file["file_size"],
+                    },
+                }
+            ],
+        },
+    )
+    assert sr.status_code == 201, sr.text
+
+
+@pytest.mark.asyncio
+async def test_cross_company_member_reads_and_writes_channel_attachments(
+    sync_client,
+    frontend_client,
+    sync_auth_headers,
+    stranger_headers,
+    sync_db_clean: None,
+    company_id: str,
+    unique_id: str,
+) -> None:
+    """Owner компании A грузит файл в канал; гость компании B после join по invite
+    читает байты и метаданные; посторонний компании C — deny на обоих."""
+    channel_id = await create_topic_channel_via_http(
+        sync_client, sync_auth_headers,
+        company_id=company_id, unique_id=unique_id, suffix="xatt", channel_name="xattach",
+    )
+    _guest_company, _guest_user, guest_headers = await make_company_user(unique_id, "xguest")
+    await _join_via_invite(sync_client, sync_auth_headers, guest_headers, channel_id)
+    _stranger_user_id, stranger_h = stranger_headers
+
+    owner_up = await chunked_upload_file(
+        sync_client,
+        sync_auth_headers,
+        content=b"%PDF-1.4 owner bytes",
+        original_name="owner-doc.pdf",
+        content_type="application/pdf",
+        spec_json=_sync_message_spec_json(channel_id),
+        files_api_prefix="/sync/api/v1/files",
+    )
+    assert owner_up.status_code == 200, owner_up.text
+    owner_file = owner_up.json()
+    await _send_file_message(sync_client, sync_auth_headers, channel_id, owner_file)
+    file_id = owner_file["file_id"]
+
+    # Позитив: кросс-компанейский член читает метаданные и байты чужого tenant'а.
+    gm = await sync_client.get(
+        f"/sync/api/v1/files/{file_id}", headers=guest_headers
+    )
+    assert gm.status_code == 200, gm.text
+    dl = await sync_client.get(
+        f"/sync/api/v1/files/download/{file_id}", headers=guest_headers
+    )
+    assert dl.status_code == 200, dl.text
+
+    # Негатив: посторонний — deny на метаданные и байты.
+    sm = await sync_client.get(
+        f"/sync/api/v1/files/{file_id}", headers=stranger_h
+    )
+    assert sm.status_code in (403, 404), sm.text
+    sd = await sync_client.get(
+        f"/sync/api/v1/files/download/{file_id}", headers=stranger_h
+    )
+    assert sd.status_code in (403, 404), sd.text
+
+
+@pytest.mark.asyncio
+async def test_cross_company_guest_upload_lands_in_channel_tenant(
+    sync_client,
+    frontend_client,
+    sync_auth_headers,
+    sync_db_clean: None,
+    company_id: str,
+    unique_id: str,
+) -> None:
+    """Гость компании B загружает в канал компании A: tenant-resolver hook кладёт
+    файл tenant'ом канала; owner компании A читает файл гостя."""
+    channel_id = await create_topic_channel_via_http(
+        sync_client, sync_auth_headers,
+        company_id=company_id, unique_id=unique_id, suffix="xup", channel_name="xupload",
+    )
+    _gc, _gu, guest_headers = await make_company_user(unique_id, "xupguest")
+    await _join_via_invite(sync_client, sync_auth_headers, guest_headers, channel_id)
+
+    guest_up = await chunked_upload_file(
+        sync_client,
+        guest_headers,
+        content=b"guest voice in foreign channel",
+        original_name="guest-note.txt",
+        content_type="text/plain",
+        spec_json=_sync_message_spec_json(channel_id),
+        files_api_prefix="/sync/api/v1/files",
+    )
+    assert guest_up.status_code == 200, guest_up.text
+    guest_file = guest_up.json()
+    await _send_file_message(sync_client, guest_headers, channel_id, guest_file)
+
+    # Owner читает файл, загруженный кросс-компанейским гостем в его канал.
+    om = await sync_client.get(
+        f"/sync/api/v1/files/{guest_file['file_id']}", headers=sync_auth_headers
+    )
+    assert om.status_code == 200, om.text
+    od = await sync_client.get(
+        f"/sync/api/v1/files/download/{guest_file['file_id']}", headers=sync_auth_headers
+    )
+    assert od.status_code == 200, od.text
+
+
+@pytest.mark.asyncio
+async def test_stranger_cannot_upload_into_foreign_channel(
+    sync_client,
+    frontend_client,
+    sync_auth_headers,
+    stranger_headers,
+    sync_db_clean: None,
+    company_id: str,
+    unique_id: str,
+) -> None:
+    """Посторонний без гранта не может даже инициировать upload с чужим channel_id."""
+    channel_id = await create_topic_channel_via_http(
+        sync_client, sync_auth_headers,
+        company_id=company_id, unique_id=unique_id, suffix="xdeny", channel_name="xdeny",
+    )
+    _su, stranger_h = stranger_headers
+    up = await chunked_upload_file(
+        sync_client,
+        stranger_h,
+        content=b"intrusion attempt",
+        original_name="evil.txt",
+        content_type="text/plain",
+        spec_json=_sync_message_spec_json(channel_id),
+        files_api_prefix="/sync/api/v1/files",
+    )
+    assert up.status_code in (403, 404), up.text

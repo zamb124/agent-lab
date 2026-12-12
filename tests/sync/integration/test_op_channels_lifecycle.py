@@ -23,7 +23,9 @@ from apps.sync.realtime.operations import (
     op_channels_typing,
     op_channels_update,
 )
+from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
+from core.errors.boundary import PlatformAccessDeniedError
 from core.models.identity_models import User
 from core.websocket import WsCommandError
 from tests.sync.integration._helpers import seed_test_namespace
@@ -198,13 +200,14 @@ async def test_op_channels_typing_requires_membership(
     channel_id, _ = await _create_topic(
         op_user, sync_di, unique_id, suffix="typ", name=f"Typ {unique_id}"
     )
-    with pytest.raises(WsCommandError) as exc_info:
+    # Канон check-before-existence: не-член получает доменный denial,
+    # который dispatch мапит в forbidden (authorization.mdc п. 2).
+    with pytest.raises(PlatformAccessDeniedError):
         await op_channels_typing(
             ChannelsTypingPayload(channel_id=channel_id, typing=True, thread_id=None),
             user=op_user2,
             di=sync_di,
         )
-    assert exc_info.value.code == "forbidden"
 
 
 @pytest.mark.asyncio
@@ -243,7 +246,7 @@ async def test_op_channels_update_not_found_raises(
     sync_di,
     op_context: None,
 ) -> None:
-    with pytest.raises((WsCommandError, ValueError, PermissionError)):
+    with pytest.raises((WsCommandError, ValueError, PermissionError, AuthzDenied)):
         await op_channels_update(
             ChannelsUpdatePayload(
                 channel_id="missing_channel_id",

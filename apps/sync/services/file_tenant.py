@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
-from apps.sync.services.channel_scope import load_channel_pre_access
+from apps.sync.services.channel_scope import require_channel_scope
+from core.authz.service import AuthzService
+from core.context import require_context
 from core.files.chunked_upload import FileTenantResolver
 from core.files.create_spec import FileSourceKind, FileSourceRef
 
@@ -21,8 +23,12 @@ _SYNC_SOURCE_KINDS = frozenset(
 )
 
 
-def sync_file_tenant_resolver() -> FileTenantResolver:
-    """Замыкает резолвер: tenant файла — компания канала из source_ref."""
+def sync_file_tenant_resolver(authz: AuthzService) -> FileTenantResolver:
+    """Замыкает резолвер: tenant файла — компания канала из source_ref.
+
+    Upload в канал — объектная операция: членство по FGA обязательно ещё
+    до создания upload-сессии, иначе посторонний сажает файлы в чужой tenant.
+    """
 
     async def resolve(kind: FileSourceKind, ref: FileSourceRef) -> str | None:
         if kind not in _SYNC_SOURCE_KINDS:
@@ -30,9 +36,8 @@ def sync_file_tenant_resolver() -> FileTenantResolver:
         channel_id = ref.channel_id
         if channel_id is None or channel_id == "":
             return None
-        channel = await load_channel_pre_access(channel_id)
-        if channel is None:
-            return None
-        return channel.company_id
+        user_id = require_context().user.user_id
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=authz)
+        return scope.tenant_company_id
 
     return resolve

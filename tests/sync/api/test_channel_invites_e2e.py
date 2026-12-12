@@ -4,62 +4,26 @@ from __future__ import annotations
 
 import pytest
 import pytest_asyncio
+from urllib.parse import urlparse
+from httpx2 import ASGITransport, AsyncClient
 
 from apps.sync.models.channel_invite import SyncChannelInvite
 from apps.sync.models.channel_member import SyncChannelMember
-from core.models.identity_models import Company, User
-from core.utils.tokens import get_token_service
-from tests.fixtures.auth import set_test_company_member_roles
-from tests.sync.api._helpers import create_topic_channel_via_http
-from tests.sync.conftest import require_sync_di
+from tests.sync.api._helpers import create_topic_channel_via_http, make_company_user
 
 pytestmark = [pytest.mark.timeout(120)]
-
-
-async def _make_company_user(
-    unique_id: str,
-    label: str,
-) -> tuple[str, str, dict[str, str]]:
-    """Компания с subdomain и пользователь-владелец: (company_id, user_id, headers)."""
-    di = require_sync_di()
-    company_id = f"test_company_{label}_{unique_id}"
-    user_id = f"sync_{label}_{unique_id}"
-    await Company.set(
-        Company(
-            company_id=company_id,
-            name=f"{label} {company_id}",
-            owner_user_id=user_id,
-            members={user_id: ["owner", "admin"]},
-            balance=1000.0,
-            subdomain=f"{label}-{unique_id}".replace("_", "-"),
-        )
-    )
-    await set_test_company_member_roles(
-        di.authz_service, company_id=company_id, user_id=user_id, roles=["owner", "admin"]
-    )
-    await User.set(
-        User(
-            user_id=user_id,
-            name=label,
-            emails=[f"{user_id}@test.local"],
-            companies={company_id: ["owner", "admin"]},
-            active_company_id=company_id,
-        )
-    )
-    token = get_token_service().create_token(user_id, company_id=company_id)
-    return company_id, user_id, {"Authorization": f"Bearer {token}"}
 
 
 @pytest_asyncio.fixture()
 async def guest(sync_database: None, unique_id: str) -> tuple[str, str, dict[str, str]]:
     _ = sync_database
-    return await _make_company_user(unique_id, "guest")
+    return await make_company_user(unique_id, "guest")
 
 
 @pytest_asyncio.fixture()
 async def other(sync_database: None, unique_id: str) -> tuple[str, str, dict[str, str]]:
     _ = sync_database
-    return await _make_company_user(unique_id, "other")
+    return await make_company_user(unique_id, "other")
 
 
 async def _enable_invite(
@@ -108,6 +72,19 @@ async def test_invite_settings_flow(
     )
     assert got.status_code == 200, got.text
     assert got.json()["invite_enabled"] is True
+
+    # Полная цепочка короткой ссылки: join_url минтится, резолвится в
+    # /sync/join-channel/{link_token} живого инвайта (invites.mdc).
+    join_url = got.json()["join_url"]
+    assert isinstance(join_url, str) and "/l/" in join_url
+    code = join_url.rstrip("/").split("/l/")[-1]
+    from core.short_links import ShortLinkService
+
+    target = await ShortLinkService().resolve_absolute_redirect_url(code)
+    assert target is not None
+    invite = await SyncChannelInvite.for_channel(channel_id)
+    assert invite is not None
+    assert f"/sync/join-channel/{invite.link_token}" in target
 
 
 @pytest.mark.asyncio
@@ -289,3 +266,44 @@ async def test_support_channel_invites_forbidden(
         json={"invite_enabled": True, "allowed_subdomains": [], "rotate": False},
     )
     assert put.status_code in (400, 403, 422), put.text
+
+
+@pytest.mark.asyncio
+async def test_channel_invite_short_url_redirects_to_join_channel(
+    sync_client,
+    frontend_app,
+    sync_auth_headers: dict[str, str],
+    sync_db_clean: None,
+    company_id: str,
+    unique_id: str,
+) -> None:
+    """GET /l/{code} канального инвайта отдаёт 303 на /sync/join-channel/{link_token}.
+
+    HTTP-уровень kind-диспетча redirect-хендлера: kind звонка покрыт
+    test_calls_api::test_short_join_url_redirects_to_sync_join, kind канального
+    инвайта резолвится в собственный join-путь (invites.mdc).
+    """
+    channel_id = await create_topic_channel_via_http(
+        sync_client, sync_auth_headers, company_id=company_id, unique_id=unique_id, suffix="redir"
+    )
+    body = await _enable_invite(sync_client, sync_auth_headers, channel_id)
+    join_url = body["join_url"]
+    assert isinstance(join_url, str) and "/l/" in join_url
+
+    invite = await SyncChannelInvite.for_channel(channel_id)
+    assert invite is not None
+
+    short_path = urlparse(join_url).path
+    assert short_path.startswith("/l/")
+
+    transport = ASGITransport(app=frontend_app)
+    async with AsyncClient(
+        transport=transport, base_url="http://testserver", follow_redirects=False
+    ) as fe:
+        res = await fe.get(short_path)
+    assert res.status_code == 303, res.text
+    loc = res.headers.get("location")
+    assert loc is not None
+    loc_path = urlparse(loc).path
+    assert loc_path.endswith(f"/sync/join-channel/{invite.link_token}"), loc
+

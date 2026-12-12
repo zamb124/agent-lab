@@ -21,7 +21,7 @@ import '@platform/lib/components/layout/platform-island.js';
 
 import { namespacesResource, namespaceUpdateOp } from '../events/resources/namespaces.resource.js';
 import { channelsResource, channelMarkReadOp, channelTypingOp, channelUpdateOp, channelAddMemberOp,
-         channelMembersListOp, channelNotificationsUpdateOp } from '../events/resources/channels.resource.js';
+         channelMembersListOp, channelNotificationsUpdateOp, channelInvitePreviewOp, channelInviteJoinOp, channelInvitesGetOp, channelInvitesUpdateOp } from '../events/resources/channels.resource.js';
 import {
     messagesResource,
     messagesLoadOlderOp,
@@ -302,6 +302,10 @@ export class SyncApp extends PlatformApp {
         channelAddMemberOp,
         channelMembersListOp,
         channelNotificationsUpdateOp,
+        channelInvitePreviewOp,
+        channelInviteJoinOp,
+        channelInvitesGetOp,
+        channelInvitesUpdateOp,
         messagesResource,
         messagesLoadOlderOp,
         messagesLoadNewerOp,

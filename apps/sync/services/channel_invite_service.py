@@ -16,7 +16,7 @@ from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_invite import SyncChannelInvite
 from apps.sync.models.channel_member import SyncChannelMember
-from apps.sync.services.channel_scope import load_channel_pre_access, require_channel_scope
+from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.service import AuthzService
 from core.events import publish_events
@@ -75,6 +75,18 @@ def _guard_inviteable(channel: SyncChannel) -> None:
         )
 
 
+def _guard_grants_editable(channel: SyncChannel) -> None:
+    """Гранты support-канала заморожены провижинингом (sync.mdc): каскады
+    клиента и system выставляет ensure_support_channel, ручное редактирование
+    открывало бы доступ посторонним компаниям в чужую поддержку."""
+    if channel.channel_type == "support":
+        raise WsCommandError(
+            "ws_invalid_payload",
+            "Company grants of support channels are managed by provisioning.",
+            error_code="ws_invalid_payload",
+        )
+
+
 class ChannelInviteService:
     def __init__(
         self,
@@ -90,7 +102,6 @@ class ChannelInviteService:
         scope = await require_channel_scope(
             channel_id, user_id=user_id, authz=self._authz, relation="admin"
         )
-        _guard_inviteable(scope.channel)
         return scope.channel
 
     async def _resolve_subdomains(self, subdomains: list[str]) -> tuple[list[str], list[str]]:
@@ -131,6 +142,7 @@ class ChannelInviteService:
 
     async def get_settings(self, *, channel_id: str, user_id: str) -> ChannelInviteRead:
         channel = await self._require_admin_channel(channel_id, user_id)
+        _guard_inviteable(channel)
         invite = await SyncChannelInvite.ensure_for_channel(
             channel.channel_id,
             company_id=channel.company_id,
@@ -153,6 +165,7 @@ class ChannelInviteService:
         user_id: str,
     ) -> ChannelInviteRead:
         channel = await self._require_admin_channel(channel_id, user_id)
+        _guard_inviteable(channel)
         invite = await SyncChannelInvite.ensure_for_channel(
             channel.channel_id,
             company_id=channel.company_id,
@@ -182,7 +195,7 @@ class ChannelInviteService:
         invite = await SyncChannelInvite.by_link_token(link_token)
         if invite is None or not invite.invite_enabled:
             raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
-        channel = await load_channel_pre_access(invite.channel_id)
+        channel = await load_channel_row(invite.channel_id)
         if channel is None:
             raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
         already = await self._channel_access.can_view(channel.channel_id, user_id=user_id)
@@ -198,7 +211,7 @@ class ChannelInviteService:
         invite = await SyncChannelInvite.by_link_token(link_token)
         if invite is None or not invite.invite_enabled:
             raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
-        channel = await load_channel_pre_access(invite.channel_id)
+        channel = await load_channel_row(invite.channel_id)
         if channel is None or channel.channel_type in _INVITELESS_TYPES:
             raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
 
@@ -258,6 +271,7 @@ class ChannelInviteService:
         user_id: str,
     ) -> ChannelCompanyGrantsRead:
         channel = await self._require_admin_channel(channel_id, user_id)
+        _guard_grants_editable(channel)
         desired_ids, _sub = await self._resolve_subdomains(body.subdomains)
         desired = set(desired_ids) - {channel.company_id}
         current = set(

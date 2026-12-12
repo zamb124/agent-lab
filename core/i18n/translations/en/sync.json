@@ -462,7 +462,16 @@
         "creating": "Creating…",
         "create": "Create",
         "saving": "Saving…",
-        "save": "Save"
+        "save": "Save",
+        "invite_section": "Invite link",
+        "invite_enable_label": "Invite link is active",
+        "invite_copy": "Copy link",
+        "invite_copy_failed": "Failed to copy link",
+        "invite_copy_success": "Link copied",
+        "invite_rotate": "Rotate link (the old one stops working)",
+        "invite_whitelist_label": "Allowed companies",
+        "invite_whitelist_placeholder": "company subdomains, comma-separated",
+        "invite_whitelist_hint": "Empty — any company may join. Otherwise only the listed subdomains."
     },
     "namespace_settings": {
         "title": "Namespace sync settings",

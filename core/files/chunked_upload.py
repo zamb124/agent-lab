@@ -146,7 +146,18 @@ class ChunkedUploadService:
         company_id = require_active_company().company_id
         if company_id == "":
             raise ValueError("active company is required for chunked upload")
-        if self._tenant_resolver is not None:
+        if spec.source_ref.channel_id:
+            # Канало-связанный upload — объектная операция владельца kind:
+            # без tenant-resolver процесс не может ни проверить доступ, ни
+            # разместить файл в tenant канала — fail-closed (files.mdc).
+            if self._tenant_resolver is None:
+                raise ValueError(
+                    "channel-bound upload requires a tenant resolver in this process"
+                )
+            resolved_tenant = await self._tenant_resolver(spec.source_kind, spec.source_ref)
+            if resolved_tenant is not None and resolved_tenant != "":
+                company_id = resolved_tenant
+        elif self._tenant_resolver is not None:
             resolved_tenant = await self._tenant_resolver(spec.source_kind, spec.source_ref)
             if resolved_tenant is not None and resolved_tenant != "":
                 company_id = resolved_tenant

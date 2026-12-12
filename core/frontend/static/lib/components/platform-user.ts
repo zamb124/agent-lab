@@ -24,11 +24,13 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { CoreEvents } from '../events/contract.js';
+import type { ControllerFor } from '../base/use-resource.js';
 import type { AuthUser } from '../events/reducers/auth.js';
 import { COMPANIES_EVENTS } from '../events/reducers/companies.js';
 import type { CompanyRecord } from '../events/reducers/companies.js';
 import { buildCompanySubdomainUrl } from '../utils/company-url.js';
 import { COMPANY_SWITCH_STORAGE_KEY } from '../events/effects/auth-company-navigation.effect.js';
+import '../events/resources/sync-support.resource.js';
 import { buildScenarioDocumentationUrl } from '../utils/documentation-url.js';
 import { resolveAvatarImageSrc } from '../utils/placeholder-avatar.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -64,6 +66,8 @@ interface AuthSliceView {
 export class PlatformUser extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    private _supportResolveOp: ControllerFor<'sync/support_resolve'>;
+
     static override properties: PropertyDeclarations = {
         block: { type: Boolean, reflect: true },
         documentationTag: { type: String, attribute: 'documentation-tag' },
@@ -92,6 +96,8 @@ export class PlatformUser extends PlatformElement {
         this._localeSelect = this.select((s) => s.i18n.locale);
 
         this._companiesLoaded = false;
+
+        this._supportResolveOp = this.useOp('sync/support_resolve');
 
         this._anchor = null;
     }
@@ -228,19 +234,16 @@ export class PlatformUser extends PlatformElement {
 
     async _openSupport(): Promise<void> {
         this._menuOpen = false;
-        // Ленивый resolve support-канала (sync.mdc): POST идемпотентен,
+        // Ленивый resolve support-канала (sync.mdc): команда идемпотентна,
         // канал открывается в соседней вкладке deep-link'ом.
-        const response = await fetch('/sync/api/v1/support/resolve', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-        });
-        if (!response.ok) {
+        const result = await this._supportResolveOp.run({});
+        if (!isPlainRecord(result)) {
+            this.toast('menu.support_failed', { type: 'error' });
             return;
         }
-        const body = await response.json();
-        const channelId = typeof body?.channel_id === 'string' ? body.channel_id : '';
+        const channelId = typeof result.channel_id === 'string' ? result.channel_id : '';
         if (channelId === '') {
+            this.toast('menu.support_failed', { type: 'error' });
             return;
         }
         window.open(`/sync/c/${channelId}`, '_blank', 'noopener');

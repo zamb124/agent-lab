@@ -48,11 +48,12 @@ from apps.sync.realtime.task_names import (
     SYNC_TRANSCRIBE_VIDEO_MESSAGE,
 )
 from apps.sync.sender_display import sender_brief_for_message
-from apps.sync.services.channel_scope import require_channel_scope
+from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.errors.boundary import PlatformAccessDeniedError
 from core.events import publish_events
 from core.events.contract import PlatformEvent
 from core.files.models import (
@@ -417,7 +418,7 @@ async def ensure_actor_may_send_to_channel(
 ) -> None:
     if _contents_include_speech_to_chat_audio(body.contents):
         if body.call_id is None:
-            raise PermissionError("speech-to-chat: call_id is required on the message.")
+            raise PlatformAccessDeniedError("speech-to-chat: call_id is required on the message.")
         call = await SyncCall.require_call(body.call_id)
         if call.channel_id != channel_id:
             raise ValueError("call_id does not belong to this channel.")
@@ -426,21 +427,21 @@ async def ensure_actor_may_send_to_channel(
     # guest:* — не OpenFGA user id (`user:guest:...` invalid); доступ только через call.
     if actor_user_id.startswith("guest:"):
         if body.call_id is None:
-            raise PermissionError("Guest message requires call_id.")
+            raise PlatformAccessDeniedError("Guest message requires call_id.")
         call = await SyncCall.require_call(body.call_id)
         if call.channel_id != channel_id:
             raise ValueError("call_id does not belong to this channel.")
         if call.status not in ("ringing", "active"):
-            raise PermissionError("Call is not active.")
+            raise PlatformAccessDeniedError("Call is not active.")
         participants = await SyncCallParticipant.list_unordered_for_call(body.call_id)
         mine = next((p for p in participants if p.user_id == actor_user_id), None)
         if mine is None or mine.status != "joined":
-            raise PermissionError("Guest is not in this call.")
+            raise PlatformAccessDeniedError("Guest is not in this call.")
         return
 
     is_member = await authz.can_view(AuthzObject.sync_channel(channel_id), user_id=actor_user_id)
     if not is_member:
-        raise PermissionError(f"User is not a member of channel {channel_id}.")
+        raise PlatformAccessDeniedError(f"User is not a member of channel {channel_id}.")
     if body.call_id is None:
         return
     call = await SyncCall.require_call(body.call_id)
@@ -497,14 +498,22 @@ async def send_message_with_side_effects(
     authz: AuthzService,
     channel_access: SyncChannelAccessService,
 ) -> MessageRead:
-    scope = await require_channel_scope(channel_id, user_id=user.user_id, authz=authz)
-    company_id = scope.tenant_company_id
+    # Авторизация отправки — ensure_actor_may_send_to_channel целиком:
+    # FGA-членство для пользователей, joined-строка звонка для гостей,
+    # связка call↔channel для speech-to-chat механизма (гость без FGA — sync.mdc).
+    # Tenant derive из строки канала после установленного доступа.
     await ensure_actor_may_send_to_channel(
         channel_id=channel_id,
         actor_user_id=user.user_id,
         body=body,
         authz=authz,
     )
+    channel_row = await load_channel_row(channel_id)
+    if channel_row is None:
+        raise WsCommandError(
+            "not_found", f"Channel {channel_id} not found.", error_code="not_found"
+        )
+    company_id = channel_row.company_id
     normalized_body = await _normalize_message_create_mentions(
         body,
         channel_id=channel_id,

@@ -135,6 +135,7 @@ CORE_FACTORY_FILE_SERVICE: dict[str, str] = {
     "scheduler-schedules.resource.ts": "scheduler",
     "search-crawl-report.resource.ts": "search",
     "search-providers.resource.ts": "search",
+    "sync-support.resource.ts": "sync",
     "secrets-variable-versions.resource.ts": "secrets",
     "secrets-variables-resolve.resource.ts": "secrets",
     "secrets-variables.resource.ts": "secrets",

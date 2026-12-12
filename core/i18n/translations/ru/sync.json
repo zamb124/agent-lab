@@ -462,7 +462,16 @@
         "creating": "Создаём…",
         "create": "Создать",
         "saving": "Сохранение…",
-        "save": "Сохранить"
+        "save": "Сохранить",
+        "invite_section": "Приглашение по ссылке",
+        "invite_enable_label": "Ссылка-приглашение активна",
+        "invite_copy": "Скопировать ссылку",
+        "invite_copy_failed": "Не удалось скопировать ссылку",
+        "invite_copy_success": "Ссылка скопирована",
+        "invite_rotate": "Перевыпустить ссылку (старая перестанет работать)",
+        "invite_whitelist_label": "Разрешённые компании",
+        "invite_whitelist_placeholder": "subdomain компании через запятую",
+        "invite_whitelist_hint": "Пусто — вступить может любая компания. Иначе — только перечисленные subdomain."
     },
     "namespace_settings": {
         "title": "Sync-настройки пространства",

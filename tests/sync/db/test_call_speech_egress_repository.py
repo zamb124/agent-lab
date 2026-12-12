@@ -84,5 +84,5 @@ async def test_speech_egress_crud_and_list(
     assert fresh2.segments_posted == 3
     assert fresh2.last_segment_s3_key == "sync-speech/c/call/u/TR/k1.aac"
 
-    await SyncCallSpeechEgressTrack.delete_for_call(call.call_id, company_id)
+    await SyncCallSpeechEgressTrack.delete_for_call(call.call_id)
     assert await SyncCallSpeechEgressTrack.by_call_and_track(call.call_id, row.track_sid) is None

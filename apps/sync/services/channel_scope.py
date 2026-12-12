@@ -48,11 +48,12 @@ async def require_channel_scope(
     return ChannelScope(channel=channel, tenant_company_id=channel.company_id)
 
 
-async def load_channel_pre_access(channel_id: str) -> SyncChannel | None:
-    """Загрузка канала БЕЗ FGA check — только механизм выдачи доступа (invite).
+async def load_channel_row(channel_id: str) -> SyncChannel | None:
+    """Загрузка канала БЕЗ FGA check — только где авторизация установлена иначе.
 
-    Единственные легальные вызовы — preview/join приглашения, где доступ
-    у пользователя ещё не установлен по определению флоу. Все объектные
-    операции после установленного доступа — только `require_channel_scope`.
+    Легальные вызовы: preview/join приглашения (доступ ещё не установлен
+    по определению флоу) и tenant derive ПОСЛЕ авторизации, выполненной
+    вне per-user FGA (send: гость звонка, speech-to-chat механизм).
+    Все объектные операции с per-user доступом — только `require_channel_scope`.
     """
     return await SyncChannel.get(channel_id)

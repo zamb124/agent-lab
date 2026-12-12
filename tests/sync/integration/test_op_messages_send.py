@@ -14,6 +14,7 @@ from apps.sync.realtime.operations import (
     MessagesSendPayload,
     op_messages_send,
 )
+from core.errors.boundary import PlatformAccessDeniedError
 from core.models.identity_models import User
 from tests.sync.integration._helpers import create_test_topic_channel
 
@@ -68,7 +69,8 @@ async def test_op_messages_send_forbidden_for_non_member(
             )
         ]
     )
-    with pytest.raises(PermissionError):
+    # Канон: объектный denial — PlatformAccessDeniedError → forbidden на границе.
+    with pytest.raises(PlatformAccessDeniedError):
         await op_messages_send(
             MessagesSendPayload(channel_id=channel_id, body=body),
             user=op_user2,

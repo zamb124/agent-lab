@@ -3,7 +3,7 @@
  *
  * Только для авторизованных: join требует сессию компании. Preview показывает
  * название канала и компании-владельца; join — мгновенный (member-строка +
- * FGA), после успеха — переход в `/sync/c/{channel_id}`.
+ * FGA), после успеха — SPA-переход navigate(channel) в `/sync/c/{channel_id}`.
  */
 
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -72,7 +72,6 @@ export class SyncJoinChannelPage extends PlatformPage {
     override updated(changed: Map<string, unknown>): void {
         super.updated(changed as never);
         if (changed.has('linkToken')) this._maybeLoadPreview();
-        this._maybeNavigateAfterJoin();
     }
 
     _maybeLoadPreview(): void {
@@ -82,18 +81,13 @@ export class SyncJoinChannelPage extends PlatformPage {
         this._preview.run({ link_token: token });
     }
 
-    _joinChannel(): void {
+    async _joinChannel(): Promise<void> {
         if (!this.linkToken) return;
-        this._join.run({ link_token: this.linkToken });
-    }
-
-    _maybeNavigateAfterJoin(): void {
-        const data = this._join.lastResult;
-        if (!isPlainRecord(data)) return;
-        const channelId = typeof data.channel_id === 'string' ? data.channel_id : '';
+        const result = await this._join.run({ link_token: this.linkToken });
+        if (!isPlainRecord(result)) return;
+        const channelId = typeof result.channel_id === 'string' ? result.channel_id : '';
         if (channelId === '') return;
-        if (window.location.pathname === `/sync/c/${channelId}`) return;
-        window.location.href = `/sync/c/${channelId}`;
+        this.navigate('channel', { channelId });
     }
 
     override render(): TemplateResult {

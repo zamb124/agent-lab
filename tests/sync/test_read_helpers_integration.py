@@ -55,7 +55,6 @@ async def test_channel_read_direct_peer_without_user_repo(
         viewer_user_id="alice",
         channel_access=channel_access,
         resolve_user=False,
-        company_id=company_id,
     )
     assert read.peer is not None
     assert read.peer.user_id == "bob"
@@ -107,7 +106,6 @@ async def test_channel_read_direct_peer_with_user_repository(
         viewer_user_id="viewer_x",
         channel_access=channel_access,
         resolve_user=True,
-        company_id=company_id,
     )
     assert read.peer is not None
     assert read.peer.user_id == peer_id
@@ -151,7 +149,6 @@ async def test_channel_read_topic_no_peer_lane_summary(
         viewer_user_id="u1",
         channel_access=channel_access,
         resolve_user=False,
-        company_id=company_id,
         lane_summary=summ,
     )
     assert read.peer is None

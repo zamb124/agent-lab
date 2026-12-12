@@ -250,9 +250,10 @@ def _build_next_actions(
 ) -> list[str]:
     if not has_more:
         return []
-    if tool_name == "files.read":
-        if file_id is None or file_id == "":
-            raise ValueError("files.read continuation requires file_id")
+    if file_id is not None and file_id != "":
+        # file_ids — канон продолжения на всех поверхностях: capability-контракт
+        # files.read не принимает names вовсе, а read_file tool резолвит names → file_ids
+        # до gateway; names-подсказка отправляла бы вызывающего на невалидный вызов.
         quoted = f'file_ids=["{file_id}"]'
     else:
         quoted = f'names=["{file_name}"]'

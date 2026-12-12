@@ -824,7 +824,8 @@
         "theme_light": "Light theme",
         "user_button_title": "User menu",
         "user_fallback": "Account",
-        "support": "Support"
+        "support": "Support",
+        "support_failed": "Failed to open support chat"
     },
     "mobile_nav": {
         "aria": "Primary navigation",

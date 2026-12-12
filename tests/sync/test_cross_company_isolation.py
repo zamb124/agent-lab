@@ -9,52 +9,14 @@ FGA — единственный объектный ACL канала. Польз
 from __future__ import annotations
 
 import pytest
-import pytest_asyncio
 
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
-from core.models.identity_models import Company, User
-from core.utils.tokens import get_token_service
-from tests.fixtures.auth import set_test_company_member_roles
 from tests.sync.api._helpers import create_topic_channel_via_http
 from tests.sync.conftest import require_sync_di
 
 pytestmark = [pytest.mark.timeout(120)]
 
 
-@pytest_asyncio.fixture()
-async def stranger_headers(
-    sync_database: None,
-    unique_id: str,
-) -> tuple[str, dict[str, str]]:
-    """Компания C и её пользователь — полностью посторонние компании A теста."""
-    _ = sync_database
-    di = require_sync_di()
-    company_c_id = f"test_company_c_{unique_id}"
-    user_c_id = f"sync_stranger_{unique_id}"
-    company = Company(
-        company_id=company_c_id,
-        name=f"Stranger {company_c_id}",
-        owner_user_id=user_c_id,
-        members={user_c_id: ["owner", "admin"]},
-        balance=1000.0,
-    )
-    await Company.set(company)
-    await set_test_company_member_roles(
-        di.authz_service,
-        company_id=company_c_id,
-        user_id=user_c_id,
-        roles=["owner", "admin"],
-    )
-    user = User(
-        user_id=user_c_id,
-        name="Stranger",
-        emails=[f"{user_c_id}@test.local"],
-        companies={company_c_id: ["owner", "admin"]},
-        active_company_id=company_c_id,
-    )
-    await User.set(user)
-    token = get_token_service().create_token(user_c_id, company_id=company_c_id)
-    return user_c_id, {"Authorization": f"Bearer {token}"}
 
 
 async def _deny_matrix(

@@ -7,8 +7,9 @@ import pytest_asyncio
 
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
+from core.authz.company_sync import remove_company_member
 from core.authz.models import AuthzObject, AuthzSubject
-from core.authz.types import AuthzRelation
+from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
 from tests.fixtures.auth import set_test_company_member_roles
@@ -80,19 +81,17 @@ async def test_support_resolve_creates_idempotently_with_cascades(
     di = require_sync_di()
     tuples = await di.authz_service.list_tuples(AuthzObject.sync_channel(channel_id))
     member_subjects = {
-        (t.subject.kind.value, t.subject.value, t.subject.relation)
+        (t.subject.kind, t.subject.value)
         for t in tuples
         if t.relation == AuthzRelation.MEMBER
     }
     assert (
-        "company",
+        AuthzSubjectKind.COMPANY_MEMBER,
         company_id,
-        "member",
     ) in member_subjects, "FGA каскад company#member клиента отсутствует"
     assert (
-        "company",
+        AuthzSubjectKind.COMPANY_MEMBER,
         "system",
-        "member",
     ) in member_subjects, "FGA каскад company#member system отсутствует"
 
 
@@ -131,12 +130,20 @@ async def test_support_system_member_reads_cross_company(
     await set_test_company_member_roles(
         di.authz_service, company_id="system", user_id=sys_user_id, roles=["member"]
     )
-    can_view = await di.authz_service.check(
-        AuthzSubject.user(sys_user_id),
-        AuthzRelation.CAN_VIEW,
-        AuthzObject.sync_channel(channel_id),
-    )
-    assert can_view, "system-участник обязан видеть support-канал клиента через каскад"
+    try:
+        can_view = await di.authz_service.check(
+            AuthzSubject.user(sys_user_id),
+            AuthzRelation.CAN_VIEW,
+            AuthzObject.sync_channel(channel_id),
+        )
+        assert can_view, "system-участник обязан видеть support-канал клиента через каскад"
+    finally:
+        # roster-членство без User-строки отравляет ensure_system_user_bindings
+        # (User not found) во всех последующих прогонах mail-тестов — убираем за собой.
+        _ = await Company.discard_member("system", sys_user_id)
+        await remove_company_member(
+            di.authz_service, company_id="system", user_id=sys_user_id
+        )
 
 
 @pytest.mark.asyncio

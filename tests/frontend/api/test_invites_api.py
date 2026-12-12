@@ -22,6 +22,7 @@ from core.models.identity_models import Company, User
 from core.short_links.kinds import SHORT_LINK_KIND_COMPANY_INVITE
 from core.short_links.models import PlatformShortLink
 from core.short_links.payloads import CompanyInvitePayload
+from core.short_links.service import ShortLinkService
 from core.utils.invite_tokens import (
     INVITE_REDIS_KEY_PREFIX,
     INVITE_TOKEN_AUDIENCE,
@@ -725,6 +726,25 @@ class TestShortLinkResolveInviteAPI:
         loc = r.headers.get("location")
         assert loc is not None
         assert loc.endswith(f"/join?c={code}")
+
+    @pytest.mark.asyncio
+    async def test_get_l_channel_invite_redirects_to_join_channel_page(self, frontend_app) -> None:
+        """Канальный kind через живой HTTP: mint → GET /l/{code} → 303 на /sync/join-channel/{token}."""
+        svc = ShortLinkService()
+        link_token = uuid.uuid4().hex
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        url = await svc.mint_sync_channel_invite(link_token, expires_at, f"test_co_{uuid.uuid4().hex[:8]}")
+        code = _short_code_from_invite_url(url)
+        try:
+            transport = ASGITransport(app=frontend_app)
+            async with AsyncClient(transport=transport, base_url="http://testserver", follow_redirects=False) as raw:
+                r = await raw.get(f"/l/{code}")
+            assert r.status_code == 303
+            loc = r.headers.get("location")
+            assert loc is not None
+            assert loc.endswith(f"/sync/join-channel/{link_token}")
+        finally:
+            await PlatformShortLink.delete_by_id(code)
 
     @pytest.mark.asyncio
     async def test_get_l_unknown_code_404(self, frontend_app) -> None:

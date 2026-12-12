@@ -295,6 +295,11 @@ test:
 		uv run python -m scripts.testing.pytest_workers_profile report --run-id $$PROFILE_RUN_ID; \
 		echo "Pytest workers profile: terminal summary above; HTML reports/pytest_workers_profile/latest/report.html"; \
 	fi; \
+	if [ $$phase1_rc -ne 0 ] && [ $$phase1_rc -ne 1 ]; then \
+		echo ""; \
+		echo "=== phase 1 завершилась инфраструктурной ошибкой pytest (rc=$$phase1_rc): тесты не исполнялись, retry бессмысленен — прогон красный ==="; \
+		exit $$phase1_rc; \
+	fi; \
 	if [ $$phase1_rc -ne 0 ]; then \
 		echo ""; \
 		echo "=== 2/4 Догон не сыгранных тестов (параллельно) ==="; \

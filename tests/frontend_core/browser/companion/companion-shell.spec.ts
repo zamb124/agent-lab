@@ -225,6 +225,8 @@ describe('companion-shell', () => {
         expect(document.documentElement.dataset.theme).to.equal(systemLight ? 'light' : 'dark');
         expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
         expect(q(shell.renderRoot, '.chip.theme')!.textContent!.trim().length > 0).to.equal(true);
+        expect(q(shell.renderRoot, '.chip.theme')!.getAttribute('aria-label')!.length > 0).to.equal(true);
+        expect(q(shell.renderRoot, '.chip.theme svg svg')).to.not.equal(null);
     });
 
     it('цикл переключателя: системная → светлая → тёмная → системная, выбор персистентен', async () => {
@@ -235,9 +237,15 @@ describe('companion-shell', () => {
         toggle();
         await waitUntil(() => document.documentElement.dataset.theme === 'light', 'light override did not apply');
         expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal('light');
+        // Иконка-режим: солнце в amber-заливке, без композита
+        const lightIcon = q(shell.renderRoot, '.chip.theme > svg > path');
+        expect(lightIcon?.getAttribute('fill')).to.equal('#f59e0b');
+        expect(q(shell.renderRoot, '.chip.theme svg svg')).to.equal(null);
         toggle();
         await waitUntil(() => document.documentElement.dataset.theme === 'dark', 'dark override did not apply');
         expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal('dark');
+        const darkIcon = q(shell.renderRoot, '.chip.theme > svg > path');
+        expect(darkIcon?.getAttribute('fill')).to.equal('#6366f1');
         toggle();
         const systemLight = window.matchMedia('(prefers-color-scheme: light)').matches;
         await waitUntil(
@@ -245,6 +253,8 @@ describe('companion-shell', () => {
             'system mode did not resume',
         );
         expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
+        // Системный режим — композит из двух nested svg: солнце за полумесяцем
+        expect(q(shell.renderRoot, '.chip.theme svg svg')).to.not.equal(null);
     });
 
     it('сохранённая тёмная тема применяется при старте и доступна в чате', async () => {

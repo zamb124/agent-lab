@@ -7,7 +7,7 @@ class AuthzError(Exception):
     """Базовая ошибка AuthzService."""
 
 
-class AuthzDenied(AuthzError, PlatformAccessDeniedError):
+class AuthzDenied(PlatformAccessDeniedError):
     """Subject не имеет требуемой relation к object.
 
     Подкласс PlatformAccessDeniedError: dispatch_ws_command и REST-граница мапят
@@ -15,7 +15,7 @@ class AuthzDenied(AuthzError, PlatformAccessDeniedError):
     """
 
 
-class AuthzUnavailable(AuthzError, PlatformUnavailableError):
+class AuthzUnavailable(PlatformUnavailableError):
     """OpenFGA недоступен или не сконфигурирован."""
 
 

@@ -183,6 +183,10 @@ async def test_desktop_dispatch_survives_platform_outage(desktop: DesktopBridge,
         # представления из durable-истории (production-путь reload-теста).
         proxy.heal_network()
         desktop.set_execution_offline(False)
+        # Окно разрыва закончилось: host в credentials восстанавливается на настоящий —
+        # перезагруженный shell грузит interface напрямую (CORS платформы host-зависим,
+        # fetch через прокси-origin не проходит preflight), pump ходит как обычно.
+        desktop.rewrite_credentials_host(desktop.host)
         _ = await page.reload(wait_until="domcontentloaded")
         shell = page.locator("companion-shell").first
         await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
