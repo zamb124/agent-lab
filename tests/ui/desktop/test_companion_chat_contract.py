@@ -21,6 +21,13 @@ from tests.ui.desktop.harness import DesktopBridge, open_companion, open_signed_
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
 
+SKILL_LOAD: MockLLMQueuedResponse = {
+    "type": "tool_call",
+    "tool": "load_agent_skill",
+    "args": {"agent_skill_id": "desktop-workspace"},
+}
+
+
 async def _queue(responses: list[MockLLMQueuedResponse]) -> None:
     redis_client = RedisClient(get_settings().database.redis_url)
     try:
@@ -64,6 +71,7 @@ async def test_desktop_turn_survives_unknown_tool(desktop: DesktopBridge, unique
     """LLM галлюцинирует несуществующий tool — сервер отвечает ошибкой, ход закрывается."""
     final_answer = f"unknown-tool-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_teleport", "args": {"where": "mars"}},
         {"type": "text", "content": final_answer},
     ])
@@ -81,6 +89,7 @@ async def test_desktop_turn_survives_local_tool_jail_error(desktop: DesktopBridg
     """Валидный вызов, но путь вне workspace — ошибка исполнения возвращается модели, ход закрыт."""
     final_answer = f"jail-error-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_read", "args": {"path": "../../etc/passwd"}},
         {"type": "text", "content": final_answer},
     ])
@@ -156,6 +165,7 @@ async def test_desktop_local_tool_without_workspace_closes_turn(desktop: Desktop
     """
     final_answer = f"no-workspace-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
@@ -220,6 +230,7 @@ async def test_desktop_workspace_folder_deleted_closes_turn(desktop: DesktopBrid
     """
     final_answer = f"deleted-folder-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
@@ -247,6 +258,7 @@ async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, uniqu
     """
     followup_answer = f"after-cancel-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-1.txt", "content": "1"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-2.txt", "content": "2"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-3.txt", "content": "3"}},
@@ -299,6 +311,7 @@ async def test_desktop_reload_during_wave_keeps_state(desktop: DesktopBridge, un
     """
     final_answer = f"reload-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "durable.txt", "content": "durable"}},
         {"type": "text", "content": final_answer},
     ])

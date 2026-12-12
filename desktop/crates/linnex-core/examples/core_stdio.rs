@@ -7,7 +7,7 @@
 //! Хранилище входа и настройки — файлы из `LINNEX_CREDENTIALS_FILE` и `LINNEX_CONFIG_DIR`.
 
 use std::cell::{Cell, RefCell};
-use std::io::{self, BufRead, Lines, StdinLock, Write};
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -23,7 +23,30 @@ use linnex_core::{prefs, routing};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-type Stdin = RefCell<Lines<StdinLock<'static>>>;
+/// Источник строк stdin: выделенный OS-поток перекачивает строки в канал — блокирующее
+/// чтение не морозит async-исполнение, и approve может отменяться таймаутом, как в окне.
+type Stdin = RefCell<tokio::sync::mpsc::UnboundedReceiver<String>>;
+
+fn stdin_channel() -> Stdin {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            let Ok(line) = line else { return };
+            if tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    RefCell::new(rx)
+}
+
+/// Дедлайн карточки в драйвере: production ждёт 300s (host.rs), тест сжимает через env.
+fn approval_timeout() -> Duration {
+    std::env::var("LINNEX_APPROVAL_TIMEOUT_SECS")
+        .ok()
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .map_or(Duration::from_secs(300), Duration::from_secs)
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -64,11 +87,8 @@ fn emit(value: &Value) -> CoreResult<()> {
     stdout.flush().map_err(CoreError::from)
 }
 
-fn next_line(stdin: &Stdin) -> CoreResult<Option<String>> {
-    match stdin.borrow_mut().next() {
-        Some(line) => line.map(Some).map_err(CoreError::from),
-        None => Ok(None),
-    }
+async fn next_line(stdin: &Stdin) -> Option<String> {
+    stdin.borrow_mut().recv().await
 }
 
 /// Карточка подтверждения уходит тесту строкой `approval`, решение приходит следующей строкой.
@@ -90,9 +110,17 @@ impl WaveHost for StdioHost<'_> {
         // WaveHost::approve строков по контракту: исход approval — данные для волны,
         // включая срыв IPC-механики. Внутри механика типизирована, адаптер — здесь.
         emit(&json!({ "approval": request })).map_err(|err| err.to_string())?;
-        let line = next_line(self.stdin)
-            .map_err(|err| err.to_string())?
-            .ok_or("stdin closed while awaiting approval")?;
+        let line = match tokio::time::timeout(approval_timeout(), next_line(self.stdin)).await {
+            Ok(Some(line)) => line,
+            Ok(None) => return Err("stdin closed while awaiting approval".into()),
+            Err(_) => {
+                // Фиделити окну (GuiHost в host.rs): карточка без ответа — отмена вызова,
+                // агент узнаёт, что вызов не исполнен; тест снимает карточку по сигналу.
+                emit(&json!({ "approval_expired": { "tool_call_id": request.tool_call_id } }))
+                    .map_err(|err| err.to_string())?;
+                return Ok(Approval::Cancelled);
+            }
+        };
         let parsed: DecisionLine =
             serde_json::from_str(&line).map_err(|err| format!("decision line: {err}"))?;
         Ok(Approval::Decided(parsed.decision))
@@ -180,8 +208,8 @@ fn main() -> CoreResult<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let stdin: Stdin = RefCell::new(io::stdin().lock().lines());
-    while let Some(line) = next_line(&stdin)? {
+    let stdin: Stdin = stdin_channel();
+    while let Some(line) = runtime.block_on(next_line(&stdin)) {
         let request: Request = serde_json::from_str(&line)?;
         // Конверт ошибки типизирован: kind — машинная классификация для поверхности
         // (unauthorized → повторный вход), message — человекочитаемая диагностика.

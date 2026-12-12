@@ -109,8 +109,8 @@ features:
         l3:
           - tests/ui/desktop/test_companion_approvals.py::test_desktop_approve_always_stops_asking
       - name: "approval expired — карточка исчезает, вызов отменён"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_approvals.py::test_desktop_approval_expires_without_answer
       - name: "sensitive файл спрашивает всегда, даже в allow_all"
         l3:
           - tests/ui/desktop/test_companion_approvals.py::test_desktop_sensitive_file_asks_even_in_allow_all

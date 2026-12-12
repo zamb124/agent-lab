@@ -13,6 +13,13 @@ from tests.ui.desktop.harness import DesktopBridge, open_companion
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
 
+SKILL_LOAD: MockLLMQueuedResponse = {
+    "type": "tool_call",
+    "tool": "load_agent_skill",
+    "args": {"agent_skill_id": "desktop-workspace"},
+}
+
+
 async def _queue(responses: list[MockLLMQueuedResponse]) -> None:
     redis_client = RedisClient(get_settings().database.redis_url)
     try:
@@ -38,6 +45,39 @@ async def _chat(desktop: DesktopBridge):
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
+async def test_desktop_approval_expires_without_answer(desktop: DesktopBridge, unique_id: str) -> None:
+    """Карточка без ответа истекает: вызов отменяется, модель информирована, ход закрывается.
+
+    Семантика конкурентов (ACP/Claude Code/Cursor): expiry = denial, ничто не висит молча.
+    Production — дедлайн 300s в GuiHost, e2e-драйвер сжат до 5s; re-dispatch claim'а (600s)
+    остаётся crash-recovery умершего устройства — посреди показа карточки кражи нет (5 << 600).
+    """
+    final_answer = f"expiry-final-{unique_id}"
+    await _queue([
+        SKILL_LOAD,
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "expired.txt", "content": "x"}},
+        {"type": "text", "content": final_answer},
+    ])
+    shell, chat, composer = await _chat(desktop)
+
+    await composer.fill("создай файл и молчи")
+    await composer.press("Enter")
+
+    # Карточка пришла — пользователь молчит (ушёл от компьютера).
+    card = shell.locator(".approval .card")
+    await expect(card).to_be_visible(timeout=45_000)
+
+    # Дедлайн ядра: карточка снимается событием expiry, вызов отменяется — файл не создан.
+    await expect(card).not_to_be_visible(timeout=30_000)
+    assert not (desktop.workspace / "expired.txt").exists(), "отменённый вызов не имеет права создать файл"
+
+    # Волна резюмится: модель получает cancelled как данные и закрывает ход финальным ответом.
+    await assert_turn_completes(desktop.page, chat, final_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
 async def test_desktop_sensitive_file_asks_even_in_allow_all(desktop: DesktopBridge, unique_id: str) -> None:
     """`.env` — sensitive-путь: карточка подтверждения обязана появиться даже в allow_all.
 
@@ -47,6 +87,7 @@ async def test_desktop_sensitive_file_asks_even_in_allow_all(desktop: DesktopBri
     """
     final_answer = f"sensitive-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_read", "args": {"path": ".env"}},
         {"type": "text", "content": final_answer},
     ])
@@ -71,6 +112,7 @@ async def test_desktop_approval_deny_closes_turn(desktop: DesktopBridge, unique_
     """Пользователь отклоняет write — волна завершается rejected-исходом, ответ доезжает."""
     final_answer = f"deny-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "новый.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
@@ -98,6 +140,7 @@ async def test_desktop_approve_always_stops_asking(desktop: DesktopBridge, uniqu
     """
     final_answer = f"always-final-{unique_id}"
     await _queue([
+        SKILL_LOAD,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "первый.txt", "content": "1"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "второй.txt", "content": "2"}},
         {"type": "text", "content": final_answer},

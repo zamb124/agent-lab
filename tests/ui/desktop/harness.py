@@ -30,6 +30,7 @@ from tests.ui.desktop.evidence import CoreTrafficLogger
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
 APPROVAL_EVENT = "desktop://approval-request"
+APPROVAL_EXPIRED_EVENT = "desktop://approval-expired"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
 SESSION_EXPIRED_EVENT = "desktop://session-expired"
 LOGIN_TIMEOUT_SECONDS = 120
@@ -172,6 +173,9 @@ class CoreDriver:
         env["NO_PROXY"] = "*"
         env["LINNEX_CREDENTIALS_FILE"] = str(home / "credentials.json")
         env["LINNEX_CONFIG_DIR"] = str(home / "config")
+        # Дедлайн карточки production — 300s (host.rs); тест сжимает до 5s: отвечающие
+        # тесты решают за миллисекунды, expiry-корнер не ждёт пять минут.
+        env["LINNEX_APPROVAL_TIMEOUT_SECS"] = "5"
         process = await asyncio.create_subprocess_exec(
             str(await build_core_driver()),
             stdin=asyncio.subprocess.PIPE,
@@ -223,6 +227,17 @@ class CoreDriver:
                 reply = await interact(message)
                 if reply is not None:
                     self._write(reply)
+
+    def write_interaction(self, payload: JsonObject) -> None:
+        """Запись ответа на interaction (решение карточки) вне lock'а запроса.
+
+        Lock защищает спаривание запрос/ответ команд; строка решения — протокольный
+        ответ на уже прочитанную строку approval: драйвер ждёт именно её, конкурентных
+        записей быть не может (волна исполняет вызовы по одному). Блокировать цикл
+        чтения ожиданием клика пользователя нельзя: строка approval_expired приходит
+        тем же потоком — inline-ожидание было бы взаимной блокировкой.
+        """
+        self._write(payload)
 
     async def close(self) -> None:
         stdin = self._process.stdin
@@ -442,7 +457,32 @@ class DesktopBridge:
                 "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
                 [APPROVAL_EVENT, request],
             ))
-            return {"decision": await decision}
+
+            async def write_when_decided() -> None:
+                # Ответ уезжает кликом пользователя, не удерживая цикл чтения: expiry
+                # дедлайна ядра приходит тем же потоком строк. Отмена (expiry) — решения
+                # нет и не нужно: ядро уже отменило вызов само.
+                try:
+                    answer = await decision
+                except asyncio.CancelledError:
+                    return
+                self.driver.write_interaction({"decision": answer})
+
+            _ = asyncio.get_running_loop().create_task(write_when_decided())
+            return None
+        if "approval_expired" in message:
+            # Фиделити окну: дедлайн карточки в ядре → desktop://approval-expired,
+            # shell снимает карточку; pending-решение мертво — вызов уже отменён.
+            expired = require_json_object(message["approval_expired"], "approval_expired")
+            tool_call_id = str(expired["tool_call_id"])
+            pending = self._decisions.pop(tool_call_id, None)
+            if pending is not None and not pending.done():
+                pending.cancel()
+            _ = cast(object, await self.page.evaluate(
+                "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
+                [APPROVAL_EXPIRED_EVENT, tool_call_id],
+            ))
+            return None
         if "open_url" in message:
             await self._approve_login(str(message["open_url"]))
             return None
