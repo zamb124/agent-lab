@@ -127,4 +127,5 @@ jobs:
           uv run python -m scripts.gates.desktop.ipc_contract
           uv run python -m scripts.gates.desktop.server_local_tools
           uv run python -m scripts.gates.desktop.ci_workflow
+          uv run python -m scripts.gates.desktop.webdriver_isolation
           uv run python -m scripts.gates.frontend.prod_host_canon

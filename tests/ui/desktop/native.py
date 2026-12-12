@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+
+import httpx
 from pathlib import Path
 from typing import final
 
@@ -40,17 +42,63 @@ class NativeApp:
             _ = self.process.wait(timeout=5)
 
 
-async def start_native_app(host: str, tmp_path: Path, *, port: int = WEBDRIVER_PORT) -> NativeApp:
+def kill_leftover_native_apps() -> None:
+    """Добивает leftover-инстансы debug-бинарника от прошлых прогонов.
+
+    single-instance plugin держит lock и порт 4445: живой leftover заставляет новый
+    инстанс forward+exit, и WebDriver теста никогда не поднимается. Матч строго по
+    полному пути debug-бинарника — установленное приложение пользователя (.app bundle
+    с другим путём) трогать нельзя.
+    """
+    binary_str = str(BINARY)
+    try:
+        output = subprocess.run(  # noqa: S603
+            ["ps", "ax", "-o", "pid,command"], capture_output=True, text=True, check=False
+        ).stdout
+    except OSError:
+        return
+    for line in output.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        pid_str, command = parts
+        tokens = command.split()
+        if not tokens:
+            continue
+        # Бандл-копии updater-тестов живут в pytest tmp и держат тот же lock/порт;
+        # установленное приложение пользователя — /Applications, не pytest-овский путь.
+        is_debug_binary = tokens[0] == binary_str
+        is_pytest_bundle = (
+            tokens[0].endswith(".app/Contents/MacOS/linnex-agent-app") and "pytest" in tokens[0]
+        )
+        if not is_debug_binary and not is_pytest_bundle:
+            continue
+        try:
+            pid = int(pid_str)
+        except ValueError:
+            continue
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, 9)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+async def start_native_app(
+    host: str, tmp_path: Path, *, port: int = WEBDRIVER_PORT, binary: Path = BINARY
+) -> NativeApp:
     """Поднимает настоящее окно против тестового стека и ждёт WebDriver-сервер.
 
     Требование окружения: собранный debug-бинарник с feature e2e. Отсутствие бинарника —
     инфраструктурная ошибка с явной инструкцией, а не молчаливый skip: тест обязан быть
     красным, если движок не собран.
     """
-    if not BINARY.exists():
+    if not binary.exists():
         raise RuntimeError(
-            f"native binary не собран: {BINARY}. Выполните: cd desktop && cargo build -p linnex-agent-app --features e2e"
+            f"native binary не собран: {binary}. Выполните: cd desktop && cargo build -p linnex-agent-app --features e2e"
         )
+    kill_leftover_native_apps()
     config_dir = tmp_path / "native-config"
     config_dir.mkdir(parents=True, exist_ok=True)
     env = {
@@ -66,7 +114,7 @@ async def start_native_app(host: str, tmp_path: Path, *, port: int = WEBDRIVER_P
         "NO_PROXY": "*",
     }
     process = subprocess.Popen(  # noqa: S603
-        [str(BINARY)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        [str(binary)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     )
     deadline = asyncio.get_running_loop().time() + 60
     last_error: Exception | None = None
@@ -75,7 +123,7 @@ async def start_native_app(host: str, tmp_path: Path, *, port: int = WEBDRIVER_P
             raise RuntimeError(f"native app умерла сразу, код {process.returncode}")
         try:
             driver = await WebDriver.connect(port=port)
-        except (OSError, RuntimeError, AssertionError) as error:
+        except (OSError, httpx.HTTPError, RuntimeError, AssertionError) as error:
             last_error = error
             await asyncio.sleep(1)
             continue

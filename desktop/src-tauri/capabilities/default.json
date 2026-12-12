@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Окно Linnex Desktop: события и команды приложения; диалоги, обновления и файлы вызывает Rust",
   "windows": ["main"],
-  "permissions": ["core:default", "wdio-webdriver:default"]
+  "permissions": ["core:default"]
 }

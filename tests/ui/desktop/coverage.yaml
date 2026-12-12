@@ -143,25 +143,31 @@ features:
         l3:
           - tests/ui/desktop/test_companion_offline.py::test_desktop_turn_during_network_loss_does_not_hang
       - name: "платформа недоступна для фонового dispatch — цикл живёт, ошибки в лог"
-        l3: []
-        status: planned
+        l3:
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_dispatch_survives_platform_outage
 
   window_shell:
     title: "Трей, single-instance, hide-to-tray, updater-баннер (только настоящее окно)"
+    # xdist: native L4-тесты осмысленно последовательны — один WebDriver-порт 4445 на хост
+    # и single-instance lock приложения не параллелятся по построению (исключение из
+    # канона testing.mdc, ресурсная сериализация, не shared state).
     l2:
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
     corners:
       - name: "инвариант 6 — закрытие в трей, второй запуск открывает то же окно"
-        l4: []
-        status: planned
+        l4:
+          - tests/ui/desktop/test_native_window.py::test_native_close_hides_to_tray_and_second_instance_forwards
       - name: "update-installed — баннер, restart"
-        l4: []
-        status: planned
+        l4:
+          - tests/ui/desktop/test_native_updater.py::test_native_updater_full_cycle_installs_and_offers_restart
 
   updater:
     status: planned
     title: "Автообновление — манифест, подпись, install, relaunch"
     corners:
       - name: "full-cycle v1→v2 на локальном update-сервере"
-        l4: []
-        status: planned
+        l4:
+          - tests/ui/desktop/test_native_updater.py::test_native_updater_full_cycle_installs_and_offers_restart
+      - name: "битая подпись артефакта отклоняется — install не происходит"
+        l4:
+          - tests/ui/desktop/test_native_updater.py::test_native_updater_rejects_corrupted_signature

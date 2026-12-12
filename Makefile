@@ -587,7 +587,7 @@ docs-clean: doc-clean
 # --- Linnex Agent (Cargo workspace desktop/) ---
 # Сайдкар IDE-агента и бандл окна нужны уже на компиляции src-tauri (externalBin и frontendDist).
 
-.PHONY: desktop-prepare desktop-lint desktop-test desktop-dev desktop-build
+.PHONY: desktop-prepare desktop-lint desktop-test desktop-dev desktop-build desktop-verify
 
 desktop-prepare:
 	uv run python -m scripts.build.desktop_sidecar
@@ -607,3 +607,10 @@ desktop-build:
 	uv run python -m scripts.build.desktop_sidecar --release
 	npm run build:desktop-ui
 	cd desktop/src-tauri && npx tauri build
+
+# Единая точка сдачи окна: живой стек (make test-up заранее) → e2e-бинарник → suite → coverage gate.
+desktop-verify:
+	uv run python -m scripts.testing.stack status
+	cd desktop && cargo build -p linnex-agent-app --features e2e
+	uv run pytest tests/ui/desktop/ -q
+	uv run python -m scripts.gates.desktop.coverage_matrix

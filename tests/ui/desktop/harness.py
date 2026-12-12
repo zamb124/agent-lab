@@ -140,7 +140,7 @@ class CoreError(RuntimeError):
 
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(f"{kind}: {message}")
-        self.kind = kind
+        self.kind: str = kind
 
 
 async def build_core_driver() -> Path:
@@ -164,6 +164,7 @@ class CoreDriver:
         self._process: asyncio.subprocess.Process = process
         self._lock: asyncio.Lock = asyncio.Lock()
         self._traffic: CoreTrafficLogger | None = traffic
+        self.credentials_file: Path | None = None
 
     @classmethod
     async def start(cls, home: Path, traffic: CoreTrafficLogger | None = None) -> CoreDriver:
@@ -172,6 +173,7 @@ class CoreDriver:
         }
         env["NO_PROXY"] = "*"
         env["LINNEX_CREDENTIALS_FILE"] = str(home / "credentials.json")
+        credentials_file = home / "credentials.json"
         env["LINNEX_CONFIG_DIR"] = str(home / "config")
         # Дедлайн карточки production — 300s (host.rs); тест сжимает до 5s: отвечающие
         # тесты решают за миллисекунды, expiry-корнер не ждёт пять минут.
@@ -182,7 +184,9 @@ class CoreDriver:
             stdout=asyncio.subprocess.PIPE,
             env=env,
         )
-        return cls(process, traffic)
+        driver = cls(process, traffic)
+        driver.credentials_file = credentials_file
+        return driver
 
     def _write(self, payload: JsonObject) -> None:
         stdin = self._process.stdin
@@ -264,6 +268,9 @@ class DesktopBridge:
         self.host: str = host
         self.workspace: Path = workspace
         self.device_name: str = device_name
+        # Имя, которое shell декларирует в metadata хода. None — shell как plain browser:
+        # волна паркуется unbound и подхватывается pump'ом любой машины пользователя.
+        self.shell_device_name: str | None = device_name
         self.permission_mode: str = "ask"
         self.login_timeout_secs: int = LOGIN_TIMEOUT_SECONDS
         self.tray_labels: tuple[str, str] | None = None
@@ -285,6 +292,35 @@ class DesktopBridge:
         # строго по очереди. Без lock pump-итерация со стale-снимком режима откатывает
         # законный allow_all после approve_always (см. журнал плана — клоббер баннера).
         self._wave_lock: asyncio.Lock = asyncio.Lock()
+        self.execution_offline: bool = False
+
+    def set_execution_offline(self, offline: bool) -> None:
+        """Chaos-рубильник исполнения: машина пользователя потеряла сеть.
+
+        В production офлайн-машина не получает interrupt (стрим мёртв) и ничего не
+        исполняет — server state не трогается, волна ждёт pump. В harness браузер
+        играет чужое устройство с прямым каналом, поэтому разрыв эмулируется отказом
+        самого исполнения: client-side ошибка без commit — ровно тот же server-side
+        эффект молчащей машины.
+        """
+        self.execution_offline = offline
+
+    def rewrite_credentials_host(self, driver_host: str) -> None:
+        """Перебивает host в credentials драйвера — последующий трафик ядра идёт на driver_host.
+
+        Chaos-рубильник: логин выполняется против настоящего host (cookie-сессия браузера
+        привязана к origin), затем host переписывается на контролируемый прокси — ядро
+        читает credentials на каждый dispatch (`PlatformConnection::stored`), перебивка
+        действует немедленно без перезапуска. Ключ API не привязан к host: платформа та же.
+        """
+        credentials_file = self.driver.credentials_file
+        if credentials_file is None or not credentials_file.exists():
+            raise RuntimeError("rewrite_credentials_host: credentials отсутствуют — логин ещё не выполнен")
+        credentials = require_json_object(
+            cast(object, json.loads(credentials_file.read_text(encoding="utf-8"))), "credentials"
+        )
+        credentials["host"] = driver_host
+        _ = credentials_file.write_text(json.dumps(credentials, ensure_ascii=False), encoding="utf-8")
 
     def allow_console_error(self, pattern: str) -> None:
         """Разрешает конкретную console error — regex с осмысленной причиной в тесте."""
@@ -336,7 +372,7 @@ class DesktopBridge:
                 self._signed_in = False
                 return await self.driver.call({"op": "logout"})
             case "get_device_name":
-                return self.device_name
+                return self.shell_device_name
             case "get_workspace":
                 return await self.driver.call({"op": "workspace"})
             case "pick_workspace_folder":
@@ -347,6 +383,8 @@ class DesktopBridge:
                 self.permission_mode = str(args["mode"])
                 return None
             case "execute_local_tools":
+                if self.execution_offline:
+                    raise CoreError("transport", "chaos: машина offline — исполнение невозможно")
                 async with self._wave_lock:
                     reply = require_json_object(
                         await self.driver.call(
@@ -375,7 +413,7 @@ class DesktopBridge:
                 self.restarted = True
                 return None
             case _:
-                raise CoreError(f"unknown IPC command {command}")
+                raise CoreError("unknown", f"unknown IPC command {command}")
 
     async def dispatch_pending(self) -> int:
         """Один проход фонового цикла приложения: волны сессий браузера без исполнителя."""
@@ -477,7 +515,7 @@ class DesktopBridge:
             tool_call_id = str(expired["tool_call_id"])
             pending = self._decisions.pop(tool_call_id, None)
             if pending is not None and not pending.done():
-                pending.cancel()
+                _ = pending.cancel()
             _ = cast(object, await self.page.evaluate(
                 "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
                 [APPROVAL_EXPIRED_EVENT, tool_call_id],

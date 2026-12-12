@@ -19,6 +19,7 @@ from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from tests.ui.desktop.assertions import assert_turn_completes
 from tests.ui.desktop.harness import DesktopBridge, open_companion
+from tests.ui.desktop.proxy import TcpProxy, target_of
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
 
@@ -110,3 +111,92 @@ async def test_desktop_turn_during_network_loss_does_not_hang(desktop: DesktopBr
     await composer.press("Enter")
 
     await assert_turn_completes(page, chat, final_answer, timeout_seconds=90)
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
+async def test_desktop_dispatch_survives_platform_outage(desktop: DesktopBridge, unique_id: str) -> None:
+    """Фоновый dispatch при мёртвой платформе: цикл живёт, волны доезжают после recovery.
+
+    Сценарий реальности: человек продолжил диалог в plain-браузере (без client tools),
+    волна припарковалась сервером unbound; машина пользователя была offline, сеть
+    вернулась — ядро подхватило волну штатным pump'ом, без перезапуска приложения. Драйвер ходит в платформу через контролируемый
+    TCP-прокси (credentials запекают host при логине), браузер — напрямую: разрыв
+    прокси трогает только машину пользователя. Инварианты production-цикла
+    (lifecycle.rs route_browser_waves): pump не умирает, ошибки не флудят окно,
+    recovery — просто следующая успешная итерация.
+    """
+    final_answer = f"outage-final-{unique_id}"
+    file_name = f"outage-{unique_id}.txt"
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        await setup_mock_responses_redis(
+            redis_client,
+            [
+                {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "desktop-workspace"}},
+                {"type": "tool_call", "tool": "local_write", "args": {"path": file_name, "content": "after-outage"}},
+                {"type": "text", "content": final_answer},
+            ],
+            test_scope=ui_e2e_test_scope(),
+        )
+    finally:
+        await redis_client.close()
+
+    # Драйвер — за рубильником прокси, страница — напрямую: разрыв трогает только машину.
+    # Логин идёт против настоящего host (cookie-сессия привязана к origin), затем host
+    # в credentials перебивается на прокси — весь последующий трафик ядра управляем.
+    proxy = TcpProxy()
+    try:
+        proxy_url = await proxy.start(*target_of(desktop.host))
+
+        # Shell без device-декларации — фиделити plain browser: волна паркуется unbound.
+        # Исполнить её в браузере всё равно нельзя (chaos ниже), а после восстановления
+        # сети её штатно claim'ит pump — production-путь recovery для browser-волн.
+        desktop.shell_device_name = None
+        page = desktop.page
+        shell = await open_companion(page, desktop)
+        await shell.locator("button.cta").click()
+        await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+        desktop.rewrite_credentials_host(proxy_url)
+        _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
+        desktop.permission_mode = "allow_all"
+        chat = shell.locator("platform-flow-ui").first
+        composer = chat.locator('textarea[data-canon="composer"]').first
+        await expect(composer).to_be_visible(timeout=45_000)
+
+        # Кабель машины выдернут: платформа жива, браузерная сессия (чужое устройство)
+        # жива — машина offline целиком: и pump (прокси), и shell-driven исполнение.
+        proxy.break_network()
+        desktop.set_execution_offline(True)
+
+        await composer.fill("запиши файл")
+        await composer.press("Enter")
+
+        # Волна припаркована сервером, но исполнить некому: файла нет и быть не должно —
+        # протухший dispatch не имеет права доехать до ядра через разрыв.
+        await page.wait_for_timeout(4_000)
+        assert not (desktop.workspace / file_name).exists(), "волна исполнилась сквозь разрыв"
+
+        # Кабель обратно: следующая итерация pump claim'ит unbound-волну и исполняет её —
+        # окно не перезапускали, ядро живёт тем же процессом. Ход первого исполнения в
+        # браузере оборвался chaos-ошибкой; перезагрузка страницы — честное восстановление
+        # представления из durable-истории (production-путь reload-теста).
+        proxy.heal_network()
+        desktop.set_execution_offline(False)
+        _ = await page.reload(wait_until="domcontentloaded")
+        shell = page.locator("companion-shell").first
+        await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+        chat = shell.locator("platform-flow-ui").first
+        await expect(chat).to_be_visible(timeout=45_000)
+
+        # Финальный ответ — точка синхронизации: он возможен только после результата тула.
+        await assert_turn_completes(page, chat, final_answer, timeout_seconds=90)
+        assert (desktop.workspace / file_name).read_text(encoding="utf-8") == "after-outage"
+
+        # Ошибки разрыва pump — в лог ядра. В браузере чужого устройства ход первого
+        # исполнения оборвался chaos-ошибкой — ожидаемый шум сценария, не продуктовый.
+        errors = [e for e in desktop.unexpected_console_errors() if "chaos" not in e]
+        assert not errors, errors
+    finally:
+        await proxy.close()
+

@@ -84,6 +84,7 @@ GATES: tuple[Gate, ...] = (
     Gate("desktop.server_local_tools", _py("scripts.gates.desktop.server_local_tools"), _LINT),
     Gate("desktop.coverage_matrix", _py("scripts.gates.desktop.coverage_matrix"), _LINT),
     Gate("desktop.ci_workflow", _py("scripts.gates.desktop.ci_workflow"), _LINT),
+    Gate("desktop.webdriver_isolation", _py("scripts.gates.desktop.webdriver_isolation"), _LINT),
     Gate("sync.op_adapters", _py("scripts.gates.sync.op_adapters"), _LINT),
     Gate("sync.channel_scope", _py("scripts.gates.sync.channel_scope"), _LINT),
     Gate("frontend.ui_canon", _sh("scripts/gates/frontend/ui_canon.sh"), _TS_EVENTS),
