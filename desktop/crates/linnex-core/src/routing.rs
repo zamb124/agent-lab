@@ -5,6 +5,7 @@
 use crate::contract::ClientToolPendingItem;
 use crate::file_transfer::FileTransferClient;
 use crate::platform_client::PlatformApi;
+use crate::error::CoreResult;
 use crate::wave::{execute_wave, WaveHost};
 use crate::workspace_jail::WorkspaceJail;
 
@@ -23,7 +24,7 @@ pub async fn dispatch_pending<H: WaveHost>(
     host: &H,
     workspace: Option<&WorkspaceJail>,
     device_name: &str,
-) -> Result<usize, String> {
+) -> CoreResult<usize> {
     let pending = api.client_tools_pending().await?;
     let mut executed = 0;
     for item in pending.items {

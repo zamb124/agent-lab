@@ -18,25 +18,72 @@ use tauri_plugin_dialog::DialogExt;
 use crate::host::{lock, GuiHost};
 use crate::{lifecycle, AppState};
 
+use linnex_core::error::CoreError;
+use serde::Serialize;
+
+/// IPC-ошибка окна: типизированный конверт в JS-сторону. `kind` — машинная
+/// классификация (`unauthorized` переводит окно в повторный вход), `message` —
+/// человекочитаемая диагностика. Та же форма, что у конверта stdio-драйвера e2e:
+/// поверхность не различает production и harness.
+#[derive(Debug, Serialize)]
+pub struct IpcError {
+    kind: &'static str,
+    message: String,
+}
+
+impl IpcError {
+    fn internal(message: impl Into<String>) -> Self {
+        Self { kind: "internal", message: message.into() }
+    }
+
+    /// Ошибка состояния домена окна (approval не pending и т.п.) — не сбой ядра.
+    fn domain(message: impl Into<String>) -> Self {
+        Self { kind: "domain", message: message.into() }
+    }
+}
+
+impl From<CoreError> for IpcError {
+    fn from(err: CoreError) -> Self {
+        Self { kind: err.kind(), message: err.to_string() }
+    }
+}
+
+impl From<linnex_core::prefs::PrefsError> for IpcError {
+    fn from(err: linnex_core::prefs::PrefsError) -> Self {
+        CoreError::from(err).into()
+    }
+}
+
+impl From<linnex_core::auth_store::AuthStoreError> for IpcError {
+    fn from(err: linnex_core::auth_store::AuthStoreError) -> Self {
+        CoreError::from(err).into()
+    }
+}
+
+impl From<linnex_core::login::LoginError> for IpcError {
+    fn from(err: linnex_core::login::LoginError) -> Self {
+        CoreError::from(err).into()
+    }
+}
+
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[tauri::command]
-pub async fn get_session() -> Result<Option<Credentials>, String> {
-    auth_store::load().map_err(|err| err.to_string())
+pub async fn get_session() -> Result<Option<Credentials>, IpcError> {
+    Ok(auth_store::load()?)
 }
 
 #[tauri::command]
-pub async fn login(app: AppHandle) -> Result<Credentials, String> {
-    let credentials = login::browser_login(&brand::platform_host(), LOGIN_TIMEOUT)
-        .await
-        .map_err(|err| err.to_string())?;
+pub async fn login(app: AppHandle) -> Result<Credentials, IpcError> {
+    let credentials = login::browser_login(&brand::platform_host(), LOGIN_TIMEOUT).await?;
     lifecycle::show_main_window(&app);
     Ok(credentials)
 }
 
 #[tauri::command]
-pub async fn logout() -> Result<(), String> {
-    auth_store::clear().map_err(|err| err.to_string())
+pub async fn logout() -> Result<(), IpcError> {
+    auth_store::clear()?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -45,18 +92,20 @@ pub fn get_device_name() -> String {
 }
 
 #[tauri::command]
-pub async fn get_workspace() -> Result<Option<WorkspaceInfo>, String> {
+pub async fn get_workspace() -> Result<Option<WorkspaceInfo>, IpcError> {
     Ok(prefs::workspace()?.map(|(info, _)| info))
 }
 
 /// `None` — пользователь закрыл диалог без выбора.
 #[tauri::command]
-pub async fn pick_workspace_folder(app: AppHandle) -> Result<Option<WorkspaceInfo>, String> {
+pub async fn pick_workspace_folder(app: AppHandle) -> Result<Option<WorkspaceInfo>, IpcError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
-    let folder = picked.into_path().map_err(|err| err.to_string())?;
-    prefs::set_workspace(&folder).map(Some)
+    let folder = picked
+        .into_path()
+        .map_err(|err| IpcError::internal(err.to_string()))?;
+    Ok(Some(prefs::set_workspace(&folder)?))
 }
 
 #[tauri::command]
@@ -77,11 +126,11 @@ pub async fn execute_local_tools(
     flow_id: String,
     context_id: String,
     calls: Vec<ClientToolCallSpec>,
-) -> Result<Vec<ClientToolResultItem>, String> {
+) -> Result<Vec<ClientToolResultItem>, IpcError> {
     let session_id = format!("{flow_id}:{context_id}");
     let transfer = FileTransferClient::new(PlatformConnection::stored()?, flow_id, session_id)?;
     let workspace = prefs::workspace()?;
-    let jail = workspace.as_ref().map(|(_, jail)| jail);
+    let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
     Ok(wave::execute_wave(&GuiHost::new(app), jail, Some(&transfer), &calls).await)
 }
 
@@ -90,39 +139,39 @@ pub fn resolve_approval(
     state: State<'_, AppState>,
     tool_call_id: String,
     decision: ApprovalDecision,
-) -> Result<(), String> {
+) -> Result<(), IpcError> {
     let sender = lock(&state.approvals)
         .remove(&tool_call_id)
-        .ok_or_else(|| format!("approval {tool_call_id} is not pending"))?;
+        .ok_or_else(|| IpcError::domain(format!("approval {tool_call_id} is not pending")))?;
     sender
         .send(decision)
-        .map_err(|_| format!("approval {tool_call_id} is no longer awaited"))
+        .map_err(|_| IpcError::domain(format!("approval {tool_call_id} is no longer awaited")))
 }
 
 #[tauri::command]
-pub async fn list_agents() -> Result<Vec<FlowSummary>, String> {
-    PlatformApi::new(PlatformConnection::stored()?)?
+pub async fn list_agents() -> Result<Vec<FlowSummary>, IpcError> {
+    Ok(PlatformApi::new(PlatformConnection::stored()?)?
         .list_flows()
-        .await
+        .await?)
 }
 
 /// Подписи меню трея приходят из бандла `desktop` окна: строки интерфейса живут в одном месте.
 #[tauri::command]
-pub fn set_tray_labels(app: AppHandle, open: String, quit: String) -> Result<(), String> {
+pub fn set_tray_labels(app: AppHandle, open: String, quit: String) -> Result<(), IpcError> {
     let open_item = MenuItemBuilder::with_id(lifecycle::TRAY_OPEN, open)
         .build(&app)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| IpcError::internal(err.to_string()))?;
     let quit_item = MenuItemBuilder::with_id(lifecycle::TRAY_QUIT, quit)
         .build(&app)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| IpcError::internal(err.to_string()))?;
     let menu = MenuBuilder::new(&app)
         .items(&[&open_item, &quit_item])
         .build()
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| IpcError::internal(err.to_string()))?;
     app.tray_by_id(lifecycle::TRAY_ID)
-        .ok_or("tray is not created")?
+        .ok_or_else(|| IpcError::internal("tray is not created"))?
         .set_menu(Some(menu))
-        .map_err(|err| err.to_string())
+        .map_err(|err| IpcError::internal(err.to_string()))
 }
 
 #[tauri::command]

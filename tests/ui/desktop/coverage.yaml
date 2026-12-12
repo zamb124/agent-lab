@@ -21,8 +21,9 @@ features:
         l3:
           - tests/ui/desktop/test_companion_offline.py::test_desktop_login_without_network_errors_then_recovers
       - name: "истёкшая сессия — повторный вход"
-        l3: []
-        status: planned
+        l2: [tests/frontend_core/browser/companion/companion-shell.spec.ts]
+        l3:
+          - tests/ui/desktop/test_companion_session.py::test_desktop_expired_session_expels_to_relogin
 
   workspace:
     title: "Рабочая папка"

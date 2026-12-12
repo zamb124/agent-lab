@@ -40,6 +40,28 @@ export function isLinnexAgentWindow(): boolean {
     return window.__TAURI__ !== undefined;
 }
 
+/**
+ * Машинная классификация отказа IPC: типизированный конверт Rust (`{kind, message}`)
+ * приходит rejection'ом invoke как есть — и в production, и в e2e-моке.
+ * `unauthorized` — сессия протухла/отозвана: окно обязано уйти в повторный вход.
+ */
+export function desktopErrorKind(error: unknown): string | null {
+    if (error !== null && typeof error === 'object' && 'kind' in error) {
+        const kind = (error as { kind: unknown }).kind;
+        if (typeof kind === 'string') return kind;
+    }
+    return null;
+}
+
+/** Текст ошибки IPC для показа: конверт несёт message, прочее — стандартная выжимка. */
+export function desktopErrorText(error: unknown): string {
+    if (error !== null && typeof error === 'object' && 'message' in error) {
+        const message = (error as { message: unknown }).message;
+        if (typeof message === 'string') return message;
+    }
+    return error instanceof Error ? error.message : String(error);
+}
+
 function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     return tauri().core.invoke<T>(command, args);
 }
@@ -77,4 +99,10 @@ export const desktopEvents = {
     /** Новая версия скачана и установлена: применится после перезапуска. */
     onUpdateInstalled: (handler: (version: string) => void) =>
         listen<string>('desktop://update-installed', handler),
+    /**
+     * Фоновый подхват волн получил 401: сессия мертва, нужен повторный вход.
+     * Проактивный канал — пользователь мог ничего не нажимать.
+     */
+    onSessionExpired: (handler: () => void) =>
+        listen<null>('desktop://session-expired', () => handler()),
 };

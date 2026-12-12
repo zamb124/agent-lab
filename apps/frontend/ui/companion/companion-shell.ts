@@ -13,6 +13,8 @@ import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import {
+    desktopErrorKind,
+    desktopErrorText,
     desktopEvents,
     desktopIpc,
     type ApprovalDecision,
@@ -57,7 +59,7 @@ function readContextMap(): Record<string, string> {
 type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'chat';
 
 function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return desktopErrorText(error);
 }
 
 export class CompanionShell extends PlatformElement {
@@ -65,6 +67,7 @@ export class CompanionShell extends PlatformElement {
         _phase: { state: true },
         _fatal: { state: true },
         _notice: { state: true },
+        _sessionExpired: { state: true },
         _loginBusy: { state: true },
         _credentials: { state: true },
         _agents: { state: true },
@@ -80,6 +83,7 @@ export class CompanionShell extends PlatformElement {
     declare private _phase: ShellPhase;
     declare private _fatal: string;
     declare private _notice: string;
+    declare private _sessionExpired: boolean;
     declare private _loginBusy: boolean;
     declare private _credentials: Credentials | null;
     declare private _agents: FlowSummary[];
@@ -271,6 +275,7 @@ export class CompanionShell extends PlatformElement {
                 }),
                 await desktopEvents.onPermissionMode((mode) => { this._permissionMode = mode; }),
                 await desktopEvents.onUpdateInstalled((version) => { this._installedVersion = version; }),
+                await desktopEvents.onSessionExpired(() => { this._expelToLogin(); }),
             );
             await desktopIpc.setTrayLabels(this._text('tray_open'), this._text('tray_quit'));
             this._clientTools = {
@@ -297,6 +302,10 @@ export class CompanionShell extends PlatformElement {
             }
             await this._enter();
         } catch (error) {
+            if (this._isSessionError(error)) {
+                this._expelToLogin();
+                return;
+            }
             this._fatal = errorText(error);
             this._phase = 'error';
         }
@@ -321,14 +330,37 @@ export class CompanionShell extends PlatformElement {
         try {
             await action();
         } catch (error) {
+            if (this._isSessionError(error)) {
+                this._expelToLogin();
+                return;
+            }
             this._notice = errorText(error);
         }
+    }
+
+    /**
+     * Сессия мертва (401 любой операции или проактивное событие фона) — единственная
+     * реакция окна: повторный вход с объяснением. Контекст чата переживает вход —
+     * contextId лежит в localStorage, история вернётся после логина.
+     */
+    private _expelToLogin(): void {
+        this._sessionExpired = true;
+        this._notice = '';
+        this._loginBusy = false;
+        this._phase = 'login';
+    }
+
+    /** kind отказа IPC — сессионный: операции бессмысленны до повторного входа. */
+    private _isSessionError(error: unknown): boolean {
+        const kind = desktopErrorKind(error);
+        return kind === 'unauthorized' || kind === 'not_signed_in';
     }
 
     private async _login() {
         this._loginBusy = true;
         await this._act(async () => {
             this._credentials = await desktopIpc.login();
+            this._sessionExpired = false;
             await this._enter();
         });
         this._loginBusy = false;
@@ -338,6 +370,7 @@ export class CompanionShell extends PlatformElement {
         await this._act(async () => {
             await desktopIpc.logout();
             this._credentials = null;
+            this._sessionExpired = false;
             this._activeFlowId = '';
             this._agents = [];
             this._phase = 'login';
@@ -413,7 +446,9 @@ export class CompanionShell extends PlatformElement {
         return html`<div class="center">
             <img src=${BRAND_LOGO_PATH} alt="" />
             <h1>${this._text('login_title')}</h1>
-            <p class="sub">${this._text('login_subtitle')}</p>
+            ${this._sessionExpired
+                ? html`<p class="sub session-expired" data-canon="session-expired">${this._text('session_expired')}</p>`
+                : html`<p class="sub">${this._text('login_subtitle')}</p>`}
             <button class="cta" ?disabled=${this._loginBusy} @click=${() => void this._login()}>
                 ${this._loginBusy ? this._text('login_waiting') : this._text('login_cta')}
             </button>

@@ -102,7 +102,7 @@ impl FileTransferClient {
         conn: PlatformConnection,
         flow_id: impl Into<String>,
         session_id: impl Into<String>,
-    ) -> Result<Self, String> {
+    ) -> crate::error::CoreResult<Self> {
         Ok(Self::with_http_client(
             conn,
             flow_id,
@@ -139,9 +139,12 @@ impl FileTransferClient {
             .send()
             .await
             .map_err(|err| TransferError::Platform(format!("{operation}: {err}")))?;
+        // Ошибки файлового обмена — данные результата инструмента для модели,
+        // а не операционный контроль: типизированная ошибка транспорта сворачивается
+        // в текст на границе tool-result контракта.
         http::ensure_success(response, operation)
             .await
-            .map_err(TransferError::Platform)
+            .map_err(|err| TransferError::Platform(err.to_string()))
     }
 
     /// Загружает файл рабочей папки в платформу и возвращает его `FileRef`.

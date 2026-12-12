@@ -28,6 +28,9 @@ export class TauriIpcMock {
             if (handler === undefined) throw new Error(`tauri mock: no response programmed for ${cmd}`);
             const value = handler(args);
             if (value instanceof Error) throw value;
+            // Типизированный IPC-конверт Rust (`{kind, message}`) — rejection invoke как есть,
+            // не Error: production сериализует IpcError через границу именно объектом.
+            if (value !== null && typeof value === 'object' && 'kind' in value) throw value;
             return value;
         };
         this._listen = async (event, handler) => {
@@ -49,7 +52,7 @@ export class TauriIpcMock {
         delete window.__TAURI__;
     }
 
-    /** Ответ команды; `new Error(...)` — отказ IPC, как error-ветка Rust. */
+    /** Ответ команды; `new Error(...)` или `{kind, message}` — отказ IPC, как error-ветка Rust. */
     respond(command: string, value: unknown): void {
         this._handlers.set(command, () => value);
     }

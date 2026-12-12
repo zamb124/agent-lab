@@ -58,7 +58,7 @@ pub fn handoff_state() -> String {
 /// Pre-flight перед открытием браузера: любой HTTP-ответ — хост жив (даже 404/500),
 /// транспортная ошибка или таймаут — быстрый явный отказ вместо минут мёртвого ожидания.
 async fn probe_host_reachable(host: &str) -> Result<(), LoginError> {
-    let client = http::client().map_err(LoginError::Exchange)?;
+    let client = http::client().map_err(|err| LoginError::Exchange(err.to_string()))?;
     let result = client
         .get(format!("{host}/"))
         .timeout(Duration::from_secs(4))
@@ -109,7 +109,7 @@ pub async fn browser_login_with_opener(
 
     let account = exchange(host, &handoff_code, &verifier)
         .await
-        .map_err(LoginError::Exchange)?;
+        .map_err(|err| LoginError::Exchange(err.to_string()))?;
     let credentials = Credentials {
         host: host.to_string(),
         account,
@@ -122,18 +122,21 @@ async fn exchange(
     host: &str,
     handoff_code: &str,
     verifier: &str,
-) -> Result<DesktopAuthExchanged, String> {
+) -> crate::error::CoreResult<DesktopAuthExchanged> {
     let response = http::client()?
         .post(format!("{host}/{EXCHANGE_PATH}"))
         .json(&serde_json::json!({ "handoff_code": handoff_code, "code_verifier": verifier }))
         .send()
         .await
-        .map_err(|err| format!("desktop auth exchange: {err}"))?;
+        .map_err(|err| http::transport(err, "desktop auth exchange"))?;
     http::ensure_success(response, "desktop auth exchange")
         .await?
         .json()
         .await
-        .map_err(|err| format!("desktop auth exchange: invalid response: {err}"))
+        .map_err(|err| crate::error::CoreError::MalformedResponse {
+            operation: "desktop auth exchange".into(),
+            detail: err.to_string(),
+        })
 }
 
 async fn accept_callback(
@@ -258,22 +261,30 @@ mod tests {
         let port = server.server_addr().to_ip().unwrap().port();
         let (body_tx, body_rx) = std::sync::mpsc::channel::<String>();
         std::thread::spawn(move || {
-            let mut request = server.recv().unwrap();
-            let mut body = String::new();
-            request.as_reader().read_to_string(&mut body).unwrap();
-            body_tx.send(format!("{} {}", request.url(), body)).unwrap();
-            let account = serde_json::json!({
-                "api_key": "hum_test_key",
-                "company_id": "co-1",
-                "company_name": "Test Co",
-                "company_subdomain": "test",
-                "user_id": "u-1",
-                "user_name": "Tester"
-            });
-            let header = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
-            request
-                .respond(tiny_http::Response::from_string(account.to_string()).with_header(header))
-                .unwrap();
+            // pre-flight probe до открытия браузера — тоже запрос к моку: обслуживаем циклом,
+            // любой ответ probe значит «хост жив»; account уходит только exchange.
+            for mut request in server.incoming_requests() {
+                let mut body = String::new();
+                request.as_reader().read_to_string(&mut body).unwrap();
+                if !request.url().contains("/desktop-auth/exchange") {
+                    request.respond(tiny_http::Response::empty(200)).unwrap();
+                    continue;
+                }
+                body_tx.send(format!("{} {}", request.url(), body)).unwrap();
+                let account = serde_json::json!({
+                    "api_key": "hum_test_key",
+                    "company_id": "co-1",
+                    "company_name": "Test Co",
+                    "company_subdomain": "test",
+                    "user_id": "u-1",
+                    "user_name": "Tester"
+                });
+                let header = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
+                request
+                    .respond(tiny_http::Response::from_string(account.to_string()).with_header(header))
+                    .unwrap();
+                return;
+            }
         });
 
         let host = format!("http://127.0.0.1:{port}/");

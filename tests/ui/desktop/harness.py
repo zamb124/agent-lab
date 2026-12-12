@@ -31,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
 APPROVAL_EVENT = "desktop://approval-request"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
+SESSION_EXPIRED_EVENT = "desktop://session-expired"
 LOGIN_TIMEOUT_SECONDS = 120
 _PROXY_VARIABLES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
 
@@ -130,7 +131,15 @@ async def a2a_probe_entries(page: Page) -> list[JsonObject]:
 
 
 class CoreError(RuntimeError):
-    """Ошибка ядра: окно получает её как отказ IPC, как от Rust."""
+    """Ошибка ядра: окно получает её как отказ IPC, как от Rust.
+
+    `kind` — машинная классификация типизированного конверта (`unauthorized` и т.д.),
+    тесты assert'ят вид, а не подстроки сообщения.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(f"{kind}: {message}")
+        self.kind = kind
 
 
 async def build_core_driver() -> Path:
@@ -203,7 +212,10 @@ class CoreDriver:
                 if "ok" in message:
                     return message["ok"]
                 if "error" in message:
-                    raise CoreError(str(message["error"]))
+                    error = message["error"]
+                    if isinstance(error, dict):
+                        raise CoreError(str(error.get("kind", "unknown")), str(error.get("message", "")))
+                    raise CoreError("unknown", str(error))
                 if interact is None:
                     raise RuntimeError(
                         f"core driver asked for interaction outside a wave: {message}"
@@ -392,12 +404,21 @@ class DesktopBridge:
         self._pump_task = None
 
     async def _pump_loop(self) -> None:
+        session_dead = False
         while True:
             if self._signed_in:
                 try:
                     _ = await self.dispatch_pending()
-                except CoreError:
-                    pass  # сеть мертва — ядро в приложении молча ждёт
+                    session_dead = False
+                except CoreError as error:
+                    # Фиделити production-ядру (lifecycle.rs): протухшая сессия не чинится
+                    # сама — окно получает desktop://session-expired один раз на переход.
+                    if error.kind == "unauthorized" and not session_dead:
+                        session_dead = True
+                        _ = cast(object, await self.page.evaluate(
+                            "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
+                            [SESSION_EXPIRED_EVENT, None],
+                        ))
                 except Exception:  # noqa: BLE001 — pump не должен умирать никогда
                     pass
             await asyncio.sleep(0.25)
@@ -438,6 +459,23 @@ async def open_companion(page: Page, bridge: DesktopBridge) -> Locator:
     shell = page.locator("companion-shell")
     await expect(shell).to_be_attached(timeout=20_000)
     return shell
+
+
+async def open_signed_in_chat(bridge: DesktopBridge):
+    """Вход через браузерный approval и открытый чат дефолтного агента.
+
+    Возвращает (shell, chat, composer): shell нужен assertions вне чата
+    (экран входа, баннеры), chat/composer — ходу переписки.
+    """
+    shell = await open_companion(bridge.page, bridge)
+    await shell.locator("button.cta").click()
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    _ = await bridge.driver.call({"op": "set_workspace", "path": str(bridge.workspace)})
+    chat = shell.locator("platform-flow-ui").first
+    await expect(chat).to_be_visible(timeout=45_000)
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    await expect(composer).to_be_visible(timeout=45_000)
+    return shell, chat, composer
 
 
 def browser_login_approver(page: Page) -> Callable[[str], Awaitable[None]]:

@@ -139,6 +139,40 @@ describe('companion-shell', () => {
         expect(mock.callsTo('login').length).to.equal(1);
     });
 
+    it('отказ IPC unauthorized при bootstrap — вход с объяснением, не экран ошибки', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', { kind: 'unauthorized', message: 'HTTP 401' });
+        await waitUntil(() => q(shell.renderRoot, '[data-canon="session-expired"]') !== null,
+            'session-expired explanation did not render');
+        expect(q(shell.renderRoot, '.error')).to.equal(null);
+    });
+
+    it('событие session-expired выталкивает из чата во вход с объяснением', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        mock.emit('desktop://session-expired', null);
+        await waitUntil(() => q(shell.renderRoot, '[data-canon="session-expired"]') !== null,
+            'session-expired explanation did not render');
+        expect(q(shell.renderRoot, 'platform-flow-ui')).to.equal(null);
+        // Повторный вход сбрасывает объяснение — чистый экран для следующего протухания.
+        mock.respond('login', credentialsFixture());
+        (q(shell.renderRoot, 'button.cta') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, '[data-canon="session-expired"]') === null,
+            'explanation did not clear after re-login');
+    });
+
+    it('несессионный отказ IPC — баннер, а не выталкивание во вход', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
+        mock.respond('login', { kind: 'io', message: 'disk full' });
+        (q(shell.renderRoot, 'button.cta') as HTMLElement).click();
+        await waitUntil(() => q(shell.renderRoot, '.banner.notice') !== null, 'notice did not render');
+        expect(q(shell.renderRoot, '.banner.notice')!.textContent).to.contain('disk full');
+        expect(q(shell.renderRoot, '[data-canon="session-expired"]')).to.equal(null);
+    });
+
     it('карточка подтверждения: approve резолвит и убирает карточку', async () => {
         const { shell, mock } = await renderShell();
         enterChat(mock);

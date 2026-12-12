@@ -17,7 +17,7 @@ from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_re
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from tests.ui.desktop.assertions import assert_turn_completes
-from tests.ui.desktop.harness import DesktopBridge, open_companion
+from tests.ui.desktop.harness import DesktopBridge, open_companion, open_signed_in_chat
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
 
@@ -30,15 +30,7 @@ async def _queue(responses: list[MockLLMQueuedResponse]) -> None:
 
 
 async def _open_signed_in_chat(desktop: DesktopBridge):
-    page = desktop.page
-    shell = await open_companion(page, desktop)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
-    chat = shell.locator("platform-flow-ui").first
-    await expect(chat).to_be_visible(timeout=45_000)
-    composer = chat.locator('textarea[data-canon="composer"]').first
-    await expect(composer).to_be_visible(timeout=45_000)
+    _shell, chat, composer = await open_signed_in_chat(desktop)
     return chat, composer
 
 

@@ -18,6 +18,7 @@ use linnex_core::login::{self, LoginError};
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
 use linnex_core::wave::{execute_wave, Approval, ApprovalDecision, ApprovalRequest, WaveHost};
+use linnex_core::error::{CoreError, CoreResult};
 use linnex_core::{prefs, routing};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -57,15 +58,15 @@ struct DecisionLine {
     decision: ApprovalDecision,
 }
 
-fn emit(value: &Value) -> Result<(), String> {
+fn emit(value: &Value) -> CoreResult<()> {
     let mut stdout = io::stdout().lock();
-    writeln!(stdout, "{value}").map_err(|err| err.to_string())?;
-    stdout.flush().map_err(|err| err.to_string())
+    writeln!(stdout, "{value}")?;
+    stdout.flush().map_err(CoreError::from)
 }
 
-fn next_line(stdin: &Stdin) -> Result<Option<String>, String> {
+fn next_line(stdin: &Stdin) -> CoreResult<Option<String>> {
     match stdin.borrow_mut().next() {
-        Some(line) => line.map(Some).map_err(|err| err.to_string()),
+        Some(line) => line.map(Some).map_err(CoreError::from),
         None => Ok(None),
     }
 }
@@ -86,17 +87,21 @@ impl WaveHost for StdioHost<'_> {
     }
 
     async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
-        emit(&json!({ "approval": request }))?;
-        let line = next_line(self.stdin)?.ok_or("stdin closed while awaiting approval")?;
+        // WaveHost::approve строков по контракту: исход approval — данные для волны,
+        // включая срыв IPC-механики. Внутри механика типизирована, адаптер — здесь.
+        emit(&json!({ "approval": request })).map_err(|err| err.to_string())?;
+        let line = next_line(self.stdin)
+            .map_err(|err| err.to_string())?
+            .ok_or("stdin closed while awaiting approval")?;
         let parsed: DecisionLine =
             serde_json::from_str(&line).map_err(|err| format!("decision line: {err}"))?;
         Ok(Approval::Decided(parsed.decision))
     }
 }
 
-async fn handle(request: Request, stdin: &Stdin) -> Result<Value, String> {
+async fn handle(request: Request, stdin: &Stdin) -> CoreResult<Value> {
     match request {
-        Request::Session => Ok(json!(auth_store::load().map_err(|err| err.to_string())?)),
+        Request::Session => Ok(json!(auth_store::load()?)),
         Request::Login {
             host,
             device_name,
@@ -106,14 +111,16 @@ async fn handle(request: Request, stdin: &Stdin) -> Result<Value, String> {
                 &host,
                 &device_name,
                 Duration::from_secs(timeout_secs),
-                |url| emit(&json!({ "open_url": url })).map_err(LoginError::Browser),
+                |url| {
+                    emit(&json!({ "open_url": url }))
+                        .map_err(|err| LoginError::Browser(err.to_string()))
+                },
             )
-            .await
-            .map_err(|err| err.to_string())?;
+            .await?;
             Ok(json!(credentials))
         }
         Request::Logout => {
-            auth_store::clear().map_err(|err| err.to_string())?;
+            auth_store::clear()?;
             Ok(Value::Null)
         }
         Request::Workspace => Ok(json!(prefs::workspace()?.map(|(info, _)| info))),
@@ -169,19 +176,20 @@ async fn handle(request: Request, stdin: &Stdin) -> Result<Value, String> {
     }
 }
 
-fn main() -> Result<(), String> {
+fn main() -> CoreResult<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-        .map_err(|err| err.to_string())?;
+        .build()?;
     let stdin: Stdin = RefCell::new(io::stdin().lock().lines());
     while let Some(line) = next_line(&stdin)? {
-        let request: Request =
-            serde_json::from_str(&line).map_err(|err| format!("request line: {err}"))?;
-        match runtime.block_on(handle(request, &stdin)) {
-            Ok(value) => emit(&json!({ "ok": value }))?,
-            Err(err) => emit(&json!({ "error": err }))?,
-        }
+        let request: Request = serde_json::from_str(&line)?;
+        // Конверт ошибки типизирован: kind — машинная классификация для поверхности
+        // (unauthorized → повторный вход), message — человекочитаемая диагностика.
+        let reply = match runtime.block_on(handle(request, &stdin)) {
+            Ok(value) => json!({ "ok": value }),
+            Err(err) => json!({ "error": { "kind": err.kind(), "message": err.to_string() } }),
+        };
+        emit(&reply)?;
     }
     Ok(())
 }

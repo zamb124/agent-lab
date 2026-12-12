@@ -19,6 +19,8 @@ pub enum PrefsError {
     Io(#[from] std::io::Error),
     #[error("prefs json: {0}")]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Jail(#[from] crate::workspace_jail::JailError),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -53,13 +55,13 @@ pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, PrefsError> {
     Ok(prefs)
 }
 
-/// Выбранная рабочая папка и jail над ней; исчезнувшая папка — ошибка, пользователь выберет новую.
-/// Папка выбрана, но недоступна (удалена, отмонтирована) — jail деградирует в None,
-/// а не в Err: execute_wave отвечает агенту ошибкой на каждый вызов и волна закрывается,
-/// вместо молчаливого зависания всего dispatch-канала. Выбор пользователя в prefs
-/// сохраняется — папка может вернуться (съёмный диск, сетевая шара).
-pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, String> {
-    let Some(folder) = load().map_err(|err| err.to_string())?.workspace_folder else {
+/// Выбранная рабочая папка и jail над ней. Папка выбрана, но недоступна (удалена,
+/// отмонтирована) — jail деградирует в None, а не в Err: execute_wave отвечает агенту
+/// ошибкой на каждый вызов и волна закрывается, вместо молчаливого зависания всего
+/// dispatch-канала. Выбор пользователя в prefs сохраняется — папка может вернуться
+/// (съёмный диск, сетевая шара).
+pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, PrefsError> {
+    let Some(folder) = load()?.workspace_folder else {
         return Ok(None);
     };
     let jail = WorkspaceJail::new(&folder).ok();
@@ -67,11 +69,9 @@ pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, Str
 }
 
 /// Новая рабочая папка сохраняется, только если над ней строится jail.
-pub fn set_workspace(folder: &Path) -> Result<WorkspaceInfo, String> {
-    WorkspaceJail::new(folder)
-        .map_err(|err| format!("workspace folder {}: {err}", folder.display()))?;
-    update(|prefs| prefs.workspace_folder = Some(folder.to_path_buf()))
-        .map_err(|err| err.to_string())?;
+pub fn set_workspace(folder: &Path) -> Result<WorkspaceInfo, PrefsError> {
+    WorkspaceJail::new(folder)?;
+    update(|prefs| prefs.workspace_folder = Some(folder.to_path_buf()))?;
     Ok(workspace_info(folder))
 }
 

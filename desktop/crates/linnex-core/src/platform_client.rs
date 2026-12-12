@@ -11,6 +11,7 @@ use crate::contract::{
     ClientToolReleasePayload, ClientToolReleaseResponse, ClientToolResultItem,
     ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
 };
+use crate::error::{CoreError, CoreResult};
 use crate::http;
 
 const FLOWS_API: &str = "flows/api/v1";
@@ -42,10 +43,8 @@ impl PlatformConnection {
     }
 
     /// Подключение из сохранённого входа устройства.
-    pub fn stored() -> Result<Self, String> {
-        let credentials = crate::auth_store::load()
-            .map_err(|err| err.to_string())?
-            .ok_or("not signed in")?;
+    pub fn stored() -> CoreResult<Self> {
+        let credentials = crate::auth_store::load()?.ok_or(CoreError::NotSignedIn)?;
         Ok(Self::from_credentials(&credentials))
     }
 
@@ -167,7 +166,7 @@ pub fn build_send_text_body(
     context_id: Option<&str>,
     task_id: Option<&str>,
     metadata: &TurnMetadata,
-) -> Result<serde_json::Value, String> {
+) -> CoreResult<serde_json::Value> {
     let mut message = serde_json::json!({
         "messageId": protocol_id("message"),
         "role": "ROLE_USER",
@@ -179,7 +178,7 @@ pub fn build_send_text_body(
     if let Some(selection) = &metadata.llm_selection {
         turn.insert(
             "llm_selection".into(),
-            serde_json::to_value(selection).map_err(|err| format!("llm_selection: {err}"))?,
+            serde_json::to_value(selection)?,
         );
     }
     if let Some(device) = &metadata.device_name {
@@ -199,11 +198,10 @@ pub fn build_client_tool_results_body(
     context_id: &str,
     task_id: &str,
     results: &[ClientToolResultItem],
-) -> Result<serde_json::Value, String> {
+) -> CoreResult<serde_json::Value> {
     let data = serde_json::to_value(ClientToolResultsMessage {
         results: results.to_vec(),
-    })
-    .map_err(|err| format!("client tool results: {err}"))?;
+    })?;
     let mut message = serde_json::json!({
         "messageId": protocol_id("message"),
         "role": "ROLE_USER",
@@ -234,8 +232,11 @@ fn optional_str(value: &serde_json::Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn required_str(value: &serde_json::Value, key: &str, frame: &str) -> Result<String, String> {
-    optional_str(value, key).ok_or_else(|| format!("A2A {frame} frame without {key}"))
+fn required_str(value: &serde_json::Value, key: &str, frame: &str) -> CoreResult<String> {
+    optional_str(value, key).ok_or_else(|| CoreError::MalformedResponse {
+        operation: "A2A".into(),
+        detail: format!("{frame} frame without {key}"),
+    })
 }
 
 fn status_state(value: &serde_json::Value) -> Option<String> {
@@ -247,7 +248,7 @@ fn status_state(value: &serde_json::Value) -> Option<String> {
 }
 
 /// `result` JSON-RPC кадра → `A2aFrame`; неизвестная форма — `None`, кадр без обязательного id — ошибка.
-pub fn unwrap_frame(result: &serde_json::Value) -> Result<Option<A2aFrame>, String> {
+pub fn unwrap_frame(result: &serde_json::Value) -> CoreResult<Option<A2aFrame>> {
     if let Some(task) = result.get("task") {
         return Ok(Some(A2aFrame::Task {
             task_id: required_str(task, "id", "task")?,
@@ -351,11 +352,17 @@ impl SseParser {
     }
 }
 
-pub fn parse_sse_frame(data: &str) -> Result<Option<A2aFrame>, String> {
+pub fn parse_sse_frame(data: &str) -> CoreResult<Option<A2aFrame>> {
     let frame: serde_json::Value =
-        serde_json::from_str(data).map_err(|err| format!("invalid JSON-RPC frame: {err}"))?;
+        serde_json::from_str(data).map_err(|err| CoreError::MalformedResponse {
+            operation: "A2A".into(),
+            detail: format!("invalid JSON-RPC frame: {err}"),
+        })?;
     if let Some(error) = frame.get("error") {
-        return Err(format!("RPC error: {error}"));
+        return Err(CoreError::RpcError {
+            operation: "A2A".into(),
+            detail: error.to_string(),
+        });
     }
     match frame.get("result") {
         Some(result) => unwrap_frame(result),
@@ -392,17 +399,19 @@ pub enum PromptEvent {
 fn tool_artifact_event(
     name: &str,
     data: &serde_json::Value,
-) -> Result<Option<PromptEvent>, String> {
-    let tool = |key: &str| -> Result<serde_json::Value, String> {
-        data.get(key)
-            .cloned()
-            .ok_or_else(|| format!("tool artifact {name} without {key}"))
+) -> CoreResult<Option<PromptEvent>> {
+    let missing = |what: &str| CoreError::MalformedResponse {
+        operation: "A2A".into(),
+        detail: format!("tool artifact {name} without {what}"),
     };
-    let tool_name = || -> Result<String, String> {
+    let tool = |key: &str| -> CoreResult<serde_json::Value> {
+        data.get(key).cloned().ok_or_else(|| missing(key))
+    };
+    let tool_name = || -> CoreResult<String> {
         data.get("tool")
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
-            .ok_or_else(|| format!("tool artifact {name} without tool"))
+            .ok_or_else(|| missing("tool"))
     };
     if let Some(id) = name.strip_prefix("tool_call:") {
         return Ok(Some(PromptEvent::ServerToolCall {
@@ -422,10 +431,10 @@ fn tool_artifact_event(
 }
 
 /// Кадр → события хода: одно отображение для текста пользователя и для результатов волны.
-fn frame_events(frame: Result<A2aFrame, String>, on_event: &mut impl FnMut(PromptEvent)) {
+fn frame_events(frame: CoreResult<A2aFrame>, on_event: &mut impl FnMut(PromptEvent)) {
     let frame = match frame {
         Ok(frame) => frame,
-        Err(err) => return on_event(PromptEvent::StreamError(err)),
+        Err(err) => return on_event(PromptEvent::StreamError(err.to_string())),
     };
     if let (Some(context_id), Some(task_id)) = (frame.context_id(), frame.task_id()) {
         on_event(PromptEvent::ContextBound {
@@ -441,7 +450,7 @@ fn frame_events(frame: Result<A2aFrame, String>, on_event: &mut impl FnMut(Promp
                 match tool_artifact_event(&name, &data) {
                     Ok(Some(event)) => on_event(event),
                     Ok(None) => {}
-                    Err(err) => on_event(PromptEvent::StreamError(err)),
+                    Err(err) => on_event(PromptEvent::StreamError(err.to_string())),
                 }
             }
             if let Some(text) = text {
@@ -489,7 +498,7 @@ pub struct PlatformApi {
 }
 
 impl PlatformApi {
-    pub fn new(conn: PlatformConnection) -> Result<Self, String> {
+    pub fn new(conn: PlatformConnection) -> CoreResult<Self> {
         Ok(Self::with_http_client(conn, http::client()?))
     }
 
@@ -514,39 +523,45 @@ impl PlatformApi {
         request.header("Authorization", format!("Bearer {}", self.conn.api_key))
     }
 
-    async fn rest_get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+    async fn rest_get<T: DeserializeOwned>(&self, path: &str) -> CoreResult<T> {
         let response = self
             .authed(self.http.get(self.conn.url(path)))
             .send()
             .await
-            .map_err(|err| format!("GET {path}: {err}"))?;
+            .map_err(|err| http::transport(err, format!("GET {path}")))?;
         http::ensure_success(response, &format!("GET {path}"))
             .await?
             .json()
             .await
-            .map_err(|err| format!("GET {path}: invalid response: {err}"))
+            .map_err(|err| CoreError::MalformedResponse {
+                operation: format!("GET {path}"),
+                detail: err.to_string(),
+            })
     }
 
     async fn rest_post<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
         body: &B,
-    ) -> Result<T, String> {
+    ) -> CoreResult<T> {
         let response = self
             .authed(self.http.post(self.conn.url(path)))
             .json(body)
             .send()
             .await
-            .map_err(|err| format!("POST {path}: {err}"))?;
+            .map_err(|err| http::transport(err, format!("POST {path}")))?;
         http::ensure_success(response, &format!("POST {path}"))
             .await?
             .json()
             .await
-            .map_err(|err| format!("POST {path}: invalid response: {err}"))
+            .map_err(|err| CoreError::MalformedResponse {
+                operation: format!("POST {path}"),
+                detail: err.to_string(),
+            })
     }
 
     /// Открытые задачи пользователя (worktracker REST-зеркало).
-    pub async fn list_work_items(&self, limit: usize) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn list_work_items(&self, limit: usize) -> CoreResult<Vec<serde_json::Value>> {
         let page: serde_json::Value = self
             .rest_get(&format!(
                 "worktracker/api/v1/work-items?limit={limit}&exclude_terminal=true"
@@ -555,7 +570,7 @@ impl PlatformApi {
         items_of(&page, "work items")
     }
 
-    pub async fn create_work_item(&self, title: &str) -> Result<serde_json::Value, String> {
+    pub async fn create_work_item(&self, title: &str) -> CoreResult<serde_json::Value> {
         self.rest_post(
             "worktracker/api/v1/work-items",
             &serde_json::json!({ "title": title }),
@@ -563,12 +578,12 @@ impl PlatformApi {
         .await
     }
 
-    pub async fn list_documents(&self) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn list_documents(&self) -> CoreResult<Vec<serde_json::Value>> {
         let page: serde_json::Value = self.rest_get("office/api/v1/documents").await?;
         items_of(&page, "documents")
     }
 
-    pub async fn list_flows(&self) -> Result<Vec<FlowSummary>, String> {
+    pub async fn list_flows(&self) -> CoreResult<Vec<FlowSummary>> {
         let page: FlowPage = self
             .rest_get(&format!("{FLOWS_API}/flows?limit=200"))
             .await?;
@@ -576,7 +591,7 @@ impl PlatformApi {
     }
 
     /// Модели чата, доступные компании (`flows/registry/models_list_requested`).
-    pub async fn list_chat_models(&self, provider: &str) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn list_chat_models(&self, provider: &str) -> CoreResult<Vec<serde_json::Value>> {
         let page: serde_json::Value = self
             .rest_get(&format!(
                 "{FLOWS_API}/registry/models/values?capability=llm_chat&provider={}",
@@ -587,7 +602,7 @@ impl PlatformApi {
     }
 
     /// Провайдеры чата компании (`flows/registry/providers_list_requested`).
-    pub async fn list_chat_providers(&self) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn list_chat_providers(&self) -> CoreResult<Vec<serde_json::Value>> {
         let page: serde_json::Value = self
             .rest_get(&format!(
                 "{FLOWS_API}/registry/providers/values?capability=llm_chat"
@@ -596,7 +611,7 @@ impl PlatformApi {
         items_of(&page, "providers")
     }
 
-    pub async fn client_tools_pending(&self) -> Result<ClientToolPendingItemList, String> {
+    pub async fn client_tools_pending(&self) -> CoreResult<ClientToolPendingItemList> {
         self.rest_get(&format!("{FLOWS_API}/client-tools/pending"))
             .await
     }
@@ -605,7 +620,7 @@ impl PlatformApi {
         &self,
         task_id: &str,
         device_name: &str,
-    ) -> Result<ClientToolClaimResponse, String> {
+    ) -> CoreResult<ClientToolClaimResponse> {
         self.rest_post(
             &format!("{FLOWS_API}/client-tools/claim"),
             &ClientToolClaimPayload {
@@ -620,7 +635,7 @@ impl PlatformApi {
         &self,
         task_id: &str,
         device_name: &str,
-    ) -> Result<ClientToolReleaseResponse, String> {
+    ) -> CoreResult<ClientToolReleaseResponse> {
         self.rest_post(
             &format!("{FLOWS_API}/client-tools/release"),
             &ClientToolReleasePayload {
@@ -632,11 +647,14 @@ impl PlatformApi {
     }
 }
 
-fn items_of(page: &serde_json::Value, what: &str) -> Result<Vec<serde_json::Value>, String> {
+fn items_of(page: &serde_json::Value, what: &str) -> CoreResult<Vec<serde_json::Value>> {
     page.get("items")
         .and_then(serde_json::Value::as_array)
         .cloned()
-        .ok_or_else(|| format!("{what}: response without items"))
+        .ok_or_else(|| CoreError::MalformedResponse {
+            operation: what.to_string(),
+            detail: "response without items".to_string(),
+        })
 }
 
 // ---------- A2A ----------
@@ -670,28 +688,37 @@ impl A2aClient {
         &self,
         method: &str,
         params: serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
+    ) -> CoreResult<serde_json::Value> {
         let response = self
             .authed(self.api.http.post(self.a2a_url()))
             .json(&rpc_body(method, params))
             .send()
             .await
-            .map_err(|err| format!("{method}: {err}"))?;
+            .map_err(|err| http::transport(err, method.to_string()))?;
         let body: serde_json::Value = http::ensure_success(response, method)
             .await?
             .json()
             .await
-            .map_err(|err| format!("{method}: invalid response: {err}"))?;
+            .map_err(|err| CoreError::MalformedResponse {
+                operation: method.to_string(),
+                detail: err.to_string(),
+            })?;
         if let Some(error) = body.get("error") {
-            return Err(format!("{method}: RPC error: {error}"));
+            return Err(CoreError::RpcError {
+                operation: method.to_string(),
+                detail: error.to_string(),
+            });
         }
         body.get("result")
             .cloned()
-            .ok_or_else(|| format!("{method}: response without result"))
+            .ok_or_else(|| CoreError::MalformedResponse {
+                operation: method.to_string(),
+                detail: "response without result".to_string(),
+            })
     }
 
     /// Серверная отмена задачи: останавливает исполнение, а не только отображение.
-    pub async fn cancel_task(&self, task_id: &str) -> Result<(), String> {
+    pub async fn cancel_task(&self, task_id: &str) -> CoreResult<()> {
         self.rpc("CancelTask", serde_json::json!({ "id": task_id }))
             .await
             .map(|_| ())
@@ -702,9 +729,9 @@ impl A2aClient {
     pub async fn post_streaming(
         &self,
         body: &serde_json::Value,
-        mut on_frame: impl FnMut(Result<A2aFrame, String>),
+        mut on_frame: impl FnMut(CoreResult<A2aFrame>),
         cancel: Option<CancelFlag>,
-    ) -> Result<(), String> {
+    ) -> CoreResult<()> {
         use futures_util::StreamExt;
         let response = self
             .authed(self.api.http.post(self.a2a_url()))
@@ -712,7 +739,7 @@ impl A2aClient {
             .json(body)
             .send()
             .await
-            .map_err(|err| format!("A2A request failed: {err}"))?;
+            .map_err(|err| http::transport(err, "A2A request"))?;
         let response = http::ensure_success(response, "A2A").await?;
         let mut parser = SseParser::new();
         let mut stream = response.bytes_stream();
@@ -727,7 +754,7 @@ impl A2aClient {
                 None => next.await,
             };
             let Some(chunk) = chunk else { break };
-            let bytes = chunk.map_err(|err| format!("SSE stream error: {err}"))?;
+            let bytes = chunk.map_err(|err| http::transport(err, "SSE stream"))?;
             for data in parser.feed(&String::from_utf8_lossy(&bytes)) {
                 if let Some(frame) = parse_sse_frame(&data).transpose() {
                     on_frame(frame);
@@ -750,7 +777,7 @@ impl A2aClient {
         metadata: &TurnMetadata,
         mut on_event: impl FnMut(PromptEvent),
         cancel: Option<CancelFlag>,
-    ) -> Result<(), String> {
+    ) -> CoreResult<()> {
         let body = build_send_text_body(text, context_id, task_id, metadata)?;
         self.post_streaming(&body, |frame| frame_events(frame, &mut on_event), cancel)
             .await
@@ -764,7 +791,7 @@ impl A2aClient {
         results: &[ClientToolResultItem],
         mut on_event: impl FnMut(PromptEvent),
         cancel: Option<CancelFlag>,
-    ) -> Result<(), String> {
+    ) -> CoreResult<()> {
         let body = build_client_tool_results_body(context_id, task_id, results)?;
         self.post_streaming(&body, |frame| frame_events(frame, &mut on_event), cancel)
             .await
@@ -775,7 +802,7 @@ impl A2aClient {
         &self,
         page_size: u32,
         page_token: Option<&str>,
-    ) -> Result<Vec<(String, String, String, Option<String>)>, String> {
+    ) -> CoreResult<Vec<(String, String, String, Option<String>)>> {
         let mut params = serde_json::json!({ "pageSize": page_size });
         if let Some(token) = page_token {
             params["pageToken"] = serde_json::Value::String(token.to_string());
@@ -784,14 +811,20 @@ impl A2aClient {
         let tasks = result
             .get("tasks")
             .and_then(serde_json::Value::as_array)
-            .ok_or("ListTasks: result without tasks")?;
+            .ok_or_else(|| CoreError::MalformedResponse {
+                operation: "ListTasks".into(),
+                detail: "result without tasks".into(),
+            })?;
         tasks
             .iter()
             .map(|task| {
                 Ok((
                     required_str(task, "id", "ListTasks task")?,
                     required_str(task, "contextId", "ListTasks task")?,
-                    status_state(task).ok_or("ListTasks task without status.state")?,
+                    status_state(task).ok_or_else(|| CoreError::MalformedResponse {
+                        operation: "ListTasks".into(),
+                        detail: "task without status.state".into(),
+                    })?,
                     task.get("status")
                         .and_then(|status| optional_str(status, "timestamp")),
                 ))
@@ -803,7 +836,7 @@ impl A2aClient {
     pub async fn get_task_history(
         &self,
         task_or_context_id: &str,
-    ) -> Result<(String, String, Vec<(String, String)>), String> {
+    ) -> CoreResult<(String, String, Vec<(String, String)>)> {
         let result = self
             .rpc("GetTask", serde_json::json!({ "id": task_or_context_id }))
             .await?;
@@ -837,7 +870,7 @@ mod tests {
         client: &A2aClient,
         text: &str,
         on_event: impl FnMut(PromptEvent),
-    ) -> Result<(), String> {
+    ) -> CoreResult<()> {
         client
             .send_text(text, None, None, &TurnMetadata::default(), on_event, None)
             .await
@@ -892,10 +925,11 @@ mod tests {
 
     #[test]
     fn rpc_errors_and_states() {
+        let err = parse_sse_frame("{\"jsonrpc\":\"2.0\",\"error\":{\"message\":\"boom\"}}")
+            .unwrap_err();
         assert!(
-            parse_sse_frame("{\"jsonrpc\":\"2.0\",\"error\":{\"message\":\"boom\"}}")
-                .unwrap_err()
-                .contains("boom")
+            matches!(&err, CoreError::RpcError { detail, .. } if detail.contains("boom")),
+            "{err}"
         );
         assert!(parse_sse_frame("{not json").is_err());
         assert!(is_terminal_state("completed") && !is_terminal_state("working"));
@@ -1014,7 +1048,10 @@ mod tests {
             "flow-1",
         );
         let err = send(&client, "ping", |_| {}).await.unwrap_err();
-        assert!(err.contains("403") && err.contains("forbidden"), "{err}");
+        assert!(
+            matches!(&err, CoreError::HttpStatus { status: 403, body, .. } if body.contains("forbidden")),
+            "{err}"
+        );
         server.await.unwrap();
     }
 

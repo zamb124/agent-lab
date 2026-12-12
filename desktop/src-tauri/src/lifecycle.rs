@@ -18,6 +18,8 @@ pub const TRAY_ID: &str = "main-tray";
 pub const TRAY_OPEN: &str = "tray-open";
 pub const TRAY_QUIT: &str = "tray-quit";
 const UPDATE_INSTALLED_EVENT: &str = "desktop://update-installed";
+/// Сессия мертва (401 фонового подхвата): окно уходит в повторный вход.
+const SESSION_EXPIRED_EVENT: &str = "desktop://session-expired";
 /// Имя сайдкара — `bundle.externalBin` манифеста Tauri и пакет `linnex-agent` (сверяет гейт манифестов).
 const IDE_AGENT_BINARY: &str = "linnex-agent";
 const ROUTING_INTERVAL: Duration = Duration::from_secs(5);
@@ -165,7 +167,8 @@ async fn check_updates(app: AppHandle) {
 /// Волны сессий веб-платформы без исполнителя исполняет это приложение.
 async fn route_browser_waves(app: AppHandle) {
     let device_name = device::device_name();
-    let host = GuiHost::new(app);
+    let host = GuiHost::new(app.clone());
+    let mut session_dead = false;
     loop {
         tokio::time::sleep(ROUTING_INTERVAL).await;
         let credentials = match auth_store::load() {
@@ -192,8 +195,19 @@ async fn route_browser_waves(app: AppHandle) {
             }
         };
         let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
-        if let Err(err) = routing::dispatch_pending(&api, &host, jail, &device_name).await {
-            tracing::warn!(%err, "browser waves dispatch failed");
+        match routing::dispatch_pending(&api, &host, jail, &device_name).await {
+            Ok(_) => session_dead = false,
+            Err(err) => {
+                tracing::warn!(%err, "browser waves dispatch failed");
+                // Протухшая сессия не чинится сама — сигналим окну один раз на переход,
+                // а не каждые пять секунд: повторный вход возвращает цикл в Ok.
+                if err.is_unauthorized() && !session_dead {
+                    session_dead = true;
+                    if let Err(emit_err) = app.emit(SESSION_EXPIRED_EVENT, ()) {
+                        tracing::warn!(%emit_err, "session-expired event emission failed");
+                    }
+                }
+            }
         }
     }
 }

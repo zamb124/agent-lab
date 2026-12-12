@@ -10,6 +10,7 @@ pub mod brand;
 pub mod contract;
 pub mod device;
 pub mod dispatch;
+pub mod error;
 pub mod file_transfer;
 pub mod http;
 pub mod local_tools;
@@ -25,6 +26,7 @@ pub mod wave;
 pub mod workspace;
 pub mod workspace_jail;
 
+pub use error::{CoreError, CoreResult};
 pub use workspace_jail::WorkspaceJail;
 
 /// Изоляция тестов: хранилище ключей и каталог конфигурации уходят во временную папку.
@@ -35,6 +37,21 @@ pub(crate) mod test_env {
         let guard = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Канон desktop.mdc §9: тест ядра обнуляет прокси-окружение. На dev-машинах
+        // HTTP_PROXY/HTTPS_PROXY направляют даже 127.0.0.1 в удалённый прокси — mock-сервер
+        // ничего не получает, тест висит навсегда. Мьютекс guard'а сериализует сетевые
+        // тесты: первый же захват зачищает окружение до постройки singleton-клиента.
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
+            std::env::remove_var(key);
+        }
+        std::env::set_var("NO_PROXY", "*");
         let dir = std::env::temp_dir().join(format!("linnex-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("LINNEX_CREDENTIALS_FILE", dir.join("credentials.json"));
