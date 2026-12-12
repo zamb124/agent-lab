@@ -279,9 +279,12 @@ mod tests {
                     "user_id": "u-1",
                     "user_name": "Tester"
                 });
-                let header = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
+                let header =
+                    tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
                 request
-                    .respond(tiny_http::Response::from_string(account.to_string()).with_header(header))
+                    .respond(
+                        tiny_http::Response::from_string(account.to_string()).with_header(header),
+                    )
                     .unwrap();
                 return;
             }

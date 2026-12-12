@@ -46,9 +46,17 @@ fn registry_entry(item: serde_json::Value, what: &str) -> Result<(String, String
 /// Модели чата компании: провайдеры реестра и модели каждого из них.
 pub async fn load_catalog(api: &PlatformApi) -> Result<Vec<ModelChoice>, String> {
     let mut choices = Vec::new();
-    for provider in api.list_chat_providers().await? {
+    for provider in api
+        .list_chat_providers()
+        .await
+        .map_err(|err| err.to_string())?
+    {
         let (provider, provider_label) = registry_entry(provider, "provider")?;
-        for model in api.list_chat_models(&provider).await? {
+        for model in api
+            .list_chat_models(&provider)
+            .await
+            .map_err(|err| err.to_string())?
+        {
             let (model, model_label) = registry_entry(model, "model")?;
             choices.push(ModelChoice {
                 label: format!("{provider_label} · {model_label}"),

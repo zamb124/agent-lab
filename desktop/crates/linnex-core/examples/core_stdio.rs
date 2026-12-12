@@ -6,26 +6,26 @@
 //! `{"open_url": ...}` просят тест ответить решением карточки или открыть страницу входа.
 //! Хранилище входа и настройки — файлы из `LINNEX_CREDENTIALS_FILE` и `LINNEX_CONFIG_DIR`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use linnex_core::auth_store;
 use linnex_core::contract::ClientToolCallSpec;
+use linnex_core::error::{CoreError, CoreResult};
 use linnex_core::file_transfer::FileTransferClient;
 use linnex_core::login::{self, LoginError};
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
 use linnex_core::wave::{execute_wave, Approval, ApprovalDecision, ApprovalRequest, WaveHost};
-use linnex_core::error::{CoreError, CoreResult};
 use linnex_core::{prefs, routing};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Источник строк stdin: выделенный OS-поток перекачивает строки в канал — блокирующее
 /// чтение не морозит async-исполнение, и approve может отменяться таймаутом, как в окне.
-type Stdin = RefCell<tokio::sync::mpsc::UnboundedReceiver<String>>;
+type Stdin = tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<String>>;
 
 fn stdin_channel() -> Stdin {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -37,7 +37,7 @@ fn stdin_channel() -> Stdin {
             }
         }
     });
-    RefCell::new(rx)
+    tokio::sync::Mutex::new(rx)
 }
 
 /// Дедлайн карточки в драйвере: production ждёт 300s (host.rs), тест сжимает через env.
@@ -88,7 +88,7 @@ fn emit(value: &Value) -> CoreResult<()> {
 }
 
 async fn next_line(stdin: &Stdin) -> Option<String> {
-    stdin.borrow_mut().recv().await
+    stdin.lock().await.recv().await
 }
 
 /// Карточка подтверждения уходит тесту строкой `approval`, решение приходит следующей строкой.

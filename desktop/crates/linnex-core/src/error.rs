@@ -25,7 +25,6 @@ pub type CoreResult<T> = Result<T, CoreError>;
 #[derive(Debug, Error)]
 pub enum CoreError {
     // ---------- Транспорт и протокол платформы ----------
-
     /// 401 платформы: сессия протухла или отозвана — пользователю нужен повторный вход.
     /// Выделен структурно, а не подстрокой в теле: это единственный статус,
     /// меняющий состояние приложения (session-expired), а не текст ошибки.
@@ -42,37 +41,26 @@ pub enum CoreError {
 
     /// Сбой транспорта до ответа: DNS, TCP, TLS, timeout, обрыв потока.
     #[error("{operation}: transport: {message}")]
-    Transport {
-        operation: String,
-        message: String,
-    },
+    Transport { operation: String, message: String },
 
     /// Ответ платформы не соответствует протоколу: нет обязательного поля, битый JSON.
     #[error("{operation}: malformed response: {detail}")]
-    MalformedResponse {
-        operation: String,
-        detail: String,
-    },
+    MalformedResponse { operation: String, detail: String },
 
     /// JSON-RPC error-кадр платформы: сервер понял вызов, но отказал или упал внутри команды.
     #[error("{operation}: RPC error: {detail}")]
-    RpcError {
-        operation: String,
-        detail: String,
-    },
+    RpcError { operation: String, detail: String },
 
     /// Одноразовая инициализация HTTP-клиента (TLS-стек ОС).
     #[error("http client init: {0}")]
     HttpClientInit(String),
 
     // ---------- Состояние устройства ----------
-
     /// Нет сохранённого входа: операция требует авторизации, устройство не вошло.
     #[error("not signed in")]
     NotSignedIn,
 
     // ---------- Ошибки подсистем (leaf-enum'ы доменов) ----------
-
     #[error(transparent)]
     AuthStore(#[from] AuthStoreError),
     #[error(transparent)]
@@ -91,7 +79,6 @@ pub enum CoreError {
     Jail(#[from] JailError),
 
     // ---------- Сериализация границы ----------
-
     /// Кодирование/декодирование контрактов: JSON-структуры IPC и файлового трансфера.
     #[error("codec: {0}")]
     Codec(#[from] serde_json::Error),

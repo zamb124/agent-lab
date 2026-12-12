@@ -31,13 +31,10 @@ pub async fn ensure_success(
             operation: operation.to_string(),
         });
     }
-    let body = response
-        .text()
-        .await
-        .map_err(|err| CoreError::Transport {
-            operation: operation.to_string(),
-            message: format!("HTTP {status}, body unreadable: {err}"),
-        })?;
+    let body = response.text().await.map_err(|err| CoreError::Transport {
+        operation: operation.to_string(),
+        message: format!("HTTP {status}, body unreadable: {err}"),
+    })?;
     Err(CoreError::HttpStatus {
         operation: operation.to_string(),
         status: status.as_u16(),

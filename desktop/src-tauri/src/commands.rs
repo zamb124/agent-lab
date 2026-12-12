@@ -33,18 +33,27 @@ pub struct IpcError {
 
 impl IpcError {
     fn internal(message: impl Into<String>) -> Self {
-        Self { kind: "internal", message: message.into() }
+        Self {
+            kind: "internal",
+            message: message.into(),
+        }
     }
 
     /// Ошибка состояния домена окна (approval не pending и т.п.) — не сбой ядра.
     fn domain(message: impl Into<String>) -> Self {
-        Self { kind: "domain", message: message.into() }
+        Self {
+            kind: "domain",
+            message: message.into(),
+        }
     }
 }
 
 impl From<CoreError> for IpcError {
     fn from(err: CoreError) -> Self {
-        Self { kind: err.kind(), message: err.to_string() }
+        Self {
+            kind: err.kind(),
+            message: err.to_string(),
+        }
     }
 }
 

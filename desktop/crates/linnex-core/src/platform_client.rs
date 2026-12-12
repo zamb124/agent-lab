@@ -176,10 +176,7 @@ pub fn build_send_text_body(
     let mut params = serde_json::json!({ "message": message });
     let mut turn = serde_json::Map::new();
     if let Some(selection) = &metadata.llm_selection {
-        turn.insert(
-            "llm_selection".into(),
-            serde_json::to_value(selection)?,
-        );
+        turn.insert("llm_selection".into(), serde_json::to_value(selection)?);
     }
     if let Some(device) = &metadata.device_name {
         turn.insert(
@@ -396,10 +393,7 @@ pub enum PromptEvent {
     StreamError(String),
 }
 
-fn tool_artifact_event(
-    name: &str,
-    data: &serde_json::Value,
-) -> CoreResult<Option<PromptEvent>> {
+fn tool_artifact_event(name: &str, data: &serde_json::Value) -> CoreResult<Option<PromptEvent>> {
     let missing = |what: &str| CoreError::MalformedResponse {
         operation: "A2A".into(),
         detail: format!("tool artifact {name} without {what}"),
@@ -684,11 +678,7 @@ impl A2aClient {
     }
 
     /// Обычный (не потоковый) JSON-RPC вызов: `result` ответа или ошибка RPC.
-    async fn rpc(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-    ) -> CoreResult<serde_json::Value> {
+    async fn rpc(&self, method: &str, params: serde_json::Value) -> CoreResult<serde_json::Value> {
         let response = self
             .authed(self.api.http.post(self.a2a_url()))
             .json(&rpc_body(method, params))
@@ -925,8 +915,8 @@ mod tests {
 
     #[test]
     fn rpc_errors_and_states() {
-        let err = parse_sse_frame("{\"jsonrpc\":\"2.0\",\"error\":{\"message\":\"boom\"}}")
-            .unwrap_err();
+        let err =
+            parse_sse_frame("{\"jsonrpc\":\"2.0\",\"error\":{\"message\":\"boom\"}}").unwrap_err();
         assert!(
             matches!(&err, CoreError::RpcError { detail, .. } if detail.contains("boom")),
             "{err}"

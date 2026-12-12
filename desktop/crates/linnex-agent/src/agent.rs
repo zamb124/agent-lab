@@ -210,7 +210,7 @@ impl LinnexAcpAgent {
         if let Some(flow_id) = cached {
             return Ok(flow_id);
         }
-        let flows = api.list_flows().await?;
+        let flows = api.list_flows().await.map_err(|err| err.to_string())?;
         let chosen = flows
             .iter()
             .find(|flow| {
@@ -395,7 +395,9 @@ impl LinnexAcpAgent {
             ) {
                 Ok(transfer) => transfer,
                 Err(err) => {
-                    problems.push(release_claim(api, &record.task_id, device_name, err).await);
+                    problems.push(
+                        release_claim(api, &record.task_id, device_name, err.to_string()).await,
+                    );
                     return Ok(());
                 }
             };
@@ -463,7 +465,7 @@ impl LinnexAcpAgent {
     }
 
     async fn agents_text(&self, api: &PlatformApi, session_key: &str) -> Result<String, String> {
-        let flows = api.list_flows().await?;
+        let flows = api.list_flows().await.map_err(|err| err.to_string())?;
         let current = {
             let state = self.state.borrow();
             state
@@ -739,6 +741,7 @@ impl acp::Agent for LinnexAcpAgent {
             .a2a(flow_id)
             .get_task_history(context_id)
             .await
+            .map_err(|err| err.to_string())
             .and_then(|(task_id, _, messages)| {
                 replay_updates(messages).map(|updates| (task_id, updates))
             });
@@ -988,7 +991,10 @@ fn replay_updates(history: Vec<(String, String)>) -> Result<Vec<acp::SessionUpda
 }
 
 async fn tasks_text(api: &PlatformApi) -> Result<String, String> {
-    let items = api.list_work_items(LISTED_TASKS).await?;
+    let items = api
+        .list_work_items(LISTED_TASKS)
+        .await
+        .map_err(|err| err.to_string())?;
     if items.is_empty() {
         return Ok("Открытых задач нет — всё сделано.".into());
     }
@@ -1004,7 +1010,10 @@ async fn tasks_text(api: &PlatformApi) -> Result<String, String> {
 }
 
 async fn created_task_text(api: &PlatformApi, title: &str) -> Result<String, String> {
-    let created = api.create_work_item(title).await?;
+    let created = api
+        .create_work_item(title)
+        .await
+        .map_err(|err| err.to_string())?;
     let item = WorkItemLine::deserialize(&created).map_err(|err| format!("work item: {err}"))?;
     Ok(format!(
         "Задача создана: «{}» — `{}`.",
@@ -1013,7 +1022,7 @@ async fn created_task_text(api: &PlatformApi, title: &str) -> Result<String, Str
 }
 
 async fn documents_text(api: &PlatformApi) -> Result<String, String> {
-    let items = api.list_documents().await?;
+    let items = api.list_documents().await.map_err(|err| err.to_string())?;
     if items.is_empty() {
         return Ok("Документов пока нет.".into());
     }

@@ -259,7 +259,10 @@ pub async fn claim_own_wave(
     context_id: &str,
     device_name: &str,
 ) -> Result<Option<ClientToolPendingRecord>, String> {
-    let pending = api.client_tools_pending().await?;
+    let pending = api
+        .client_tools_pending()
+        .await
+        .map_err(|err| err.to_string())?;
     let Some(record) = pending
         .items
         .into_iter()
@@ -270,7 +273,10 @@ pub async fn claim_own_wave(
     else {
         return Ok(None);
     };
-    let claim = api.client_tools_claim(&record.task_id, device_name).await?;
+    let claim = api
+        .client_tools_claim(&record.task_id, device_name)
+        .await
+        .map_err(|err| err.to_string())?;
     if !claim.granted {
         tracing::info!(
             task_id = %record.task_id,

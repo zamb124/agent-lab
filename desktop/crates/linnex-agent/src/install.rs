@@ -923,8 +923,11 @@ mod tests {
         let emptied = zed::unregistered(&only).unwrap().unwrap();
         assert_eq!(jsonc_value(&emptied)[AGENT_SERVERS], serde_json::json!({}));
 
-        let last = "{\"agent_servers\": {\"x\": 1, \"Linnex Agent\": {\"command\": \"/bin/la\"}}}";
-        let trimmed = zed::unregistered(last).unwrap().unwrap();
+        let last = format!(
+            "{{\"agent_servers\": {{\"x\": 1, \"{}\": {{\"command\": \"/bin/la\"}}}}}}",
+            brand::PRODUCT_NAME
+        );
+        let trimmed = zed::unregistered(&last).unwrap().unwrap();
         assert_eq!(
             jsonc_value(&trimmed)[AGENT_SERVERS],
             serde_json::json!({"x": 1})
