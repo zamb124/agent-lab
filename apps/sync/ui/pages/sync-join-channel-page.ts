@@ -55,8 +55,8 @@ export class SyncJoinChannelPage extends PlatformPage {
 
     constructor() {
         super();
-        this._preview = this.useOp('sync/channel_invites/preview');
-        this._join = this.useOp('sync/channel_invites/join');
+        this._preview = this.useOp('sync/channel_invite_preview');
+        this._join = this.useOp('sync/channel_invite_join');
         this._previewRanFor = null;
     }
 
@@ -88,7 +88,7 @@ export class SyncJoinChannelPage extends PlatformPage {
     }
 
     _maybeNavigateAfterJoin(): void {
-        const data = this._join.data;
+        const data = this._join.lastResult;
         if (!isPlainRecord(data)) return;
         const channelId = typeof data.channel_id === 'string' ? data.channel_id : '';
         if (channelId === '') return;
@@ -97,7 +97,7 @@ export class SyncJoinChannelPage extends PlatformPage {
     }
 
     override render(): TemplateResult {
-        if (this._preview.busy && !this._preview.data) {
+        if (this._preview.busy && !this._preview.lastResult) {
             return html`<div class="card"><platform-spinner></platform-spinner></div>`;
         }
         if (this._preview.error) {
@@ -108,7 +108,7 @@ export class SyncJoinChannelPage extends PlatformPage {
                 </div></div>
             `;
         }
-        const data = isPlainRecord(this._preview.data) ? this._preview.data : null;
+        const data = isPlainRecord(this._preview.lastResult) ? this._preview.lastResult : null;
         const channelName = data && typeof data.channel_name === 'string' ? data.channel_name : '';
         const companyName = data && typeof data.company_name === 'string' ? data.company_name : '';
         const alreadyMember = data ? data.already_member === true : false;
