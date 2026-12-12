@@ -169,6 +169,8 @@ async fn route_browser_waves(app: AppHandle) {
     let device_name = device::device_name();
     let host = GuiHost::new(app.clone());
     let mut session_dead = false;
+    // Трекер живёт между проходами: grace-окно self-bound волн измеряется через итерации.
+    let mut tracker = routing::PumpTracker::new();
     loop {
         tokio::time::sleep(ROUTING_INTERVAL).await;
         let credentials = match auth_store::load() {
@@ -195,7 +197,7 @@ async fn route_browser_waves(app: AppHandle) {
             }
         };
         let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
-        match routing::dispatch_pending(&api, &host, jail, &device_name).await {
+        match routing::dispatch_pending(&api, &host, jail, &device_name, &mut tracker).await {
             Ok(_) => session_dead = false,
             Err(err) => {
                 tracing::warn!(%err, "browser waves dispatch failed");

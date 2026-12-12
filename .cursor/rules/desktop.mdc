@@ -36,7 +36,7 @@ alwaysApply: false
 
 1. `local_*` (`apps/flows/tools/workspace/local_tools.py`) только паркуют волну; исполняет клиент на машине пользователя.
 2. Подтверждение — `confirmation_floor` каталога и `PermissionMode` (`desktop/crates/linnex-core/src/permission.rs`); чувствительный путь спрашивает всегда (`workspace_jail.rs`).
-3. `metadata.device_name` помечает волну сессии; фоновый цикл окна берёт только волны без него (`routing.rs`).
+3. `metadata.device_name` помечает волну сессии; фоновый цикл окна берёт волны без него и свои self-bound (`routing.rs`). Взаимное исключение исполнителей — серверный claim: shell-driven клиент claim'ит волну до исполнения с heartbeat-продлением и release в конце (`flow-ui-client.ts` `_drainClientToolRounds`); pump подхватывает self-bound волну только без живого claim'а и после grace-окна первого наблюдения (crash recovery погибшего исполнителя). Волны другого устройства pump не берёт никогда.
 4. `metadata.llm_selection` — модель хода → `ai_models.mdc`.
 5. Shell — seatbelt, Landlock или Job Object (`os_sandbox.rs`); песочницы нет — команда отклоняется.
 6. Окно видно при старте, закрытие прячет в трей, второй запуск открывает то же окно (`desktop/src-tauri/src/lifecycle.rs`).

@@ -1,6 +1,12 @@
 //! Подхват волн сессий без своего исполнителя (веб-платформа в браузере): приложение
 //! забирает их claim'ом, исполняет на этой машине и коммитит результаты в ту же сессию.
-//! Волны, помеченные `device_name`, исполняет клиент своей сессии — здесь они не трогаются.
+//! Волны, помеченные `device_name` этой машины, исполняет клиент своей сессии — но если
+//! он погиб посреди хода, pump подхватывает их как crash recovery после grace-окна.
+//! Взаимное исключение с shell-driven исполнителем — серверный claim: shell claim'ит
+//! волну до начала исполнения, и атомарный SET NX здесь отказывает, пока claim жив.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use crate::contract::ClientToolPendingItem;
 use crate::error::CoreResult;
@@ -9,8 +15,61 @@ use crate::platform_client::PlatformApi;
 use crate::wave::{execute_wave, WaveHost};
 use crate::workspace_jail::WorkspaceJail;
 
+/// Окно приоритета клиента своей сессии: pump не трогает свежие self-bound волны —
+/// shell-driven исполнитель получает interrupt по SSE и claim'ит волну за доли секунды.
+/// Нетронутая волна старше окна — признак погибшего исполнителя, pump подхватывает её.
+pub const SELF_BOUND_GRACE: Duration = Duration::from_secs(30);
+
+/// Трекер «первого наблюдения» self-bound волн между проходами pump'а.
+/// Намеренно in-memory: перезапуск приложения просто открывает окно заново,
+/// что для recovery-пути безопасно (волна живёт до TTL сервера).
+pub struct PumpTracker {
+    first_seen: HashMap<String, Instant>,
+    grace: Duration,
+}
+
+impl Default for PumpTracker {
+    fn default() -> Self {
+        Self::with_grace(SELF_BOUND_GRACE)
+    }
+}
+
+impl PumpTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Трекер со сжатым окном — e2e-драйвер не ждёт production-минуту на recovery.
+    pub fn with_grace(grace: Duration) -> Self {
+        Self {
+            first_seen: HashMap::new(),
+            grace,
+        }
+    }
+
+    /// true — волна наблюдается нетронутой дольше grace-окна: shell её не подхватил.
+    fn matured(&mut self, task_id: &str) -> bool {
+        let grace = self.grace;
+        let first = self
+            .first_seen
+            .entry(task_id.to_owned())
+            .or_insert_with(Instant::now);
+        first.elapsed() >= grace
+    }
+
+    /// Забывает волны, ушедшие из pending-индекса (исполнены или истёк TTL).
+    fn retain(&mut self, pending: &[ClientToolPendingItem]) {
+        self.first_seen
+            .retain(|task_id, _| pending.iter().any(|item| item.record.task_id == *task_id));
+    }
+}
+
 fn is_claimable(item: &ClientToolPendingItem, device_name: &str) -> bool {
-    item.record.device_name.is_none()
+    let binding_ok = match item.record.device_name.as_deref() {
+        None => true,
+        Some(bound) => bound == device_name,
+    };
+    binding_ok
         && item
             .claimed_by
             .as_deref()
@@ -24,11 +83,21 @@ pub async fn dispatch_pending<H: WaveHost>(
     host: &H,
     workspace: Option<&WorkspaceJail>,
     device_name: &str,
+    tracker: &mut PumpTracker,
 ) -> CoreResult<usize> {
     let pending = api.client_tools_pending().await?;
+    tracker.retain(&pending.items);
     let mut executed = 0;
     for item in pending.items {
         if !is_claimable(&item, device_name) {
+            continue;
+        }
+        // Self-bound волна без активного claim'а ждёт grace-окно: приоритет shell-driven
+        // исполнителя своей сессии. Зрелая нетронутая волна — crash recovery.
+        if item.record.device_name.as_deref() == Some(device_name)
+            && item.claimed_by.is_none()
+            && !tracker.matured(&item.record.task_id)
+        {
             continue;
         }
         let record = item.record;
@@ -88,10 +157,36 @@ mod tests {
     }
 
     #[test]
-    fn only_waves_without_session_executor_are_claimable() {
+    fn unbound_and_self_bound_waves_are_claimable() {
         assert!(is_claimable(&item(None, None), "me"));
         assert!(is_claimable(&item(None, Some("me")), "me"));
         assert!(!is_claimable(&item(None, Some("other")), "me"));
+        // Self-bound — claimable: crash recovery погибшего shell-driven исполнителя
+        assert!(is_claimable(&item(Some("me"), None), "me"));
+        assert!(is_claimable(&item(Some("me"), Some("me")), "me"));
+        // Волны другого устройства — никогда
         assert!(!is_claimable(&item(Some("ide"), None), "me"));
+        assert!(!is_claimable(&item(Some("ide"), Some("me")), "me"));
+    }
+
+    #[test]
+    fn self_bound_wave_matures_only_after_grace() {
+        let mut tracker = PumpTracker::new();
+        assert!(!tracker.matured("wave-1"));
+        tracker.first_seen.insert(
+            "wave-1".into(),
+            Instant::now() - SELF_BOUND_GRACE - Duration::from_secs(1),
+        );
+        assert!(tracker.matured("wave-1"));
+    }
+
+    #[test]
+    fn tracker_forgets_waves_gone_from_pending() {
+        let mut tracker = PumpTracker::new();
+        let _ = tracker.matured("t");
+        let _ = tracker.matured("wave-2");
+        tracker.retain(&[item(None, None)]);
+        assert_eq!(tracker.first_seen.len(), 1);
+        assert!(tracker.first_seen.contains_key("t"));
     }
 }

@@ -18,6 +18,7 @@ use linnex_core::file_transfer::FileTransferClient;
 use linnex_core::login::{self, LoginError};
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
+use linnex_core::routing::PumpTracker;
 use linnex_core::wave::{execute_wave, Approval, ApprovalDecision, ApprovalRequest, WaveHost};
 use linnex_core::{prefs, routing};
 use serde::Deserialize;
@@ -38,6 +39,14 @@ fn stdin_channel() -> Stdin {
         }
     });
     tokio::sync::Mutex::new(rx)
+}
+
+/// Grace-окно подхвата self-bound волн: production 30s (routing), тест сжимает через env.
+fn pump_grace() -> Duration {
+    std::env::var("LINNEX_PUMP_GRACE_SECS")
+        .ok()
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .map_or(routing::SELF_BOUND_GRACE, Duration::from_secs)
 }
 
 /// Дедлайн карточки в драйвере: production ждёт 300s (host.rs), тест сжимает через env.
@@ -127,7 +136,7 @@ impl WaveHost for StdioHost<'_> {
     }
 }
 
-async fn handle(request: Request, stdin: &Stdin) -> CoreResult<Value> {
+async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> CoreResult<Value> {
     match request {
         Request::Session => Ok(json!(auth_store::load()?)),
         Request::Login {
@@ -197,6 +206,7 @@ async fn handle(request: Request, stdin: &Stdin) -> CoreResult<Value> {
                 &host,
                 workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
                 &device_name,
+                tracker,
             )
             .await?;
             Ok(json!({ "dispatched": dispatched, "permission_mode": host.mode.get() }))
@@ -209,11 +219,13 @@ fn main() -> CoreResult<()> {
         .enable_all()
         .build()?;
     let stdin: Stdin = stdin_channel();
+    // Трекер живёт между запросами: grace-окно self-bound волн измеряется через проходы pump'а.
+    let mut tracker = PumpTracker::with_grace(pump_grace());
     while let Some(line) = runtime.block_on(next_line(&stdin)) {
         let request: Request = serde_json::from_str(&line)?;
         // Конверт ошибки типизирован: kind — машинная классификация для поверхности
         // (unauthorized → повторный вход), message — человекочитаемая диагностика.
-        let reply = match runtime.block_on(handle(request, &stdin)) {
+        let reply = match runtime.block_on(handle(request, &stdin, &mut tracker)) {
             Ok(value) => json!({ "ok": value }),
             Err(err) => json!({ "error": { "kind": err.kind(), "message": err.to_string() } }),
         };

@@ -123,6 +123,10 @@ features:
     l3:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_device_routing
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_live_local_tool_roundtrip
+    corners:
+      - name: "self-bound волна переживает гибель shell-driven исполнителя — pump crash recovery"
+        l3:
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_self_bound_wave_recovers_after_executor_death
 
   memory:
     title: "Память Lara — recall/retain/панель (инцидент-регрессия: не срезается сверху)"

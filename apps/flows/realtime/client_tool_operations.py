@@ -13,6 +13,7 @@ from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
     ClientToolClaimResponse,
     ClientToolPendingItem,
+    ClientToolRefreshResponse,
     ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
@@ -61,6 +62,22 @@ async def op_flows_client_tools_release(
     _ = user
     scope = await require_company_viewer(di.authz_service)
     return await di.client_tool_dispatch_service.release(
+        company_id=scope.company_id,
+        user_id=scope.user_id,
+        task_id=payload.task_id,
+        device_name=payload.device_name,
+    )
+
+
+async def op_flows_client_tools_refresh(
+    payload: ClientToolReleasePayload,
+    *,
+    user: User,
+    di: Di,
+) -> ClientToolRefreshResponse:
+    _ = user
+    scope = await require_company_viewer(di.authz_service)
+    return await di.client_tool_dispatch_service.refresh(
         company_id=scope.company_id,
         user_id=scope.user_id,
         task_id=payload.task_id,

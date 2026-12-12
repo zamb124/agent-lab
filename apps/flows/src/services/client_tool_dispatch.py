@@ -19,11 +19,13 @@ from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolPendingItem,
     ClientToolPendingRecord,
+    ClientToolRefreshResponse,
     ClientToolReleaseResponse,
 )
 from core.errors.boundary import PlatformNotFoundError
 from core.logging import get_logger
 from core.pagination import ListResponse
+from core.types import JsonValue
 
 logger = get_logger(__name__)
 
@@ -45,6 +47,18 @@ class ClientToolDispatchRedisClient(Protocol):
     async def srem(self, key: str, *members: str) -> int: ...
 
     async def smembers(self, key: str) -> set[str]: ...
+
+    async def eval(self, script: str, numkeys: int, *keys_and_args: JsonValue) -> JsonValue: ...
+
+
+# Атомарный refresh claim: продлевает TTL только если claim всё ещё принадлежит
+# устройству. Протухший или перехваченный claim refresh не воскрешает — владелец
+# узнаёт о потере по False и обязан остановить исполнение волны.
+_REFRESH_CLAIM_LUA = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then"
+    " return redis.call('setex', KEYS[1], ARGV[2], ARGV[1])"
+    " else return 0 end"
+)
 
 
 class ClientToolDispatchStore:
@@ -131,6 +145,15 @@ class ClientToolDispatchStore:
         _ = await self._redis.delete(self._claim_key(task_id))
         return True
 
+    async def refresh_claim(self, task_id: str, *, device_name: str, ttl_seconds: int = _CLAIM_TTL_SECONDS) -> bool:
+        """Атомарно продлевает claim владельца; False — claim потерян (протух или перехвачен)."""
+        if not device_name.strip():
+            raise ValueError("device_name is required")
+        result = await self._redis.eval(
+            _REFRESH_CLAIM_LUA, 1, self._claim_key(task_id), device_name, str(ttl_seconds)
+        )
+        return result == "OK"
+
 
 class ClientToolDispatchService:
     """Pending-волны пользователя, claim и release устройством владельца."""
@@ -179,10 +202,29 @@ class ClientToolDispatchService:
         task_id: str,
         device_name: str,
     ) -> ClientToolReleaseResponse:
-        """Освобождение claim после локального сбоя устройства — волна снова доступна для claim."""
+        """Освобождение claim после локального сбоя устройства — волна снова доступна для claim.
+        Исполнитель зовёт release только при незавершённом drain: завершённая волна уходит
+        из индекса вместе с результатами, и протухший claim собирает TTL."""
         _ = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
         released = await self._store.release_claim(task_id, device_name=device_name)
         return ClientToolReleaseResponse(released=released)
+
+    async def refresh(
+        self,
+        *,
+        company_id: str,
+        user_id: str,
+        task_id: str,
+        device_name: str,
+    ) -> ClientToolRefreshResponse:
+        """Heartbeat владельца claim: продлевает TTL, пока устройство активно исполняет волну.
+
+        False — claim потерян (протух или перехвачен): исполнение обязано остановиться
+        без коммита результатов, волну подхватит другой проход после grace-окна.
+        """
+        _ = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
+        refreshed = await self._store.refresh_claim(task_id, device_name=device_name)
+        return ClientToolRefreshResponse(refreshed=refreshed)
 
     async def _require_owned(
         self,

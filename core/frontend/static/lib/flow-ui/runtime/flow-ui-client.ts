@@ -38,6 +38,9 @@ import { taskInterrupt } from './operator-handoff-from-task.js';
 
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
 
+/** TTL claim'а на сервере — 600s; heartbeat вдесятеро чаще переживает минуты сетевой партиции. */
+const CLIENT_TOOLS_CLAIM_HEARTBEAT_MS = 60_000;
+
 export interface ClientToolsInterruptWire {
     kind: 'client_tools';
     question: string;
@@ -531,21 +534,85 @@ export class FlowUIClient {
      * Цикл «прерывание client_tools → исполнение в мосте → отправка результатов».
      * Каждый раунд — отдельный streaming-ход в ту же durable-сессию.
      */
+    /**
+     * Server-side хореография исполнителя волны: POST claim/refresh/release в REST-зеркало
+     * client-tools. Взаимное исключение с pump'ом устройства (routing.rs) — атомарный
+     * claim на сервере: кто первый взял, тот исполняет, второй видит отказ и отступает.
+     */
+    private async _clientToolsClaimRequest(path: 'claim' | 'refresh' | 'release', taskId: string, deviceName: string): Promise<boolean> {
+        const base = this.target.baseUrl.replace(/\/+$/, '');
+        const response = await fetch(`${base}/api/v1/client-tools/${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(await this._headers()) },
+            credentials: this.credentials,
+            body: JSON.stringify({ task_id: taskId, device_name: deviceName }),
+        });
+        if (!response.ok) return false;
+        const body: unknown = await response.json();
+        if (!isPlainRecord(body)) return false;
+        if (path === 'claim') return body.granted === true;
+        if (path === 'refresh') return body.refreshed === true;
+        return body.released === true;
+    }
+
     private async _drainClientToolRounds(
         task: A2aAccumulatedTask | null,
         clientTools: ClientToolsHandler,
     ): Promise<A2aAccumulatedTask | null> {
         let current = task;
-        for (let round = 0; round < this._maxClientToolRounds; round += 1) {
-            const interrupt = this._clientToolsInterruptOf(current);
-            if (interrupt === null) return current;
-            const results = await clientTools.execute(interrupt);
-            if (results.length === 0) {
-                throw new Error('flow-ui: client tools handler must resolve with non-empty results');
-            }
-            current = await this._sendClientToolResults(results);
+        const deviceName = clientTools.deviceName;
+        const taskId = this.store.activeTaskId;
+        // Устройство-сессии claim'ит волну до исполнения: pump видит живой claim и не трогает
+        // волну, а после гибели этого клиента подхватывает её как crash recovery. Heartbeat
+        // продлевает claim на время долгих approval-ожиданий; потеря claim'а — чужое исполнение
+        // уже идёт, результаты не коммитятся. Отказ или обрыв claim'а на старте — backoff:
+        // волна остаётся parked, её подхватит pump после grace-окна.
+        let heartbeat: ReturnType<typeof setInterval> | null = null;
+        let claimLost = false;
+        const claimed = deviceName !== null && taskId !== null && taskId !== ''
+            && await this._clientToolsClaimRequest('claim', taskId, deviceName).catch(() => false);
+        if (deviceName !== null && !claimed) return current;
+        if (claimed && taskId !== null && deviceName !== null) {
+            const claimedTaskId = taskId;
+            const claimedDevice = deviceName;
+            heartbeat = setInterval(() => {
+                void this._clientToolsClaimRequest('refresh', claimedTaskId, claimedDevice)
+                    .then((refreshed) => {
+                        if (!refreshed) claimLost = true;
+                    })
+                    .catch(() => {
+                        // Обрыв heartbeat не теряет claim: TTL 600s переживает минуты партиции,
+                        // следующий тик восстановит продление. Потеря фиксируется только явным отказом.
+                    });
+            }, CLIENT_TOOLS_CLAIM_HEARTBEAT_MS);
         }
-        throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
+        let completed = false;
+        try {
+            for (let round = 0; round < this._maxClientToolRounds; round += 1) {
+                const interrupt = this._clientToolsInterruptOf(current);
+                if (interrupt === null) {
+                    completed = true;
+                    return current;
+                }
+                if (claimLost) return current;
+                const results = await clientTools.execute(interrupt);
+                if (results.length === 0) {
+                    throw new Error('flow-ui: client tools handler must resolve with non-empty results');
+                }
+                if (claimLost) return current;
+                current = await this._sendClientToolResults(results);
+            }
+            throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
+        } finally {
+            if (heartbeat !== null) clearInterval(heartbeat);
+            // Release — только при незавершённом drain (сбой исполнения, потеря claim'а):
+            // волна остаётся parked и должна отпустить claim для recovery. Завершённая
+            // волна ушла из индекса вместе с результатами — release на ней чужой 404,
+            // а протухший claim собирает серверный TTL.
+            if (claimed && !completed && taskId !== null && deviceName !== null) {
+                void this._clientToolsClaimRequest('release', taskId, deviceName).catch(() => {});
+            }
+        }
     }
 
     private async _sendClientToolResults(results: ClientToolResultItem[]): Promise<A2aAccumulatedTask | null> {

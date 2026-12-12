@@ -314,3 +314,37 @@ async def test_parked_wave_carries_device_name_of_session_client(
         assert _pending_for_context(parse_json_object(after_cancel.content, "pending"), context_id) == []
     finally:
         await delete_flow(client, flow_id)
+
+
+async def test_refresh_claim_only_owner_extends(
+    store: ClientToolDispatchStore, unique_id: str
+) -> None:
+    """Heartbeat владельца продлевает claim; чужой refresh отклоняется, потерянный claim не воскрешает."""
+    record = _record(f"t-refresh-{unique_id}", company_id=f"co-{unique_id}", user_id=f"user-{unique_id}")
+    await store.mark_pending(record)
+
+    assert await store.refresh_claim(record.task_id, device_name="macbook-a") is False
+
+    assert await store.claim(record.task_id, device_name="macbook-a") is True
+    assert await store.refresh_claim(record.task_id, device_name="macbook-a") is True
+    assert await store.refresh_claim(record.task_id, device_name="macbook-b") is False
+
+    assert await store.release_claim(record.task_id, device_name="macbook-a") is True
+    assert await store.refresh_claim(record.task_id, device_name="macbook-a") is False
+    await store.clear_pending(record.task_id)
+
+
+async def test_claim_expiry_allows_recovery_by_same_device(
+    di: FlowsDi, unique_id: str
+) -> None:
+    """Истёкший claim не держит волну: устройство-владелец может взять её заново (crash recovery pump'а)."""
+    short_store = ClientToolDispatchStore(di.redis_client, ttl_seconds=1)
+    record = _record(
+        f"t-expiry-{unique_id}", company_id=f"co-{unique_id}", user_id=f"user-{unique_id}", device_name="macbook-a"
+    )
+    await short_store.mark_pending(record)
+
+    assert await short_store.claim(record.task_id, device_name="macbook-a", ttl_seconds=1) is True
+    await asyncio.sleep(1.2)
+    assert await short_store.claim(record.task_id, device_name="macbook-a") is True
+    await short_store.clear_pending(record.task_id)

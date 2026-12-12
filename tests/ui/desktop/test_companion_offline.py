@@ -207,3 +207,95 @@ async def test_desktop_dispatch_survives_platform_outage(desktop: DesktopBridge,
     finally:
         await proxy.close()
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
+async def test_desktop_self_bound_wave_recovers_after_executor_death(
+    desktop: DesktopBridge, unique_id: str
+) -> None:
+    """Волна, привязанная к устройству сессии, не strands при гибели shell-driven исполнителя.
+
+    Сценарий реальности: ход десктоп-клиента паркует волну с device_name этой машины,
+    shell claim'ит её server-side, исполнение умирает посреди раунда (окно убито, сеть
+    машины оборвалась — server-side эффект один: нет commit'а). Claim освобождается,
+    и pump той же машины подхватывает созревшую self-bound волну как crash recovery —
+    до фикса она висела до TTL 72h. Файл в workspace — доказательство доезда волны.
+    """
+    final_answer = f"death-recovery-{unique_id}"
+    file_name = f"recovery-{unique_id}.txt"
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        await setup_mock_responses_redis(
+            redis_client,
+            [
+                {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "desktop-workspace"}},
+                {"type": "tool_call", "tool": "local_write", "args": {"path": file_name, "content": "recovered"}},
+                {"type": "text", "content": final_answer},
+            ],
+            test_scope=ui_e2e_test_scope(),
+        )
+    finally:
+        await redis_client.close()
+
+    page = desktop.page
+    claim_statuses: list[int] = []
+    page.on(
+        "response",
+        lambda r: claim_statuses.append(r.status) if "/api/v1/client-tools/claim" in r.url else None,
+    )
+    shell = await open_companion(page, desktop)
+    await shell.locator("button.cta").click()
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
+    desktop.permission_mode = "allow_all"
+    chat = shell.locator("platform-flow-ui").first
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    await expect(composer).to_be_visible(timeout=45_000)
+
+    # Исполнитель гибнет посреди раунда: claim уже взят shell'ом, commit'а нет.
+    # Chaos-отказ исполнения — тот же server-side эффект, что у убитого окна.
+    desktop.set_execution_offline(True)
+    desktop.allow_console_error(r"chaos: машина offline")
+    desktop.allow_console_error(r"flow-ui")
+
+    await composer.fill("запиши файл")
+    await composer.press("Enter")
+
+    # Волна припаркована и claim освобождён упавшим drain'ом — но исполнить её пока
+    # некому: pump ждёт grace-окно, shell мёртв. Файла быть не должно в первые секунды.
+    await page.wait_for_timeout(2_000)
+    assert not (desktop.workspace / file_name).exists(), "волна исполнилась без живого исполнителя"
+
+    # Crash recovery: pump наблюдает нетронутую self-bound волну дольше grace-окна
+    # и исполняет её сам — та же машина, тот же workspace. Без перезапуска приложения.
+    desktop.set_execution_offline(False)
+    deadline = 45_000
+    elapsed = 0
+    while not (desktop.workspace / file_name).exists() and elapsed < deadline:
+        await page.wait_for_timeout(1_000)
+        elapsed += 1_000
+    assert (desktop.workspace / file_name).exists(), (
+        "self-bound волна не подхвачена pump'ом после гибели исполнителя — stranded"
+    )
+    assert (desktop.workspace / file_name).read_text(encoding="utf-8") == "recovered"
+
+    # Ход доезжает до финального ответа: reload читает durable-историю — окно как после
+    # перезапуска, пользователь видит завершённый ход, а не вечный interrupt.
+    _ = await page.reload(wait_until="domcontentloaded")
+    shell = page.locator("companion-shell").first
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    chat = shell.locator("platform-flow-ui").first
+    await expect(chat).to_be_visible(timeout=45_000)
+    await assert_turn_completes(page, chat, final_answer, timeout_seconds=60)
+
+    errors = [e for e in desktop.unexpected_console_errors() if "chaos" not in e and "flow-ui" not in e]
+    assert not errors, errors
+    # Строгий инвариант хореографии: shell-driven исполнитель claim'ил волну server-side
+    # до исполнения (200 — granted), а не отступил в backoff — иначе recovery выше проверял
+    # бы не death-after-claim, а простой pump-подхват нетронутой волны.
+    assert claim_statuses and claim_statuses[0] == 200, (
+        "shell не claim'ил волну server-side — хореография взаимного исключения не работает",
+        claim_statuses,
+    )

@@ -178,6 +178,9 @@ class CoreDriver:
         # Дедлайн карточки production — 300s (host.rs); тест сжимает до 5s: отвечающие
         # тесты решают за миллисекунды, expiry-корнер не ждёт пять минут.
         env["LINNEX_APPROVAL_TIMEOUT_SECS"] = "5"
+        # Grace-окно подхвата self-bound волн: production 30s (routing.rs); тест сжимает
+        # до 5s — двадцать итераций pump'а, shell-driven claim успевает с запасом.
+        env["LINNEX_PUMP_GRACE_SECS"] = "5"
         process = await asyncio.create_subprocess_exec(
             str(await build_core_driver()),
             stdin=asyncio.subprocess.PIPE,

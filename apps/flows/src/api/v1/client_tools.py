@@ -11,12 +11,14 @@ from apps.flows.di import Di
 from apps.flows.realtime.client_tool_operations import (
     op_flows_client_tools_claim,
     op_flows_client_tools_pending,
+    op_flows_client_tools_refresh,
     op_flows_client_tools_release,
 )
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
     ClientToolClaimResponse,
     ClientToolPendingItem,
+    ClientToolRefreshResponse,
     ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
@@ -48,6 +50,15 @@ async def claim_task(payload: ClientToolClaimPayload, di: Di) -> ClientToolClaim
 @router.post("/release", response_model=ClientToolReleaseResponse)
 async def release_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolReleaseResponse:
     return await op_flows_client_tools_release(
+        payload,
+        user=require_context().user,
+        di=di,
+    )
+
+
+@router.post("/refresh", response_model=ClientToolRefreshResponse)
+async def refresh_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolRefreshResponse:
+    return await op_flows_client_tools_refresh(
         payload,
         user=require_context().user,
         di=di,

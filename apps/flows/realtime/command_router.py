@@ -30,6 +30,7 @@ from apps.flows.realtime.browser_preview_operations import (
 from apps.flows.realtime.client_tool_operations import (
     op_flows_client_tools_claim,
     op_flows_client_tools_pending,
+    op_flows_client_tools_refresh,
     op_flows_client_tools_release,
 )
 from apps.flows.realtime.code_agent_operations import (
@@ -679,6 +680,9 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/client_tools/release_requested": Operation(
         payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_release
+    ),
+    "flows/client_tools/refresh_requested": Operation(
+        payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_refresh
     ),
     "flows/sessions/list_requested": Operation(
         payload_model=SessionListPayload, fn=op_flows_sessions_list

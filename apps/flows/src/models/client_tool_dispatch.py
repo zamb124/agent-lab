@@ -51,3 +51,7 @@ class ClientToolReleasePayload(StrictBaseModel):
 
 class ClientToolReleaseResponse(StrictBaseModel):
     released: bool
+
+
+class ClientToolRefreshResponse(StrictBaseModel):
+    refreshed: bool
