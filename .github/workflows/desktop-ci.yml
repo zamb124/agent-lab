@@ -70,6 +70,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Ubuntu-раннер несёт ~20ГБ предустановленного инструментария; workspace
+      # desktop/ в debug с тестами не помещается в остаток диска — rustc умирает
+      # с «No space left on device» посреди cargo test. Снимаем неиспользуемое
+      # до начала сборки (поймано на rust (ubuntu-24.04), 83MB free).
+      - name: Освобождение диска
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/share/boost /usr/share/swift /opt/az
+          docker system prune -af
+          df -h /
+
       - uses: ./.github/actions/desktop-toolchain
 
       # Сайдкар (bundle.externalBin) и бандл окна (build.frontendDist) нужны уже на компиляции src-tauri.
@@ -108,6 +121,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # uv sync --frozen тянет torch + 43 nvidia-пакета (linux/amd64 CUDA wheels,
+      # несколько ГБ) — без освобождения диска раннера не хватает. Тот же канон,
+      # что в rust job.
+      - name: Освобождение диска
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/share/boost /usr/share/swift /opt/az
+          docker system prune -af
+          df -h /
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
