@@ -31,7 +31,7 @@ fi
 
 K="$KUBECTL"
 APEX_HOST="${APEX_HOST:-linnex.io}"
-PLATFORM_APEX_HOSTS="${PLATFORM_APEX_HOSTS:-linnex.io linnex.io}"
+PLATFORM_APEX_HOSTS="${PLATFORM_APEX_HOSTS:-$APEX_HOST}"
 GRAFANA_HOST="${GRAFANA_HOST:-grafana.linnex.io}"
 ONLYOFFICE_HOST="${ONLYOFFICE_HOST:-onlyoffice.linnex.io}"
 LIVEKIT_HOST="${LIVEKIT_HOST:-livekit.linnex.io}"
@@ -314,10 +314,11 @@ BROWSER_POD=$($K get pod -n "$PLATFORM_NS" -l app=browser \
 if [ -z "$BROWSER_POD" ]; then
   log_warn "под browser не найден — секция пропущена"
 else
+  # Та же проверка, что в Helm startupProbe. Оба контейнера используют общий loopback пода.
   check_step_with_output \
     "chromium-cdp GET /json/version (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $BROWSER_POD -c chromium-cdp -- \
-      wget -q -O- http://127.0.0.1:9222/json/version >/dev/null"
+    "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
+      curl -fsS --max-time 15 http://127.0.0.1:9222/json/version >/dev/null"
   check_step_with_output \
     "browser app GET /browser/api/v1/health/cdp (in-cluster)" \
     "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
